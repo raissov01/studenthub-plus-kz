@@ -123,6 +123,7 @@ const META: Record<string, Meta> = {
   roommates: { title: (prm, x) => (prm === 'new' ? t('Хабарландыру', 'Объявление')(x) : prm === 'requests' ? t('Сұраулар', 'Запросы')(x) : t('Пәтерлес', 'Соседи по жилью')(x)), tab: 'home' },
   clubs: { title: (_, x) => t('Клубтар', 'Клубы')(x), tab: 'home' },
   club: { title: (_, x) => t('Клуб', 'Клуб')(x), tab: 'home' },
+  group: { title: (_, x) => t('Менің тобым', 'Моя группа')(x), tab: 'home' },
   grades: { title: (_, x) => t('Бағалар', 'Оценки')(x), tab: 'profile' },
   applications: { title: (_, x) => t('Менің өтінімдерім', 'Мои отклики')(x), tab: 'profile' },
   booth: { title: (_, x) => t('Жәрмеңке стенді', 'Стенд ярмарки')(x), tab: 'home' },

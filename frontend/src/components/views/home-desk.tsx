@@ -8,6 +8,7 @@ import { calItems, classItems, todayYmd, type CalItem } from '@/components/views
 import { useConfig } from '@/lib/config';
 import { addDays, byDay, weekdayMon, WEEK_SHORT } from '@/lib/calendar';
 import type { IconName } from '@/lib/icons';
+import { useMyGroups } from '@/lib/groupstore';
 
 const MAX = 3;
 
@@ -16,7 +17,8 @@ function WeekPreview() {
   const today = todayYmd();
   const from = addDays(today, -weekdayMon(today));
   const to = addDays(from, 6);
-  const items: CalItem[] = [...classItems(S.timetable, from, to), ...calItems(S, I, content).filter(it => it.date >= from && it.date <= to && !it.done)];
+  const groups = useMyGroups();
+  const items: CalItem[] = [...classItems(S.timetable, from, to, groups, I), ...calItems(S, I, content, groups).filter(it => it.date >= from && it.date <= to && !it.done)];
   const days = byDay(items);
   const open = (d: string) => { setUi({ calSel: d, calMonth: '', calView: 'month' }); go('calendar'); };
   const head = <SectionHead title={tt('Осы апта', 'Эта неделя')} more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />;

@@ -213,6 +213,7 @@ var allTexts = map[string]*texts{
 			notify.CatEvents: "Іс-шаралар", notify.CatMentors: "Менторлар",
 			notify.CatMarket: "Маркет", notify.CatJobs: "Жұмыс ұсыныстары",
 			notify.CatCommunity: "Қауымдастық және бот жауаптары", notify.CatModeration: "Модерация",
+			notify.CatGroups: "Топ: кесте өзгерісі және старостаның хабарлары",
 		},
 		BtnQuiet: func(on bool, start, end string) string {
 			if on {
@@ -308,6 +309,7 @@ var allTexts = map[string]*texts{
 			notify.CatEvents: "Мероприятия", notify.CatMentors: "Менторы",
 			notify.CatMarket: "Маркет", notify.CatJobs: "Вакансии",
 			notify.CatCommunity: "Сообщество и ответы бота", notify.CatModeration: "Модерация",
+			notify.CatGroups: "Группа: изменения расписания и объявления старосты",
 		},
 		BtnQuiet: func(on bool, start, end string) string {
 			if on {

@@ -1,4 +1,4 @@
-// Package features holds the feature switches. Each one is off unless the environment
+// Package features holds the feature switches. Each one is off (except defaultOn) unless the environment
 // says otherwise (FEATURE_EVENTS=true, FEATURE_MARKET=on, ...), so turning a feature on or
 // off is an env change plus redeploy, never a code change. A few safe ones (DefaultOn) are on
 // until the environment turns them off (FEATURE_ASSIGNMENTS=false).
@@ -17,11 +17,11 @@ import (
 )
 
 // Names lists every switch in display order.
-var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "assignments", "verify"}
+var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "assignments", "verify", "groups"}
 
 // DefaultOn lists the switches that are on when their variable is unset: additive features that
 // only touch the student's own data (spec 02 assignment reminders).
-var DefaultOn = map[string]bool{"assignments": true, "verify": true}
+var DefaultOn = map[string]bool{"assignments": true, "verify": true, "groups": true}
 
 // Enabled reports whether the named feature is on. Unknown names are off.
 func Enabled(name string) bool {

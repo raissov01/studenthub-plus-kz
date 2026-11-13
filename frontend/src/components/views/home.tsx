@@ -15,7 +15,9 @@ import { PinButton, saveFile, UpcomingDeadlines } from '@/components/views/calen
 import { useAccount } from '@/lib/account';
 import { CourseSheet, DealSheet } from '@/components/views/sheets';
 import { classWhere } from '@/lib/campus';
-import { classesOn, nextClass, weekdayOf } from '@/lib/timetable';
+import { classesForDate, nextOf, ymdOf, type DayClass } from '@/lib/groups';
+import { useMyGroups } from '@/lib/groupstore';
+import { kindLabel } from '@/components/views/group';
 import { hue, notifs, OPP_KINDS, oppLeft, plainOrg, searchItems, type Notif, type SearchItem } from '@/lib/domain';
 import { dOff } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
@@ -96,8 +98,11 @@ export function ScheduleIcsButton() {
 
 export function Home() {
   const { S, tt, L, I, wd, go, setUi, content } = useApp();
-  const today = classesOn(S.timetable, weekdayOf(new Date()));
   const now = new Date();
+  // the group timetable (FEATURE_GROUPS: parity and the starosta's one-day changes applied) merged with the own one
+  const groups = useMyGroups();
+  const today: DayClass[] = classesForDate(S.timetable, groups, ymdOf(now), k => kindLabel(k, tt));
+  const hasTT = S.timetable.length > 0 || (groups?.entries.length ?? 0) > 0;
   const news = [
     ...(content.events ?? []).slice(0, 3).map(e => ({ go: 'event:' + e.id, icon: 'ticket' as IconName, id: String(e.id), kind: tt('Іс-шара', 'Мероприятие'), title: S.lang !== 'kk' ? e.title_ru || e.title_kk : e.title_kk, sub: `${I.fDate(new Date(e.starts_at))}, ${e.place_text || ''}` })),
     ...content.opportunities.slice(0, 3).map(o => {
@@ -149,16 +154,22 @@ export function Home() {
       <HomeReviewDue />
 
       <section className="section" id="homeClasses">
-        <SectionHead title={tt('Бүгінгі сабақтар', 'Пары сегодня')} more={S.timetable.length
+        <SectionHead title={tt('Бүгінгі сабақтар', 'Пары сегодня')} more={hasTT
           ? <button className="link-btn" type="button" onClick={() => go('timetable')}>{tt('Кестені өзгерту', 'Изменить расписание')}</button>
           : <span className="tiny muted">{wd[now.getDay()]}</span>} />
-        {S.timetable.length ? <NextClassCard c={nextClass(S.timetable, now)} /> : <AddTimetableCard />}
+        {hasTT ? <NextClassCard c={nextOf(today, now.getHours() * 60 + now.getMinutes())} /> : <AddTimetableCard />}
+        {today.filter(c => c.changed).map(c => (
+          <p key={'chg' + c.key} className="card tt-change" role="status">
+            <Icon n="bell" s={16} /> {c.cancelled ? tt(`Бүгін ${c.t} «${c.name}» болмайды`, `Сегодня пара «${c.name}» в ${c.t} отменена`)
+              : tt(`Бүгін «${c.name}» өзгерді: ${c.t}, аудитория ${c.room || '—'}`, `Сегодня «${c.name}» изменена: ${c.t}, аудитория ${c.room || '—'}`)}{c.note ? ` — ${c.note}` : ''}
+          </p>
+        ))}
         {today.length ? (
           <details className="day-more">
             <summary className="link-btn">{tt(`Бүгінгі барлық сабақ (${today.length})`, `Все пары сегодня (${today.length})`)}</summary>
             <div className="group">
               {today.map(c => (
-                <button key={c.t + c.name} className="row" type="button" onClick={() => { if (c.room) { setUi({ mapQ: c.room, mapSel: null }); go('map:campus'); } }}>
+                <button key={c.key} className={c.cancelled ? 'row tt-cancelled' : 'row'} type="button" onClick={() => { if (c.room) { setUi({ mapQ: c.room, mapSel: null }); go('map:campus'); } }}>
                   <span className="up-when"><b className="num">{c.t}</b><span className="num">{c.end}</span></span>
                   <span className="row-main"><span className="row-title">{c.name}</span><span className="row-sub">{[c.kind, c.room ? tt('аудитория', 'аудитория') + ' ' + c.room : ''].filter(Boolean).join(', ')}</span></span>
                   {c.room ? <span className="chev"><Icon n="pin" s={18} /></span> : null}

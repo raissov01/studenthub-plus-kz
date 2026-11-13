@@ -31,6 +31,9 @@ import { pathOf } from '@/lib/routes';
 import { type I18n } from '@/lib/format';
 import type { AppState, Content, TimetableEntry } from '@/lib/types';
 import { apiLang } from '@/lib/i18n';
+import { classesForDate, type Mine } from '@/lib/groups';
+import { useMyGroups } from '@/lib/groupstore';
+import { kindLabel as groupKindLabel } from '@/components/views/group';
 
 export type { CalKind } from '@/lib/caltasks';
 export interface CalItem {
@@ -79,17 +82,17 @@ function ownItem(d: OwnDeadline, I: I18n): CalItem {
   };
 }
 
-/** the student's own weekly timetable on the days from..to (each class on its weekday) */
-export function classItems(list: TimetableEntry[], from: Ymd, to: Ymd): CalItem[] {
+/** the classes on the days from..to: the student's own weekly timetable merged with their group timetable (FEATURE_GROUPS:
+    week parity and the starosta's one-day changes applied; a cancelled class stays, marked) */
+export function classItems(list: TimetableEntry[], from: Ymd, to: Ymd, groups: Mine | null = null, I?: I18n): CalItem[] {
   const out: CalItem[] = [];
-  if (!list.length) return out;
+  if (!list.length && !groups?.entries.length) return out;
   for (let d = from; d <= to; d = addDays(d, 1)) {
-    const wd = weekdayMon(d);
-    for (const c of list) {
-      if (c.wd !== wd) continue;
+    for (const c of classesForDate(list, groups, d, k => (I ? groupKindLabel(k, I.tt) : k))) {
+      const flag = c.cancelled ? (I ? I.tt('болмайды', 'отменена') : 'cancelled') : c.changed ? (I ? I.tt('өзгерді', 'изменено') : 'changed') : '';
       out.push({
-        key: `class:${d}:${c.id}`, kind: 'class', date: d, time: c.t, end: c.end, title: c.name,
-        sub: [c.kind, c.room, `${c.t}–${c.end}`].filter(Boolean).join(' · '), saved: true, done: 0,
+        key: `class:${d}:${c.key}`, kind: 'class', date: d, time: c.t, end: c.end, title: c.cancelled ? `${c.name} (${flag})` : c.name,
+        sub: [flag && !c.cancelled ? flag : '', c.kind, c.room, `${c.t}–${c.end}`, c.group ?? ''].filter(Boolean).join(' · '), saved: true, done: 0,
       });
     }
   }
@@ -97,7 +100,7 @@ export function classItems(list: TimetableEntry[], from: Ymd, to: Ymd): CalItem[
 }
 
 /** everything the calendar shows, from the content feed and the device state (classes come separately: classItems) */
-export function calItems(S: AppState, I: I18n, C: Content): CalItem[] {
+export function calItems(S: AppState, I: I18n, C: Content, groups: Mine | null = null): CalItem[] {
   const { tt, L } = I;
   const today = todayYmd();
   const pins = new Map((S.calendarPins ?? []).map(p => [p.ref, p]));
@@ -150,6 +153,15 @@ export function calItems(S: AppState, I: I18n, C: Content): CalItem[] {
     out.push({
       key: 'follow:' + a.ref, kind: 'job', date: a.followUp, time: '', title: L(a.title) || a.ref.slice(a.ref.indexOf(':') + 1),
       sub: tt('Өтінім · хабарласу', 'Отклик · связаться'), go: 'applications', saved: true, done: 0,
+    });
+  }
+  // FEATURE_GROUPS: a starosta announcement with a date («СӨЖ жұмаға дейін»)
+  const gname = new Map((groups?.groups ?? []).map(g => [g.id, g.name]));
+  for (const b of groups?.broadcasts ?? []) {
+    if (!b.due_date || !isYmd(b.due_date) || !gname.has(b.group_id)) continue;
+    out.push({
+      key: 'gb:' + b.id, kind: 'event', date: b.due_date, time: '', title: b.body.split('\n')[0].slice(0, 120),
+      sub: tt(`${gname.get(b.group_id)} · старостаның хабарламасы`, `${gname.get(b.group_id)} · объявление старосты`), go: 'group:' + b.group_id, saved: true, done: 0,
     });
   }
   return out;
@@ -658,7 +670,8 @@ export function CalendarView() {
   const [pickOpen, setPickOpen] = useState(false);
   // the «Сабақтар» layer: by default off in the month grid (too noisy), on in the week list; the chip sets it for both
   const classesOn = ui.calClasses === 'auto' ? week : ui.calClasses === 'on';
-  const all = calItems(S, I, content).filter(i => !ui.calSaved || i.saved);
+  const groups = useMyGroups();
+  const all = calItems(S, I, content, groups).filter(i => !ui.calSaved || i.saved);
   const days = byDay(all);
   const gridRef = useRef<HTMLDivElement>(null);
   const wantFocus = useRef(false);
@@ -711,8 +724,8 @@ export function CalendarView() {
     const da = new Date(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)), db = new Date(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10));
     return a.slice(0, 7) === b.slice(0, 7) ? `${da.getDate()}–${I.fDate(db)}` : `${I.fDate(da)} – ${I.fDate(db)}`;
   })();
-  const gridClasses = classesOn && !week && !year ? byDay(classItems(S.timetable, weeks[0][0].ymd, weeks[weeks.length - 1][6].ymd)) : null;
-  const withClasses = (d: Ymd, list: CalItem[], on: boolean) => (on ? [...list, ...classItems(S.timetable, d, d)] : list);
+  const gridClasses = classesOn && !week && !year ? byDay(classItems(S.timetable, weeks[0][0].ymd, weeks[weeks.length - 1][6].ymd, groups, I)) : null;
+  const withClasses = (d: Ymd, list: CalItem[], on: boolean) => (on ? [...list, ...classItems(S.timetable, d, d, groups, I)] : list);
   const setView = (v: CalViewKind) => setUi({ calView: v });
   const nav = (n: number) => (week ? pick(addDays(sel, 7 * n)) : year ? moveMonth(12 * n) : moveMonth(n));
   const navLabel = (n: number) => (week ? (n < 0 ? tt('Алдыңғы апта', 'Предыдущая неделя') : tt('Келесі апта', 'Следующая неделя'))
@@ -746,7 +759,7 @@ export function CalendarView() {
               <button className="chip" type="button" aria-pressed={ui.calSaved} onClick={() => setUi({ calSaved: !ui.calSaved })}>
                 <Icon n="bookmark" s={16} /> {tt('Сақталғандар мен менікі', 'Сохранённое и моё')}
               </button>
-              {year ? null : S.timetable.length ? (
+              {year ? null : S.timetable.length || groups?.entries.length ? (
                 <button className="chip cal-classes-chip" type="button" aria-pressed={classesOn} onClick={() => setUi({ calClasses: classesOn ? 'off' : 'on' })}>
                   <Icon n="book" s={16} /> {tt('Сабақтар', 'Занятия')}
                 </button>

@@ -55,6 +55,8 @@ export interface Config {
     fairs?: boolean;
     /** spec 02 assignment reminders on the server (FEATURE_ASSIGNMENTS, on by default there) */
     assignments?: boolean;
+    /** study groups: the starosta's group timetable, one-day changes, announcements (FEATURE_GROUPS, on by default; docs/groups.md) */
+    groups?: boolean;
   };
 }
 
@@ -65,7 +67,7 @@ export const CONFIG: Config = {
   emailAuth: false,
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false },
 };
 
 export type FeatureName = keyof Config['features'];
