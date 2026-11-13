@@ -36,6 +36,19 @@ func init() {
 		"POST /api/roommates/requests/{id}/decide":   {"signed-in", "yes", "yes", "roommates"},
 		"GET /api/roommates/requests":                {"signed-in", "no", "no (no input)", "roommates"},
 		"POST /api/admin/roommates/moderate":         {"admin, moderator (admin_grants)", "yes", "yes", "roommates"},
+
+		"GET /api/campus/me":                  {"anonymous (own state only)", "no", "no (no input)", "campus"},
+		"GET /api/campus/posts":               {"signed-in (own university; moderators any); anonymous authors: moderators only", "no", "yes", "campus"},
+		"GET /api/campus/posts/{id}":          {"signed-in (own university, else 404; moderators any); anonymous authors: moderators only", "no", "yes", "campus"},
+		"POST /api/campus/posts":              {"signed-in (verified student, own university)", "yes", "yes", "campus"},
+		"DELETE /api/campus/posts/{id}":       {"signed-in (author)", "yes", "yes", "campus"},
+		"POST /api/campus/posts/{id}/answers": {"signed-in (verified student, own university)", "yes", "yes", "campus"},
+		"DELETE /api/campus/answers/{id}":     {"signed-in (author)", "yes", "yes", "campus"},
+		"POST /api/campus/posts/{id}/best":    {"signed-in (verified student, the asker)", "yes", "yes", "campus"},
+		"POST /api/campus/posts/{id}/poll":    {"signed-in (verified student, own university)", "yes", "yes", "campus"},
+		"POST /api/campus/vote":               {"signed-in (verified student, own university)", "yes", "yes", "campus"},
+		"POST /api/admin/campus/moderate":     {"admin, moderator (admin_grants)", "yes", "yes", "campus"},
+		"POST /api/admin/campus/edit":         {"admin, moderator (admin_grants)", "yes", "yes", "campus"},
 	} {
 		routePolicies[pattern] = p
 	}

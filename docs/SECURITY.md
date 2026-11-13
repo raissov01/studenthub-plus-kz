@@ -88,6 +88,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | DELETE | `/api/admin/print/shops/{id}/staff/{userId}` | admin | yes | yes | print |
 | DELETE | `/api/admin/university-staff/{userId}` | admin | yes | yes | b2b |
 | DELETE | `/api/ambassador/pause` | ambassador, admin (active term) | yes | no (no input) | ambassador |
+| DELETE | `/api/campus/answers/{id}` | signed-in (author) | yes | yes | campus |
+| DELETE | `/api/campus/posts/{id}` | signed-in (author) | yes | yes | campus |
 | DELETE | `/api/clubs/{id}/join` | signed-in (own row, RLS) | yes | yes | clubs |
 | DELETE | `/api/clubs/{id}/members/{userId}` | club admin of this club (RLS), admin | yes | yes | clubs |
 | DELETE | `/api/console/cafe/{id}/team/{userId}` | manager of the café (baristas only), admin; not self; audited | yes | yes | cafe |
@@ -158,6 +160,9 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/cafe/staff/orders` | signed-in (café staff; own café only, RLS) | no | yes | cafe |
 | GET | `/api/cafes` | anonymous | no | yes | cafe |
 | GET | `/api/cafes/{id}/menu` | anonymous | no | yes | cafe |
+| GET | `/api/campus/me` | anonymous (own state only) | no | no (no input) | campus |
+| GET | `/api/campus/posts` | signed-in (own university; moderators any); anonymous authors: moderators only | no | yes | campus |
+| GET | `/api/campus/posts/{id}` | signed-in (own university, else 404; moderators any); anonymous authors: moderators only | no | yes | campus |
 | GET | `/api/certificates/{code}` | anonymous | no | yes | ambassador |
 | GET | `/api/clubs` | anonymous (own membership/admin flags when signed in) | no | yes | clubs |
 | GET | `/api/clubs/my` | signed-in (own rows, RLS) | no | no (no input) | clubs |
@@ -298,6 +303,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/admin/cafes/{id}/kaspi/login/start` | admin | yes (+ 6/admin/hour) | yes | cafe |
 | POST | `/api/admin/cafes/{id}/kaspi/login/verify` | admin | yes | yes | cafe |
 | POST | `/api/admin/cafes/{id}/staff` | admin | yes | yes | cafe |
+| POST | `/api/admin/campus/edit` | admin, moderator (admin_grants) | yes | yes | campus |
+| POST | `/api/admin/campus/moderate` | admin, moderator (admin_grants) | yes | yes | campus |
 | POST | `/api/admin/clubs` | admin | yes | yes | clubs |
 | POST | `/api/admin/clubs/{id}/admins` | admin | yes | yes | clubs |
 | POST | `/api/admin/content` | admin, moderator (admin_grants) | yes | yes | — |
@@ -368,6 +375,11 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/cafe/staff/orders/{id}/picked-up` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/ready` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/refunded` | signed-in (manager of the order's café, admin) | yes | yes | cafe |
+| POST | `/api/campus/posts` | signed-in (verified student, own university) | yes | yes | campus |
+| POST | `/api/campus/posts/{id}/answers` | signed-in (verified student, own university) | yes | yes | campus |
+| POST | `/api/campus/posts/{id}/best` | signed-in (verified student, the asker) | yes | yes | campus |
+| POST | `/api/campus/posts/{id}/poll` | signed-in (verified student, own university) | yes | yes | campus |
+| POST | `/api/campus/vote` | signed-in (verified student, own university) | yes | yes | campus |
 | POST | `/api/chat` | anonymous | yes | yes | — |
 | POST | `/api/client-errors` | anonymous | yes | yes | — |
 | POST | `/api/clubs/leader-applications` | signed-in (consented; goes to the moderation queue) | yes | yes | clubs |
