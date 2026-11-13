@@ -74,6 +74,7 @@ export function AssignmentRow({ d, subjectName, showSubject = true }: { d: OwnDe
         <span className="task-meta">
           {showSubject && subjectName ? <span className="asg-subj"><Icon n="book" s={12} /> {subjectName}</span> : null}
           <span className="num">{when}</span>
+          {d.prio === 'high' || d.prio === 'low' ? <span className={`prio-tag prio-tag-${d.prio}`}>{d.prio === 'high' ? <Icon n="bolt" s={12} /> : null}{tt(PRIO_LABEL[d.prio].kk, PRIO_LABEL[d.prio].ru)}</span> : null}
           {late ? <span className="tag tag-warn asg-late">{tt('Мерзімі өтті', 'Просрочено')}</span> : null}
           {d.status === 'graded' && d.grade != null ? <span className="badge b-sky num asg-grade">{tt(`Баға: ${d.grade}`, `Оценка: ${d.grade}`)}</span> : null}
           {d.link ? <span className="asg-link"><Icon n="ext" s={12} /> {tt('Сілтеме', 'Ссылка')}</span> : null}

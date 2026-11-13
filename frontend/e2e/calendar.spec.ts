@@ -375,7 +375,7 @@ test('pin from a list row: an internship card in search toggles its calendar pin
   expect((await deviceState(page)).calendarPins).toEqual([]);
 });
 
-test('«Тапсырмалар»: quick-add with a date and priority, check off (also from home), done survives reload, undo', async ({ page, lang }) => {
+test('«Тапсырмалар»: quick-add with a date and priority, submit (also from home), survives reload, undo', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const task = t('Зертханалық есепті жазу', 'Написать лабораторный отчёт');
   const loose = t('Кітапханаға бару', 'Сходить в библиотеку');
@@ -396,46 +396,52 @@ test('«Тапсырмалар»: quick-add with a date and priority, check off 
   await input.fill(loose);
   await input.press('Enter');
 
-  const group = (kk: string, ru: string) => page.getByRole('region', { name: new RegExp('^' + t(kk, ru)) });
-  const tomorrow = group('Ертең', 'Завтра');
-  await expect(tomorrow.getByRole('listitem').filter({ hasText: task })).toContainText(t('Жоғары', 'Высокий'));
-  await expect(group('Кейін', 'Позже').getByRole('listitem').filter({ hasText: loose })).toContainText(t('Мерзімі жоқ', 'Без срока'));
+  const ahead = page.getByRole('region', { name: new RegExp('^' + t('Алда', 'Предстоит')) });
+  await expect(ahead.getByRole('listitem').filter({ hasText: task })).toContainText(t('Жоғары', 'Высокий'));
+  await expect(ahead.getByRole('listitem').filter({ hasText: loose })).toContainText(t('Мерзімі жоқ', 'Без срока'));
   const st = (await deviceState(page)).deadlines;
-  expect(st).toMatchObject([{ title: task, date: plusDays(almatyToday(), 1), prio: 'high', done: 0 }, { title: loose, date: '', prio: 'mid', done: 0 }]);
-  // sorted by date then priority: the dated, high task first; the seeded opportunity is not a task until pinned
+  expect(st).toMatchObject([
+    { title: task, date: plusDays(almatyToday(), 1), prio: 'high', done: 0, status: 'todo' },
+    { title: loose, date: '', prio: 'mid', done: 0, status: 'todo' },
+  ]);
+  // dated before undated; the seeded opportunity is not a task until pinned
   await expect(page.locator('.task-title').first()).toHaveText(task);
   await expect(page.locator('.task', { hasText: t('Зерттеу тағылымдамасы', 'Исследовательская стажировка') })).toHaveCount(0);
   await fits(page);
 
-  // home: the card lists the task with a checkbox; checking it off hides it there
+  // home: the card lists the task with a checkbox; checking it off hides it there and marks it submitted
   await page.goto('/');
   const card = page.locator('#homeDeadlines');
   const homeCheck = card.getByRole('checkbox', { name: new RegExp(task) });
   await expect(homeCheck).not.toBeChecked();
   await homeCheck.click();
   await expect(card.getByRole('button', { name: new RegExp(task) })).toHaveCount(0);
+  expect((await deviceState(page)).deadlines[0]).toMatchObject({ status: 'submitted' });
   expect((await deviceState(page)).deadlines[0].done).toBeGreaterThan(0);
 
-  // calendar: it is in «Орындалды», struck through; survives a reload
+  // calendar: it is folded under «Тапсырылғандар», struck through; survives a reload
   await page.goto('/calendar');
   await page.getByRole('button', { name: t('Тапсырмалар', 'Задачи'), exact: true }).click();
-  const done = group('Орындалды', 'Выполнено');
-  const doneBox = done.getByRole('checkbox', { name: new RegExp(task) });
-  await expect(doneBox).toBeChecked();
+  const done = page.locator('details.task-g-done');
+  await done.locator('summary').click();
   await expect(done.locator('.task-title', { hasText: task })).toHaveCSS('text-decoration-line', 'line-through');
   await page.reload();
   await page.getByRole('button', { name: t('Тапсырмалар', 'Задачи'), exact: true }).click();
-  await expect(group('Орындалды', 'Выполнено').getByRole('checkbox', { name: new RegExp(task) })).toBeChecked();
+  await page.locator('details.task-g-done summary').click();
+  const pill = (title: string) => page.locator('.task', { hasText: title }).locator('.st-pill');
+  await expect(pill(task)).toHaveAttribute('data-status', 'submitted');
 
-  // undo: uncheck → back under «Ертең»; check the undated one with the keyboard
-  await group('Орындалды', 'Выполнено').getByRole('checkbox', { name: new RegExp(task) }).click();
-  await expect(group('Ертең', 'Завтра').getByRole('checkbox', { name: new RegExp(task) })).not.toBeChecked();
-  await page.getByRole('checkbox', { name: new RegExp(loose) }).focus();
-  await page.keyboard.press('Space');
-  await expect(group('Орындалды', 'Выполнено').getByRole('checkbox', { name: new RegExp(loose) })).toBeChecked();
+  // the pill moves on: submitted → graded → todo (back under «Алда»); the undated one with the keyboard
+  await pill(task).click();
+  await expect(pill(task)).toHaveAttribute('data-status', 'graded');
+  await pill(task).click();
+  await expect(ahead.getByRole('listitem').filter({ hasText: task })).toBeVisible();
+  await pill(loose).focus();
+  await page.keyboard.press('Enter');
+  await expect(pill(loose)).toHaveAttribute('data-status', 'doing');
   const after = (await deviceState(page)).deadlines;
-  expect(after.find((d: { title: string }) => d.title === task).done).toBe(0);
-  expect(after.find((d: { title: string }) => d.title === loose).done).toBeGreaterThan(0);
+  expect(after.find((d: { title: string }) => d.title === task)).toMatchObject({ done: 0, status: 'todo' });
+  expect(after.find((d: { title: string }) => d.title === loose)).toMatchObject({ done: 0, status: 'doing' });
 });
 
 test('«Сабақтар» layer: off in the month grid by default, on in the week list, toggled by its chip', async ({ page, lang }) => {
