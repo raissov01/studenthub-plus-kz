@@ -100,6 +100,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
+| DELETE | `/api/me/verification/request` | signed-in (own pending request) | yes | no (no input) | verify |
 | DELETE | `/api/portfolio/certificates/{id}` | signed-in (owner, RLS) | yes | yes | portfolio |
 | DELETE | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | DELETE | `/api/print/uploads/{id}` | signed-in (own upload not yet in a job) | yes | yes | print |
@@ -159,6 +160,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/cafe/staff/orders` | signed-in (café staff; own café only, RLS) | no | yes | cafe |
 | GET | `/api/cafes` | anonymous | no | yes | cafe |
 | GET | `/api/cafes/{id}/menu` | anonymous | no | yes | cafe |
+| GET | `/api/card/token` | signed-in (consented; own card, HMAC token for a 30 s window) | no | no (no input) | verify |
 | GET | `/api/certificates/{code}` | anonymous | no | yes | ambassador |
 | GET | `/api/clubs` | anonymous (own membership/admin flags when signed in) | no | yes | clubs |
 | GET | `/api/clubs/my` | signed-in (own rows, RLS) | no | no (no input) | clubs |
@@ -168,6 +170,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/console/cafe/{id}/stats` | staff of the café (today's board numbers); its manager, admin (+ revenue by day, Kaspi status, team) | no | yes | cafe |
 | GET | `/api/console/me` | signed-in (own panels and their counts only) | no | no (no input) | — |
 | GET | `/api/console/print/{id}/stats` | staff of the shop (today's board numbers); its manager, admin (+ revenue by day, Kaspi status, team) | no | yes | print |
+| GET | `/api/console/verifications` | admin (all); university_staff (bound university) | no | yes | verify |
+| GET | `/api/console/verifications/{id}/photo` | admin; university_staff (bound university); not the own request; no-store, sandbox CSP | no | yes | verify |
 | GET | `/api/content` | anonymous | no | no (no input) | — |
 | GET | `/api/cron` | cron (CRON_SECRET) | no | yes | — |
 | GET | `/api/cron/ambassador` | cron (CRON_SECRET) | no | yes | ambassador |
@@ -219,6 +223,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
+| GET | `/api/me/verification` | signed-in (own row, RLS) | no | no (no input) | verify |
 | GET | `/api/mentors/me` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/pairs` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/summary` | anonymous | no | yes | mentors |
@@ -370,6 +375,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/cafe/staff/orders/{id}/picked-up` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/ready` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/refunded` | signed-in (manager of the order's café, admin) | yes | yes | cafe |
+| POST | `/api/card/check` | anonymous (partner / organizer); first name + initial, university, verified flag only | yes (+ 30/IP/min, 20/card/min) | yes | verify |
 | POST | `/api/chat` | anonymous | yes | yes | — |
 | POST | `/api/client-errors` | anonymous | yes | yes | — |
 | POST | `/api/clubs/leader-applications` | signed-in (consented; goes to the moderation queue) | yes | yes | clubs |
@@ -378,6 +384,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/clubs/{id}/requests/{userId}` | club admin of this club (RLS), admin | yes | yes | clubs |
 | POST | `/api/console/cafe/{id}/team` | manager of the café (baristas only), admin (managers too); not self; audited | yes | yes | cafe |
 | POST | `/api/console/print/{id}/team` | manager of the shop (operators only), admin (managers too); not self; audited | yes | yes | print |
+| POST | `/api/console/verifications/{id}` | admin; university_staff (bound university); not the own request; audited | yes | yes | verify |
 | POST | `/api/discounts/{id}/check` | signed-in (consented) | yes | yes | — |
 | POST | `/api/employer/applications/{id}/status` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | POST | `/api/employer/apply` | signed-in | yes | yes | b2b |
@@ -428,6 +435,10 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/me/password` | signed-in | yes (+ per-user throttle) | yes | — |
 | POST | `/api/me/push` | signed-in | yes | yes (https endpoint, P-256 p256dh, 16-byte auth) | webpush |
 | POST | `/api/me/push/test` | signed-in (own subscriptions) | yes (+ 5 per user per 10 min) | no (no input) | webpush |
+| POST | `/api/me/verification/email` | signed-in (consented); address must be in the university's domain list; one live verification per address | yes (+ 5 codes/user/hour, 3/address/hour, 60 s between codes) | yes | verify |
+| POST | `/api/me/verification/email/confirm` | signed-in (own code; HMAC-stored, 15 min, 5 wrong tries delete it) | yes (+ 10/user/10 min) | yes | verify |
+| POST | `/api/me/verification/request` | signed-in (consented); one live request | yes (+ 5/user/day) | yes | verify |
+| POST | `/api/me/verification/request/photo` | signed-in (own pending request); magic bytes, re-encoded JPEG, private, deleted after the decision | yes (+ 10/user/hour) | yes | verify |
 | POST | `/api/mentors/apply` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/pairs/{id}/checkin` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/pairs/{id}/end` | signed-in | yes | yes | mentors |

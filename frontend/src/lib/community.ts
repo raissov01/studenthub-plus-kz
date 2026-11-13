@@ -6,7 +6,7 @@ import type { LText } from '@/lib/types';
 /* ---------- shared ---------- */
 
 /** the other side's contact: only after the poster confirmed / the owner accepted */
-export interface Contact { name: string; username: string | null; telegramUrl: string | null; email: string | null }
+export interface Contact { name: string; username: string | null; telegramUrl: string | null; email: string | null; studentVerified?: boolean }
 
 // the server's rule (Bagdar's has_contacts plus e-mails and bare domains); keep in step with community.go
 const CONTACT_RE = /@[a-z0-9_]{4,}|t\.me\/|wa\.me\/|https?:\/\/|www\.|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\b[a-z0-9-]+\.(kz|ru|com|me|org|net|io)\b/i;
@@ -136,6 +136,7 @@ export interface RMListing {
   id: number; kind: RMKind; housing: 'dorm' | 'flat'; district: string; budgetMin: number; budgetMax: number; moveIn: string; habits: string[];
   about: string; sameGender: boolean; gender: 'f' | 'm' | null; university: string; status: 'active' | 'closed' | 'hidden';
   createdAt: string; expiresAt: string; mine: boolean; myRequest: 'pending' | 'accepted' | 'declined' | null; common?: number;
+  studentVerified?: boolean;
 }
 export interface RMRequest {
   id: number; listingId: number; status: 'pending' | 'accepted' | 'declined'; createdAt: string; incoming: boolean;

@@ -17,6 +17,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/portfolio"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/quiz"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/verify"
 )
 
 type userReference struct {
@@ -110,6 +111,13 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(portfolio.CertDir(), certFile), []byte("%PDF-1.4 fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	verifyFile := strings.Repeat("9", 32) + ".jpg"
+	if err := os.MkdirAll(verify.PhotoDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(verify.PhotoDir(), verifyFile), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -245,6 +253,11 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into admin_grants(user_id,scope,granted_by,reason) values ($1,'moderator',$2,'fixture grant'),($2,'moderator',$1,'fixture grant')`, uid, other)
 		exec(`insert into user_blocks(user_id,reason,blocked_by) values ($1,'fixture block',$2),($2,'fixture block',$1)`, uid, other)
 		exec(`insert into user_active_days(user_id,day) values ($1,current_date)`, uid)
+		// verified student status: own rows, a decision on someone else's request, card scans both ways
+		exec(`insert into student_verifications(user_id,method,status,university,photo) values ($1,'manual','pending','LAUNCH',$2)`, uid, verifyFile)
+		exec(`insert into student_verifications(user_id,method,status,university,reviewer_id,verified_at,expires_at) values ($1,'manual','verified','LAUNCH',$2,now(),now()+interval '30 days')`, other, uid)
+		exec(`insert into student_verify_codes(user_id,university,email,code_hash,expires_at) values ($1,'LAUNCH','a@kazatu.edu.kz','\x00',now()+interval '1 hour')`, uid)
+		exec(`insert into card_scans(user_id,scanner_id,purpose,verified) values ($1,$2,'check',false),($2,$1,'event',true)`, uid, other)
 		return nil
 	})
 	if err != nil {
@@ -309,6 +322,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 	}
 	if _, err := os.Stat(filepath.Join(portfolio.CertDir(), certFile)); !os.IsNotExist(err) {
 		t.Errorf("deleted user's certificate file survived: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(verify.PhotoDir(), verifyFile)); !os.IsNotExist(err) {
+		t.Errorf("deleted user's student-ID photo survived: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(quiz.UploadDir(), quizFile)); !os.IsNotExist(err) {
 		t.Errorf("deleted user's quiz media survived: %v", err)

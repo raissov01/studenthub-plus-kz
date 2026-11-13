@@ -8,6 +8,8 @@ export interface MarketItem {
   status: 'pending' | 'active' | 'reserved' | 'given' | 'hidden' | 'expired'; hiddenReason?: 'reports' | 'admin';
   createdAt: string; expiresAt: string; givenAt?: string; daysAgo: number; mine: boolean;
   pickup: string | null; pickupHint: string; author: MarketAuthor | null;
+  /** the publisher holds a verified student status (FEATURE_VERIFY; a badge only) */
+  studentVerified?: boolean;
 }
 export interface MarketList { items: MarketItem[]; university: string; season: { from: string; to: string; active: boolean } | null; nextBefore?: number }
 export interface MarketMe { canPublish: boolean; blockers: string[]; rulesAccepted: boolean; hasUsername: boolean; banUntil: string | null; today: number; dailyLimit: number }

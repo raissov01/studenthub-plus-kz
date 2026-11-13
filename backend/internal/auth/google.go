@@ -290,9 +290,35 @@ var (
 	errGoogleToken      = errors.New("google: invalid id token")
 )
 
-// googleIdentity is what a verified ID token says.
+// googleIdentity is what a verified ID token says. HD is the Google Workspace domain ("hd" claim), read
+// only from the verified token.
 type googleIdentity struct {
-	Sub, Email, Name string
+	Sub, Email, Name, HD string
+}
+
+// GoogleIdentity is what OnGoogleIdentity receives: the verified token's sub, email and hd claim.
+// EmailVerified is always true today (an unverified email never gets this far); it is passed so a hook
+// cannot mistake a future relaxation for proof.
+type GoogleIdentity struct {
+	Sub, Email, HD string
+	EmailVerified  bool
+}
+
+// OnGoogleIdentity runs after a successful Google sign-in or link, in its own transaction (internal/verify
+// sets it: a university Workspace account verifies the student). Its error is logged and never fails the
+// sign-in.
+var OnGoogleIdentity func(ctx context.Context, tx pgx.Tx, userID int64, g GoogleIdentity) error
+
+func runGoogleHook(ctx context.Context, userID int64, id googleIdentity) {
+	if OnGoogleIdentity == nil || userID == 0 {
+		return
+	}
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return OnGoogleIdentity(ctx, tx, userID, GoogleIdentity{Sub: id.Sub, Email: id.Email, HD: id.HD, EmailVerified: true})
+	})
+	if err != nil {
+		log.Printf("auth: google identity hook %d: %v", userID, err)
+	}
 }
 
 func googleCallback(w http.ResponseWriter, r *http.Request) {
@@ -424,6 +450,7 @@ func VerifyGoogleIDToken(ctx context.Context, raw, clientID, nonce string, now t
 		Email         string          `json:"email"`
 		EmailVerified any             `json:"email_verified"`
 		Name          string          `json:"name"`
+		HD            string          `json:"hd"`
 	}
 	if err := decodeSegment(parts[1], &c); err != nil {
 		return googleIdentity{}, fmt.Errorf("%w: claims", errGoogleToken)
@@ -459,7 +486,11 @@ func VerifyGoogleIDToken(ctx context.Context, raw, clientID, nonce string, now t
 	if !ok {
 		return googleIdentity{}, errGoogleUnverified
 	}
-	return googleIdentity{Sub: c.Sub, Email: email, Name: clip(c.Name, 80)}, nil
+	hd := strings.ToLower(strings.TrimSpace(c.HD))
+	if len(hd) > 253 || strings.ContainsAny(hd, "@/ \t") {
+		hd = ""
+	}
+	return googleIdentity{Sub: c.Sub, Email: email, Name: clip(c.Name, 80), HD: hd}, nil
 }
 
 func decodeSegment(seg string, v any) error {
@@ -652,6 +683,7 @@ func googleSignIn(w http.ResponseWriter, r *http.Request, f googleFlow, id googl
 		return
 	}
 	setCookie(w, r, tok, int(SessionTTLFor(u.Role).Seconds()))
+	runGoogleHook(ctx, u.ID, id)
 	googleBack(w, f.Next, "ok")
 }
 
@@ -713,6 +745,7 @@ func googleLink(w http.ResponseWriter, r *http.Request, f googleFlow, id googleI
 		googleBack(w, f.Next, googleFailCode(err))
 		return
 	}
+	runGoogleHook(ctx, cur.ID, id)
 	googleBack(w, f.Next, "linked")
 }
 

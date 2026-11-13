@@ -37,7 +37,11 @@ export interface AccountUser {
 }
 /** inboxUnread: unread in-site inbox items (GET /api/me, docs/api/inbox.md); 0 when signed out.
     console: the account has at least one /admin panel (a role, a scoped grant or a staff row) */
-export interface AccountState { loaded: boolean; user: AccountUser | null; needsConsent: boolean; inboxUnread: number; console?: boolean }
+export interface AccountState {
+  loaded: boolean; user: AccountUser | null; needsConsent: boolean; inboxUnread: number; console?: boolean;
+  /** verified student status (FEATURE_VERIFY, lib/verify.ts); verifiedUntil = ISO time it runs out */
+  studentVerified?: boolean; verifiedUntil?: string | null;
+}
 
 let token = '';
 let state: AccountState = { loaded: false, user: null, needsConsent: false, inboxUnread: 0 };
@@ -157,7 +161,7 @@ export async function apiDownload(path: string, filename: string, lang?: Lang): 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-type MeResp = { user: AccountUser | null; needsConsent: boolean; token?: string; inboxUnread?: number; console?: boolean };
+type MeResp = { user: AccountUser | null; needsConsent: boolean; token?: string; inboxUnread?: number; console?: boolean; studentVerified?: boolean; verifiedUntil?: string | null };
 /* sign-in and profile replies carry no inboxUnread: the last known count stays until the next GET /api/me */
 /* replies other than GET /api/me carry no scopes / block: keep the last known ones for the same account */
 const withRights = (u: AccountUser | null): AccountUser | null =>
@@ -166,6 +170,8 @@ const apply = (r: MeResp) => set({
   loaded: true, user: withRights(r.user), needsConsent: !!r.user && r.needsConsent,
   inboxUnread: !r.user ? 0 : typeof r.inboxUnread === 'number' ? r.inboxUnread : state.user?.id === r.user.id ? state.inboxUnread : 0,
   console: !r.user ? false : typeof r.console === 'boolean' ? r.console : state.user?.id === r.user.id ? state.console : false,
+  studentVerified: !r.user ? false : typeof r.studentVerified === 'boolean' ? r.studentVerified : state.user?.id === r.user.id ? state.studentVerified : false,
+  verifiedUntil: !r.user ? null : r.studentVerified !== undefined ? r.verifiedUntil ?? null : state.user?.id === r.user.id ? state.verifiedUntil ?? null : null,
 });
 
 /** GET /api/me once on start; failures mean «not signed in». A definite «nobody» from the server also drops the

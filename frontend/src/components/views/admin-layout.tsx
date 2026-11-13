@@ -16,7 +16,7 @@ function useNav(): [string, Item[]][] {
   const acc = useAccount();
   const f = {
     cafe: useFeature('cafe'), print: useFeature('print'), clubs: useFeature('clubs'), feeds: useFeature('feeds'), market: useFeature('market'),
-    points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
+    verify: useFeature('verify'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
   };
   const surveys = useFeature('surveys'), feedback = useFeature('feedback'), wellbeing = useFeature('wellbeing');
   const voice = surveys || feedback || wellbeing;
@@ -31,6 +31,9 @@ function useNav(): [string, Item[]][] {
       { view: 'admin:exports', icon: 'doc', label: tt('CSV экспорт', 'Экспорт CSV') },
       { view: 'admin:health', icon: 'bolt', label: tt('Денсаулық', 'Состояние системы') },
     );
+  }
+  if (f.verify && (admin || u?.role === 'university_staff')) {
+    groups[0][1].push({ view: 'admin:verify', icon: 'shield', label: tt('Студент мәртебесін растау', 'Подтверждение статуса студента') });
   }
   if (mod) {
     groups.push([tt('Модерация', 'Модерация'), [

@@ -381,14 +381,28 @@ func live(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 }
 
-// manual: offline fallback. The organizer marks a person present by user id or by the code of
-// the student's e-ticket.
+// CardUser resolves a student-card QR token (internal/verify, wired in internal/server while FEATURE_VERIFY
+// is on) to the student's user id; ok is false for a forged or expired token. Nil = card check-in is off.
+var CardUser func(ctx context.Context, token string, eventID int64, scanner int64) (userID int64, ok bool, err error)
+
+var MsgCard = httpx.Msg{KK: "Студент картасының QR-ы жарамсыз не мерзімі өткен. Студенттен картаны жаңартуын сұраңыз.", RU: "QR студенческой карты недействителен или устарел. Попросите студента обновить карту."}
+
+// manual: offline fallback. The organizer marks a person present by user id, by the code of
+// the student's e-ticket, or by scanning the student's card QR ("card", FEATURE_VERIFY).
 func manual(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var body struct {
 		UserID int64  `json:"user_id"`
 		Ticket string `json:"ticket"`
+		Card   string `json:"card"`
 	}
-	if err := httpx.Decode(r, &body, 1<<10); err != nil || (body.UserID == 0) == (body.Ticket == "") {
+	given := 0
+	err := httpx.Decode(r, &body, 1<<10)
+	for _, set := range []bool{body.UserID != 0, body.Ticket != "", body.Card != ""} {
+		if set {
+			given++
+		}
+	}
+	if err != nil || given != 1 || len(body.Card) > 128 || (body.Card != "" && CardUser == nil) {
 		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
 		return
 	}
@@ -399,7 +413,16 @@ func manual(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var res CheckinResult
 	ok := withEvent(w, r, u, true, func(tx pgx.Tx, ev *Event) error {
 		uid := body.UserID
-		if body.Ticket != "" {
+		if body.Card != "" {
+			id, ok, err := CardUser(r.Context(), body.Card, ev.ID, u.ID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return refuse(http.StatusBadRequest, "card_invalid", MsgCard)
+			}
+			uid = id
+		} else if body.Ticket != "" {
 			err := tx.QueryRow(r.Context(), `select user_id from event_regs where event_id = $1 and ticket = $2`, ev.ID, body.Ticket).Scan(&uid)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return refuse(http.StatusNotFound, "ticket_not_found", MsgNoTicket)

@@ -16,7 +16,7 @@ export const PLAIN = [
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
   'voice', 'lostfound', 'qa', 'roommates', 'clubs', 'club', 'grades', 'applications',
-  'booth',
+  'booth', 'v',
 ] as const;
 /** screens that need an id */
 export const WITH_ID = ['quiz', 'job', 'opp', 'event', 'plan', 'deck', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
@@ -28,6 +28,7 @@ export const SUB_SCREENS = [
   'admin:print', 'print:staff', 'print:jobs',
   'admin:feeds',
   'admin:users', 'admin:audit', 'admin:roles', 'admin:exports', 'admin:voice', 'admin:moderation', 'admin:shop',
+  'admin:verify',
 ] as const;
 /** screens whose parameter is a sub-path ('employer:jobs/12/edit' <-> /employer/jobs/12/edit); served by app/employer/[...rest],
     app/admin/content/[...rest] ('admin:content/new?kind=jobs' <-> /admin/content/new?kind=jobs: a query string rides along)

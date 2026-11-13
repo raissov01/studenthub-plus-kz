@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, Row, SectionHead } from '@/components/ui';
-import { ErrorLine, Loading, NotFound, useLoad } from '@/components/views/common';
+import { ErrorLine, Loading, NotFound, useFeature, useLoad } from '@/components/views/common';
 import { ModerationLinks } from '@/components/views/moderation';
 import { roleLabel } from '@/components/views/account';
 import { api, ApiError, useAccount, type Role } from '@/lib/account';
@@ -122,6 +122,7 @@ function shopRole(r: string, tt: (kk: string, ru: string) => string) {
 
 function MyPanels({ p }: { p: Panels }) {
   const { tt, lang } = useApp();
+  const verify = useFeature('verify');
   const nm = (o: { nameKk: string; nameRu: string | null }) => (lang !== 'kk' && o.nameRu ? o.nameRu : o.nameKk);
   const cards: ReactNode[] = [];
   if (p.moderator && !p.admin && p.moderation) {
@@ -167,6 +168,7 @@ function MyPanels({ p }: { p: Panels }) {
       <PanelCard key="univ" icon="cap" title={p.university?.name ?? tt('Студент дауысы', 'Голос студентов')} badge={tt('университет', 'университет')} stats={stats}>
         <Go to="voice" primary>{tt('Сауалнама мен өтініштер', 'Опросы и обращения')}</Go>
         {p.university ? <Go to="university">{tt('Университет кабинеті', 'Кабинет университета')}</Go> : null}
+        {p.university && verify ? <Go to="admin:verify">{tt('Студент мәртебесін растау', 'Подтверждение статуса студента')}</Go> : null}
       </PanelCard>,
     );
   }
@@ -264,6 +266,7 @@ function AdminOverview() {
           <Row go="admin:audit" icon="clock" title={tt('Әрекеттер журналы', 'Журнал действий')} sub={tt('Әр рөл, шектеу, экспорт және шешім', 'Каждая роль, ограничение, экспорт и решение')} />
           <Row go="admin:exports" icon="doc" title={tt('CSV экспорт', 'Экспорт CSV')} sub={tt('Excel-ге: қолданушылар, тапсырыстар, өтініштер', 'Для Excel: пользователи, заказы, обращения')} />
           {f.surveys || f.feedback || f.wellbeing ? <Row go="admin:voice" icon="chat" title={tt('Студент дауысы: барлық университет', 'Голос студентов: все вузы')} sub={tt('Сауалнамалар, өтініштер, психолог байланыстары', 'Опросы, обращения, контакты психологов')} /> : null}
+          {f.verify ? <Row go="admin:verify" icon="shield" title={tt('Студент мәртебесін растау', 'Подтверждение статуса студента')} sub={tt('Деканат не әкімші растайтын өтініштер', 'Заявки на подтверждение деканатом или администратором')} /> : null}
           <Row go="admin:health" icon="bolt" title={tt('Денсаулық', 'Состояние системы')} sub={tt('Қателер, бот және күнделікті тапсырмалар', 'Ошибки, бот и ежедневные задачи')} />
         </div>
       </section>

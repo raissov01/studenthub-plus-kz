@@ -5,6 +5,7 @@
    (applications: only what the student chose to share, status buttons). Plus the admin screens /admin/employers and
    /admin/staff (university staff binding). Everything sits behind the b2b switch; other people get the neutral
    not-found screen or a sign-in prompt. */
+import { VerifiedBadge } from '@/components/views/verify';
 import { useState, type ReactNode } from 'react';
 import { copyText, useApp } from '@/components/app';
 import { Chip, ConfirmSheet, Empty, Icon, Row, SectionHead, UniversitySelect } from '@/components/ui';
@@ -572,6 +573,7 @@ function ApplicationCard({ a, onDone }: { a: EmployerApplication; onDone: () => 
     <div className="card">
       <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <AppStatusBadge s={a.status} />
+        <VerifiedBadge on={a.studentVerified} />
         <span className="tiny muted">{ymd(a.createdAt)}{waiting ? ' · ' + tt(`${a.daysWaiting} күн күтіп тұр`, `ждёт ${a.daysWaiting} дн.`) : ''}</span>
       </div>
       <SharedList s={a.sharedFields} />

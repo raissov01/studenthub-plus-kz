@@ -556,6 +556,8 @@ type Visitor struct {
 	Course   *int      `json:"course,omitempty"`
 	Faculty  *string   `json:"faculty,omitempty"`
 	Telegram *string   `json:"telegram,omitempty"`
+	// the visitor holds a verified student status (FEATURE_VERIFY), shown only with shared fields
+	StudentVerified bool `json:"studentVerified"`
 }
 
 // employerCheckins: GET /api/employer/fairs/{id}/checkins — shared visitors and a count of the rest.
@@ -579,7 +581,7 @@ func employerCheckins(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			found = false
 			return err
 		}
-		rows, err := tx.Query(ctx, `select b.at, b.shared_fields, u.name, u.course, u.faculty, u.tg_username
+		rows, err := tx.Query(ctx, `select b.at, b.shared_fields, u.name, u.course, u.faculty, u.tg_username, app_student_verified(u.id)
 			from booth_checkins b join users u on u.id = b.user_id and u.deleted_at is null
 			where b.event_id = $1 and b.employer_id = $2 order by b.at`, eventID, emp)
 		if err != nil {
@@ -592,9 +594,10 @@ func employerCheckins(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			var raw []byte
 			var name, faculty, tg *string
 			var course *int
-			if err := rows.Scan(&v.At, &raw, &name, &course, &faculty, &tg); err != nil {
+			if err := rows.Scan(&v.At, &raw, &name, &course, &faculty, &tg, &v.StudentVerified); err != nil {
 				return err
 			}
+			v.StudentVerified = v.StudentVerified && features.Enabled("verify")
 			total++
 			var fields []string
 			_ = json.Unmarshal(raw, &fields)

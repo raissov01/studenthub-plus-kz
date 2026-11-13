@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
 
@@ -69,11 +70,13 @@ type rmListing struct {
 	MyRequest *string `json:"myRequest"`
 	// matching: shared habits
 	Common *int `json:"common,omitempty"`
+	// the author holds a verified student status (FEATURE_VERIFY; a badge only)
+	StudentVerified bool `json:"studentVerified"`
 }
 
 const rmCols = `l.id, l.kind, l.housing, l.district, l.budget_min, l.budget_max, to_char(l.move_in, 'YYYY-MM-DD'), l.habits, l.about,
 	l.same_gender, case when l.same_gender then g.gender end, l.university, l.status, l.created_at, l.expires_at, l.user_id = $1,
-	(select r.status from roommate_requests r where r.listing_id = l.id and r.from_user = $1)`
+	(select r.status from roommate_requests r where r.listing_id = l.id and r.from_user = $1), app_student_verified(l.user_id)`
 
 // visibleTo is the strict gender rule ($1 = viewer, $2 = viewer's gender or ”).
 const rmVisible = `(l.user_id = $1 or not l.same_gender or g.gender = $2)`
@@ -81,8 +84,9 @@ const rmVisible = `(l.user_id = $1 or not l.same_gender or g.gender = $2)`
 func scanListing(row pgx.Row, extra ...any) (rmListing, error) {
 	var l rmListing
 	dest := []any{&l.ID, &l.Kind, &l.Housing, &l.District, &l.BudgetMin, &l.BudgetMax, &l.MoveIn, &l.Habits, &l.About,
-		&l.SameGender, &l.Gender, &l.University, &l.Status, &l.CreatedAt, &l.ExpiresAt, &l.Mine, &l.MyRequest}
+		&l.SameGender, &l.Gender, &l.University, &l.Status, &l.CreatedAt, &l.ExpiresAt, &l.Mine, &l.MyRequest, &l.StudentVerified}
 	err := row.Scan(append(dest, extra...)...)
+	l.StudentVerified = l.StudentVerified && features.Enabled("verify")
 	if l.Habits == nil {
 		l.Habits = []string{}
 	}

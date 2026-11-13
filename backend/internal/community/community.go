@@ -317,6 +317,8 @@ type Contact struct {
 	Username    *string `json:"username"`
 	TelegramURL *string `json:"telegramUrl"`
 	Email       *string `json:"email"`
+	// verified student status of the revealed person (FEATURE_VERIFY; a badge only)
+	StudentVerified bool `json:"studentVerified"`
 }
 
 // hasChannel: the account can be reached after a reveal (Telegram @username or verified e-mail).
@@ -335,8 +337,8 @@ func loadContact(ctx context.Context, userID int64) (*Contact, error) {
 	var c Contact
 	var verified bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select coalesce(name, ''), nullif(tg_username, ''), email, email_verified_at is not null
-			from users where id = $1 and deleted_at is null`, userID).Scan(&c.Name, &c.Username, &c.Email, &verified)
+		return tx.QueryRow(ctx, `select coalesce(name, ''), nullif(tg_username, ''), email, email_verified_at is not null,
+			app_student_verified(id) from users where id = $1 and deleted_at is null`, userID).Scan(&c.Name, &c.Username, &c.Email, &verified, &c.StudentVerified)
 	})
 	if err != nil {
 		return nil, err
@@ -344,6 +346,7 @@ func loadContact(ctx context.Context, userID int64) (*Contact, error) {
 	if !verified {
 		c.Email = nil
 	}
+	c.StudentVerified = c.StudentVerified && features.Enabled("verify")
 	if c.Username != nil {
 		u := "https://t.me/" + *c.Username
 		c.TelegramURL = &u

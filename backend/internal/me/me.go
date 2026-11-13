@@ -107,12 +107,16 @@ var InboxUnread func(ctx context.Context, tx pgx.Tx, userID int64) (int, error)
 // lets the app show the entry without a second request.
 var HasConsole func(ctx context.Context, u *auth.User) (bool, error)
 
+// StudentStatus reports verified student status (internal/verify sets it); "studentVerified" and
+// "verifiedUntil" in GET /api/me. Without it, or while FEATURE_VERIFY is off, false / null.
+var StudentStatus func(ctx context.Context, userID int64) (bool, *time.Time, error)
+
 // get: GET /api/me. It also slides the session (auth.Touch): the app calls it on start, so
 // an active student's session never runs out.
 func get(w http.ResponseWriter, r *http.Request) {
 	r, u := auth.Touch(w, r)
 	if u == nil {
-		httpx.JSON(w, http.StatusOK, map[string]any{"user": nil, "needsConsent": false, "inboxUnread": 0})
+		httpx.JSON(w, http.StatusOK, map[string]any{"user": nil, "needsConsent": false, "inboxUnread": 0, "studentVerified": false, "verifiedUntil": nil})
 		return
 	}
 	unread := 0
@@ -133,7 +137,17 @@ func get(w http.ResponseWriter, r *http.Request) {
 			log.Printf("me: console %d: %v", u.ID, err) // the profile still loads
 		}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"user": u, "needsConsent": u.NeedsConsent(), "inboxUnread": unread, "console": console})
+	studentVerified := false
+	var verifiedUntil *time.Time
+	if StudentStatus != nil {
+		var err error
+		if studentVerified, verifiedUntil, err = StudentStatus(r.Context(), u.ID); err != nil {
+			log.Printf("me: student status %d: %v", u.ID, err) // the profile still loads
+			studentVerified, verifiedUntil = false, nil
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"user": u, "needsConsent": u.NeedsConsent(), "inboxUnread": unread, "console": console,
+		"studentVerified": studentVerified, "verifiedUntil": verifiedUntil})
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
