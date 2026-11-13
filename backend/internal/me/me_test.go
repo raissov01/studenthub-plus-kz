@@ -448,7 +448,8 @@ func TestMeStudentVerifiedFlag(t *testing.T) {
 	if w := do(t, "GET", "/api/me", uid, nil); !strings.Contains(w.Body.String(), `"studentVerified":false`) {
 		t.Fatalf("after PATCH: %s", w.Body)
 	}
-	if w := do(t, "GET", "/api/me", 0, nil); strings.Contains(w.Body.String(), "studentVerified") {
+	// signed out: no user, and the top-level status (internal/verify) is plainly false
+	if w := do(t, "GET", "/api/me", 0, nil); !strings.Contains(w.Body.String(), `"user":null`) || strings.Contains(w.Body.String(), `"studentVerified":true`) {
 		t.Fatalf("signed out: %s", w.Body)
 	}
 }
