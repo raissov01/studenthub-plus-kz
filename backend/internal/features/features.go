@@ -1,4 +1,4 @@
-// Package features holds the feature switches. Each one is off unless the environment
+// Package features holds the feature switches. Each one is off (except defaultOn) unless the environment
 // says otherwise (FEATURE_EVENTS=true, FEATURE_MARKET=on, ...), so turning a feature on or
 // off is an env change plus redeploy, never a code change.
 package features
@@ -16,13 +16,17 @@ import (
 )
 
 // Names lists every switch in display order.
-var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs"}
+var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "groups"}
+
+// defaultOn are the switches that are on unless the environment turns them off (FEATURE_GROUPS=false):
+// self-contained, member-only features with no money, moderation or public content.
+var defaultOn = map[string]bool{"groups": true}
 
 // Enabled reports whether the named feature is on. Unknown names are off.
 func Enabled(name string) bool {
 	for _, n := range Names {
 		if n == name {
-			return config.Bool("FEATURE_"+strings.ToUpper(name), false)
+			return config.Bool("FEATURE_"+strings.ToUpper(name), defaultOn[name])
 		}
 	}
 	return false
