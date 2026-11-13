@@ -45,15 +45,16 @@ func campusVerified(ctx context.Context, userID int64) (bool, error) {
 // Latin letters that look like Cyrillic ones, so «xуй» or «cука» do not slip through.
 var lookalike = strings.NewReplacer("a", "а", "e", "е", "o", "о", "p", "р", "c", "с", "x", "х", "y", "у", "k", "к", "m", "м", "t", "т", "h", "н", "b", "в", "ё", "е")
 
+// Keep these three lists equal to frontend/src/lib/campusfeed.ts (INSIDE, STARTS, WORDS).
 // Roots that make a word obscene wherever they appear inside it (Russian mat).
-var profaneInside = []string{"хуй", "хуя", "пизд", "ебан", "ебат", "ебал", "ебло", "еблан", "заеб", "наеб", "уеб", "выеб", "бляд", "блят", "пидор", "пидар", "гандон", "залуп", "шлюх", "мудак", "мудил"}
+var profaneInside = []string{"хуй", "хуя", "пизд", "еблан", "ебло", "заеб", "наеб", "выеб", "уеб", "бляд", "блят", "мудак", "мудил", "пидор", "пидар", "гандон", "залуп", "шлюх"}
 
 // Short words that are obscene only as a whole word («бля», not «бляха»; «сука», not «сукно»).
 var profaneWord = map[string]bool{"бля": true, "сука": true, "суки": true, "суку": true, "сукой": true, "амың": true}
 
 // Word starts that are obscene (Kazakh and Russian), where a root search would hit innocent words
 // («есік» has «сік» inside).
-var profaneStart = []string{"хуе", "нахуе", "охуе", "ахуе", "сучк", "сучар", "қотақ", "қотағ", "сігей", "сігем", "сікті", "сіктір", "сікей", "амыңа", "амыңды", "көтіңе", "көтіңді"}
+var profaneStart = []string{"хуе", "нахуе", "охуе", "ахуе", "ебан", "ебат", "ебал", "ебуч", "сучк", "сучар", "қотақ", "қотағ", "сігей", "сігем", "сікті", "сіктір", "сікей", "амыңа", "амыңды", "көтіңе", "көтіңді"}
 
 var wordRe = regexp.MustCompile(`[\p{L}]+`)
 

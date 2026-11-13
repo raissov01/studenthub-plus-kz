@@ -43,6 +43,8 @@ export interface Config {
     courseqa: boolean;
     /** «Пәтерлес» (FEATURE_ROOMMATES) */
     roommates: boolean;
+    /** «Кампус сұрақтары»: closed per-university Q&A feed with polls, anonymous mode (FEATURE_CAMPUS) */
+    campus?: boolean;
     /** «Клубтар»: university clubs catalogue, club pages, join requests (FEATURE_CLUBS) */
     clubs: boolean;
     /** automatic opportunity feed from Telegram channels and websites (FEATURE_FEEDS, docs/feeds.md) */
@@ -61,7 +63,7 @@ export const CONFIG: Config = {
   emailAuth: false,
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, campus: false, clubs: false, feeds: false, streak: false, fairs: false },
 };
 
 export type FeatureName = keyof Config['features'];

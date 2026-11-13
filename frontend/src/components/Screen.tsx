@@ -41,6 +41,7 @@ import { FeedbackScreen, SurveysScreen, VoiceStaff, WellbeingScreen } from '@/co
 import { LostFoundScreen } from '@/components/views/lostfound';
 import { QAScreen } from '@/components/views/qa';
 import { RoommatesScreen } from '@/components/views/roommates';
+import { CampusScreen } from '@/components/views/campus-feed';
 import { AdminClubs, ClubScreen, ClubsScreen } from '@/components/views/clubs';
 import { GradesScreen } from '@/components/views/grades';
 import { ApplicationsScreen } from '@/components/views/applications';
@@ -138,6 +139,7 @@ export function Screen({ v }: { v: string }) {
     case 'voice': return <VoiceStaff />;
     case 'lostfound': return <LostFoundScreen />;
     case 'qa': return <QAScreen />;
+    case 'campus': return <CampusScreen />;
     case 'roommates': return <RoommatesScreen />;
     case 'clubs': return <ClubsScreen />;
     case 'club': return <ClubScreen />;

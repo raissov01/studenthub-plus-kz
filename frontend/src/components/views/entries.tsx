@@ -11,9 +11,10 @@ import { canCreateEvents } from '@/lib/events';
 /** «Университет қызметтері» board: market and mentors (no feed on the home page — prompt 08) */
 export function ServicesCommunity() {
   const { tt } = useApp();
-  const market = useFeature('market'), mentors = useFeature('mentors');
+  const market = useFeature('market'), mentors = useFeature('mentors'), campus = useFeature('campus');
   return (
     <>
+      {campus ? <Row go="campus" icon="users" title={tt('Кампус сұрақтары', 'Вопросы кампуса')} sub={tt('Өз университетіңіздің студенттерінен сұраңыз', 'Спросите студентов своего университета')} /> : null}
       {market ? <Row go="market" icon="gift" title={tt('Тегін заттар', 'Отдам даром')} sub={tt('Кітап, конспект, жатақханаға керек заттар — тегін', 'Книги, конспекты, вещи для общежития — бесплатно')} /> : null}
       {mentors ? <Row go="mentors" icon="mentor" title={tt('Менторлар', 'Менторы')} sub={tt('Алғашқы айда көмек: жатақхана, құжаттар, оқу', 'Помощь в первый месяц: общежитие, документы, учёба')} /> : null}
       <AnnouncementsEntry />

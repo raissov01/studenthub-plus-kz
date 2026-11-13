@@ -120,6 +120,7 @@ const META: Record<string, Meta> = {
   voice: { title: (_, x) => t('Студент дауысы', 'Голос студентов')(x), tab: 'profile' },
   lostfound: { title: (prm, x) => (prm === 'new' ? t('Жариялау', 'Опубликовать')(x) : prm === 'mine' ? t('Менің жазбаларым', 'Мои записи')(x) : t('Табылған заттар', 'Бюро находок')(x)), tab: 'home' },
   qa: { title: (prm, x) => (prm === 'new' || prm.startsWith('new:') ? t('Сұрақ қою', 'Задать вопрос')(x) : t('Сұрақ-жауап', 'Вопросы и ответы')(x)), tab: 'home' },
+  campus: { title: (_, x) => t('Кампус сұрақтары', 'Вопросы кампуса')(x), tab: 'home' },
   roommates: { title: (prm, x) => (prm === 'new' ? t('Хабарландыру', 'Объявление')(x) : prm === 'requests' ? t('Сұраулар', 'Запросы')(x) : t('Пәтерлес', 'Соседи по жилью')(x)), tab: 'home' },
   clubs: { title: (_, x) => t('Клубтар', 'Клубы')(x), tab: 'home' },
   club: { title: (_, x) => t('Клуб', 'Клуб')(x), tab: 'home' },

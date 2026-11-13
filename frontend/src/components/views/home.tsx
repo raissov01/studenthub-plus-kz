@@ -10,6 +10,7 @@ import { clubName, recruitingPick, type Club } from '@/lib/clubs';
 import { InboxSection } from '@/components/views/inbox';
 import { PointsChip } from '@/components/views/points';
 import { CafeShortcut } from '@/components/views/cafe';
+import { CampusShortcut } from '@/components/views/campus-feed';
 import { PinButton, saveFile, UpcomingDeadlines } from '@/components/views/calendar';
 import { useAccount } from '@/lib/account';
 import { CourseSheet, DealSheet } from '@/components/views/sheets';
@@ -107,6 +108,7 @@ export function Home() {
   ];
   // one compact card at most: a club that is recruiting now (FEATURE_CLUBS)
   const clubsOn = useFeature('clubs');
+  const campusOn = useFeature('campus');
   const clubs = useLoad<{ clubs: Club[] }>(clubsOn ? '/api/clubs' : null);
   const rec = recruitingPick(clubs.data?.clubs ?? []);
   if (rec) news.splice(Math.min(1, news.length), 0, { go: 'club:' + rec.id, icon: 'users' as IconName, id: 'club' + rec.id, kind: tt('Клуб', 'Клуб'), title: clubName(rec, S.lang), sub: tt('Мүше қабылдап жатыр', 'Идёт набор') });
@@ -133,6 +135,7 @@ export function Home() {
       </form>
 
       <CafeShortcut />
+      <CampusShortcut on={campusOn} />
 
       {news.length ? (
         <section className="section" id="homeNews">
