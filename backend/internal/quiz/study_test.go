@@ -183,6 +183,12 @@ func TestStudyFromFilesRejects(t *testing.T) {
 			t.Errorf("%s: charged", c.name)
 		}
 	}
+	// not multipart at all: JSON, NUL bytes, garbage → 400, never 500
+	for _, body := range []string{`{"files": "x"}`, "\x00\x00\x00", strings.Repeat("A", 2<<20)} {
+		if w := do(t, "POST", "/api/quiz/generate/study-from-files", uid, body); w.Code != 400 || errCode(w) != "no_files" {
+			t.Errorf("non-multipart %.10q: %d %s", body, w.Code, w.Body)
+		}
+	}
 	// daily budget: three outputs cost three units
 	t.Setenv("QUIZ_AI_DAILY_UNITS", "2")
 	if w := doMultipart(t, "/api/quiz/generate/study-from-files", newUser(t), []part{{"files", "n.txt", []byte(lecture)}}); w.Code != 429 || errCode(w) != "ai_daily" {

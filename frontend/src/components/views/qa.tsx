@@ -3,6 +3,8 @@
    board (linked from the subject page), /qa?id=new[:<subject>] ask, /qa?id=<n> a thread. Reading is open; writing needs
    an account. «Anonymous» hides the author from classmates only (moderators still know). Exam answers are not posted:
    moderators lock such threads. */
+import { useDraft } from '@/lib/draft';
+import { DraftNote } from '@/components/draft-note';
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { DeskDetail, DeskList, DeskForm } from '@/components/desk';
@@ -98,9 +100,11 @@ function QAAsk({ subject: initial }: { subject: string }) {
   const { tt, lang, go } = useApp();
   const acc = useAccount();
   const { list } = useSubjects();
-  const [f, setF] = useState({ subject: initial, title: '', body: '', tags: '', anonymous: false, faculty: false, honesty: false });
+  const blank = { subject: initial, title: '', body: '', tags: '', anonymous: false, faculty: false, honesty: false };
+  const [f, setF] = useState(blank);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const draft = useDraft('qa.ask', f, setF);
   if (!acc.loaded) return <Loading />;
   if (!hasAccount(acc)) return <SignInCard text={tt('Сұрақ қою үшін кіріңіз. Курстастарыңыздан аноним түрде де сұрай аласыз.', 'Чтобы задать вопрос, войдите. Можно спросить однокурсников и анонимно.')} />;
   const tags = parseTags(f.tags);
@@ -123,6 +127,7 @@ function QAAsk({ subject: initial }: { subject: string }) {
           method: 'POST', lang,
           body: { subject: f.subject.trim(), title: f.title.trim(), body: f.body.trim(), tags, anonymous: f.anonymous, scope: f.faculty ? 'faculty' : 'university', honesty: f.honesty },
         });
+        draft.clear();
         go('qa:' + r.question.id, { replace: true });
       } catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
     }}>
@@ -146,6 +151,7 @@ function QAAsk({ subject: initial }: { subject: string }) {
       <label className="check cm-rule"><input type="checkbox" checked={f.honesty} onChange={e => setF(x => ({ ...x, honesty: e.target.checked }))} />
         <span>{tt('Бұл емтихан не бақылау тапсырмасының жауабын сұрау емес', 'Это не просьба дать ответы на экзамен или контрольную')}</span></label>
       <RuleWarning code={problem} />
+      <DraftNote d={draft} onDiscard={() => setF(blank)} />
       <ErrorLine err={err} />
       <button className="btn block" type="submit" disabled={!ok || busy}>{tt('Жариялау', 'Опубликовать')}</button>
       <HonestyRule />
@@ -208,6 +214,7 @@ function AnswerForm({ q, done }: { q: QAQuestion; done: () => void }) {
   const [anon, setAnon] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const draft = useDraft('qa.answer.' + q.id, body, setBody);
   if (!hasAccount(acc)) return <SignInCard text={tt('Жауап беру үшін кіріңіз.', 'Чтобы ответить, войдите.')} />;
   const n = Array.from(body.trim()).length;
   const contact = hasPhoneOrHandle(body);
@@ -216,7 +223,7 @@ function AnswerForm({ q, done }: { q: QAQuestion; done: () => void }) {
       e.preventDefault();
       if (busy || n < 2 || contact) return;
       setBusy(true); setErr('');
-      try { await api(`/api/qa/questions/${q.id}/answers`, { method: 'POST', body: { body: body.trim(), anonymous: anon }, lang }); setBody(''); done(); }
+      try { await api(`/api/qa/questions/${q.id}/answers`, { method: 'POST', body: { body: body.trim(), anonymous: anon }, lang }); draft.clear(); setBody(''); done(); }
       catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
     }}>
       <div className="field"><label htmlFor="qaAnswer">{tt('Сіздің жауабыңыз', 'Ваш ответ')}</label>
@@ -224,6 +231,7 @@ function AnswerForm({ q, done }: { q: QAQuestion; done: () => void }) {
       <label className="check"><input type="checkbox" checked={anon} onChange={e => setAnon(e.target.checked)} />
         <span>{tt('Атымды көрсетпеу', 'Не показывать имя')}</span></label>
       {contact ? <RuleWarning code="has_contact" /> : null}
+      <DraftNote d={draft} onDiscard={() => setBody('')} />
       <ErrorLine err={err} />
       <button className="btn" type="submit" disabled={busy || n < 2 || contact}>{tt('Жауап беру', 'Ответить')}</button>
     </form>

@@ -117,7 +117,7 @@ export function QuizPlayScreen({
         )}
         <ErrorText error={task.error} />
         {result.answers.map((a, i) => (
-          <ReviewAnswer key={i} a={a} />
+          <ReviewAnswer key={i} a={a} attemptId={result.attemptId} />
         ))}
       </>
     );

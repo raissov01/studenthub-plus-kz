@@ -5,7 +5,9 @@ import { tr } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
 import type { PointsAward } from '@/lib/points';
 import { apiOrigin } from './content';
-export type QuizLang = 'kk' | 'ru';
+import type { StudyOutput, StudyResult } from './study-files';
+/** the language the AI writes in (the UI language by default; the API itself answers in kk/ru) */
+export type QuizLang = 'kk' | 'ru' | 'en';
 export type QuestionType =
   | 'mcq'
   | 'mcq_multi'
@@ -68,6 +70,9 @@ export interface Question {
   subQuestions?: SubQuestion[];
   explanation?: string;
   sourceQuote?: string;
+  /** page of the uploaded file the quote is on, and that file's name (AI from files) */
+  sourcePage?: number;
+  sourceFile?: string;
   image?: string;
   audio?: string;
   timeLimit?: number;
@@ -136,6 +141,8 @@ export interface ReviewedAnswer {
   imageUrl?: string;
   explanation?: string;
   sourceQuote?: string;
+  sourcePage?: number;
+  sourceFile?: string;
   given: Answer;
   correct: Answer;
   credit: number;
@@ -351,6 +358,24 @@ export const quizApi = {
     Object.entries(options).forEach(([k, v]) => form.append(k, Array.isArray(v) ? v.join(',') : String(v)));
     return apiUpload<GeneratedDraft>(`${root}/generate/from-files`, form, options.lang);
   },
+  /** «Файлдан оқу»: one upload → flashcards, a summary and/or a practice quiz, each item with its page */
+  studyFiles: async (files: File[], o: { outputs: StudyOutput[]; count: number; quizCount: number; lang: QuizLang }, uiLang: Lang) => {
+    const prepared = await Promise.all(files.map((f) => preparePhoto(f, uiLang)));
+    uploadLimit(prepared, uiLang);
+    const form = new FormData();
+    prepared.forEach((f) => form.append('files', f));
+    form.append('outputs', o.outputs.join(','));
+    form.append('count', String(o.count));
+    form.append('quizCount', String(o.quizCount));
+    form.append('lang', o.lang);
+    return apiUpload<StudyResult>(`${root}/generate/study-from-files`, form, uiLang);
+  },
+  /** «Неге қате?»: a step-by-step explanation of one wrong answer of the student's own attempt (cached on the server) */
+  explain: (attemptId: number, position: number, outLang: QuizLang, uiLang: Lang) =>
+    api<{ text: string; cached: boolean; sourceQuote?: string; sourcePage?: number; sourceFile?: string }>(
+      `${root}/attempts/${attemptId}/explain`,
+      { method: 'POST', body: { position, lang: outLang }, lang: uiLang },
+    ),
   importExcel: (file: File, lang: Lang) => {
     uploadLimit([file], lang);
     const form = new FormData();

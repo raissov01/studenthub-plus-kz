@@ -78,12 +78,13 @@ export function cardKey(deckId: string, q: string, a: string): string {
   return `${deckId}:${h.toString(36)}`;
 }
 
-export interface QueueCard { key: string; deckId: string; q: string; a: string; isNew: boolean }
+/** `src`: the card's citation in its source file («б. 3»), shown on the back */
+export interface QueueCard { key: string; deckId: string; q: string; a: string; isNew: boolean; src?: string }
 
 /** today's queue: cards already learnt that are due (the most overdue first), then new cards up to `newLimit`.
     Duplicate cards (same text in one deck) appear once. */
 export function dueQueue(
-  decks: { id: string; cards: { q: string; a: string }[] }[],
+  decks: { id: string; cards: { q: string; a: string; src?: string }[] }[],
   states: Record<string, SrState | undefined>,
   today: Ymd,
   newLimit = NEW_PER_DAY,
@@ -97,12 +98,13 @@ export function dueQueue(
       if (seen.has(key)) continue;
       seen.add(key);
       const st = states[key];
-      if (!st) fresh.push({ key, deckId: d.id, q: c.q, a: c.a, isNew: true });
-      else if (st.due <= today) old.push({ key, deckId: d.id, q: c.q, a: c.a, isNew: false, due: st.due });
+      const src = c.src ? { src: c.src } : {};
+      if (!st) fresh.push({ key, deckId: d.id, q: c.q, a: c.a, isNew: true, ...src });
+      else if (st.due <= today) old.push({ key, deckId: d.id, q: c.q, a: c.a, isNew: false, due: st.due, ...src });
     }
   }
   old.sort((a, b) => a.due.localeCompare(b.due));
-  return [...old.map(c => ({ key: c.key, deckId: c.deckId, q: c.q, a: c.a, isNew: false })), ...fresh.slice(0, Math.max(0, newLimit))];
+  return [...old.map(c => ({ key: c.key, deckId: c.deckId, q: c.q, a: c.a, isNew: false, ...(c.src ? { src: c.src } : {}) })), ...fresh.slice(0, Math.max(0, newLimit))];
 }
 
 /** a stored value -> a valid state, or undefined */

@@ -8,6 +8,7 @@ import type { AppState } from '@/lib/types';
 import { defaults, dropDemo, UI_INIT, type UiState } from '@/lib/defaults';
 import { clearTickets } from '@/lib/tickets';
 import { clearStudyData } from '@/lib/studydb';
+import { clearDrafts } from '@/lib/draft';
 import { cleanScores } from '@/lib/scores';
 import { cleanApplications } from '@/lib/applications';
 import { guessSubject } from '@/lib/assignments';
@@ -101,6 +102,7 @@ export function resetState() {
   try { window.localStorage.removeItem(KEY); } catch { /* ignore */ }
   clearTickets();
   void clearStudyData(); // notes, photos, subjects, review states (IndexedDB)
+  clearDrafts(); // unsent form drafts (lib/draft.ts)
   state = defaults();
   state.onboarded = false;
   lsSet(JSON.stringify(state));

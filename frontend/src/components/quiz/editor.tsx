@@ -4,10 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useApp } from '@/components/app';
 import { useDesktop } from '@/lib/desktop';
 import { ApiError } from '@/lib/account';
-import { apiLang } from '@/lib/i18n';
 import { quizApi, type QuizInput, type QuestionType, type QuizLang } from '@/lib/quiz-api';
 import { ErrorText, Field, Loading, Select, TYPE_NAMES, useTask } from './common';
 import { emptyQuestion, QuestionEditor } from './question-editor';
+import { useDraft } from '@/lib/draft';
+import { DraftNote } from '@/components/draft-note';
 const blank = (): QuizInput => ({
   title: '',
   description: '',
@@ -41,7 +42,8 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
   const [count, setCount] = useState(5),
     [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium'),
     [types, setTypes] = useState<QuestionType[]>(['mcq']),
-    [outputLang, setOutputLang] = useState<QuizLang>(apiLang(lang));
+    [outputLang, setOutputLang] = useState<QuizLang>(lang);
+  const textDraft = useDraft('quiz.text', text, setText);
   useEffect(() => {
     if (!id) return;
     let active = true;
@@ -78,6 +80,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
       const opts = { count, difficulty, types, lang: outputLang, title: doc.title };
       const r =
         mode === 'text' ? await quizApi.generateText(text, opts) : await quizApi.generateFiles(files, opts);
+      if (mode === 'text') textDraft.clear();
       const draft = await quizApi.edit(r.id, lang);
       setDoc({ ...draft.quiz, questions: draft.questions });
       setSavedId(r.id);
@@ -208,6 +211,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
               <p className="note">
                 {tt('200–60 000 таңба.', '200–60 000 символов.')} {text.length}
               </p>
+              <DraftNote d={textDraft} onDiscard={() => setText('')} />
             </>
           ) : (
             <>
@@ -278,6 +282,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
           >
             <option value="kk">Қазақша</option>
             <option value="ru">Русский</option>
+            <option value="en">English</option>
           </Select>
           <fieldset>
             <legend>{tt('Сұрақ түрлері', 'Типы вопросов')}</legend>
