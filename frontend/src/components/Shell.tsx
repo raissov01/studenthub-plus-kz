@@ -1,5 +1,5 @@
 'use client';
-/* Page frame: sticky header (back / title / bell or gear), the screen, the four-tab bar, the bottom sheet and the toast.
+/* Page frame: sticky header (back / title / search / bell), the screen, the five-tab bar, the bottom sheet and the toast.
    Screens render only after hydration: they depend on the device's data, date and clock, which the server cannot know. */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -21,11 +21,11 @@ import { unreadCount } from '@/lib/domain';
 import { IC, type IconName } from '@/lib/icons';
 import { CHECKIN_KEY } from '@/lib/events';
 import { ROOTS, viewOfLegacyHash, viewOfPath } from '@/lib/routes';
+import { HUBS, moduleTab, tabOfView } from '@/lib/nav';
+import { useGuestXp } from '@/components/views/guestxp';
 import { screenMeta } from '@/lib/screens';
 import { getState, useHydrated } from '@/lib/store';
 import { useTelegram } from '@/lib/telegram';
-
-const TAB_OF: Record<string, string> = { opps: 'search', bonus: 'search', ai: 'home' };
 
 export function Shell({ children }: { children: ReactNode }) {
   const app = useApp();
@@ -36,22 +36,20 @@ export function Shell({ children }: { children: ReactNode }) {
   const v = viewOfPath(pathname) ?? 'home';
   const meta = screenMeta(v, { I, S, ui });
   const name = meta.name;
-  // the sections (/jobs, /internships, /events, /courses, /discounts): reached from the menu, so the menu button
-  // stays and the «Іздеу» tab lights up; the header names the section
-  const searchScreen = name === 'opps' || name === 'bonus';
-  const root = ROOTS.includes(name) || searchScreen;
+  // the five tabs (lib/nav.ts) have no back button; everything else has one
+  const root = ROOTS.includes(name);
 
-  // the tab that lights up: fixed for root/profile/home screens, otherwise the tab the student came from
+  // the tab that lights up: the tab itself; a module's own tab (timetable -> Оқу); a shared screen (a job, a search,
+  // an AI tool) stays under the tab the student came from, else its usual tab
   const from = hydrated ? fromOf(pathname) : '';
-  const fixed = searchScreen ? 'search' : root ? name : (meta.tab === 'profile' || meta.tab === 'home') ? meta.tab : '';
-  const tabRoot = fixed || (ROOTS.includes(from) && from) || TAB_OF[meta.tab] || meta.tab || TAB_OF[name] || '';
+  const tabRoot = root ? name : moduleTab(name) || (ROOTS.includes(from) && from) || tabOfView(name) || '';
   useEffect(() => { setActiveTab(tabRoot); }, [tabRoot, setActiveTab]);
 
-  // the four tabs are fetched ahead, so a tap shows the next screen (or its loading state) at once
+  // the five tabs (and search) are fetched ahead, so a tap shows the next screen (or its loading state) at once
   const router = useRouter();
   useEffect(() => {
     if (!hydrated) return;
-    const id = setTimeout(() => { ['/', '/search', '/calendar', '/profile'].forEach(h => router.prefetch(h)); }, 1500);
+    const id = setTimeout(() => { ['/', '/opportunities', '/learn', '/campus-life', '/profile', '/search'].forEach(h => router.prefetch(h)); }, 1500);
     return () => clearTimeout(id);
   }, [hydrated, router]);
 
@@ -134,6 +132,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const desktop = useDesktop();
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      // ⌘K / Ctrl+K: «Іздеу» from anywhere (its «Бөлімдер» results reach every module), even from a text field
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && !sheet) {
+        e.preventDefault();
+        const box = document.querySelector<HTMLInputElement>('#sq');
+        if (box) { box.focus(); box.select(); return; }
+        setUi({ sqFocus: true });
+        go('search');
+        return;
+      }
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || sheet) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -160,24 +167,18 @@ export function Shell({ children }: { children: ReactNode }) {
   useInboxPoll();
   const unread = hydrated ? unreadCount(S, I, content) + (hasAccount(acc) ? acc.inboxUnread : 0) : 0;
   const badge = badgeText(unread);
-  const onProfile = name === 'profile';
-  // notifications moved to the header bell; the third tab is the deadline calendar
-  const tabs: [string, IconName, string][] = [
-    ['home', 'home', tt('Басты бет', 'Главная')], ['search', 'search', tt('Іздеу', 'Поиск')],
-    ['calendar', 'calendar', tt('Күнтізбе', 'Календарь')], ['profile', 'user', tt('Профиль', 'Профиль')],
-  ];
+  // guest XP on this device, claimed into the account once after sign-in (lib/guestxp.ts)
+  useGuestXp();
+  // the five tabs (lib/nav.ts HUBS); notifications open from the header bell
+  const tabs: [string, IconName, string][] = HUBS.map(h => [h.id, h.icon, tt(...h.label)]);
 
   return (
     <>
       <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{tt('Негізгі мазмұнға өту', 'Перейти к содержимому')}</a>
-      <header className={`top${scrolled ? ' scrolled' : ''}`} id="top">
+      <header className={`top${scrolled ? ' scrolled' : ''}${root ? ' is-root' : ''}`} id="top">
         <div className="top-row">
           <button className="icon-btn" id="back" type="button" onClick={back} aria-label={tt('Артқа', 'Назад')} hidden={root || !!tg.app}>
             <Icon n="back" s={24} />
-          </button>
-          <button className="icon-btn" id="menu-btn" type="button" hidden={!root} onClick={() => setMenu(true)}
-            aria-label={tt('Мәзір', 'Меню')} aria-haspopup="dialog" aria-expanded={menu} aria-controls="nav-drawer">
-            <Icon n="menu" s={24} />
           </button>
           {(() => {
             const Title = pageH1 ? 'div' : 'h1';
@@ -195,12 +196,17 @@ export function Shell({ children }: { children: ReactNode }) {
               {tt('Кіру', 'Вход')}
             </button>
           ) : null}
+          <button className="icon-btn" id="search-btn" type="button" hidden={!root || name === 'home'} onClick={() => go('search')}
+            aria-label={tt('Іздеу', 'Поиск')}>
+            <Icon n="search" s={22} />
+          </button>
+          {/* the bell stays the bell on every tab (settings is a row of «Мен») */}
           <button className="icon-btn" id="mine-btn" type="button" hidden={!root}
-            onClick={() => go(onProfile ? 'settings' : 'notif')}
-            aria-label={onProfile ? tt('Параметрлер', 'Параметры') : badge ? tt(`Хабарламалар, ${unread} оқылмаған`, `Уведомления, ${unread} непрочитанных`) : tt('Хабарламалар', 'Уведомления')}>
+            onClick={() => go('notif')}
+            aria-label={badge ? tt(`Хабарламалар, ${unread} оқылмаған`, `Уведомления, ${unread} непрочитанных`) : tt('Хабарламалар', 'Уведомления')}>
             <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-              dangerouslySetInnerHTML={{ __html: onProfile ? IC.gear : IC.bell }} />
-            <span className="count" id="mine-count" aria-hidden="true" hidden={onProfile || !badge}>{badge}</span>
+              dangerouslySetInnerHTML={{ __html: IC.bell }} />
+            <span className="count" id="mine-count" aria-hidden="true" hidden={!badge}>{badge}</span>
           </button>
         </div>
       </header>
@@ -215,7 +221,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav className="tabbar" aria-label="SIVA">
         <div className="tabbar-in">
           {tabs.map(([k, i, l]) => (
-            <button key={k} className="tab" type="button" aria-current={k === tabRoot && (k !== 'home' || name === 'home') ? 'page' : undefined} onClick={() => go(k)}>
+            <button key={k} className="tab" type="button" id={`tab-${k}`} aria-current={k === tabRoot ? (k === name ? 'page' : 'true') : undefined} onClick={() => go(k)}>
               <span className="pill"><Icon n={i} s={22} /></span><span>{l}</span>
             </button>
           ))}

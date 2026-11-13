@@ -477,8 +477,8 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .tab .pill { width: 50px; height: 30px; border-radius: 15px; display: grid; place-items: center; }
 .tab span:last-child { letter-spacing: -.01em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 1px; }
-.tab[aria-current="page"] { color: var(--primary); }
-.tab[aria-current="page"] .pill { background: var(--primary-soft); }
+.tab[aria-current] { color: var(--primary); }
+.tab[aria-current] .pill { background: var(--primary-soft); }
 
 /* sheet */
 .sheet-back { position: fixed; inset: 0; z-index: 40; background: rgba(5, 20, 25, .45); display: flex; align-items: flex-end; justify-content: center; }
@@ -557,8 +557,8 @@ button.hero-stat:active { background: var(--sw-mist); }
 .btn { border-radius: 12px; }
 .seg button[aria-pressed="true"] { color: var(--text); }
 .date small { background: var(--sw-sage); color: var(--sw-ink); }
-.tab[aria-current="page"] { color: var(--text); }
-.tab[aria-current="page"] .pill { background: var(--sw-sage); color: var(--sw-ink); }
+.tab[aria-current] { color: var(--text); }
+.tab[aria-current] .pill { background: var(--sw-sage); color: var(--sw-ink); }
 .deal-pct { font-size: var(--fs-2xl); font-weight: 600; }
 .big-num { font-weight: 600; }
 .msg.me { border-bottom-right-radius: 4px; }
@@ -669,7 +669,7 @@ button.hero-stat:active { background: var(--sw-mist); }
 .fill-head b { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; color: var(--primary); }
 .fill .meter > i { background: var(--primary); }
 
-/* header bell + four-tab bar */
+/* header bell + five-tab bar */
 #mine-btn .count { background: var(--heart); color: #FFFFFF; }
 .tab .pill { position: relative; }
 .tab .pill .tab-count {
@@ -680,7 +680,7 @@ button.hero-stat:active { background: var(--sw-mist); }
 /* in-site inbox (components/views/inbox.tsx) */
 .inbox-text { overflow-wrap: anywhere; white-space: pre-line; }
 .inbox-actions { display: flex; flex-wrap: wrap; column-gap: 18px; align-items: center; }
-.tabbar-in { grid-template-columns: repeat(4, 1fr); }
+.tabbar-in { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 /* narrow phones (320–400px): wrap long names instead of cutting them */
 .sr-main .row-title, .sr-main .row-sub, .sr-main .sr-role { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .sr-main .tag-inline { display: none; align-self: flex-start; margin-top: 4px; max-width: 100%; }
@@ -774,8 +774,8 @@ h3 { font-size: var(--fs-lg); }
 .deal-pct { font-size: var(--fs-xl); font-weight: 700; color: var(--primary); }
 
 /* tab bar like the mockup: blue icon + label, no pill */
-.tab[aria-current="page"] { color: var(--primary); }
-.tab[aria-current="page"] .pill { background: transparent; color: var(--primary); }
+.tab[aria-current] { color: var(--primary); }
+.tab[aria-current] .pill { background: transparent; color: var(--primary); }
 #mine-btn .count { background: var(--heart); }
 .sheet-back { background: rgba(20, 26, 51, .4); }
 /* banner exactly as in the mockup: blue to violet */
@@ -1721,10 +1721,10 @@ main { gap: 28px; padding-top: 4px; }
 /* tab bar: white, hairline on top, outline icons; the current tab is violet with a soft-filled glyph */
 .tabbar { background: var(--surface); border-top-color: var(--line); }
 .tab { font-size: var(--fs-micro); font-weight: 400; gap: 2px; color: var(--muted); }
-.tab[aria-current="page"] span:last-child { font-weight: 600; }
+.tab[aria-current] span:last-child { font-weight: 600; }
 .tab .pill { width: 56px; height: 30px; border-radius: var(--r-pill); }
-.tab[aria-current="page"] { color: var(--primary); }
-.tab[aria-current="page"] .pill { background: var(--primary-soft); color: var(--primary); }
+.tab[aria-current] { color: var(--primary); }
+.tab[aria-current] .pill { background: var(--primary-soft); color: var(--primary); }
 
 /* sheet and menu: white panels on a neutral scrim, 24px top corners, a short grab handle */
 .sheet { background: var(--surface); border-radius: 24px 24px 0 0; padding-top: 8px; gap: 16px; }
@@ -1768,7 +1768,7 @@ main { gap: 28px; padding-top: 4px; }
 /* the wordmark reads the same in the header and the menu */
 .drawer-head .brand { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
 /* root tabs (the menu button is showing): a large left-aligned title, inner screens keep the compact one */
-#menu-btn:not([hidden]) + .top-title { font-size: calc(var(--fs-title, 1.375rem) + .125rem); letter-spacing: -.02em; }
+.top.is-root .top-title { font-size: calc(var(--fs-title, 1.375rem) + .125rem); letter-spacing: -.02em; }
 /* one filled action per screen: a primary button inside a card, and the detail-page calendar pin, step down to soft */
 .card > .btn:not(.secondary, .ghost, .danger, .sun), .cal-actions .cal-pin { background: var(--primary-soft); color: var(--primary); }
 .card > .btn:not(.secondary, .ghost, .danger, .sun):active, .cal-actions .cal-pin:active { background: var(--tint); }
@@ -2215,3 +2215,24 @@ a.card { display: flex; flex-direction: column; }
 .verify-check.warn, .verify-check.bad { border-color: var(--warn); background: var(--warn-soft); }
 .verify-item { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); margin-bottom: 10px; }
 .verify-photo { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+
+/* ---------- navigation: hubs, guest XP, profile checklist (lib/nav.ts, lib/guestxp.ts, lib/setup.ts) ---------- */
+.hub-segs { margin-bottom: 4px; }
+.hub-sec .group .row-sub { white-space: normal; }
+.hub-search { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); width: 100%; }
+.pts-guest .pts-guest-cta { color: var(--primary); font-weight: 600; justify-content: flex-end; flex: 2 1 0; }
+.setup { display: flex; flex-direction: column; gap: 12px; }
+.setup-head { display: flex; align-items: center; gap: 14px; }
+.setup-ring { flex: none; color: var(--text); }
+.setup-txt { min-width: 0; }
+.setup-txt h2 { margin: 0; }
+.setup-txt p { margin: 2px 0 0; }
+.setup-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.setup-step { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 0; border-top: 1px solid var(--line); }
+.setup-mark { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong, var(--line)); color: var(--muted); }
+.setup-step.done .setup-mark { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #fff); }
+.setup-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.setup-main .row-title { white-space: normal; }
+.setup-act { flex: none; min-height: 40px; padding-inline: 12px; }
+/* five tabs on a 320–400px phone: a long name («Мүмкіндіктер») may run into the neighbours' spare space rather than be cut */
+.tabbar .tab span:last-child { overflow: visible; text-overflow: clip; max-width: none; letter-spacing: -.02em; }

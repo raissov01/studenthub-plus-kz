@@ -63,15 +63,13 @@ test('screens with icons: tab bar, hamburger menu, profile at 390×844', async (
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${DIR}/home-${theme}.png` });
     await page.locator('nav.tabbar').screenshot({ path: `${DIR}/tabbar-${theme}.png` });
-    await page.getByRole('button', { name: 'Мәзір', exact: true }).click();
-    const menu = page.getByRole('dialog', { name: 'Мәзір' });
-    await expect(menu).toBeVisible();
+    await page.goto('/learn');
+    await expect(page.locator('.hub')).toBeVisible();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${DIR}/menu-${theme}.png` });
-    await page.evaluate(() => document.querySelector('.drawer')?.scrollTo(0, 99999));
+    await page.evaluate(() => window.scrollTo(0, 99999));
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${DIR}/menu-end-${theme}.png` });
-    await page.keyboard.press('Escape');
     await page.goto('/profile');
     await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
     await page.waitForTimeout(300);

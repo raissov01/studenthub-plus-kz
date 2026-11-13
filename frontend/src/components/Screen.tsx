@@ -50,6 +50,7 @@ import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
 import { sectionOfView } from '@/lib/sections';
 import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
+import { HubScreen } from '@/components/views/hub';
 
 /** the /admin/* screens (inside AdminLayout) */
 function adminScreen(prm: string) {
@@ -151,6 +152,8 @@ export function Screen({ v }: { v: string }) {
     case 'applications': return <ApplicationsScreen />;
     case 'booth': return <BoothScreen />;
     case 'v': return <CardCheckScreen />;
+    // the hubs of the tabs Мүмкіндіктер, Оқу, Кампус (lib/nav.ts)
+    case 'opportunities': case 'learn': case 'campus-life': return <HubScreen key={name} hub={name} />;
     default: return <Home />;
   }
 }

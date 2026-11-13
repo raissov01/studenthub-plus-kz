@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { test, expect, onboard, fits, label, deviceState } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, openFromHub } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -108,15 +108,9 @@ test('clubs: catalogue filters → club page → join request → club admin app
   const m = await setup(page, lang);
   await onboard(page, lang);
 
-  // clubs live under «Іс-шаралар»; the hamburger menu no longer lists them separately
+  // clubs have a row of their own in the «Кампус» tab (lib/nav.ts)
   await page.goto('/');
-  await page.getByRole('button', { name: t('Мәзір', 'Меню') }).first().click();
-  const menu = page.getByRole('dialog', { name: t('Мәзір', 'Меню') });
-  for (const [kk, ru] of [['Клубтар', 'Клубы'], ['Сауалнамалар', 'Опросы'], ['Әл-ауқат', 'Благополучие'], ['Пәтерлес', 'Соседи по жилью'], ['Ұпайлар', 'Баллы'], ['Студент дауысы: басқару', 'Голос студентов: управление']]) {
-    await expect(menu.getByRole('button', { name: t(kk, ru), exact: true })).toHaveCount(0);
-  }
-  await page.keyboard.press('Escape');
-  await page.goto('/clubs');
+  await openFromHub(page, 'campus-life', t('Клубтар', 'Клубы'));
   await expect(page).toHaveURL(/\/clubs$/);
   const cards = page.locator('#clubList .club-card');
   await expect(cards).toHaveCount(3);

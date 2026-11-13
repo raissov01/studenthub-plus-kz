@@ -44,7 +44,7 @@ test('Google button: shown when on; the round trip comes back signed in to the s
   await page.route('**/api/me', route => route.fulfill({ json: signedIn ? { user: user(lang), needsConsent: false, inboxUnread: 0 } : { user: null, needsConsent: false } }));
   const seen = fakeStart(page, q => { signedIn = true; return `${q.get('next')}${q.get('next')!.includes('?') ? '&' : '?'}google=ok`; });
   await onboard(page, lang);
-  await page.goto('/calendar?view=week');
+  await page.goto('/learn?s=week'); // a tab page: «Кіру» sits in its header
   await page.getByRole('button', { name: label(lang, 'Кіру', 'Вход'), exact: true }).click();
   const dialog = page.getByRole('dialog');
   const btn = dialog.getByRole('button', { name: label(lang, 'Google арқылы кіру', 'Войти через Google') });
@@ -55,12 +55,12 @@ test('Google button: shown when on; the round trip comes back signed in to the s
   await expect(btn.locator('svg.google-g path')).toHaveCount(4);
   await btn.click();
   await expect.poll(() => seen.length).toBe(1);
-  expect(seen[0].get('next')).toBe('/calendar?view=week');
+  expect(seen[0].get('next')).toBe('/learn?s=week');
   expect(seen[0].get('lang')).toBe(lang);
   expect(seen[0].has('link')).toBe(false);
   // back on the page it started on: a message, and ?google= gone from the address
   await expect(page.locator('.toast')).toHaveText(label(lang, 'Кірдіңіз', 'Вы вошли'));
-  await expect(page).toHaveURL(/\/calendar\?view=week$/);
+  await expect(page).toHaveURL(/\/learn\?s=week$/);
 });
 
 test('Google: a new account gets the consent screen, an error comes back as a message', async ({ page, lang }) => {

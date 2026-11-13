@@ -223,7 +223,7 @@ export function SignInSheet() {
 }
 
 /* ---------- Settings: link Telegram to an email-only account ---------- */
-function LinkTelegramSheet() {
+export function LinkTelegramSheet() {
   const { tt, toast, closeSheet } = useApp();
   return (
     <>

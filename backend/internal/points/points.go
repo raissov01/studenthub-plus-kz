@@ -35,7 +35,9 @@ const (
 	ReasonQuiz         = "quiz"
 	ReasonEventCheckin = "event_checkin"
 	ReasonRoadmapStep  = "roadmap_step"
-	ReasonSurvey       = "survey" // a completed university survey (internal/surveys), once per survey
+	ReasonSurvey       = "survey"        // a completed university survey (internal/surveys), once per survey
+	ReasonGuestClaim   = "guest_claim"   // XP a signed-out student earned on the device, claimed once per account (guest.go)
+	ReasonProfileSetup = "profile_setup" // the «3 қадам» profile checklist, checked on the server, once per account
 
 	ReasonFreeze      = "freeze_purchase" // coins only, negative
 	ReasonRedeem      = "redeem"          // coins only, negative
@@ -60,6 +62,8 @@ var Rules = map[string]Rule{
 	ReasonEventCheckin: {XP: 30, Coins: 15, PerDay: 3},
 	ReasonRoadmapStep:  {XP: 5, PerDay: 1, PerWeek: 3, Device: true},
 	ReasonSurvey:       {XP: 15, Coins: 5, PerDay: 3},
+	ReasonGuestClaim:   {XP: 0, PerDay: 1, Device: true}, // the XP is the claimed actions' sum (guest.go), never coins
+	ReasonProfileSetup: {XP: 50, PerDay: 1},              // XP only: the claim passes Coins: -1
 }
 
 // TaskOrder is the order of «Бүгінгі тапсырмалар».

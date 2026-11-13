@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, fits, label } from './fixtures';
+import { test, expect, onboard, fits, label, openTab, openFromHub, hubRow } from './fixtures';
 import { config, contestOpp, job, watOpp, youthJob } from './content';
 
 async function withData(page: Page, market = false) {
@@ -13,7 +13,7 @@ async function withData(page: Page, market = false) {
 const tabs = (page: Page) => page.getByRole('tablist');
 const selected = (page: Page) => tabs(page).locator('[role=tab][aria-selected=true]');
 
-test('each section opens from the menu with its own sub-tabs and no generic chip row', async ({ page, lang }) => {
+test('each section opens from the «Мүмкіндіктер» tab with its own sub-tabs and no generic chip row', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await withData(page);
   await onboard(page, lang);
@@ -26,8 +26,7 @@ test('each section opens from the menu with its own sub-tabs and no generic chip
     [t('Жеңілдіктер', 'Скидки'), /\/discounts$/, []], // «Тегін беремін» is behind FEATURE_MARKET (off here)
   ];
   for (const [name, url, want] of sections) {
-    await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-    await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name, exact: true }).click();
+    await openFromHub(page, 'opportunities', name);
     await expect(page).toHaveURL(url);
     await expect(page.locator('#title')).toHaveText(name);
     await expect(page.locator('.search-cats')).toHaveCount(0);
@@ -144,9 +143,8 @@ test('«Жеңілдіктер» has «Тегін беремін» when the mark
   await page.getByRole('tab', { name: t('Тегін беремін', 'Отдам даром'), exact: true }).click();
   await expect(page).toHaveURL(/\/discounts\?t=free$/);
   await expect(page.getByRole('button', { name: t('Зат беру', 'Отдать вещь'), exact: true }).first()).toBeVisible();
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await expect(page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Жеңілдіктер', 'Скидки'), exact: true }))
-    .toHaveAccessibleDescription(`${t('Жеңілдіктер', 'Скидки')} · ${t('Тегін беремін', 'Отдам даром')}`);
+  await openTab(page, 'opportunities');
+  await expect(hubRow(page, t('Жеңілдіктер', 'Скидки'))).toHaveCount(1);
 });
 
 test('home starts with search, news, deadlines and classes: no hero, no greeting', async ({ page, lang }) => {
@@ -175,8 +173,7 @@ test('section screenshots', async ({ page, lang }, info) => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(dir, `${name}-${lang}.png`) });
   }
-  await page.goto('/');
-  await page.getByRole('button', { name: label(lang, 'Мәзір', 'Меню'), exact: true }).click();
+  await page.goto('/opportunities');
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(dir, `menu-${lang}.png`) });
 });

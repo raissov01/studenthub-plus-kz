@@ -91,6 +91,16 @@
   .side-me-txt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .side-me-txt span { font-size: var(--fs-sm); color: var(--muted); }
   .side-signin { width: 100%; min-height: 40px; }
+  /* the five tabs as collapsible groups (lib/nav.ts): a tab row + a fold button, its modules indented under it */
+  .side-hub-row { display: flex; align-items: center; gap: 2px; }
+  .side-hub-row .side-item { flex: 1; min-width: 0; }
+  .side-fold { width: 36px; height: 36px; flex: none; border-radius: var(--r-sm); color: var(--muted); }
+  .side-fold svg { transform: rotate(90deg); }
+  .side-fold[aria-expanded="true"] svg { transform: rotate(-90deg); }
+  .side-sub { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; margin-left: 10px; border-left: 1px solid var(--line); }
+  .side-sub .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
+  .side-kbd { flex: none; font: inherit; font-size: var(--fs-cap); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; line-height: 20px; }
+  :root[data-side="mini"] .side-kbd { display: none; }
   /* collapsed to icons: labels stay for screen readers */
   :root[data-side="mini"] .side-in { padding-inline: 10px; align-items: stretch; }
   :root[data-side="mini"] .side-head { flex-direction: column; padding-left: 0; gap: 4px; }
@@ -104,7 +114,7 @@
 
   /* ----- header and page ----- */
   .tabbar { display: none; }
-  #menu-btn { display: none; }
+  #menu-btn, #search-btn { display: none; }
   .top { border-bottom-color: var(--line); }
   .top-row { max-width: calc(var(--page-w) + 2 * var(--page-pad)); padding-inline: calc(var(--page-pad) - 8px); min-height: 64px; }
   .icon-btn:hover { background: var(--surface-2); }

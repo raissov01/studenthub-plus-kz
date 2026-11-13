@@ -1,46 +1,55 @@
 'use client';
-/* The laptop sidebar (≥1024px, lib/desktop.ts): the four tabs, notifications, every menu section from the same list
-   as the phone menu (NavDrawer's useNavGroups), the profile block at the bottom and the admin entry for an admin.
-   Collapsible to icons; the choice is remembered on the device. Rendered by the Shell only on a wide window. */
-import type { ReactNode } from 'react';
+/* The laptop sidebar (≥1024px, lib/desktop.ts): the same five tabs as the phone tab bar (lib/nav.ts), each tab a
+   collapsible group of its modules, so the list never runs past the window: only the current tab's group is open
+   by default, the rest open on request, and the column scrolls if a student opens them all. Search (⌘K / Ctrl+K)
+   and notifications sit on top, the profile block at the bottom. Collapsible to icons; remembered on the device.
+   Rendered by the Shell only on a wide window. */
+import { useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
 import { Icon } from '@/components/ui';
 import { useNavGroups } from '@/components/NavDrawer';
+import { openModule } from '@/components/views/hub';
 import { useAccount } from '@/lib/account';
 import { useSideMini } from '@/lib/desktop';
 import { parseView } from '@/lib/routes';
 import { initialOf } from '@/lib/format';
 import { sectionOfView } from '@/lib/sections';
+import type { NavModule } from '@/lib/nav';
 import type { IconName } from '@/lib/icons';
 
 /** the same destination: 'opps:jobs?t=youth' is the «Жұмыс» section */
-function sameView(a: string, b: string): boolean {
+export function sameView(a: string, b: string): boolean {
   const [an, ap] = parseView(a), [bn, bp] = parseView(b);
   if (an !== bn) return false;
   const as = sectionOfView(an, ap), bs = sectionOfView(bn, bp);
-  if (as || bs) return as === bs;
+  if (as || bs) return as === bs && (ap.split('?t=')[1] ?? '') === (bp.split('?t=')[1] ?? '');
   return (ap || '') === (bp || '');
 }
 
 export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; tabRoot: string; unread: number; badge: string; onSignIn?: () => void }) {
-  const { S, tt, go } = useApp();
+  const app = useApp();
+  const { S, tt, go, ui } = app;
   const groups = useNavGroups();
   const acc = useAccount();
   const [mini, setMini] = useSideMini();
-  const tabs: [string, IconName, string][] = [
-    ['home', 'home', tt('Басты бет', 'Главная')], ['search', 'search', tt('Іздеу', 'Поиск')],
-    ['calendar', 'calendar', tt('Күнтізбе', 'Календарь')],
-  ];
-  const inTabs = new Set(tabs.map(t => t[0]));
-  const inGroup = groups.some(([, items]) => items.some(([to]) => !inTabs.has(to) && sameView(to, v)));
+  // a group the student folded or unfolded keeps that; otherwise only the current tab's group is open
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+
+  const here = parseView(v)[0];
   const name = S.profile.name || acc.user?.name || tt('Студент', 'Студент');
   const initial = initialOf(name, tt('Студент', 'Студент'));
-  const here = parseView(v)[0];
-  const onProfile = ['profile', 'edit', 'portfolio', 'gpa', 'docs'].includes(here);
   const onNotif = here === 'notif';
-  const item = (to: string, icon: IconName, label: string, current: boolean, extra?: ReactNode) => (
-    <button key={to} type="button" className="side-item" aria-current={current ? 'page' : undefined} onClick={() => go(to)} title={mini ? label : undefined}>
+  const onSearch = here === 'search';
+  const vq = v + (here === 'opps' && typeof window !== 'undefined' ? window.location.search : '');
+  // the one module item that matches this screen (the calendar on its tasks view is «Тапсырмалар»)
+  const isCur = (x: NavModule) => {
+    if (x.id === 'assignments') return here === 'calendar' && ui.calView === 'tasks';
+    if (x.id === 'calendar') return here === 'calendar' && ui.calView !== 'tasks';
+    return sameView(x.view, vq);
+  };
+  const item = (key: string, icon: IconName, label: string, current: boolean, onClick: () => void, extra?: ReactNode) => (
+    <button key={key} type="button" className="side-item" aria-current={current ? 'page' : undefined} onClick={onClick} title={mini ? label : undefined}>
       <Icon n={icon} s={20} /><span className="side-label">{label}</span>{extra}
     </button>
   );
@@ -55,23 +64,39 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
       </div>
       <nav className="side-nav" aria-label="SIVA">
         <div className="side-group">
-          {tabs.map(([k, i, l]) => item(k, i, l, !inGroup && !onNotif && !onProfile && k === tabRoot && (k !== 'home' || here === 'home')))}
-          {item('notif', 'bell', tt('Хабарламалар', 'Уведомления'), onNotif,
+          {item('home', 'home', tt('Басты бет', 'Главная'), here === 'home', () => go('home'))}
+          {item('search', 'search', tt('Іздеу', 'Поиск'), onSearch, () => go('search'),
+            <kbd className="side-kbd" aria-hidden="true">⌘K</kbd>)}
+          {item('notif', 'bell', tt('Хабарламалар', 'Уведомления'), onNotif, () => go('notif'),
             badge ? <span className="side-count" aria-label={tt(`${unread} оқылмаған`, `${unread} непрочитанных`)}>{badge}</span> : null)}
         </div>
-        {groups.map(([title, items]) => {
-          const rest = items.filter(([to]) => !inTabs.has(to));
-          if (!rest.length) return null;
+        {groups.map(({ hub, items }) => {
+          const isOpen = (open[hub.id] ?? hub.id === tabRoot) && !mini;
+          const listId = `side-g-${hub.id}`;
+          const hubCur = here === hub.id;
           return (
-            <div key={title} className="side-group" role="group" aria-label={title}>
-              <p className="side-title" aria-hidden="true"><span className="side-label">{title}</span></p>
-              {rest.map(([to, icon, label]) => item(to, icon, label, sameView(to, v)))}
+            <div key={hub.id} className="side-group side-hub" role="group" aria-label={tt(...hub.label)}>
+              <div className="side-hub-row">
+                {item('hub-' + hub.id, hub.icon, tt(...hub.label), hubCur, () => go(hub.id))}
+                {items.length && !mini ? (
+                  <button type="button" className="icon-btn side-fold" aria-expanded={isOpen} aria-controls={listId}
+                    aria-label={isOpen ? tt(`${tt(...hub.label)}: жию`, `${tt(...hub.label)}: свернуть`) : tt(`${tt(...hub.label)}: ашу`, `${tt(...hub.label)}: развернуть`)}
+                    onClick={() => setOpen(o => ({ ...o, [hub.id]: !isOpen }))}>
+                    <Icon n="chev" s={16} />
+                  </button>
+                ) : null}
+              </div>
+              {isOpen ? (
+                <div className="side-sub" id={listId}>
+                  {items.map(x => item(x.id, x.icon, tt(...x.label), isCur(x), () => openModule(app, x)))}
+                </div>
+              ) : null}
             </div>
           );
         })}
       </nav>
       <div className="side-foot">
-        <button type="button" className="side-me" aria-current={onProfile ? 'page' : undefined} onClick={() => go('profile')} title={mini ? name : undefined}>
+        <button type="button" className="side-me" onClick={() => go('profile')} title={mini ? name : undefined}>
           <span className="side-avatar" aria-hidden="true">{initial}</span>
           <span className="side-label side-me-txt"><b>{name}</b><span>{S.profile.course ? tt(`${S.profile.course}-курс`, `${S.profile.course} курс`) : tt('Профиль', 'Профиль')}</span></span>
         </button>

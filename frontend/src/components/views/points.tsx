@@ -14,6 +14,9 @@ import {
   type Leaderboard, type PointsReply, type PointsSummary, type PointsTask, type Redemption, type Reward, type RewardKind,
 } from '@/lib/points';
 import { locale } from '@/lib/i18n';
+import { GuestPointsChip, useGuestStore } from '@/components/views/guestxp';
+import { GUEST_ACTIONS, GUEST_CAP, GUEST_XP, guestTotal, type GuestAction } from '@/lib/guestxp';
+import { ConsentSheet, SignInSheet } from '@/components/views/account';
 
 type TT = (kk: string, ru: string) => string;
 
@@ -35,7 +38,8 @@ export function reasonLabel(reason: string, tt: TT): string {
   const base = reason.replace(/_revoked$/, '');
   const map: Record<string, string> = {
     daily_open: tt('Күнделікті кіру', 'Ежедневный вход'), quiz: tt('Квиз', 'Квиз'), event_checkin: tt('Іс-шара', 'Мероприятие'),
-    roadmap_step: tt('Даму жоспары', 'План развития'), survey: tt('Сауалнама', 'Опрос'), freeze_purchase: tt('Серия қорғанысы', 'Защита серии'),
+    roadmap_step: tt('Даму жоспары', 'План развития'), survey: tt('Сауалнама', 'Опрос'),
+    guest_claim: tt('Қонақ ретінде жиналған XP', 'XP, набранный гостем'), profile_setup: tt('Профильдің 3 қадамы', '3 шага профиля'), freeze_purchase: tt('Серия қорғанысы', 'Защита серии'),
     redeem: tt('Сыйлыққа өтінім', 'Заявка на награду'), redeem_refund: tt('Өтінім қабылданбады — қайтарылды', 'Заявка отклонена — возврат'),
     admin_adjust: tt('Әкімші түзетуі', 'Корректировка администратора'),
   };
@@ -63,7 +67,7 @@ let dailyInFlight = '';
 
 /** One row under the home hero: level, streak, coins. Also sends the once-a-day «first open». Signed in only. */
 export function PointsChip() {
-  const { tt, lang, go, toast } = useApp();
+  const { tt, lang, go, toast, openSheet } = useApp();
   const on = useFeature('points');
   const acc = useAccount();
   const ready = on && hasAccount(acc);
@@ -90,6 +94,8 @@ export function PointsChip() {
     return () => { live = false; window.removeEventListener(POINTS_CHANGED, load); };
   }, [ready, uid, lang, tt, toast]);
   useMilestoneSheet(ready ? s : null, uid);
+  // signed out: the XP earned on this device (lib/guestxp.ts), and the sign-in that keeps it
+  if (on && acc.loaded && !hasAccount(acc)) return <GuestPointsChip onSignIn={() => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />)} />;
   if (!ready || !s) return null;
   const label = tt(`Ұпайлар: ${s.level}-деңгей, ${s.streak.days} күн қатарынан, ${s.coins} монета`,
     `Баллы: уровень ${s.level}, ${s.streak.days} ${daysWord(s.streak.days, tt)} подряд, ${s.coins} ${coinsWord(s.coins, tt)}`);
@@ -116,6 +122,7 @@ function PointsGate() {
   if (!hasAccount(acc)) {
     return (
       <>
+        <GuestPreview />
         <PointsRules />
         <SignInCard text={tt('Ұпай мен монета жинау үшін аккаунтқа кіріңіз. Олар серверде сақталады — құрылғы ауысса да жоғалмайды.',
           'Чтобы копить баллы и монеты, войдите в аккаунт. Они хранятся на сервере и не пропадут при смене устройства.')} />
@@ -123,6 +130,44 @@ function PointsGate() {
     );
   }
   return <PointsHome />;
+}
+
+const GUEST_GO: Record<GuestAction, string> = { class: 'timetable', task: 'calendar', save: 'opps:intern', quiz: 'quiz' };
+function guestActionTitle(a: GuestAction, tt: TT): string {
+  switch (a) {
+    case 'class': return tt('Кестеге сабақ қосу', 'Добавить пару в расписание');
+    case 'task': return tt('Тапсырма не мерзім қосу', 'Добавить задание или срок');
+    case 'save': return tt('Мүмкіндікті сақтау', 'Сохранить возможность');
+    default: return tt('Квизді аяқтау', 'Пройти квиз');
+  }
+}
+
+/** a signed-out student's head start: XP already earned on this device for first actions, kept after sign-in */
+function GuestPreview() {
+  const { tt, go } = useApp();
+  const s = useGuestStore();
+  const xp = guestTotal(s);
+  const max = Math.min(GUEST_ACTIONS.reduce((n, a) => n + GUEST_XP[a], 0), GUEST_CAP);
+  const pct = Math.round((xp / max) * 100);
+  return (
+    <section className="card" id="guestXp" aria-labelledby="guestXpH">
+      <h2 id="guestXpH">{tt(`Сізде құрылғыда ${xp} XP бар`, `У вас ${xp} XP на устройстве`)}</h2>
+      <span className="meter" role="progressbar" aria-valuenow={xp} aria-valuemin={0} aria-valuemax={max} aria-label={tt('Қонақ XP', 'XP гостя')}><i style={{ width: `${pct}%` }}></i></span>
+      <p className="small muted">{tt('Алғашқы әрекеттер үшін XP осында жиналады. Кіргенде ол аккаунтқа бір рет қосылады.', 'За первые действия XP копится здесь. После входа он один раз добавится в аккаунт.')}</p>
+      <div className="group">
+        {GUEST_ACTIONS.map(a => {
+          const done = !!s?.actions[a];
+          return (
+            <button key={a} type="button" className="row" onClick={() => go(GUEST_GO[a])} aria-label={`${guestActionTitle(a, tt)}, +${GUEST_XP[a]} XP${done ? tt(', орындалды', ', выполнено') : ''}`}>
+              <span className={`ico${done ? ' ok' : ''}`}><Icon n={done ? 'check' : 'plus'} /></span>
+              <span className="row-main"><span className="row-title">{guestActionTitle(a, tt)}</span></span>
+              <span className="row-end"><span className={`badge ${done ? 'b-ok' : 'b-line'} num`}>+{GUEST_XP[a]} XP</span></span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 function PointsRules() {

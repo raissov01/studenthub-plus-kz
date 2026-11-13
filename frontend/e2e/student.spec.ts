@@ -1,4 +1,4 @@
-import { test, expect, onboard, deviceState, fits, label } from './fixtures';
+import { test, expect, onboard, deviceState, fits, label, openFromHub } from './fixtures';
 import { discount, experiencedJob, job, opportunity } from './content';
 import { ITEMS } from '../src/features/roadmap/items';
 
@@ -9,11 +9,10 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await fits(page);
   });
   await test.step('2. Search query, category and filter sheet', async () => {
-    await page.getByRole('navigation').getByRole('button', { name: t('Іздеу', 'Поиск'), exact: true }).click();
-    // «Іздеу» has no category chips any more: a section opens from the menu with its own sub-tabs
+    await page.goto('/search');
+    // «Іздеу» has no category chips any more: a section opens from its tab with its own sub-tabs
     await expect(page.locator('.search-cats')).toHaveCount(0);
-    await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-    await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Жұмыс', 'Работа'), exact: true }).click();
+    await openFromHub(page, 'opportunities', t('Жұмыс', 'Работа'));
     await expect(page.getByRole('tab', { name: t('Қосымша жұмыс', 'Подработка'), exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('link', { name: new RegExp(job.title[lang]) })).toBeVisible();
     await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toHaveCount(0);
@@ -37,8 +36,7 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await fits(page);
   });
   await test.step('3. Opportunity detail, unknown GPA, share and save', async () => {
-    await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-    await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Тағылымдама', 'Стажировки'), exact: true }).click();
+    await openFromHub(page, 'opportunities', t('Тағылымдама', 'Стажировки'));
     await page.locator('.fav-card > .card', { hasText: opportunity.title[lang] }).click(); // the row also has «Күнтізбеге қосу: <title>»
     await expect(page.getByRole('heading', { name: opportunity.title[lang], exact: true })).toBeVisible();
     await page.getByRole('button', { name: t('Тексеру', 'Проверить'), exact: true }).click();

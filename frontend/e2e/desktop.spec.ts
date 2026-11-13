@@ -6,17 +6,23 @@ import { config } from './content';
    the sidebar replaces the bottom tabs and the menu, the home is a dashboard, sheets are centred dialogs,
    search filters sit in a side panel, a detail page has a right rail. */
 
-test('sidebar: every destination, active state, collapse to icons remembered', async ({ page }) => {
+test('sidebar: the five tabs as collapsible groups that never overflow, active state, ⌘K, collapse to icons remembered', async ({ page }) => {
   await onboard(page, 'kk');
   await expect(page.locator('.tabbar')).toBeHidden();
-  await expect(page.locator('#menu-btn')).toBeHidden();
+  await expect(page.locator('#search-btn')).toBeHidden();
   const side = page.locator('.sidenav');
   await expect(side).toBeVisible();
   await expect(side.getByRole('button', { name: 'Басты бет', exact: true })).toHaveAttribute('aria-current', 'page');
-  // the menu's sections are in the sidebar (same list as the phone menu)
-  for (const name of ['Жұмыс', 'Тағылымдама', 'Іс-шаралар', 'Жеңілдіктер', 'Сабақ кестесі', 'Кампус картасы', 'Сақталғандар'])
-    await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['Мүмкіндіктер', 'Оқу', 'Кампус', 'Мен']) await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
+  // only the current tab's group is open: on home none, so the column fits a short window without scrolling
+  await expect(side.getByRole('button', { name: 'Жұмыс', exact: true })).toHaveCount(0);
+  expect(await side.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
 
+  const fold = side.getByRole('button', { name: 'Мүмкіндіктер: ашу' });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await expect(side.getByRole('button', { name: 'Мүмкіндіктер: жию' })).toHaveAttribute('aria-expanded', 'true');
+  for (const name of ['Жұмыс', 'Тағылымдама', 'Іс-шаралар', 'Жеңілдіктер']) await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
   await side.getByRole('button', { name: 'Тағылымдама', exact: true }).click();
   await expect(page).toHaveURL(/\/internships$/);
   await expect(side.getByRole('button', { name: 'Тағылымдама', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -33,14 +39,35 @@ test('sidebar: every destination, active state, collapse to icons remembered', a
   await expect(panel.locator('#fCity')).toBeVisible();
   await fits(page);
 
+  // a hub page from its group row; then a module of another group
+  await side.getByRole('button', { name: 'Оқу', exact: true }).click();
+  await expect(page).toHaveURL(/\/learn$/);
+  await expect(side.getByRole('button', { name: 'Оқу', exact: true })).toHaveAttribute('aria-current', 'page');
   await side.getByRole('button', { name: 'Күнтізбе', exact: true }).click();
   await expect(page).toHaveURL(/\/calendar$/);
+  await expect(side.getByRole('button', { name: 'Күнтізбе', exact: true })).toHaveAttribute('aria-current', 'page');
+
+  // every group open at once: the column scrolls, the profile block stays reachable
+  for (const name of ['Мүмкіндіктер', 'Кампус', 'Мен']) {
+    const b = side.getByRole('button', { name: `${name}: ашу` });
+    if (await b.count()) await b.click();
+  }
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await side.locator('.side-me').scrollIntoViewIfNeeded();
+  await expect(side.locator('.side-me')).toBeInViewport();
+  await fits(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // ⌘K / Ctrl+K: search from anywhere
+  await page.keyboard.press('Control+k');
+  await expect(page).toHaveURL(/\/search$/);
+  await expect(page.locator('#sq')).toBeFocused();
 
   // collapse: labels leave the layout but stay as accessible names; the choice survives a reload
   const wide = (await side.boundingBox())!.width;
   await side.getByRole('button', { name: 'Мәзірді жию' }).click();
   await expect.poll(async () => (await side.boundingBox())!.width).toBeLessThan(wide / 2);
-  await expect(side.getByRole('button', { name: 'Күнтізбе', exact: true })).toBeVisible();
+  await expect(side.getByRole('button', { name: 'Оқу', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-side', 'mini');
   await side.getByRole('button', { name: 'Мәзірді ашу' }).click();

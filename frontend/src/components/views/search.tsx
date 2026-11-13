@@ -7,6 +7,7 @@
    Old /search?k=<category> links land on the section that now holds the category. */
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { ModuleResults } from '@/components/views/hub';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Heart, Icon, Row } from '@/components/ui';
 import { PinButton } from '@/components/views/calendar';
@@ -367,6 +368,7 @@ function AllResults() {
     .filter(it => (scope === 'all' || scopeOfKind(it.k) === scope) && matches(ui.sq, it.org, it.title, it.meta));
   return (
     <>
+      {scope === 'all' ? <ModuleResults q={ui.sq} /> : null}
       {marketOn && (scope === 'all' || scope === 'deals') ? <MarketSearchResults q={ui.sq} /> : null}
       <Count n={list.length} />
       {list.length ? <div className="group">{list.map(it => <SearchRow key={it.k + it.id} it={it} />)}</div>
