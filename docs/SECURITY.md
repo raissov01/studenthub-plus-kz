@@ -104,6 +104,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
+| DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | DELETE | `/api/me/verification/request` | signed-in (own pending request) | yes | no (no input) | verify |
 | DELETE | `/api/portfolio/certificates/{id}` | signed-in (owner, RLS) | yes | yes | portfolio |
@@ -176,6 +177,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/clubs/{id}/members` | club admin of this club (RLS), admin | no | yes | clubs |
 | GET | `/api/config` | anonymous | no | no (no input) | — |
 | GET | `/api/console/cafe/{id}/stats` | staff of the café (today's board numbers); its manager, admin (+ revenue by day, Kaspi status, team) | no | yes | cafe |
+| GET | `/api/console/doc-requests` | admin (all); university_staff (bound university) | no | yes | docreq |
+| GET | `/api/console/doc-types` | admin (any university); university_staff (bound university) | no | yes | docreq |
 | GET | `/api/console/me` | signed-in (own panels and their counts only) | no | no (no input) | — |
 | GET | `/api/console/print/{id}/stats` | staff of the shop (today's board numbers); its manager, admin (+ revenue by day, Kaspi status, team) | no | yes | print |
 | GET | `/api/console/verifications` | admin (all); university_staff (bound university) | no | yes | verify |
@@ -230,9 +233,11 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/market/mine` | signed-in | no | no (no input) | market |
 | GET | `/api/market/photos/{name}` | anonymous (active/reserved); owner, admin or moderator otherwise | no | yes | market |
 | GET | `/api/me` | anonymous | no | no (no input) | — |
+| GET | `/api/me/doc-requests` | signed-in (own rows, RLS) | no | no (no input) | docreq |
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
+| GET | `/api/me/saved-searches` | signed-in (own rows, RLS) | no | no (no input) | alerts |
 | GET | `/api/me/verification` | signed-in (own row, RLS) | no | no (no input) | verify |
 | GET | `/api/mentors/me` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/pairs` | signed-in | no | no (no input) | mentors |
@@ -303,6 +308,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | PATCH | `/api/groups/{id}/entries/{entryId}` | group starosta (RLS; members notified) | yes | yes | groups |
 | PATCH | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | PATCH | `/api/me` | signed-in | yes | yes | — |
+| PATCH | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | PATCH | `/api/mentors/me` | signed-in | yes | yes | mentors |
 | PATCH | `/api/points/settings` | signed-in (consented) | yes | yes | points |
 | PATCH | `/api/points/streak` | signed-in (consented; reminder on/off, 19:00–21:00) | yes | yes | streak |
@@ -402,6 +408,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/clubs/{id}/posts` | club admin of this club (RLS; moderated) | yes | yes | clubs |
 | POST | `/api/clubs/{id}/requests/{userId}` | club admin of this club (RLS), admin | yes | yes | clubs |
 | POST | `/api/console/cafe/{id}/team` | manager of the café (baristas only), admin (managers too); not self; audited | yes | yes | cafe |
+| POST | `/api/console/doc-requests/{id}` | admin; university_staff (bound university; another university's request is 404); not the own request; audited | yes | yes | docreq |
 | POST | `/api/console/print/{id}/team` | manager of the shop (operators only), admin (managers too); not self; audited | yes | yes | print |
 | POST | `/api/console/verifications/{id}` | admin; university_staff (bound university); not the own request; audited | yes | yes | verify |
 | POST | `/api/discounts/{id}/check` | signed-in (consented) | yes | yes | — |
@@ -455,12 +462,15 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/market/photos` | signed-in | yes | yes | market |
 | POST | `/api/market/rules/accept` | signed-in | yes | no (no input) | market |
 | POST | `/api/me/consent` | signed-in | yes | yes | — |
+| POST | `/api/me/doc-requests` | signed-in student (consented) of the profile's university; verified while FEATURE_VERIFY is on | yes (+ 5/user/day) | yes | docreq |
+| POST | `/api/me/doc-requests/{id}/cancel` | signed-in (own request, only while requested) | yes | yes | docreq |
 | POST | `/api/me/email` | signed-in | yes (+ per-user/per-address send throttle) | yes | — |
 | POST | `/api/me/email/confirm` | signed-in | yes (+ per-user code throttle, 5 tries per code) | yes | — |
 | POST | `/api/me/inbox/read` | signed-in (own rows only, RLS) | yes | yes | — |
 | POST | `/api/me/password` | signed-in | yes (+ per-user throttle) | yes | — |
 | POST | `/api/me/push` | signed-in | yes | yes (https endpoint, P-256 p256dh, 16-byte auth) | webpush |
 | POST | `/api/me/push/test` | signed-in (own subscriptions) | yes (+ 5 per user per 10 min) | no (no input) | webpush |
+| POST | `/api/me/saved-searches` | signed-in (consented); at most 10 per account, no duplicates | yes (+ 30/user/hour) | yes | alerts |
 | POST | `/api/me/verification/email` | signed-in (consented); address must be in the university's domain list; one live verification per address | yes (+ 5 codes/user/hour, 3/address/hour, 60 s between codes) | yes | verify |
 | POST | `/api/me/verification/email/confirm` | signed-in (own code; HMAC-stored, 15 min, 5 wrong tries delete it) | yes (+ 10/user/10 min) | yes | verify |
 | POST | `/api/me/verification/request` | signed-in (consented); one live request | yes (+ 5/user/day) | yes | verify |
@@ -536,6 +546,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | PUT | `/api/admin/print/shops/{id}` | admin | yes | yes | print |
 | PUT | `/api/cafe/staff/menu/categories/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/cafe/staff/menu/items/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
+| PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
 | PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |

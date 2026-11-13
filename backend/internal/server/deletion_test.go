@@ -270,6 +270,16 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into student_verifications(user_id,method,status,university,reviewer_id,verified_at,expires_at) values ($1,'manual','verified','LAUNCH',$2,now(),now()+interval '30 days')`, other, uid)
 		exec(`insert into student_verify_codes(user_id,university,email,code_hash,expires_at) values ($1,'LAUNCH','a@kazatu.edu.kz','\x00',now()+interval '1 hour')`, uid)
 		exec(`insert into card_scans(user_id,scanner_id,purpose,verified) values ($1,$2,'check',false),($2,$1,'event',true)`, uid, other)
+		// saved searches and their alerts
+		ss := id(`insert into saved_searches(user_id,name,query) values ($1,'Fixture search','python') returning id`, uid)
+		exec(`insert into saved_search_hits(user_id,item_key,search_id) values ($1,'jobs:fixture-1',$2)`, uid, ss)
+		exec(`insert into saved_search_digests(user_id,day,items) values ($1,current_date,1)`, uid)
+		// справка requests: own request, one handled for someone else, the university's list edited
+		exec(`insert into doc_types(university,code,title_kk,title_ru,updated_by) values ('LAUNCH','study','Анықтама','Справка',$1)`, uid)
+		dr := id(`insert into doc_requests(user_id,university,doc_type,title_kk,title_ru) values ($1,'LAUNCH','study','Анықтама','Справка') returning id`, uid)
+		exec(`insert into doc_request_events(request_id,status,actor_id) values ($1,'requested',$2)`, dr, uid)
+		dr2 := id(`insert into doc_requests(user_id,university,doc_type,title_kk,title_ru,status,handler_id) values ($1,'LAUNCH','study','Анықтама','Справка','in_progress',$2) returning id`, other, uid)
+		exec(`insert into doc_request_events(request_id,status,actor_id) values ($1,'in_progress',$2)`, dr2, uid)
 		return nil
 	})
 	if err != nil {

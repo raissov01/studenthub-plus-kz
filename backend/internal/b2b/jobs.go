@@ -25,8 +25,8 @@ func itoa(n int) string { return strconv.Itoa(n) }
 // JobIDPrefix marks database jobs in /api/content ("job-<jobs.id>").
 const JobIDPrefix = "job-"
 
-// JobTags are the existing JOB_TAGS filters.
-var JobTags = []string{"noexp", "daily", "remote", "near"}
+// JobTags are the JOB_TAGS filters; «evening» (after classes, from 17:00) is optional, for student hours.
+var JobTags = []string{"noexp", "daily", "remote", "near", "evening"}
 
 // ForbiddenTerms: upfront fees, deposits, "buy a course" — refused before publishing (kk / ru).
 var ForbiddenTerms = []string{
