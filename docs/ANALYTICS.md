@@ -16,7 +16,9 @@
 | `onboarding_complete` | `faculty` (мамандық кілті), `course` (1–6), `city` (қала кілті) |
 | `opportunity_view`, `job_view` | `id` |
 | `share_click` | `kind`, `id`, `channel` |
-| `deadline_saved` | `id` |
+| `deadline_saved` | `id` (мүмкіндік) не `source` (`own` — студент өз тапсырмасын мерзіммен қосты) |
+| `task_done` | `source` (`own` — өз тапсырмасы «Тапсырылды», `pin` — күнтізбедегі белгі) |
+| `timetable_view` | — (сабақ кестесі не басты беттегі «Бүгінгі сабақтар», құрылғыға тәулігіне бір рет) |
 | `ai_message_sent` | — (тек саны; мәтін ЕШҚАШАН жіберілмейді) |
 | `roadmap_item_done` | `item` |
 | `telegram_open` | `in_telegram` |

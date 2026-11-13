@@ -51,6 +51,8 @@ export interface Config {
     streak?: boolean;
     /** spec 10 career-fair booths: exhibitors, booth QR check-in, next-day summary (FEATURE_FAIRS, needs events) */
     fairs?: boolean;
+    /** spec 02 assignment reminders on the server (FEATURE_ASSIGNMENTS, on by default there) */
+    assignments?: boolean;
   };
 }
 
@@ -61,7 +63,7 @@ export const CONFIG: Config = {
   emailAuth: false,
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false },
 };
 
 export type FeatureName = keyof Config['features'];

@@ -2,7 +2,8 @@
 /* «Сабақ кестесі» (/timetable): the student enters their own weekly timetable — subject, weekday, time, room — and it
    stays on this device (AppState.timetable). It feeds the home «Келесі сабақ» card, the calendar «Сабақтар» layer and
    the «Пәндер» subjects. Pure helpers: lib/timetable.ts. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { trackDaily } from '@/features/analytics/track';
 import { useApp } from '@/components/app';
 import { DeskDetail } from '@/components/desk';
 import { useDesktop } from '@/lib/desktop';
@@ -18,6 +19,7 @@ export function TimetableScreen() {
   const desktop = useDesktop();
   const [edit, setEdit] = useState<TimetableEntry | null>(null);
   const list = S.timetable;
+  useEffect(() => { trackDaily('timetable_view'); }, []);
   const dayName = (d: number) => wd[(d + 1) % 7];
   const del = (e: TimetableEntry) => openSheet(<ConfirmSheet msg={tt(`«${e.name}» сабағын кестеден өшіру керек пе?`, `Удалить «${e.name}» из расписания?`)} yesLabel={tt('Өшіру', 'Удалить')}
     yes={() => { update(s => { s.timetable = s.timetable.filter(x => x.id !== e.id); }); if (edit?.id === e.id) setEdit(null); toast(tt('Сабақ өшірілді', 'Пара удалена')); }} />);

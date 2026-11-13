@@ -2159,3 +2159,26 @@ a.card { display: flex; flex-direction: column; }
 .or-line { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--muted); font-size: var(--fs-sm); }
 .or-line::before, .or-line::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 .row-end .btn.small-btn { min-height: 40px; padding: 8px 12px; font-size: var(--fs-sm); }
+/* ---------- spec 02 «Тапсырмалар»: status pill, board summary, assignment rows (flat: solid fills, 1px borders) ---------- */
+.st-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-cap); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.st-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); flex: none; }
+.st-doing .st-dot { border-color: var(--primary); border-width: 3px; }
+.st-pill.st-doing { border-color: var(--primary); color: var(--primary); }
+.st-pill.st-submitted { background: var(--p-mint); color: var(--p-mint-ink); border-color: var(--p-mint-ink); }
+.st-submitted .st-dot, .st-graded .st-dot { border-color: currentColor; background: currentColor; }
+.st-pill.st-graded { background: var(--p-violet); color: var(--p-violet-ink); border-color: var(--p-violet-ink); }
+.asg-main { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.asg.is-late { box-shadow: inset 3px 0 0 var(--danger); }
+.asg-subj, .asg-link { display: inline-flex; align-items: center; gap: 4px; }
+.asg-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.asg-col { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 56px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-cap); text-align: left; cursor: pointer; min-width: 0; }
+.asg-col span { overflow-wrap: anywhere; color: var(--muted); }
+.asg-col b { font-size: var(--fs-lg); }
+.asg-col[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.asg-col[aria-pressed="true"] span { color: var(--primary); }
+.asg-subj-filter select.input { flex: 1; min-width: 0; }
+.asg-remind { display: flex; gap: 10px; align-items: flex-start; }
+.asg-remind input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--primary); flex: none; }
+.asg-remind > span { display: flex; flex-direction: column; gap: 2px; }
+.task-g-done > summary { cursor: pointer; }
+.task-pin { list-style: none; }

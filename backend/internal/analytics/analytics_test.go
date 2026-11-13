@@ -40,6 +40,20 @@ func TestCleanDropsPersonalData(t *testing.T) {
 	}
 }
 
+// The planning events of the north-star metric carry no content: a title or a subject never passes.
+func TestCleanPlanningEvents(t *testing.T) {
+	got := Clean([]event{
+		{Name: "timetable_view", Props: map[string]any{"subject": "Экология"}},
+		{Name: "task_done", Props: map[string]any{"source": "own", "title": "СӨЖ 3: эссе"}},
+		{Name: "task_done", Props: map[string]any{"source": "Менің тапсырмам"}},
+		{Name: "deadline_saved", Props: map[string]any{"source": "own"}},
+	})
+	if len(got) != 4 || len(got[0].Props) != 0 || len(got[1].Props) != 1 || got[1].Props["source"] != "own" ||
+		len(got[2].Props) != 0 || got[3].Props["source"] != "own" {
+		t.Fatalf("planning events = %+v", got)
+	}
+}
+
 func TestCleanRef(t *testing.T) {
 	for in, want := range map[string]string{"share": "share", "amb_Aru7": "amb_aru7", "amb_": "", "google": "", "amb_x;drop": ""} {
 		if got := CleanRef(in); got != want {

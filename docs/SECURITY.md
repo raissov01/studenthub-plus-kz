@@ -99,6 +99,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
+| DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | DELETE | `/api/portfolio/certificates/{id}` | signed-in (owner, RLS) | yes | yes | portfolio |
 | DELETE | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | DELETE | `/api/print/uploads/{id}` | signed-in (own upload not yet in a job) | yes | yes | print |
@@ -178,6 +179,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/cron/mentors` | cron (CRON_SECRET) | no | yes | mentors |
 | GET | `/api/cron/notify` | cron (CRON_SECRET) | no | yes | — |
 | GET | `/api/cron/streak` | cron (CRON_SECRET) | no | yes | streak |
+| GET | `/api/cron/tasks` | cron (CRON_SECRET) | no | yes | assignments |
 | GET | `/api/discounts/checks` | anonymous | no | no (no input) | — |
 | GET | `/api/employer/fairs` | employer (verified company; own booths) | no | no (no input) | fairs |
 | GET | `/api/employer/fairs/{id}/checkins` | employer (verified company; only fields each student shared, the rest as a count) | no | yes | fairs |
@@ -498,6 +500,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | PUT | `/api/cafe/staff/menu/categories/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/cafe/staff/menu/items/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
+| PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | PUT | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | PUT | `/api/print/staff/goods/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |
 | PUT | `/api/print/staff/services/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |

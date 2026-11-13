@@ -4,7 +4,8 @@
 
 export type EventName =
   | "visit" | "onboarding_complete" | "opportunity_view" | "job_view" | "share_click"
-  | "deadline_saved" | "ai_message_sent" | "roadmap_item_done" | "telegram_open" | "feedback";
+  | "deadline_saved" | "ai_message_sent" | "roadmap_item_done" | "telegram_open" | "feedback"
+  | "task_done" | "timetable_view";
 type Props = Record<string, string | number | boolean>;
 
 const ID_KEY = "studenthub.anon";
@@ -74,6 +75,15 @@ export function trackVisit(): void {
   if (ls?.getItem(VISIT_KEY) === today) return;
   try { ls?.setItem(VISIT_KEY, today); } catch { /* ignore */ }
   track("visit");
+}
+
+/** an event that counts once per Almaty day on this device (a screen view for the weekly planning metric) */
+export function trackDaily(name: EventName): void {
+  const ls = storage();
+  const key = "studenthub.daily." + name;
+  const today = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);
+  try { if (ls?.getItem(key) === today) return; ls?.setItem(key, today); } catch { /* storage unavailable: count it anyway */ }
+  track(name);
 }
 
 if (typeof window !== "undefined") {

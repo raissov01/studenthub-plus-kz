@@ -19,6 +19,8 @@ import { saveSubject, useStudy, type StudySnap } from '@/lib/studydb';
 import { useFeature } from '@/components/views/common';
 import { qaBoard } from '@/lib/community';
 import { belongs, mentions, nextSlot, subjectsFrom, type Subject } from '@/lib/subjects';
+import { AssignmentRow, AssignmentSheet } from '@/components/views/assignments';
+import { isAssignment, isClosedStatus, nowMs, upcoming } from '@/lib/assignments';
 import type { AppState, Deck } from '@/lib/types';
 import { apiLang } from '@/lib/i18n';
 
@@ -125,11 +127,11 @@ function SubjectPage({ id }: { id: string }) {
   const total = decks.reduce((n, d) => n + d.cards.length, 0);
   const notes = study.notes.filter(n => n.subject === s.id).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updated - a.updated);
 
-  // deadlines and to-do items: linked by id once the to-do list has one, otherwise by naming the subject
-  // (`courseId` is read if the to-do model ever gets one; until then the title decides)
-  type Dl = AppState['deadlines'][number] & { courseId?: string };
-  const deadlines = (S.deadlines as Dl[]).filter(d => !d.done && belongs(s, d, d.title + ' ' + d.note))
-    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '').localeCompare(b.time || ''));
+  // spec 02: the subject's assignments (linked by subject id; old to-do items got theirs when they were migrated)
+  const now = nowMs();
+  const tasks = (S.deadlines ?? []).filter(d => isAssignment(d) && d.subject === s.id);
+  const openTasks = upcoming(tasks.filter(d => !isClosedStatus(d.status)), now);
+  const doneTasks = tasks.filter(d => isClosedStatus(d.status)).sort((a, b) => b.done - a.done);
   const pins = (S.calendarPins ?? []).filter(p => !p.done && (mentions(s, p.title.kk) || mentions(s, p.title.ru)));
   const ymdTxt = (d: string, t = '') => (d ? I.fDate(new Date(d + 'T00:00:00')) + (t ? ', ' + t : '') : tt('Мерзімсіз', 'Без срока'));
 
@@ -173,15 +175,21 @@ function SubjectPage({ id }: { id: string }) {
         </section>
       ) : null}
 
-      <section className="section" aria-labelledby="subjTasks">
-        <SectionHead title={<span id="subjTasks">{tt('Тапсырмалар мен дедлайндар', 'Задания и дедлайны')}</span>}
-          more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
-        {deadlines.length || pins.length ? (
-          <div className="group">
-            {deadlines.map(d => <Row key={d.id} onClick={() => go('calendar')} icon="clock" title={d.title} sub={ymdTxt(d.date, d.time)} />)}
-            {pins.map(p => <Row key={p.ref} go={p.ref} icon="calendar" title={L(p.title)} sub={ymdTxt(p.date)} />)}
-          </div>
-        ) : <p className="small muted">{tt(`Атауында «${s.name}» бар дедлайн осында шығады. Оны күнтізбеге қосыңыз.`, `Здесь появятся дедлайны, в названии которых есть «${s.name}». Добавьте их в календаре.`)}</p>}
+      <section className="section" aria-labelledby="subjTasks" id="subjTaskList">
+        <SectionHead title={<span id="subjTasks">{tt('Тапсырмалар', 'Задания')}</span>}
+          more={<button className="link-btn" type="button" id="subjAddTask" onClick={() => openSheet(<AssignmentSheet subject={s.id} />)}>+ {tt('Тапсырма', 'Задание')}</button>} />
+        {openTasks.length || pins.length ? (
+          <ul className="group task-list">
+            {openTasks.map(d => <AssignmentRow key={d.id} d={d} subjectName={s.name} showSubject={false} />)}
+            {pins.map(p => <li key={p.ref} className="task-pin"><Row go={p.ref} icon="calendar" title={L(p.title)} sub={ymdTxt(p.date)} /></li>)}
+          </ul>
+        ) : <p className="small muted">{tt('Бұл пәннен ашық тапсырма жоқ. «+ Тапсырма» арқылы қосыңыз.', 'Открытых заданий по этому предмету нет. Добавьте через «+ Задание».')}</p>}
+        {doneTasks.length ? (
+          <details className="task-g-done">
+            <summary className="link-btn">{tt(`Тапсырылғандар (${doneTasks.length})`, `Сданные (${doneTasks.length})`)}</summary>
+            <ul className="group task-list">{doneTasks.map(d => <AssignmentRow key={d.id} d={d} subjectName={s.name} showSubject={false} />)}</ul>
+          </details>
+        ) : null}
       </section>
 
       <section className="section" aria-labelledby="subjNotes">
