@@ -95,6 +95,9 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | DELETE | `/api/employer/members/{userId}` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | DELETE | `/api/events/{id}/exhibitors/{employerId}` | ambassador, university_staff (own university), admin | yes | yes | fairs |
 | DELETE | `/api/events/{id}/register` | signed-in | yes | yes | events |
+| DELETE | `/api/groups/{id}/entries/{entryId}` | group starosta (RLS; members notified) | yes | yes | groups |
+| DELETE | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; members notified) | yes | yes | groups |
+| DELETE | `/api/groups/{id}/members/{userId}` | group starosta (RLS) | yes | yes | groups |
 | DELETE | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
@@ -201,6 +204,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/feedback/mine` | signed-in (own signed tickets) | no | no (no input) | feedback |
 | GET | `/api/feedback/photos/{name}` | university_staff (assigned recipient), admin | no | yes | feedback |
 | GET | `/api/feedback/recipients` | signed-in (own university's active recipients) | no | no (no input) | feedback |
+| GET | `/api/groups/mine` | signed-in (own groups, RLS) | no | no (no input) | groups |
+| GET | `/api/groups/{id}` | group member (RLS; member list for the starosta only) | no | yes | groups |
 | GET | `/api/health` | anonymous | no | no (no input) | — |
 | GET | `/api/jobs` | anonymous | no | yes | b2b |
 | GET | `/api/jobs/{id}` | anonymous | no | yes | b2b |
@@ -282,6 +287,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | PATCH | `/api/employer/jobs/{id}` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | PATCH | `/api/employer/me` | signed-in | yes | yes | b2b |
 | PATCH | `/api/events/{id}` | ambassador, university_staff (own university), admin; student (approved mentor, own mentoring event) | yes | yes | events |
+| PATCH | `/api/groups/{id}` | group starosta (RLS) | yes | yes | groups |
+| PATCH | `/api/groups/{id}/entries/{entryId}` | group starosta (RLS; members notified) | yes | yes | groups |
 | PATCH | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | PATCH | `/api/me` | signed-in | yes | yes | — |
 | PATCH | `/api/mentors/me` | signed-in | yes | yes | mentors |
@@ -405,6 +412,13 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/feedback/tickets` | student, ambassador (consented); 5/day per account; threats need ack and are held | yes | yes | feedback |
 | POST | `/api/feedback/tickets/{id}/messages` | anonymous (ticket token) or signed author | yes | yes | feedback |
 | POST | `/api/feedback/tickets/{id}/read` | anonymous (ticket token) or signed author | yes | yes | feedback |
+| POST | `/api/groups` | signed-in (consented; creator becomes starosta; 5 groups/day, 5 memberships) | yes | yes | groups |
+| POST | `/api/groups/join` | signed-in (consented; join code; 10 attempts/user and 30/IP per 15 min, size cap) | yes | yes | groups |
+| POST | `/api/groups/{id}/broadcasts` | group starosta (RLS; 10 per group per 24 h; members notified) | yes | yes | groups |
+| POST | `/api/groups/{id}/code` | group starosta | yes | yes | groups |
+| POST | `/api/groups/{id}/entries` | group starosta (RLS; 120 classes per group) | yes | yes | groups |
+| POST | `/api/groups/{id}/leave` | group member (a starosta only as the last member) | yes | yes | groups |
+| POST | `/api/groups/{id}/starosta` | group starosta (hands the role to a member) | yes | yes | groups |
 | POST | `/api/jobs/{id}/apply` | signed-in | yes | yes | b2b |
 | POST | `/api/jobs/{id}/report` | signed-in | yes | yes | b2b |
 | POST | `/api/lostfound/claims/{id}/decide` | signed-in | yes | yes | lostfound |
@@ -497,6 +511,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | PUT | `/api/admin/print/shops/{id}` | admin | yes | yes | print |
 | PUT | `/api/cafe/staff/menu/categories/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/cafe/staff/menu/items/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
+| PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | PUT | `/api/print/staff/goods/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |

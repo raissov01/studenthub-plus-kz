@@ -240,6 +240,10 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into club_admins(club_id,user_id,granted_by) values ($1,$2,$2),($1,$3,$2)`, club, uid, other)
 		exec(`insert into club_members(club_id,user_id,status,decided_by) values ($1,$2,'member',$2),($1,$3,'member',$2)`, club, uid, other)
 		exec(`insert into club_posts(club_id,author_id,body_kk,status) values ($1,$2,'fixture','published')`, club, uid)
+		// study groups: the deleted starosta's group survives (another member becomes starosta), anonymized
+		sg := id(`insert into study_groups(university,name,join_code,created_by) values ('LAUNCH','ВТ-00-1','DELFXK23',$1) returning id`, uid)
+		exec(`insert into study_group_members(group_id,user_id,role) values ($1,$2,'starosta'),($1,$3,'member')`, sg, uid, other)
+		exec(`insert into group_broadcasts(group_id,author_id,body) values ($1,$2,'fixture')`, sg, uid)
 		// admin console: a scoped role granted to and by the user, a block, a day of activity
 		exec(`insert into admin_grants(user_id,scope,granted_by,reason) values ($1,'moderator',$2,'fixture grant'),($2,'moderator',$1,'fixture grant')`, uid, other)
 		exec(`insert into user_blocks(user_id,reason,blocked_by) values ($1,'fixture block',$2),($2,'fixture block',$1)`, uid, other)
@@ -320,6 +324,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 	}
 	if launchCount(t, `select count(*) from employer_members where employer_id=$1 and user_id=$2 and role='owner'`, company, other) != 1 {
 		t.Fatal("membership not transferred")
+	}
+	if launchCount(t, `select count(*) from study_group_members m join study_groups g on g.id=m.group_id where g.join_code='DELFXK23' and m.user_id=$1 and m.role='starosta'`, other) != 1 {
+		t.Fatal("group left without a starosta after the starosta's account was deleted")
 	}
 	if launchCount(t, `select count(*) from reminders where user_id=$1`, other) != 1 {
 		t.Fatal("another user's data removed")

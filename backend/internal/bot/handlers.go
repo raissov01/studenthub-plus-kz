@@ -171,9 +171,14 @@ func (s *session) onMessage(ctx context.Context, msg *Message) error {
 		if rm := remindRe.FindStringSubmatch(arg); rm != nil {
 			return s.startRemind(ctx, rm[1])
 		}
+		if gm := groupStartRe.FindStringSubmatch(arg); gm != nil {
+			return s.startGroup(ctx, gm[1])
+		}
 		return s.send(ctx, L.Greeting, append(append([][]Button{}, langButtons...), s.siteButton(s.lang())...))
 	case "my":
 		return s.sendMy(ctx)
+	case "today":
+		return s.sendToday(ctx)
 	case "pause":
 		until := addDays(today, 7)
 		if err := s.q.BotSetPausedUntil(ctx, q.BotSetPausedUntilParams{ID: s.user.ID, PausedUntil: pgPause(until)}); err != nil {
