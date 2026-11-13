@@ -50,6 +50,8 @@ import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
 import { sectionOfView } from '@/lib/sections';
 import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
+import { AlertsScreen } from '@/components/views/alerts';
+import { DocQueue } from '@/components/views/docreq';
 
 /** the /admin/* screens (inside AdminLayout) */
 function adminScreen(prm: string) {
@@ -63,6 +65,7 @@ function adminScreen(prm: string) {
   if (sub === 'moderation') return <AdminModeration />;
   if (sub === 'shop') return <AdminShop />;
   if (sub === 'verify') return <VerifyQueue />;
+  if (sub === 'docs') return <DocQueue />;
   if (prm === 'health') return <AdminHealth />;
   if (prm === 'queue') return <AdminQueue />;
   if (prm === 'reports') return <AdminReports />;
@@ -143,6 +146,7 @@ export function Screen({ v }: { v: string }) {
     case 'lostfound': return <LostFoundScreen />;
     case 'qa': return <QAScreen />;
     case 'campus': return <CampusScreen />;
+    case 'alerts': return <AlertsScreen />;
     case 'roommates': return <RoommatesScreen />;
     case 'clubs': return <ClubsScreen />;
     case 'club': return <ClubScreen />;

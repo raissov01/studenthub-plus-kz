@@ -14,6 +14,8 @@ import { useFeature } from '@/components/views/common';
 import { SearchRow } from '@/components/views/home';
 import { MarketGrid, MarketSearchResults } from '@/components/views/market';
 import { JobRow, OppCard, SuggestLink } from '@/components/views/opps';
+import { ForYouBar, SaveSearchBar, useForYou } from '@/components/views/alerts';
+import { hideSeen } from '@/lib/foryou';
 import { StudentCardHero } from '@/components/views/profile';
 import { NotifyToggle, type Cat as NotifyCat } from '@/components/views/notify';
 import { CourseSheet, DealSheet } from '@/components/views/sheets';
@@ -75,7 +77,7 @@ function FilterSheet({ cat, panel }: { cat: FilterCat; panel?: boolean }) {
       <>
         <div className="field"><span className="lbl">{tt('Көрсету', 'Показать')}</span>
           <div className="chips wrap">
-            {JOB_FLAGS.map(k => (
+            {JOB_FLAGS.filter(k => k !== 'evening' || ui.jf.evening || content.jobs.some(j => j.tags.includes('evening'))).map(k => (
               <Chip key={k} pressed={!!ui.jf[k]} onClick={() => toggle(k)}>
                 {k === 'today' ? <><Icon n="bolt" s={15} /> {tt('Бүгінгі', 'На сегодня')}</> : tp(JOB_TAGS[k])}
               </Chip>
@@ -178,11 +180,13 @@ function NothingYet({ icon, msg, notify }: { icon: 'briefcase' | 'globe' | 'cale
 }
 
 function JobsResults({ tab }: { tab: string }) {
-  const { ui, L, tt, content } = useApp();
+  const { S, ui, L, tt, content } = useApp();
   const f = ui.jf;
-  let list = content.jobs.filter(j => jobTab(j) === tab && (!f.today || j.today) && ['noexp', 'daily', 'remote', 'near'].every(k => !f[k] || j.tags.includes(k))
+  let list = content.jobs.filter(j => jobTab(j) === tab && (!f.today || j.today) && ['noexp', 'daily', 'remote', 'near', 'evening'].every(k => !f[k] || j.tags.includes(k))
     && (ui.city === 'all' || j.city === ui.city) && matches(ui.sq, L(j.title), L(j.org), L(j.desc), L(CITIES[j.city] ?? { kk: '', ru: '' })));
   if (ui.sortPay) list = list.slice().sort((a, b) => hourly(b) - hourly(a));
+  // «Көрілгенді жасыру» and «Сізге сәйкес» (FEATURE_ALERTS): the order switch wins over «by pay» while it is on
+  const ranked = useForYou(hideSeen(list, S.seen, ui.hideSeen).map(item => ({ kind: 'jobs' as const, item })));
   if (!content.jobs.length) {
     return (
       <>
@@ -198,10 +202,11 @@ function JobsResults({ tab }: { tab: string }) {
     : tt('Сәйкес вакансия жоқ. Сүзгіні азайтып көріңіз.', 'Подходящих вакансий нет. Попробуйте убрать фильтры.');
   return (
     <>
-      <Count n={list.length} />
-      {list.length ? <div className="group">{list.map(j => <JobRow key={j.id} j={j} heart />)}</div>
+      <ForYouBar />
+      <Count n={ranked.length} />
+      {ranked.length ? <div className="group">{ranked.map(r => <JobRow key={r.item.id} j={r.item} heart why={r.reason} />)}</div>
         : <NoResults icon="search" cat="jobs" msg={msg} />}
-      <SuggestLink quiet={!list.length} />
+      <SuggestLink quiet={!ranked.length} />
     </>
   );
 }
@@ -215,9 +220,10 @@ function useOpps(section: 'intern' | 'events', tab: string) {
 }
 
 function OppResults({ tab }: { tab: string }) {
-  const { tt } = useApp();
+  const { S, ui, tt } = useApp();
   const list = useOpps('intern', tab);
   const any = useOpps('intern', 'all').length > 0;
+  const ranked = useForYou(hideSeen(list, S.seen, ui.hideSeen).map(item => ({ kind: 'opportunities' as const, item })));
   if (!any) {
     return (
       <>
@@ -230,10 +236,11 @@ function OppResults({ tab }: { tab: string }) {
   }
   return (
     <>
-      <Count n={list.length} />
-      {list.length ? <div className="list">{list.map(o => <OppCard key={o.id} o={o} />)}</div>
+      <ForYouBar />
+      <Count n={ranked.length} />
+      {ranked.length ? <div className="list">{ranked.map(r => <OppCard key={r.item.id} o={r.item} why={r.reason} />)}</div>
         : <NoResults icon="globe" cat="intern" msg={tt('Бұл бөлімде бағдарлама әзірге жоқ.', 'В этом разделе программ пока нет.')} />}
-      <SuggestLink quiet={!list.length} />
+      <SuggestLink quiet={!ranked.length} />
     </>
   );
 }
@@ -432,6 +439,7 @@ function SearchBox({ cat, top, panel }: { cat: FilterCat; top?: ReactNode; panel
           {active.length > 1 ? <button className="link-btn" type="button" onClick={() => setUi(clearAll(cat))}>{tt('Барлығын тазалау', 'Сбросить все')}</button> : null}
         </div>
       ) : null}
+      {cat === 'all' || cat === 'jobs' || cat === 'intern' ? <SaveSearchBar cat={cat} /> : null}
     </>
   );
 }

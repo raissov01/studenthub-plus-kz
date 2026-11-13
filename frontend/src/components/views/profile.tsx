@@ -9,6 +9,7 @@ import { useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Note, Row, SectionHead, Seg } from '@/components/ui';
 import { StudentQrSheet } from '@/components/views/sheets';
 import { VerifySection } from '@/components/views/verify';
+import { MyDocs } from '@/components/views/docreq';
 import { CertificatesSection } from '@/components/views/cert-files';
 import { ADMISSION, CITIES, DOCS, GRADES, HOME_CITIES, LEVELS, SKILLS, SPECS } from '@/lib/data/static';
 import { certificates, profileFill, studentCode } from '@/lib/domain';
@@ -229,6 +230,7 @@ export function Profile() {
   const { S, tt, L, I, toast, go } = useApp();
   const p = S.profile, fill = profileFill(S, I);
   const onPhoto = usePhotoPicker();
+  const alertsOn = useFeature('alerts'), docreqOn = useFeature('docreq');
   return (
     <>
       <section className="me">
@@ -259,6 +261,8 @@ export function Profile() {
         <Row go="portfolio" icon="award" title={tt('Жетістіктер', 'Достижения')} />
         <Row go="mine" icon="history" title={tt('Іс-әрекет тарихы', 'История действий')} />
         <Row go="saved" icon="bookmark" title={tt('Сақталғандар', 'Сохранённое')} />
+        {alertsOn ? <Row go="alerts" icon="bell" title={tt('Сақталған іздеулер', 'Сохранённые поиски')} /> : null}
+        {docreqOn ? <Row go="docs" icon="file" title={tt('Құжаттарым', 'Мои документы')} /> : null}
         <Row go="settings" icon="gear" title={tt('Параметрлер', 'Параметры')} />
       </div>
       <VerifySection />
@@ -366,10 +370,13 @@ export function Gpa() {
 /* ---------- documents, admission, payment, portfolio, settings ---------- */
 export function Docs() {
   const { tt, L } = useApp();
+  const docreq = useFeature('docreq');
   return (
     <>
+      <MyDocs />
+      {docreq ? <SectionHead title={tt('Анықтамалар туралы', 'О справках')} /> : null}
       <div className="group">{DOCS.map(d => <Row key={d.id} go={'doc:' + d.id} icon="file" tone={d.id === 'medical' ? 'bad' : ''} title={L(d.title)} sub={L(d.why)} />)}</div>
-      <p className="tiny muted">{tt('Университеттің жүйесі қосылғанда кейбір анықтамаларға тікелей қосымшадан тапсырыс беруге болады. Деректерді беруге тек өзіңіз рұқсат бересіз.', 'После подключения системы университета некоторые справки можно будет заказывать прямо в приложении. Передачу данных разрешаете только вы.')}</p>
+      {docreq ? null : <p className="tiny muted">{tt('Университеттің жүйесі қосылғанда кейбір анықтамаларға тікелей қосымшадан тапсырыс беруге болады. Деректерді беруге тек өзіңіз рұқсат бересіз.', 'После подключения системы университета некоторые справки можно будет заказывать прямо в приложении. Передачу данных разрешаете только вы.')}</p>}
     </>
   );
 }

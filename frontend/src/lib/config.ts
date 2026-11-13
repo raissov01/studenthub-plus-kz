@@ -59,6 +59,10 @@ export interface Config {
     assignments?: boolean;
     /** study groups: the starosta's group timetable, one-day changes, announcements (FEATURE_GROUPS, on by default; docs/groups.md) */
     groups?: boolean;
+    /** saved searches with new-match alerts, «Сізге сәйкес» order, «Көрілгенді жасыру» (FEATURE_ALERTS, on by default; docs/ALERTS.md) */
+    alerts?: boolean;
+    /** «Құжаттарым»: справка requests with status, processed by the university's staff (FEATURE_DOCREQ; docs/DOCREQ.md) */
+    docreq?: boolean;
   };
 }
 
@@ -69,7 +73,7 @@ export const CONFIG: Config = {
   emailAuth: false,
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, alerts: false, docreq: false },
 };
 
 export type FeatureName = keyof Config['features'];

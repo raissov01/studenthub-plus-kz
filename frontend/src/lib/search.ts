@@ -18,7 +18,7 @@ export function scopeOfKind(k: string): SectionId {
   return isSectionId(k) ? k : 'jobs';
 }
 
-export const JOB_FLAGS = ['today', 'noexp', 'daily', 'remote', 'near'] as const;
+export const JOB_FLAGS = ['today', 'noexp', 'daily', 'remote', 'near', 'evening'] as const;
 
 /** One active filter: what it is and the patch that clears it. */
 export interface ActiveFilter { key: string; clear: Partial<UiState> }

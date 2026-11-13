@@ -8,12 +8,18 @@ import { EmployerJobBits, MyApplications, OfficialBadge } from '@/components/vie
 import { Empty, Heart, Icon, Row, SectionHead, ViewLink } from '@/components/ui';
 import { PinButton } from '@/components/views/calendar';
 import { CITIES, JOB_TAGS } from '@/lib/data/static';
-import { deadlineText, jobApplyText, oppLeft, payText, qualify, typeLabel } from '@/lib/domain';
+import { deadlineText, jobApplyText, oppLeft, payText, profileFill, qualify, typeLabel } from '@/lib/domain';
 import { diffDays } from '@/lib/format';
-import type { Job, Opportunity, Plan } from '@/lib/types';
+import type { Job, Opportunity, Pair, Plan } from '@/lib/types';
+
+/** the «Сізге сәйкес» one-line reason under a ranked item (lib/foryou.ts) */
+function Why({ why }: { why?: Pair | null }) {
+  const { tt } = useApp();
+  return why ? <span className="foryou-why tiny"><Icon n="target" s={13} /> {tt(...why)}</span> : null;
+}
 
 /** a vacancy row; `heart` = the search list's variant with ♥ in place of the chevron */
-export function JobRow({ j, heart }: { j: Job; heart?: boolean }) {
+export function JobRow({ j, heart, why }: { j: Job; heart?: boolean; why?: Pair | null }) {
   const { S, tt, tp, L, I } = useApp();
   const pt = payText(j, I);
   const tags = j.tags.slice(0, 2).filter(k => JOB_TAGS[k]);
@@ -27,6 +33,7 @@ export function JobRow({ j, heart }: { j: Job; heart?: boolean }) {
         <span className="job-pay"><b className="pay">{pt.main}</b> <span className="tiny muted">{pt.sub}</span></span>
         <EmployerJobBits j={j} />
         <span className="row-sub card-detail">{tt("Өтінім: ", "Отклик: ")}{jobApplyText(j, I)}</span>
+        <Why why={why} />
         {tags.length || applied ? (
           <span className="badges">
             {applied ? <span className="badge b-ok"><Icon n="check" s={12} /> {tt('Өтінім жіберілді', 'Отклик отправлен')}</span> : null}
@@ -46,9 +53,11 @@ export function SuggestLink({ quiet = false }: { quiet?: boolean }) {
 }
 
 /** an internship / grant / mobility card: type, funding, deadline and «Сізге сәйкес» match badge, with ♥ */
-export function OppCard({ o }: { o: Opportunity }) {
+export function OppCard({ o, why }: { o: Opportunity; why?: Pair | null }) {
   const { S, tt, L, I } = useApp();
   const q = qualify(o, S.profile, I), left = oppLeft(o);
+  // a match badge only when the profile is at least half filled (analysis P0: no «matches you» with nothing behind it)
+  const known = profileFill(S, I) >= 50;
   return (
     <div className="fav-card">
       <ViewLink className="card" to={'opp:' + o.id}>
@@ -63,8 +72,9 @@ export function OppCard({ o }: { o: Opportunity }) {
         <span className="row-sub">{L(o.org)}</span>
         <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <span className={`tiny ${left <= 14 ? 'urgent' : 'muted'}`}><Icon n="clock" s={13} /> {deadlineText(o, I)}</span>
-          <span className={`badge ${q.ok ? 'b-ok' : 'b-line'}`}>{q.ok ? <><Icon n="check" s={12} /> {tt('Сізге сәйкес', 'Подходите')}</> : tt('Талаптарды тексеріңіз', 'Проверьте требования')}</span>
+          {known ? <span className={`badge ${q.ok ? 'b-ok' : 'b-line'}`}>{q.ok ? <><Icon n="check" s={12} /> {tt('Сізге сәйкес', 'Подходите')}</> : tt('Талаптарды тексеріңіз', 'Проверьте требования')}</span> : null}
         </div>
+        <Why why={why} />
       </ViewLink>
       <Heart id={o.id} opp />
       <PinButton item={'opp:' + o.id} />
