@@ -96,3 +96,23 @@ func TestConfigEmailAuth(t *testing.T) {
 		t.Fatal("emailAuth false with MAIL_DEV_LOG")
 	}
 }
+
+// sampleShops: off unless SHOW_SAMPLE_SHOPS says so; the app then hides demo cafés and print shops
+func TestConfigSampleShops(t *testing.T) {
+	read := func() bool {
+		var out struct{ SampleShops *bool }
+		w := get(server.Handler(), "/api/config")
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.SampleShops == nil {
+			t.Fatalf("config: %s", w.Body)
+		}
+		return *out.SampleShops
+	}
+	t.Setenv("SHOW_SAMPLE_SHOPS", "")
+	if read() {
+		t.Fatal("sample shops shown by default")
+	}
+	t.Setenv("SHOW_SAMPLE_SHOPS", "true")
+	if !read() {
+		t.Fatal("SHOW_SAMPLE_SHOPS=true ignored")
+	}
+}

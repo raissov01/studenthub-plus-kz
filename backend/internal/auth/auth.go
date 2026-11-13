@@ -50,6 +50,10 @@ type User struct {
 	// Both are read with the session on every request (lookup); ScanUser leaves them empty.
 	Scopes  []string `json:"scopes"`
 	Blocked bool     `json:"blocked"`
+	// StudentVerified: the student status was confirmed (spec 05, verified student ID). There is no
+	// verification yet, so it is false for everyone; the digital student card shows «Расталмаған»
+	// until it is true. The verification work sets it (one place: here or in lookup).
+	StudentVerified bool `json:"studentVerified"`
 }
 
 // Scope names of admin_grants.

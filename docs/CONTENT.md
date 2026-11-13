@@ -145,7 +145,7 @@ Sheets парақтарына ортақ ережелер:
 | Баған | Міндетті | Сипаттама |
 |---|---|---|
 | `type` | иә | `mobility` (академиялық ұтқырлық), `intl` (халықаралық бағдарлама), `company` (тағылымдама), `grant` (грант / байқау) |
-| `subtype` | жоқ | `exchange`, `workandtravel`, `scholarship`, `competition` — қай ішкі қойындыда шығатынын нақтылайды (төмендегі «Бөлімдер мен ішкі қойындылар»). Бос болса — `type` бойынша |
+| `subtype` | жоқ | `exchange`, `workandtravel`, `scholarship`, `competition`, `hackathon` — қай ішкі қойындыда шығатынын нақтылайды (төмендегі «Бөлімдер мен ішкі қойындылар»). Бос болса — `type` бойынша |
 | `funded` | жоқ | Қаржыландырылса `TRUE` |
 | `title_kk`, `title_ru` | `title_kk` — иә | Атауы |
 | `org_kk`, `org_ru` | жоқ | Ұйым |
@@ -202,9 +202,9 @@ Sheets парақтарына ортақ ережелер:
 | | Work & Travel (`wat`) | `subtype = workandtravel` (кез келген `type`, әдетте `intl`) |
 | | Алмасу және саяхат (`exchange`) | `type = intl` (`subtype` бос немесе `exchange`) |
 | | Гранттар мен стипендиялар (`grants`) | `type = grant` (`subtype` бос немесе `scholarship`) |
-| Іс-шаралар (`/events`) | Барлығы (`all`, әдепкі) | барлық іс-шара + `subtype = competition` мүмкіндіктер |
+| Іс-шаралар (`/events`) | Барлығы (`all`, әдепкі) | барлық іс-шара + `subtype = competition` / `hackathon` мүмкіндіктер |
 | | Байқаулар (`contests`) | іс-шара `cat = contest` + мүмкіндік `subtype = competition` (мысалы `grant` түріндегі ғылыми жобалар байқауы) |
-| | Хакатондар (`hackathons`) | іс-шара `cat = hackathon` |
+| | Хакатондар (`hackathons`) | іс-шара `cat = hackathon` + мүмкіндік `subtype = hackathon` |
 | | Клубтар (`clubs`) | клубтар бөліміне сілтеме, тек `FEATURE_CLUBS` қосулы болса |
 | | Конференциялар мен форумдар (`conf`) | іс-шара `cat = conf` немесе `career` |
 | Курстар (`/courses`) | — | курстар (ішкі қойынды жоқ) |

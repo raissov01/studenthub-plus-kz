@@ -425,3 +425,30 @@ func TestEmailUserConsentExportDelete(t *testing.T) {
 		t.Fatal("address survived deletion")
 	}
 }
+
+// GET /api/me carries "studentVerified": false for everyone until verification exists (spec 05); the
+// digital student card reads it to show «Расталмаған». PATCH answers the same user shape.
+func TestMeStudentVerifiedFlag(t *testing.T) {
+	testdb.Need(t)
+	uid := newUser(t, true)
+	w := do(t, "GET", "/api/me", uid, nil)
+	var out struct {
+		User map[string]any `json:"user"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
+		t.Fatalf("me: %d %s", w.Code, w.Body)
+	}
+	if v, ok := out.User["studentVerified"]; !ok || v != false {
+		t.Fatalf("studentVerified: %v (present %v)", v, ok)
+	}
+	// it is not something the student can set
+	if w := do(t, "PATCH", "/api/me", uid, map[string]any{"studentVerified": true}); w.Code == 200 && strings.Contains(w.Body.String(), `"studentVerified":true`) {
+		t.Fatalf("PATCH set studentVerified: %s", w.Body)
+	}
+	if w := do(t, "GET", "/api/me", uid, nil); !strings.Contains(w.Body.String(), `"studentVerified":false`) {
+		t.Fatalf("after PATCH: %s", w.Body)
+	}
+	if w := do(t, "GET", "/api/me", 0, nil); strings.Contains(w.Body.String(), "studentVerified") {
+		t.Fatalf("signed out: %s", w.Body)
+	}
+}

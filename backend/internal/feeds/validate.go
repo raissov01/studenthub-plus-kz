@@ -34,6 +34,8 @@ type Result struct {
 	Language    string  `json:"language"`
 	Confidence  float64 `json:"confidence"`
 	Reason      string  `json:"reason"`
+	// CategoryBy is "moderator" once a moderator set the category by hand (Reclassify skips it)
+	CategoryBy string `json:"category_by,omitempty"`
 	// filled by Validate, never by the model
 	Notes []string `json:"validation_notes,omitempty"`
 }
@@ -65,6 +67,12 @@ func Validate(r Result, p Post, now time.Time) (Result, error) {
 	if r.TitleKK == "" && r.TitleRU == "" {
 		return r, errors.New("no title")
 	}
+	// a hackathon or a championship filed as a grant or an internship: the title decides (classify.go)
+	if c := Classify(r.Category, r.TitleKK, r.TitleRU); c != r.Category {
+		note("category %s -> %s by title keywords", r.Category, c)
+		r.Category = c
+	}
+	r.CategoryBy = ""
 	if r.TitleKK == "" {
 		r.TitleKK = r.TitleRU
 	}

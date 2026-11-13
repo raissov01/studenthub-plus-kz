@@ -34,6 +34,9 @@ func Routes(mux httpx.Router) {
 	mux.Handle("POST /api/admin/feeds/sources/{id}", write(setSource))
 	mux.Handle("POST /api/admin/feeds/items/{id}/unpublish", modWrite(unpublish))
 	mux.Handle("POST /api/admin/feeds/items/bulk", modWrite(bulk))
+	// a moderator corrects a published item's category; the keyword backfill is an admin's one-off
+	mux.Handle("POST /api/admin/feeds/items/{id}/category", modWrite(setCategory))
+	mux.Handle("POST /api/admin/feeds/reclassify", write(reclassify))
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {

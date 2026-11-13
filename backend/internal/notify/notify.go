@@ -32,6 +32,8 @@ type Dispatcher struct {
 	// Push overrides the Web Push sender (tests); nil means webpush.Default(), which is
 	// nil unless FEATURE_WEBPUSH is on and the VAPID keys are set.
 	Push *webpush.Sender
+	// sawPush (tests) sees each push message before it is encrypted
+	sawPush func(webpush.Message)
 }
 
 func (d *Dispatcher) pushSender() *webpush.Sender {
@@ -127,6 +129,8 @@ type delivery struct {
 	ids         []int64
 	reservation int64
 	kind        string
+	category    Category // of the first message: the push title says what it is about
+	lang        string   // the receiver's users.lang
 }
 
 type telegramResult struct {
@@ -143,7 +147,12 @@ func (d *Dispatcher) deliver(ctx context.Context, m delivery) (telegramResult, s
 		if url == "" {
 			url = "/notifications"
 		}
-		payload, err := webpush.Message{Title: "SIVA", Body: PlainText(m.text), URL: url, Tag: fmt.Sprintf("notify-%d", m.ids[0])}.Payload()
+		title, body := PushText(m.category, m.lang, m.text)
+		msg := webpush.Message{Title: title, Body: body, URL: url, Tag: fmt.Sprintf("notify-%d", m.ids[0])}
+		if d.sawPush != nil {
+			d.sawPush(msg)
+		}
+		payload, err := msg.Payload()
 		if err == nil {
 			res := m.push.SendAll(ctx, d.Pool, m.subs, payload, "normal")
 			if res.Delivered > 0 {
