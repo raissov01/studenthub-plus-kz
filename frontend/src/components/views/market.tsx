@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- market photos come from our API (some only with the session); next/image would proxy them */
 /* «Отдам даром» (prompt 08): /market grid with filters, /market/<id> item page, /market/new publishing (rules once,
    username check, up to 3 photos resized in the browser), /market/mine owner actions, and the search results block. */
+import { VerifiedBadge } from '@/components/views/verify';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { DeskDetail, DeskList, DeskForm } from '@/components/desk';
@@ -141,6 +142,7 @@ function MarketItemView({ id }: { id: string }) {
       <Row icon="pin" title={it.pickup || tt('Университет аумағында', 'На территории университета')} sub={it.university} chev={false} />
       <Row icon="clock" title={agoDays(it.daysAgo, tt)} sub={tt(`${ymd(it.expiresAt)} дейін`, `до ${ymd(it.expiresAt)}`)} chev={false} />
       {it.author ? <Row icon="user" title={it.author.name} sub={it.author.username ? '@' + it.author.username : ''} chev={false} /> : null}
+      <VerifiedBadge on={it.studentVerified} />
     </div>
   );
   const cta = it.mine ? <button className="btn secondary block" type="button" onClick={() => go('market:mine')}>{tt('Менің заттарым', 'Мои вещи')}</button>

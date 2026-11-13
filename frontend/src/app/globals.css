@@ -2159,3 +2159,16 @@ a.card { display: flex; flex-direction: column; }
 .or-line { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--muted); font-size: var(--fs-sm); }
 .or-line::before, .or-line::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 .row-end .btn.small-btn { min-height: 40px; padding: 8px 12px; font-size: var(--fs-sm); }
+
+/* ---------- verified student status, live card, check page (components/views/verify.tsx) ---------- */
+.verify-state { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border: 1px solid var(--line); }
+.verify-state.ok { border-color: var(--ok); }
+.verify-state.warn { border-color: var(--warn); }
+.verified-badge { white-space: nowrap; }
+.live-card { display: flex; flex-direction: column; gap: 8px; }
+.verify-check { border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.verify-check h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.verify-check.ok { border-color: var(--ok); background: var(--ok-soft); }
+.verify-check.warn, .verify-check.bad { border-color: var(--warn); background: var(--warn-soft); }
+.verify-item { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); margin-bottom: 10px; }
+.verify-photo { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }

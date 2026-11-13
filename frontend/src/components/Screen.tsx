@@ -47,6 +47,7 @@ import { ApplicationsScreen } from '@/components/views/applications';
 import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
 import { sectionOfView } from '@/lib/sections';
+import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
 
 /** the /admin/* screens (inside AdminLayout) */
 function adminScreen(prm: string) {
@@ -59,6 +60,7 @@ function adminScreen(prm: string) {
   if (sub === 'voice') return <AdminVoice />;
   if (sub === 'moderation') return <AdminModeration />;
   if (sub === 'shop') return <AdminShop />;
+  if (sub === 'verify') return <VerifyQueue />;
   if (prm === 'health') return <AdminHealth />;
   if (prm === 'queue') return <AdminQueue />;
   if (prm === 'reports') return <AdminReports />;
@@ -144,6 +146,7 @@ export function Screen({ v }: { v: string }) {
     case 'grades': return <GradesScreen />;
     case 'applications': return <ApplicationsScreen />;
     case 'booth': return <BoothScreen />;
+    case 'v': return <CardCheckScreen />;
     default: return <Home />;
   }
 }

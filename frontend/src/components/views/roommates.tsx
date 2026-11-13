@@ -3,6 +3,7 @@
    ?id=<n> one listing. The Bagdar rules: no author identity or contact in a listing, no contacts in free text, one
    active listing, «тек өз жынысым» strict (gender kept apart from the profile), 10 requests a day, contacts open
    only when the owner accepts, 30-day auto-close, complaints. Reading needs an account. */
+import { VerifiedBadge } from '@/components/views/verify';
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { DeskDetail, DeskList, DeskForm } from '@/components/desk';
@@ -37,6 +38,7 @@ function ListingCard({ l, onRequest }: { l: RMListing; onRequest?: () => void })
         <span className={`badge ${l.kind === 'have_room' ? 'b-ok' : 'b-sun'}`}>{L(RM_KINDS[l.kind])}</span>
         <span className="badge b-line">{L(RM_HOUSING[l.housing])}</span>
         {l.sameGender && l.gender ? <span className="badge b-line">{L(RM_GENDER[l.gender])}</span> : null}
+        <VerifiedBadge on={l.studentVerified} />
         {l.common != null && l.common > 0 ? <span className="badge b-ok">{tt(`${l.common} ортақ әдет`, `общих привычек: ${l.common}`)}</span> : null}
       </div>
       <span className="row-title">{l.district}</span>

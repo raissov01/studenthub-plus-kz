@@ -1,6 +1,7 @@
 'use client';
 /* Pieces shared by «Табылған заттар», «Сұрақ-жауап» and «Пәтерлес»: the complaint sheet (shared POST /api/reports),
    the revealed-contact card with its safety note, and the inline rule warning. */
+import { VerifiedBadge } from '@/components/views/verify';
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { Chip, Icon } from '@/components/ui';
@@ -70,6 +71,7 @@ export function ContactCard({ c, title }: { c: Contact; title: string }) {
     <div className="card cm-contact" role="group" aria-label={title}>
       <span className="row-title">{title}</span>
       <span>{c.name || tt('Студент', 'Студент')}</span>
+      <VerifiedBadge on={c.studentVerified} />
       {c.username ? <span className="small">@{c.username}</span> : null}
       {c.email ? <a className="small" href={`mailto:${c.email}`}>{c.email}</a> : null}
       {c.telegramUrl ? (

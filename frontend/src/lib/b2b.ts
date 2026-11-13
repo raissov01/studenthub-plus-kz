@@ -49,7 +49,7 @@ export interface MyApplication {
 }
 export interface EmployerApplication {
   id: number; status: AppStatus; sharedFields: SharedFields; inviteMessage: string | null; createdAt: string;
-  viewedAt: string | null; respondedAt: string | null; daysWaiting: number;
+  viewedAt: string | null; respondedAt: string | null; daysWaiting: number; studentVerified?: boolean;
 }
 export const APP_STATUS: Record<AppStatus, LText> = {
   sent: { kk: 'Жіберілді', ru: 'Отправлен' },

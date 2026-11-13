@@ -6,6 +6,7 @@ import { agoDays, errCode, errText, useNeedAccount } from '@/components/views/co
 import { ConsentSheet } from '@/components/views/account';
 import { api, ApiError, useAccount } from '@/lib/account';
 import { Icon, Qr, Row } from '@/components/ui';
+import { LiveCardQr, useLiveCard } from '@/components/views/verify';
 import { reportHref } from '@/lib/config';
 import { COURSES, DEAL_CATS, SKILLS, SPECS } from '@/lib/data/static';
 import { studentCode } from '@/lib/domain';
@@ -23,13 +24,16 @@ export function DealSheet({ id }: { id: string }) {
 export function DealBody({ d }: { d: Discount }) {
   const { S, tt, L } = useApp();
   const code = `${d.id.toUpperCase()}-${studentCode(S.profile)}`;
+  const live = useLiveCard();
   return (
     <>
       <span className="badge b-line" style={{ alignSelf: 'flex-start' }}>{L(DEAL_CATS[d.cat])}</span>
       <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}><h2>{L(d.name)}</h2><span className="deal-pct">{d.pct}</span></div>
       <p>{L(d.what)}</p>
-      <Qr text={'STUDENTHUB-DEAL|' + code} />
-      <p style={{ textAlign: 'center' }}><span className="code">{code}</span></p>
+      {live ? <LiveCardQr discount={d.id} /> : <>
+        <Qr text={'STUDENTHUB-DEAL|' + code} />
+        <p style={{ textAlign: 'center' }}><span className="code">{code}</span></p>
+      </>}
       <div className="group"><Row icon="check" tone="ok" title={tt('Шарттары', 'Условия')} sub={L(d.cond)} chev={false} /></div>
       <DealCheck id={d.id} />
       <p className="tiny muted">{tt('Кассада QR-кодты немесе студенттік мәртебеңізді көрсетіңіз.', 'Покажите QR-код или студенческий статус на кассе.')}</p>
@@ -74,6 +78,18 @@ export function CourseSheet({ id }: { id: string }) {
 export function StudentQrSheet() {
   const { S, tt, L } = useApp();
   const p = S.profile;
+  const live = useLiveCard();
+  if (live) {
+    return (
+      <>
+        <span className="eyebrow">{tt('Студент картасы', 'Студенческая карта')}</span>
+        <h2>{p.name}</h2>
+        <p className="muted small">{[SPECS[p.spec] ? L(SPECS[p.spec]) : '', p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p>
+        <LiveCardQr />
+        <p className="tiny muted">{tt('Кассир не ұйымдастырушы QR-ды телефон камерасымен сканерлейді: атыңыз бен тегіңіздің бас әрпі, университет және «расталған» белгісі ғана көрінеді.', 'Кассир или организатор сканирует QR камерой телефона: видны только имя, первая буква фамилии, университет и отметка «подтверждён».')}</p>
+      </>
+    );
+  }
   return (
     <>
       <span className="eyebrow">{tt('Цифрлық студенттік', 'Цифровой студенческий')}</span>

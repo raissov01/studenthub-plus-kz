@@ -8,6 +8,7 @@ import type { IconName } from '@/lib/icons';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Note, Row, SectionHead, Seg } from '@/components/ui';
 import { StudentQrSheet } from '@/components/views/sheets';
+import { VerifySection } from '@/components/views/verify';
 import { CertificatesSection } from '@/components/views/cert-files';
 import { ADMISSION, CITIES, DOCS, GRADES, HOME_CITIES, LEVELS, SKILLS, SPECS } from '@/lib/data/static';
 import { certificates, profileFill, studentCode } from '@/lib/domain';
@@ -260,6 +261,7 @@ export function Profile() {
         <Row go="saved" icon="bookmark" title={tt('Сақталғандар', 'Сохранённое')} />
         <Row go="settings" icon="gear" title={tt('Параметрлер', 'Параметры')} />
       </div>
+      <VerifySection />
       <ProfileCommunity />
       <p className="note">{tt('Деректеріңіз бен суретіңіз тек осы құрылғыда сақталады.', 'Ваши данные и фото хранятся только на этом устройстве.')}</p>
     </>
