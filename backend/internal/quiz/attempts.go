@@ -40,6 +40,8 @@ type AnswerOut struct {
 	ImageURL    string          `json:"imageUrl,omitempty"`
 	Explanation string          `json:"explanation,omitempty"`
 	SourceQuote string          `json:"sourceQuote,omitempty"`
+	SourcePage  int             `json:"sourcePage,omitempty"`
+	SourceFile  string          `json:"sourceFile,omitempty"`
 	Given       json.RawMessage `json:"given"`
 	Correct     json.RawMessage `json:"correct"`
 	Credit      float64         `json:"credit"`
@@ -99,7 +101,7 @@ func gradeAll(qs []Question, views map[int64]json.RawMessage, answers []AnswerIn
 		qid := q.ID
 		ts := min(max(a.TimeSpent, 0), 3600)
 		out := AnswerOut{Position: i + 1, QuestionID: &qid, Type: q.Type, Prompt: q.Prompt, View: views[q.ID],
-			ImageURL: mediaURL(q.Image), Explanation: q.Explanation, SourceQuote: q.SourceQuote, Given: stored,
+			ImageURL: mediaURL(q.Image), Explanation: q.Explanation, SourceQuote: q.SourceQuote, SourcePage: q.SourcePage, SourceFile: q.SourceFile, Given: stored,
 			Correct: key, Credit: credit, IsCorrect: correct, Graded: Graded(q), TimeSpent: ts}
 		res.Answers = append(res.Answers, out)
 		res.TimeSpent += ts
@@ -248,10 +250,10 @@ func submit(w http.ResponseWriter, r *http.Request) {
 		for i, a := range res.Answers {
 			q := qs[i]
 			if _, err := tx.Exec(ctx, `insert into quiz_attempt_answers (attempt_id, position, question_id, type, prompt,
-				data, explanation, source_quote, image, given, correct_key, credit, is_correct, graded, time_spent)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+				data, explanation, source_quote, image, given, correct_key, credit, is_correct, graded, time_spent, source_page, source_file)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 				aid, a.Position, q.ID, q.Type, q.Prompt, string(rawOr(a.View, "{}")), q.Explanation, q.SourceQuote, nullable(q.Image),
-				rawOrNil(a.Given), rawOrNil(a.Correct), a.Credit, a.IsCorrect, a.Graded, a.TimeSpent); err != nil {
+				rawOrNil(a.Given), rawOrNil(a.Correct), a.Credit, a.IsCorrect, a.Graded, a.TimeSpent, q.SourcePage, q.SourceFile); err != nil {
 				return err
 			}
 		}
@@ -348,7 +350,7 @@ func loadAttempt(ctx context.Context, uid, id int64) (*Result, error) {
 		}
 		res.AttemptID = &aid
 		rows, err := tx.Query(ctx, `select position, question_id, type, prompt, data, explanation, source_quote,
-			coalesce(image, ''), given, correct_key, credit, is_correct, graded, time_spent
+			coalesce(image, ''), given, correct_key, credit, is_correct, graded, time_spent, source_page, source_file
 			from quiz_attempt_answers where attempt_id = $1 order by position`, id)
 		if err != nil {
 			return err
@@ -360,7 +362,7 @@ func loadAttempt(ctx context.Context, uid, id int64) (*Result, error) {
 			var given, key []byte
 			var credit float32
 			if err := rows.Scan(&a.Position, &a.QuestionID, &a.Type, &a.Prompt, &a.View, &a.Explanation, &a.SourceQuote,
-				&img, &given, &key, &credit, &a.IsCorrect, &a.Graded, &a.TimeSpent); err != nil {
+				&img, &given, &key, &credit, &a.IsCorrect, &a.Graded, &a.TimeSpent, &a.SourcePage, &a.SourceFile); err != nil {
 				return err
 			}
 			a.ImageURL, a.Given, a.Correct = mediaURL(img), given, key

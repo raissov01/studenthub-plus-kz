@@ -188,8 +188,8 @@ func saveQuestions(ctx context.Context, tx pgx.Tx, quizID int64, qs []Question) 
 		img, aud := nullable(q.Image), nullable(q.Audio)
 		if q.ID != 0 && slices.Contains(existing, q.ID) && !slices.Contains(kept, q.ID) {
 			if _, err := tx.Exec(ctx, `update quiz_questions set position = $2, type = $3, prompt = $4, data = $5,
-				explanation = $6, source_quote = $7, image = $8, audio = $9, time_limit = $10 where id = $1`,
-				q.ID, i+1, q.Type, q.Prompt, string(view), q.Explanation, q.SourceQuote, img, aud, tl); err != nil {
+				explanation = $6, source_quote = $7, image = $8, audio = $9, time_limit = $10, source_page = $11, source_file = $12 where id = $1`,
+				q.ID, i+1, q.Type, q.Prompt, string(view), q.Explanation, q.SourceQuote, img, aud, tl, q.SourcePage, q.SourceFile); err != nil {
 				return nil, err
 			}
 			if _, err := tx.Exec(ctx, `update quiz_answer_keys set answer = $2 where question_id = $1`, q.ID, string(key)); err != nil {
@@ -200,8 +200,8 @@ func saveQuestions(ctx context.Context, tx pgx.Tx, quizID int64, qs []Question) 
 		}
 		var qid int64
 		if err := tx.QueryRow(ctx, `insert into quiz_questions (quiz_id, position, type, prompt, data, explanation,
-			source_quote, image, audio, time_limit) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-			quizID, i+1, q.Type, q.Prompt, string(view), q.Explanation, q.SourceQuote, img, aud, tl).Scan(&qid); err != nil {
+			source_quote, image, audio, time_limit, source_page, source_file) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+			quizID, i+1, q.Type, q.Prompt, string(view), q.Explanation, q.SourceQuote, img, aud, tl, q.SourcePage, q.SourceFile).Scan(&qid); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `insert into quiz_answer_keys (question_id, quiz_id, answer) values ($1, $2, $3)`, qid, quizID, string(key)); err != nil {
@@ -235,7 +235,7 @@ func nullable(s string) *string {
 // the owner's RLS transaction or a server transaction).
 func loadFull(ctx context.Context, tx pgx.Tx, quizID int64) ([]Question, error) {
 	rows, err := tx.Query(ctx, `select q.id, q.type, q.prompt, q.explanation, q.source_quote, coalesce(q.image, ''),
-		coalesce(q.audio, ''), coalesce(q.time_limit, 0), k.answer
+		coalesce(q.audio, ''), coalesce(q.time_limit, 0), q.source_page, q.source_file, k.answer
 		from quiz_questions q join quiz_answer_keys k on k.question_id = q.id
 		where q.quiz_id = $1 order by q.position`, quizID)
 	if err != nil {
@@ -247,15 +247,17 @@ func loadFull(ctx context.Context, tx pgx.Tx, quizID int64) ([]Question, error) 
 		var q Question
 		var id int64
 		var typ, prompt, expl, quote, img, aud string
-		var tl int
+		var tl, page int
+		var file string
 		var key []byte
-		if err := rows.Scan(&id, &typ, &prompt, &expl, &quote, &img, &aud, &tl, &key); err != nil {
+		if err := rows.Scan(&id, &typ, &prompt, &expl, &quote, &img, &aud, &tl, &page, &file, &key); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(key, &q); err != nil {
 			return nil, err
 		}
 		q.ID, q.Type, q.Prompt, q.Explanation, q.SourceQuote, q.Image, q.Audio, q.TimeLimit = id, typ, prompt, expl, quote, img, aud, tl
+		q.SourcePage, q.SourceFile = page, file
 		out = append(out, q)
 	}
 	return out, rows.Err()

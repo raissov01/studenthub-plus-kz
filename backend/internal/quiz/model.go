@@ -38,6 +38,8 @@ const (
 	maxExplanation = 1000
 	maxQuote       = 600
 	maxPassage     = 5000
+	maxSourcePage  = 10000
+	maxSourceFile  = 120
 )
 
 // Pair is a matching pair (left ↔ right) or, for categorization, item → category.
@@ -85,6 +87,8 @@ type Question struct {
 	SubQuestions   []SubQuestion `json:"subQuestions,omitempty"`
 	Explanation    string        `json:"explanation,omitempty"`
 	SourceQuote    string        `json:"sourceQuote,omitempty"`
+	SourcePage     int           `json:"sourcePage,omitempty"` // page of the uploaded file the quote is on (AI from files)
+	SourceFile     string        `json:"sourceFile,omitempty"` // that file's name
 	Image          string        `json:"image,omitempty"`
 	Audio          string        `json:"audio,omitempty"`
 	TimeLimit      int           `json:"timeLimit,omitempty"`
@@ -95,6 +99,7 @@ type Question struct {
 func keyOf(q Question) Question {
 	k := q
 	k.ID, k.Prompt, k.Explanation, k.SourceQuote, k.Image, k.Audio, k.TimeLimit = 0, "", "", "", "", "", 0
+	k.SourcePage, k.SourceFile = 0, ""
 	return k
 }
 
@@ -261,6 +266,11 @@ func Normalize(q Question, index int) (Question, error) {
 	if out.SourceQuote == "\x00" || runes(out.SourceQuote) > maxQuote {
 		return bad("bad_source_quote")
 	}
+	out.SourceFile = clean(q.SourceFile, false)
+	if q.SourcePage < 0 || q.SourcePage > maxSourcePage || out.SourceFile == "\x00" || runes(out.SourceFile) > maxSourceFile {
+		return bad("bad_source_quote")
+	}
+	out.SourcePage = q.SourcePage
 	if q.Image != "" && !reImage.MatchString(q.Image) {
 		return bad("bad_image")
 	}

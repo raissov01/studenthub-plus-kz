@@ -221,6 +221,8 @@ var routePolicies = map[string]RoutePolicy{
 	"POST /api/quiz/generate/from-text":                    {"signed-in (consented; AI per-minute limit and daily unit budget)", "yes", "yes", "quiz"},
 	"POST /api/quiz/generate/from-files":                   {"signed-in (consented; AI per-minute limit and daily unit budget)", "yes", "yes", "quiz"},
 	"POST /api/quiz/generate/cards-from-files":             {"signed-in (consented; AI per-minute limit and daily unit budget)", "yes", "yes", "quiz"},
+	"POST /api/quiz/generate/study-from-files":             {"signed-in (consented; AI per-minute limit and daily unit budget)", "yes", "yes", "quiz, studyai"},
+	"POST /api/quiz/attempts/{id}/explain":                 {"signed-in (consented; own attempt, RLS; graded wrong answers only; AI per-minute limit and daily unit budget on cache miss)", "yes", "yes", "quiz, studyai"},
 	"POST /api/quiz/live/sessions":                         {"signed-in (consented; quiz playable by host; max 2 open games per host)", "yes", "yes", "quiz"},
 	"GET /api/quiz/live/sessions/{code}":                   {"anonymous (6-digit game code; title and counts only)", "no", "yes", "quiz"},
 	"POST /api/quiz/live/sessions/{code}/host-token":       {"signed-in (host of the game)", "yes", "yes", "quiz"},
