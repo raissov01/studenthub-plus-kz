@@ -88,6 +88,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Аналитика | [ANALYTICS.md](./ANALYTICS.md) |
 | Сауалнама, анонимді өтініш, әл-ауқат (анонимдік схемасы) | [UNIVOICE.md](./UNIVOICE.md) |
 | Клубтар (FEATURE_CLUBS), ресми сеид | [clubs.md](./clubs.md), [clubs-seed.md](./clubs-seed.md) |
+| Оқу топтары және топ кестесі (FEATURE_GROUPS): староста, алым/бөлім апта, өзгеріс хабарламасы, /today | [groups.md](./groups.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
 | API модульдері | [api/](./api/) |
 | Промпттар / ТЗ, паритет | [prompts/](./prompts/), [PARITY.md](./PARITY.md) |
