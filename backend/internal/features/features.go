@@ -17,11 +17,11 @@ import (
 )
 
 // Names lists every switch in display order.
-var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "assignments", "verify", "groups", "campus", "studyai"}
+var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "assignments", "verify", "groups", "campus", "studyai", "alerts", "docreq"}
 
 // DefaultOn lists the switches that are on when their variable is unset: additive features that
-// only touch the student's own data (spec 02 assignment reminders).
-var DefaultOn = map[string]bool{"assignments": true, "verify": true, "groups": true, "studyai": true}
+// only touch the student's own data (spec 02 assignment reminders, saved-search alerts).
+var DefaultOn = map[string]bool{"assignments": true, "verify": true, "groups": true, "studyai": true, "alerts": true}
 
 // Enabled reports whether the named feature is on. Unknown names are off.
 func Enabled(name string) bool {

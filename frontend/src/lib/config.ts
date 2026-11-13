@@ -65,6 +65,10 @@ export interface Config {
     /** «Файлдан оқу» (cards, summary, practice quiz from an uploaded file, with page citations) and «Неге қате?»
         explanations in quiz results (FEATURE_STUDYAI, on by default; needs quiz) */
     studyai?: boolean;
+    /** saved searches with new-match alerts, «Сізге сәйкес» order, «Көрілгенді жасыру» (FEATURE_ALERTS, on by default; docs/ALERTS.md) */
+    alerts?: boolean;
+    /** «Құжаттарым»: справка requests with status, processed by the university's staff (FEATURE_DOCREQ; docs/DOCREQ.md) */
+    docreq?: boolean;
   };
 }
 
@@ -76,7 +80,7 @@ export const CONFIG: Config = {
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false },
 };
 
 export type FeatureName = keyof Config['features'];

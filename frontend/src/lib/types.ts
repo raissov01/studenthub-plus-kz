@@ -227,4 +227,6 @@ export interface AppState {
   /** spec 06 «Менің өтінімдерім»: applications with stage, follow-up and note (lib/applications.ts); added later,
       load() fills it in and migrates the old `applied` marks */
   applications: TrackedApp[];
+  /** «Көрілгенді жасыру» (FEATURE_ALERTS): vacancy / opportunity pages opened on this device, id -> time; added later, optional */
+  seen?: Record<string, number>;
 }

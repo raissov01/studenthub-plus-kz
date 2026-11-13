@@ -18,6 +18,8 @@ import { CITIES, JOB_TAGS } from '@/lib/data/static';
 import { hourly, oppLeft, payText, qualify, typeLabel } from '@/lib/domain';
 import { dOff, parseYmd } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
+import { getState, update } from '@/lib/store';
+import { pruneSeen } from '@/lib/foryou';
 import type { Job, Opportunity, Provenance } from '@/lib/types';
 import { ScreenLoading } from '@/components/ScreenLoading';
 import { FeedBadge, FeedNote, isFeed } from '@/components/views/feeds';
@@ -26,10 +28,17 @@ import { MarkAppliedSheet } from '@/components/views/applications';
 /** one view event per screen opening (effects may run twice for the same mount in development) */
 let lastView = { key: '', at: 0 };
 function trackView(name: 'job_view' | 'opportunity_view', id: string) {
+  markSeen(id);
   const key = name + ':' + id, now = Date.now();
   if (lastView.key === key && now - lastView.at < 1500) return;
   lastView = { key, at: now };
   track(name, { id });
+}
+
+/** «Көрілгенді жасыру» (FEATURE_ALERTS): the page was opened on this device */
+function markSeen(id: string) {
+  if (getState().seen?.[id]) return;
+  update(s => { s.seen = pruneSeen({ ...(s.seen ?? {}), [id]: Date.now() }); });
 }
 
 /** «Тексерілген» badge; tapping it explains what was checked */

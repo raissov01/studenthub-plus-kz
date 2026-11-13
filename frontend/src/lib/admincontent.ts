@@ -15,7 +15,7 @@ export const DEAL_CAT_CODES = ['food', 'cinema', 'books', 'sport', 'clothes', 'l
 export const CITY_CODES = ['astana', 'almaty', 'shymkent', 'karaganda', 'aktobe', 'taraz', 'turkistan', 'pavlodar', 'oskemen', 'semey',
   'kostanay', 'atyrau', 'aktau', 'oral', 'kyzylorda', 'petropavl', 'taldykorgan', 'kokshetau', 'other', 'remote'];
 export const SPEC_CODES = ['all', 'econ', 'acc', 'it', 'agro', 'vet', 'eng', 'energy'];
-export const JOB_TAG_CODES = ['noexp', 'daily', 'remote', 'near'];
+export const JOB_TAG_CODES = ['noexp', 'daily', 'remote', 'near', 'evening'];
 
 export interface Bi { kk: string; ru: string }
 const bi = (v: unknown): Bi => {

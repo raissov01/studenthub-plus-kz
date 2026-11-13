@@ -2237,3 +2237,22 @@ a.card { display: flex; flex-direction: column; }
 .unverified-mark { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .unverified-mark > span { transform: rotate(-14deg); border: 2px solid var(--danger, #B42318); color: var(--danger, #B42318); background: var(--surface);
   border-radius: 8px; padding: 4px 14px; font-weight: 800; font-size: var(--fs-body); letter-spacing: .04em; text-transform: uppercase; }
+/* saved searches, «Сізге сәйкес», «Құжаттарым» (FEATURE_ALERTS / FEATURE_DOCREQ) */
+.save-search { display: flex; justify-content: space-between; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+.save-search .link-btn, .save-search > span { display: inline-flex; align-items: center; gap: 6px; }
+.foryou-bar { display: flex; flex-direction: column; gap: 4px; }
+.foryou-bar p { margin: 0; }
+.foryou-bar .link-btn { min-height: 0; padding: 0; font-size: inherit; }
+.foryou-why { display: flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 600; margin: 0; }
+.saved-search { gap: 8px; }
+.saved-search .link-row { border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.saved-alert { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; flex: none; }
+.saved-alert input { width: 22px; height: 22px; margin: 0; accent-color: var(--primary); }
+.doc-request, .doc-item, .doc-type { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); margin-bottom: 10px; }
+.doc-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.doc-steps li { font-size: var(--fs-cap); color: var(--muted); border-top: 3px solid var(--line); padding-top: 4px; overflow-wrap: anywhere; }
+.doc-steps li.done { color: var(--text); border-top-color: var(--primary); }
+.doc-pickup { display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+.doc-history ul { margin: 4px 0 0; padding-left: 18px; }
+.doc-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.doc-form .toggle-row input[type="radio"] { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); flex: none; }
