@@ -14,12 +14,18 @@ import {
   PRIORITIES, shiftMonth, WEEK_SHORT, weekdayMon, weekdaySun, type CalPin, type OwnDeadline, type PinKind, type Priority, type Ymd,
 } from '@/lib/calendar';
 import {
-  CAL_KINDS, GROUP_LABEL, groupTasks, KIND_STYLE, kindColor, PRIO_LABEL, prioClass, type CalKind,
+  CAL_KINDS, KIND_STYLE, kindColor, PRIO_LABEL, prioClass, type CalKind,
 } from '@/lib/caltasks';
 import {
   DEFAULT_EV_COLOR, EV_COLORS, evColorName, evColorVars, isEvColor, monthCounts, packCell, sortAgenda, timeRange, yearGrid, yearOptions,
 } from '@/lib/calview';
 import { typeLabel } from '@/lib/domain';
+import { AssignmentRow, AssignmentSheet, useSubjectList, useSubjectName } from '@/components/views/assignments';
+import {
+  applyStatus, compareUpcoming, guessSubject, isAssignment, nowMs, isClosedStatus, isOverdue, matchesFilter, STATUS_LABEL, statusCounts,
+  TASK_STATUSES, type TaskFilter, type TaskStatus,
+} from '@/lib/assignments';
+import { track } from '@/features/analytics/track';
 import { buildOneIcs } from '@/lib/ics';
 import { pathOf } from '@/lib/routes';
 import { type I18n } from '@/lib/format';
@@ -149,13 +155,14 @@ export function calItems(S: AppState, I: I18n, C: Content): CalItem[] {
   return out;
 }
 
-/** the next open deadlines from today (not feed events or exams, not done) and the student's own timed events of today
-    and tomorrow: the home card */
-export function nextDeadlines(S: AppState, I: I18n, C: Content, n: number): CalItem[] {
-  const today = todayYmd(), tomorrow = addDays(today, 1);
-  return calItems(S, I, C).filter(i => i.kind !== 'event' && i.kind !== 'exam' && !i.done && i.date >= today
+/** the home card: open own assignments (overdue ones too) and the next open deadlines from today (not feed events or
+    exams, not done), plus the student's own timed events of today and tomorrow; overdue first, then by due moment */
+export function nextDeadlines(S: AppState, I: I18n, C: Content, n: number, now = Date.now()): CalItem[] {
+  const today = almatyYmd(now), tomorrow = addDays(today, 1);
+  return calItems(S, I, C).filter(i => i.kind !== 'event' && i.kind !== 'exam' && !i.done
+    && (i.date >= today || (i.kind === 'own' && !isOwnEvent(i)))
     && (!isOwnEvent(i) || (!!i.time && i.date <= tomorrow)))
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '')).slice(0, n);
+    .sort(compareUpcoming(now)).slice(0, n);
 }
 
 /** the to-do list: own deadlines (with undated tasks) and pinned items; own events stay on the calendar only */
@@ -346,7 +353,7 @@ export function setItemDone(s: AppState, it: CalItem, on: boolean, target?: PinT
   const at = on ? Date.now() : 0;
   if (it.own) {
     const d = (s.deadlines ?? []).find(x => x.id === it.own!.id);
-    if (d) d.done = at;
+    if (d) applyStatus(d, on ? (isClosedStatus(d.status) ? d.status : 'submitted') : 'todo', at || Date.now());
     return;
   }
   const pins = (s.calendarPins ??= []);
@@ -362,6 +369,7 @@ function useDoneToggle() {
   return (it: CalItem, on: boolean) => {
     const target = it.pin || it.own ? null : pinTarget(it.key, content);
     update(s => setItemDone(s, it, on, target));
+    if (on) track('task_done', { source: it.own ? 'own' : 'pin' });
     if (on) toast(tt('Орындалды', 'Выполнено'), { label: tt('Қайтару', 'Отменить'), run: () => update(s => setItemDone(s, it, false)) });
     else toast(tt('Қайта ашылды', 'Снова в работе'));
   };
@@ -426,51 +434,8 @@ function DeleteButton({ d }: { d: OwnDeadline }) {
   return <button className="btn danger" type="button" onClick={() => del(d)}><Icon n="trash" s={18} /> {tt('Жою', 'Удалить')}</button>;
 }
 
-/** «Дедлайн қосу» / edit form (own deadlines; the to-do list adds them too) */
-export function DeadlineSheet({ edit, date }: { edit?: OwnDeadline; date?: Ymd }) {
-  const { tt, update, toast, closeSheet, setUi } = useApp();
-  const dateRequired = !edit || !!edit.date;
-  return (
-    <>
-      <h2>{edit ? tt('Дедлайнды өзгерту', 'Изменить дедлайн') : tt('Дедлайн қосу', 'Добавить дедлайн')}</h2>
-      <form className="form" id="deadlineForm" onSubmit={e => {
-        e.preventDefault();
-        const f = e.currentTarget;
-        const val = (id: string) => (f.querySelector<HTMLInputElement | HTMLTextAreaElement>('#' + id)?.value || '').trim();
-        const title = val('dlTitle'), d = val('dlDate'), time = val('dlTime'), note = val('dlNote');
-        const pr = f.querySelector<HTMLInputElement>('input[name="dlPrio"]:checked')?.value;
-        if (!title || (d ? !isYmd(d) : dateRequired)) return;
-        const rec: OwnDeadline = {
-          id: edit?.id ?? 'dl' + Date.now().toString(36), title, date: d, time: d && isHm(time) ? time : '', note, created: edit?.created ?? Date.now(),
-          prio: isPriority(pr) ? pr : 'mid', done: edit?.done ?? 0, end: '', place: edit?.place ?? '', color: 0,
-        };
-        update(s => {
-          const list = (s.deadlines ?? []).filter(x => x.id !== rec.id);
-          list.push(rec);
-          s.deadlines = list;
-        });
-        if (d) setUi({ calSel: d, calMonth: '' });
-        toast(edit ? tt('Сақталды', 'Сохранено') : tt('Дедлайн қосылды', 'Дедлайн добавлен'));
-        closeSheet();
-      }}>
-        <div className="field"><label htmlFor="dlTitle">{tt('Атауы', 'Название')}</label>
-          <input className="input" id="dlTitle" required maxLength={200} autoComplete="off" defaultValue={edit?.title ?? ''}
-            placeholder={tt('Мысалы: курстық жұмысты тапсыру', 'Например: сдать курсовую')} /></div>
-        <div className="cal-form-row">
-          <div className="field"><label htmlFor="dlDate">{dateRequired ? tt('Күні', 'Дата') : tt('Күні (міндетті емес)', 'Дата (необязательно)')}</label>
-            <input className="input" id="dlDate" type="date" required={dateRequired} defaultValue={edit ? edit.date : date ?? todayYmd()} /></div>
-          <div className="field"><label htmlFor="dlTime">{tt('Уақыты (міндетті емес)', 'Время (необязательно)')}</label>
-            <input className="input" id="dlTime" type="time" defaultValue={edit?.time ?? ''} /></div>
-        </div>
-        <PriorityField name="dlPrio" value={edit?.prio ?? 'mid'} />
-        <div className="field"><label htmlFor="dlNote">{tt('Ескертпе (міндетті емес)', 'Заметка (необязательно)')}</label>
-          <textarea className="input" id="dlNote" rows={3} maxLength={2000} defaultValue={edit?.note ?? ''} /></div>
-        <button className="btn" type="submit">{edit ? tt('Сақтау', 'Сохранить') : tt('Қосу', 'Добавить')}</button>
-        <p className="tiny muted">{tt('Дедлайн тек осы құрылғыда сақталады.', 'Дедлайн хранится только на этом устройстве.')}</p>
-      </form>
-    </>
-  );
-}
+/** «Тапсырма қосу» / edit form (own deadlines are assignments now: components/views/assignments.tsx) */
+export const DeadlineSheet = AssignmentSheet;
 
 /** «Іс-шара қосу» / edit form: an own event with a date, an optional time span, place and note, and a colour */
 export function EventSheet({ edit, date }: { edit?: OwnDeadline; date?: Ymd }) {
@@ -493,6 +458,7 @@ export function EventSheet({ edit, date }: { edit?: OwnDeadline; date?: Ymd }) {
           id: edit?.id ?? 'ev' + Date.now().toString(36), title: title.slice(0, 200), date: d, time, end: time && isHm(end) ? end : '',
           place: place.slice(0, 200), note: note.slice(0, 2000), color: isEvColor(color) ? color : DEFAULT_EV_COLOR,
           created: edit?.created ?? Date.now(), prio: edit?.prio ?? 'mid', done: edit?.done ?? 0,
+          status: edit?.status ?? 'todo', subject: '', grade: null, link: '', remind: false,
         };
         update(s => {
           const list = (s.deadlines ?? []).filter(x => x.id !== rec.id);
@@ -886,10 +852,13 @@ function MonthPicker({ month, onPick, onMonth }: { month: { y: number; m: number
 /* ---------- «Тапсырмалар»: the to-do list ---------- */
 type DateMode = '' | 'today' | 'tomorrow' | 'pick';
 
-/** a quick-added to-do task: an own deadline, maybe without a date */
-function newTask(title: string, date: Ymd, prio: Priority): OwnDeadline {
-  const now = Date.now();
-  return { id: 'dl' + now.toString(36), title: title.slice(0, 200), date, time: '', note: '', created: now, prio, done: 0, end: '', place: '', color: 0 };
+/** a quick-added to-do task: an own assignment, maybe without a date; the subject its title names, if any */
+export function newTask(title: string, date: Ymd, prio: Priority, subject = ''): OwnDeadline {
+  const now = nowMs();
+  return {
+    id: 'dl' + now.toString(36), title: title.slice(0, 200), date, time: '', note: '', created: now, prio, done: 0, end: '', place: '', color: 0,
+    status: 'todo', subject, grade: null, link: '', remind: true,
+  };
 }
 
 function TaskRow({ it }: { it: CalItem }) {
@@ -914,17 +883,34 @@ function TaskRow({ it }: { it: CalItem }) {
   );
 }
 
+const isOwnTask = (it: CalItem) => !!it.own && isAssignment(it.own);
+
+/** «Тапсырмалар»: quick add, the status board (counts, tap to filter), a subject filter and the «Upcoming» list —
+    overdue first (labelled in words), then by due moment, undated last; submitted and graded ones folded away */
 function TasksView() {
-  const { S, I, tt, update, toast, content } = useApp();
+  const { S, I, tt, update, toast, content, openSheet: openSheetRef } = useApp();
+  const subjects = useSubjectList();
+  const subjName = useSubjectName();
   const [mode, setMode] = useState<DateMode>('');
   const [picked, setPicked] = useState('');
   const [prio, setPrio] = useState<Priority>('mid');
+  const [filter, setFilter] = useState<TaskFilter>({ subject: '', status: '' });
   const today = todayYmd();
-  const groups = groupTasks(taskItems(S, I, content), today);
+  const now = nowMs();
+  const all = taskItems(S, I, content);
+  const own = all.filter(isOwnTask);
+  const counts = statusCounts(own.map(i => i.own!));
+  const shown = all.filter(it => (isOwnTask(it) ? matchesFilter(it.own!, filter) : !filter.subject && (!filter.status || filter.status === (it.done ? 'submitted' : 'todo'))));
+  const open = shown.filter(it => !(isOwnTask(it) ? isClosedStatus(it.own!.status) : it.done)).sort(compareUpcoming(now));
+  const late = open.filter(it => isOverdue(it, now));
+  const ahead = open.filter(it => !isOverdue(it, now));
+  const closed = shown.filter(it => (isOwnTask(it) ? isClosedStatus(it.own!.status) : it.done)).sort((a, b) => b.done - a.done);
   const dateOf = (): Ymd => (mode === 'today' ? today : mode === 'tomorrow' ? addDays(today, 1) : mode === 'pick' && isYmd(picked) ? picked : '');
   const chip = (m: DateMode, label: string) => (
     <button type="button" className="chip" aria-pressed={mode === m} onClick={() => setMode(mode === m ? '' : m)}>{label}</button>
   );
+  const row = (it: CalItem) => (isOwnTask(it) ? <AssignmentRow key={it.key} d={it.own!} subjectName={subjName(it.own!.subject)} /> : <TaskRow key={it.key} it={it} />);
+  const setStatusFilter = (st: TaskStatus) => setFilter(f => ({ ...f, status: f.status === st ? '' : st }));
   return (
     <>
       <form className="task-add" onSubmit={e => {
@@ -933,8 +919,9 @@ function TasksView() {
         const title = input.value.trim();
         if (!title) { input.focus(); return; }
         const date = dateOf();
-        const rec = newTask(title, date, prio);
+        const rec = newTask(title, date, prio, filter.subject && filter.subject !== '-' ? filter.subject : guessSubject(title, subjects));
         update(s => { s.deadlines = [...(s.deadlines ?? []), rec]; });
+        if (date) track('deadline_saved', { source: 'own' });
         toast(tt('Тапсырма қосылды', 'Задача добавлена'));
         input.value = '';
         setMode(''); setPicked(''); setPrio('mid');
@@ -960,19 +947,55 @@ function TasksView() {
               {PRIORITIES.map(p => <option key={p} value={p}>{tt(PRIO_LABEL[p].kk, PRIO_LABEL[p].ru)}</option>)}
             </select>
           </label>
+          <button className="link-btn" type="button" id="taskMore" onClick={() => openFull()}>{tt('Толық форма', 'Полная форма')}</button>
         </div>
       </form>
-      {groups.length ? groups.map(g => (
-        <section key={g.key} className={`section task-group task-g-${g.key}`} aria-labelledby={'tg-' + g.key}>
-          <h3 className="cal-day-h" id={'tg-' + g.key}>{tt(GROUP_LABEL[g.key].kk, GROUP_LABEL[g.key].ru)} <span className="tiny muted num">{g.items.length}</span></h3>
-          <ul className="group task-list">{g.items.map(it => <TaskRow key={it.key} it={it} />)}</ul>
+
+      <div className="asg-board" role="group" aria-label={tt('Күйі бойынша сүзгі', 'Фильтр по статусу')}>
+        {TASK_STATUSES.map(st => (
+          <button key={st} type="button" className={`asg-col st-${st}`} aria-pressed={filter.status === st} onClick={() => setStatusFilter(st)}>
+            <b className="num">{counts[st]}</b><span>{tt(STATUS_LABEL[st].kk, STATUS_LABEL[st].ru)}</span>
+          </button>
+        ))}
+      </div>
+      {subjects.length || own.some(i => i.own!.subject) ? (
+        <label className="task-prio asg-subj-filter">
+          <span>{tt('Пән', 'Предмет')}</span>
+          <select className="input" id="taskSubjFilter" value={filter.subject} onChange={e => setFilter(f => ({ ...f, subject: e.target.value }))}>
+            <option value="">{tt('Барлық пән', 'Все предметы')}</option>
+            {subjects.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+            <option value="-">{tt('Пәнсіз', 'Без предмета')}</option>
+          </select>
+        </label>
+      ) : null}
+
+      {late.length ? (
+        <section className="section task-group task-g-overdue" aria-labelledby="tg-overdue">
+          <h3 className="cal-day-h" id="tg-overdue">{tt('Мерзімі өтті', 'Просрочено')} <span className="tiny muted num">{late.length}</span></h3>
+          <ul className="group task-list">{late.map(row)}</ul>
         </section>
-      )) : (
-        <Empty icon="check">{tt('Тапсырмалар әзірге жоқ. Жоғарыда қосыңыз немесе іс-шара, тағылымдама бетінде «Күнтізбеге қосу» түймесін басыңыз.',
-          'Задач пока нет. Добавьте сверху или нажмите «В календарь» на странице события или стажировки.')}</Empty>
-      )}
+      ) : null}
+      {ahead.length ? (
+        <section className="section task-group task-g-upcoming" aria-labelledby="tg-upcoming">
+          <h3 className="cal-day-h" id="tg-upcoming">{tt('Алда', 'Предстоит')} <span className="tiny muted num">{ahead.length}</span></h3>
+          <ul className="group task-list">{ahead.map(row)}</ul>
+        </section>
+      ) : null}
+      {closed.length ? (
+        <details className="section task-group task-g-done" open={filter.status === 'submitted' || filter.status === 'graded'}>
+          <summary className="cal-day-h">{tt('Тапсырылғандар', 'Сданные')} <span className="tiny muted num">{closed.length}</span></summary>
+          <ul className="group task-list">{closed.map(row)}</ul>
+        </details>
+      ) : null}
+      {!shown.length ? (
+        <Empty icon="check">{all.length
+          ? tt('Бұл сүзгіге сай тапсырма жоқ.', 'Нет заданий по этому фильтру.')
+          : tt('Тапсырмалар әзірге жоқ. Жоғарыда қосыңыз немесе іс-шара, тағылымдама бетінде «Күнтізбеге қосу» түймесін басыңыз.',
+            'Задач пока нет. Добавьте сверху или нажмите «В календарь» на странице события или стажировки.')}</Empty>
+      ) : null}
     </>
   );
+  function openFull() { openSheetRef(<AssignmentSheet date={dateOf() || undefined} subject={filter.subject && filter.subject !== '-' ? filter.subject : undefined} />); }
 }
 
 /** home: «Жақын дедлайндар», the next three open ones, each with a checkbox to check it off, and a link to the calendar */
@@ -980,7 +1003,9 @@ export function UpcomingDeadlines() {
   const { S, I, tt, go, content } = useApp();
   const openDay = useOpenDay();
   const toggle = useDoneToggle();
-  const list = nextDeadlines(S, I, content, 3);
+  const subjName = useSubjectName();
+  const now = nowMs();
+  const list = nextDeadlines(S, I, content, 3, now);
   if (!list.length) return null;
   return (
     <section className="section" id="homeDeadlines">
@@ -995,8 +1020,9 @@ export function UpcomingDeadlines() {
             </span>
             <button className="row" type="button" onClick={() => { if (it.go) { go(it.go); return; } openDay(it.date); }}>
               <span className="cal-ico" aria-hidden="true"><Icon n={KIND_STYLE[it.kind].icon} s={20} /></span>
-              <span className="row-main"><span className="row-title">{it.title}</span><span className="row-sub">{itemKindLabel(it, I)} · {dayLabel(it.date, I)}{it.time ? `, ${timeRange(it.time, it.end)}` : ''}</span></span>
-              <span className={`tag ${daysBetween(todayYmd(), it.date) <= 3 ? 'tag-warn' : 'tag-new'}`}>{relLabel(it.date, I)}</span>
+              <span className="row-main"><span className="row-title">{it.title}</span><span className="row-sub">{(it.own && subjName(it.own.subject)) || itemKindLabel(it, I)} · {it.date ? dayLabel(it.date, I) : tt('Мерзімі жоқ', 'Без срока')}{it.time ? `, ${timeRange(it.time, it.end)}` : ''}</span></span>
+              {isOverdue(it, now) ? <span className="tag tag-warn">{tt('Мерзімі өтті', 'Просрочено')}</span>
+                : it.date ? <span className={`tag ${daysBetween(todayYmd(), it.date) <= 3 ? 'tag-warn' : 'tag-new'}`}>{relLabel(it.date, I)}</span> : null}
             </button>
           </div>
         ))}

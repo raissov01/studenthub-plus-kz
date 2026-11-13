@@ -9,7 +9,13 @@ export type Priority = 'high' | 'mid' | 'low';
 export const PRIORITIES: Priority[] = ['high', 'mid', 'low'];
 export const isPriority = (p: unknown): p is Priority => p === 'high' || p === 'mid' || p === 'low';
 
-/** a deadline (or a to-do task) the student added on this device (AppState.deadlines) */
+/** spec 02: where an assignment is. «todo»/«doing» are open; «submitted»/«graded» are done (`done` > 0) */
+export type TaskStatus = 'todo' | 'doing' | 'submitted' | 'graded';
+export const TASK_STATUSES: TaskStatus[] = ['todo', 'doing', 'submitted', 'graded'];
+export const isTaskStatus = (v: unknown): v is TaskStatus => v === 'todo' || v === 'doing' || v === 'submitted' || v === 'graded';
+export const isClosedStatus = (s: TaskStatus) => s === 'submitted' || s === 'graded';
+
+/** a deadline (or a to-do task, an assignment) the student added on this device (AppState.deadlines) */
 export interface OwnDeadline {
   id: string;
   title: string;
@@ -29,6 +35,16 @@ export interface OwnDeadline {
   place: string;
   /** 0 = a deadline or a to-do task (the «Менікі» colour); 1–8 = an own event in colour --ev-N (lib/calview.ts) */
   color: number;
+  /** spec 02 assignment fields; older stored data is migrated in cleanDeadlines (status from `done`) */
+  status: TaskStatus;
+  /** «Пәндер» subject id (lib/subjects.ts), '' = none */
+  subject: string;
+  /** the score once graded (0–100), null = not entered */
+  grade: number | null;
+  /** an http(s) link (the task in the LMS, a shared doc), '' = none */
+  link: string;
+  /** reminders the evening before and 2 h before (signed in, FEATURE_ASSIGNMENTS); on unless turned off */
+  remind: boolean;
 }
 
 /** what can be pinned into the student's own calendar from a page or a list row */
@@ -134,8 +150,19 @@ export function agenda<T extends { date: Ymd; time?: string }>(items: T[], from:
   return [...byDay(items.filter(i => i.date >= from && i.date <= until)).entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-/** stored deadlines (absent before the feature, or edited by hand) -> valid OwnDeadline[] */
-export function cleanDeadlines(raw: unknown): OwnDeadline[] {
+/** an http(s) URL of at most 500 characters, else '' */
+export function cleanLink(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const s = v.trim();
+  if (!s || s.length > 500 || !/^https?:\/\/[^\s]+$/i.test(s)) return '';
+  try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:' ? s : ''; } catch { return ''; }
+}
+
+/** stored deadlines (absent before the feature, or edited by hand) -> valid OwnDeadline[].
+    Spec 02 migration: an item saved before assignments gets status «submitted» when it was checked off, else «todo»,
+    and the subject `guessSubject` finds in its title (the existing «name appears in the title» rule), else none.
+    `done` stays the source of truth for open/closed, so code that only toggles `done` keeps the status in step. */
+export function cleanDeadlines(raw: unknown, guessSubject?: (title: string) => string): OwnDeadline[] {
   if (!Array.isArray(raw)) return [];
   const out: OwnDeadline[] = [];
   for (const r of raw) {
@@ -144,12 +171,23 @@ export function cleanDeadlines(raw: unknown): OwnDeadline[] {
     if (typeof x.id !== 'string' || !x.id || typeof x.title !== 'string' || !x.title.trim() || !(isYmd(x.date) || x.date === '')) continue;
     const time = x.date && isHm(x.time) ? x.time : '';
     const color = Number.isInteger(x.color) && x.color! >= 1 && x.color! <= 8 && x.date ? x.color! : 0;
+    const done = typeof x.done === 'number' && x.done > 0 ? x.done : 0;
+    let status: TaskStatus = isTaskStatus(x.status) ? x.status : done ? 'submitted' : 'todo';
+    if (done && !isClosedStatus(status)) status = 'submitted';
+    if (!done && isClosedStatus(status)) status = 'todo';
+    const legacy = !('status' in x);
+    const title = x.title.slice(0, 200);
+    const subject = typeof x.subject === 'string' && /^[A-Za-z0-9_-]{0,64}$/.test(x.subject) ? x.subject
+      : legacy && !color && guessSubject ? guessSubject(title) : '';
+    const grade = status === 'graded' && typeof x.grade === 'number' && Number.isFinite(x.grade) && x.grade >= 0 && x.grade <= 100
+      ? Math.round(x.grade * 10) / 10 : null;
     out.push({
-      id: x.id, title: x.title.slice(0, 200), date: x.date, time,
+      id: x.id, title, date: x.date, time,
       note: typeof x.note === 'string' ? x.note.slice(0, 2000) : '', created: typeof x.created === 'number' ? x.created : 0,
-      prio: isPriority(x.prio) ? x.prio : 'mid', done: typeof x.done === 'number' && x.done > 0 ? x.done : 0,
+      prio: isPriority(x.prio) ? x.prio : 'mid', done,
       end: time && isHm(x.end) && x.end > time ? x.end : '',
       place: typeof x.place === 'string' ? x.place.slice(0, 200) : '', color,
+      status, subject, grade, link: cleanLink(x.link), remind: x.remind !== false,
     });
   }
   return out;

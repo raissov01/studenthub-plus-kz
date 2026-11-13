@@ -1,6 +1,7 @@
 'use client';
 /* Shell screens: home, notifications, saved, the search result row, and the two hubs reached from home tiles. */
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { trackDaily } from '@/features/analytics/track';
 import { useApp } from '@/components/app';
 import { NewsCarousel } from '@/components/views/news-carousel';
 import { Chip, Empty, Heart, Icon, Row, SectionHead } from '@/components/ui';
@@ -112,6 +113,9 @@ export function Home() {
   if (rec) news.splice(Math.min(1, news.length), 0, { go: 'club:' + rec.id, icon: 'users' as IconName, id: 'club' + rec.id, kind: tt('Клуб', 'Клуб'), title: clubName(rec, S.lang), sub: tt('Мүше қабылдап жатыр', 'Идёт набор') });
   const focused = useRef(false);
   const desktop = useDesktop();
+  // north star: the student looked at today's classes (once a day per device)
+  const hasTimetable = S.timetable.length > 0;
+  useEffect(() => { if (hasTimetable) trackDaily('timetable_view'); }, [hasTimetable]);
   return (
     <>
       <form className="search" id="homeSearch" role="search" onSubmit={e => {

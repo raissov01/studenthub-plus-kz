@@ -10,6 +10,7 @@ import { useAccount } from '@/lib/account';
 import { jobsForViewer } from '@/lib/b2b';
 import { parseView, pathOf, ROOTS } from '@/lib/routes';
 import { setUi, update, useAppState, useUi, type UiState } from '@/lib/store';
+import { useTaskReminderSync } from '@/lib/taskremind';
 import { contentIsStale, refreshContent as fetchContent, refreshQuietly, useContentFeed } from '@/lib/content-client';
 import type { AppState, Content } from '@/lib/types';
 
@@ -62,6 +63,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // past deadlines never show, whatever the source said; adult-only employer jobs never reach a signed-in minor
   const acc = useAccount();
+  // spec 02: the server copies of assignment reminders follow the assignments on this device
+  useTaskReminderSync(useAppState().deadlines);
   const signedIn = !!acc.user, isAdult = acc.user?.isAdult;
   const content = useMemo(() => ({ ...feed, opportunities: openOpps(feed.opportunities), jobs: jobsForViewer(feed.jobs, signedIn, isAdult) }), [feed, signedIn, isAdult]);
 
