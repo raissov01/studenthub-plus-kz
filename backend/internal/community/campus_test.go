@@ -638,6 +638,10 @@ func TestCampusReportAutoHideAndModeration(t *testing.T) {
 	rep := func(uid int64, kind string, id int64) resp {
 		return campusSend(t, "POST", "/api/reports", uid, `{"kind":"`+kind+`","id":"`+itoa(id)+`","reason":"Жеке шабуыл"}`)
 	}
+	// a student of another university can't confirm the post exists by reporting it
+	if r := rep(student(t, "OTHER-U", true), TargetCampusPost, pid); r.Code != 404 {
+		t.Fatalf("report from another university: %d %s", r.Code, r.Body)
+	}
 	if r := rep(reader, TargetCampusPost, pid); r.Code != 200 || strings.Contains(r.Body.String(), `"hidden":true`) {
 		t.Fatalf("first report: %d %s", r.Code, r.Body)
 	}

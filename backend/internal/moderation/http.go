@@ -507,6 +507,15 @@ func report(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "hidden": res.Hidden})
 }
 
+type reporterKey struct{}
+
+// Reporter is the account filing the report, for ReportTarget.Exists checks that depend on who
+// reports (e.g. a per-university feed must not confirm another university's items).
+func Reporter(ctx context.Context) (int64, bool) {
+	id, ok := ctx.Value(reporterKey{}).(int64)
+	return id, ok
+}
+
 // ReportResult tells what one report changed.
 type ReportResult struct {
 	First   bool // first open report on this target: admins get a direct message
@@ -518,6 +527,7 @@ type ReportResult struct {
 // HideAfter() distinct reporters with accounts at least 7 days old.
 func Report(ctx context.Context, t ReportTarget, kind, id string, reporter int64, reason string) (ReportResult, error) {
 	var res ReportResult
+	ctx = context.WithValue(ctx, reporterKey{}, reporter)
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		ok, err := t.Exists(ctx, tx, id)
 		if err != nil {

@@ -420,6 +420,14 @@ func registerReports() {
 					return false, nil
 				}
 				var ok bool
+				if t.feature == FeatureCampus {
+					// a per-university feed: only a member of the item's university can report it, so a
+					// guessed id from another university reads as «not found»
+					reporter, _ := moderation.Reporter(ctx)
+					err = tx.QueryRow(ctx, `select exists (select 1 from `+t.table+` where id = $1 and status = 'active'
+						and `+t.uni+` = (select nullif(btrim(university), '') from users where id = $2))`, n, reporter).Scan(&ok)
+					return ok, err
+				}
 				err = tx.QueryRow(ctx, `select exists (select 1 from `+t.table+` where id = $1 and status = 'active')`, n).Scan(&ok)
 				return ok, err
 			},
