@@ -198,6 +198,8 @@ func confirmEmailCode(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
 	code := strings.TrimSpace(body.Code)
 	var university, email string
+	matched := false
+	// the attempt counter must commit even when the code is wrong: the transaction never fails for a bad code
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var mac []byte
 		var attempts int
@@ -205,19 +207,17 @@ func confirmEmailCode(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		err := tx.QueryRow(ctx, `select university, email, code_hash, attempts, expires_at from student_verify_codes
 			where user_id = $1 for update`, u.ID).Scan(&university, &email, &mac, &attempts, &expires)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errBadCode
+			return nil
 		}
 		if err != nil {
 			return err
 		}
 		if !Now().Before(expires) || attempts >= CodeMaxAttempts {
 			_, err := tx.Exec(ctx, `delete from student_verify_codes where user_id = $1`, u.ID)
-			if err == nil {
-				err = errBadCode
-			}
 			return err
 		}
 		if hmac.Equal(mac, codeMAC(u.ID, email, code)) {
+			matched = true
 			return nil
 		}
 		if attempts+1 >= CodeMaxAttempts {
@@ -225,11 +225,11 @@ func confirmEmailCode(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		} else {
 			_, err = tx.Exec(ctx, `update student_verify_codes set attempts = attempts + 1 where user_id = $1`, u.ID)
 		}
-		if err == nil {
-			err = errBadCode
-		}
 		return err
 	})
+	if err == nil && !matched {
+		err = errBadCode
+	}
 	if errors.Is(err, errBadCode) {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_code", MsgCode)
 		return
