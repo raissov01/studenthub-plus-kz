@@ -77,6 +77,7 @@ test('card check page: valid, expired and a malformed QR', async ({ page, lang }
     if (body.token === TOKEN) return route.fulfill({ json: { result: 'valid', verified: true, name: 'Аружан Т.', university: KAZATU, verifiedUntil: '2027-08-31T19:00:00Z', checkedAt: '2026-11-14T05:00:00Z' } });
     return route.fulfill({ json: { result: 'expired', verified: false, checkedAt: '2026-11-14T05:00:00Z' } });
   });
+  await onboard(page, lang); // the page speaks the device's language (a cashier's phone keeps its own)
   await page.goto(`/v?t=${TOKEN}&d=kofe-10`);
   const card = page.locator('#cardCheck');
   await expect(card.getByRole('heading')).toContainText(t('Расталған студент', 'Подтверждённый студент'));
