@@ -42,6 +42,7 @@ import { LostFoundScreen } from '@/components/views/lostfound';
 import { QAScreen } from '@/components/views/qa';
 import { RoommatesScreen } from '@/components/views/roommates';
 import { AdminClubs, ClubScreen, ClubsScreen } from '@/components/views/clubs';
+import { GroupScreen } from '@/components/views/group';
 import { GradesScreen } from '@/components/views/grades';
 import { ApplicationsScreen } from '@/components/views/applications';
 import { BoothScreen } from '@/components/views/fairs';
@@ -141,6 +142,7 @@ export function Screen({ v }: { v: string }) {
     case 'roommates': return <RoommatesScreen />;
     case 'clubs': return <ClubsScreen />;
     case 'club': return <ClubScreen />;
+    case 'group': return <GroupScreen />;
     case 'grades': return <GradesScreen />;
     case 'applications': return <ApplicationsScreen />;
     case 'booth': return <BoothScreen />;

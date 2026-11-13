@@ -8,6 +8,7 @@ import { DeskDetail } from '@/components/desk';
 import { useDesktop } from '@/lib/desktop';
 import { ConfirmSheet, Empty, Icon, SectionHead } from '@/components/ui';
 import { ScheduleIcsButton } from '@/components/views/home';
+import { GroupCard } from '@/components/views/group';
 import { KIND_MAX, makeEntry, NAME_MAX, ROOM_MAX, sortTimetable, weekdayOf } from '@/lib/timetable';
 import type { TimetableEntry } from '@/lib/types';
 
@@ -57,8 +58,8 @@ export function TimetableScreen() {
     </>
   );
   // a laptop: the week as day cards; adding or editing a class stays open on the right
-  if (desktop) return <DeskDetail label={tt('Сабақ қосу', 'Добавить пару')} main={week} rail={<>{form}{tail}</>} />;
-  return <>{week}{form}{tail}</>;
+  if (desktop) return <DeskDetail label={tt('Сабақ қосу', 'Добавить пару')} main={<><GroupCard />{week}</>} rail={<>{form}{tail}</>} />;
+  return <><GroupCard />{week}{form}{tail}</>;
 }
 
 function TimetableForm({ edit, onDone }: { edit: TimetableEntry | null; onDone: () => void }) {

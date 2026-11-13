@@ -11,7 +11,7 @@ import { useConfig } from '@/lib/config';
 import { StreakReminderSetting } from '@/components/views/streak';
 import { PushToggle } from '@/components/views/push';
 
-export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community';
+export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups';
 export interface NotifyPrefs {
   categories: Record<Cat, boolean>;
   quietHours: { enabled: boolean; start: string; end: string; timezone: string };
@@ -29,6 +29,7 @@ const CATS: [Cat, [string, string], [string, string]][] = [
   ['community', ['Қауымдастық және бот жауаптары', 'Сообщество и ответы бота'], ['Қауымдастық жаңалықтары, боттан жауаптар', 'Новости сообщества, ответы бота']],
   ['moderation', ['Модерация шешімдері', 'Решения модерации'], ['Өз өтінімдерің туралы шешімдер', 'Решения по вашим заявкам']],
   ['jobs', ['Жұмыс ұсыныстары', 'Вакансии'], ['Жұмыс берушілердің ұсыныстары', 'Предложения от работодателей']],
+  ['groups', ['Топ: кесте өзгерісі', 'Группа: изменения расписания'], ['Сабақ ауысса не болмаса, старостаның хабарламалары', 'Перенос или отмена пары, объявления старосты']],
 ];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
