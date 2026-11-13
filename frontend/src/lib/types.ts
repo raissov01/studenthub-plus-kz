@@ -187,7 +187,8 @@ export interface Profile {
 }
 export interface PlanItem { d: number; k: 'learn' | 'test' | 'review' | 'mock'; t: string; done: boolean }
 export interface Plan { id: string; subject: string; exam: string; lectures: number; hard: string; created: string; items: PlanItem[] }
-export interface Card { q: string; a: string }
+/** `src`: where the card came from in an uploaded file («б. 3»), shown on the back; not part of the SRS key */
+export interface Card { q: string; a: string; src?: string }
 /** `subject`: the «Пәндер» subject id (lib/subjects.ts) a deck made from a note belongs to; older decks link by name */
 export interface Deck { id: string; name: string; cards: Card[]; subject?: string }
 export interface ChatMsg { role: 'user' | 'assistant'; content: string }

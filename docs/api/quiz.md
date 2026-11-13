@@ -105,6 +105,8 @@ quizzes are visible to the owner only.
 | `POST /api/quiz/generate/from-text` | consented | AI draft quiz from pasted text |
 | `POST /api/quiz/generate/from-files` | consented | AI draft quiz from lecture-note files |
 | `POST /api/quiz/generate/cards-from-files` | consented | AI flashcards from files (not stored) |
+| `POST /api/quiz/generate/study-from-files` | consented | One upload → cards, summary, practice quiz, with page citations (FEATURE_STUDYAI) |
+| `POST /api/quiz/attempts/{id}/explain` | consented, own attempt | «Неге қате?» step-by-step explanation of a wrong answer, cached (FEATURE_STUDYAI) |
 | `POST /api/quiz/live/sessions` | consented | Host a live game |
 | `GET /api/quiz/live/sessions/{code}` | anyone | Join-screen check |
 | `POST /api/quiz/live/sessions/{code}/host-token` | the host | Fresh host token |
@@ -223,6 +225,29 @@ question. Review it with `GET /api/quiz/quizzes/{id}`, then `PUT` with `isDraft:
 `200 {cards: [{q, a, sourceQuote}], dropped, truncated, files}`. Nothing stored: the existing cards tool
 keeps decks in the browser (`Deck.cards` are `{q, a}`), so append these to a new local deck.
 
+### Study from files and «Неге қате?» (FEATURE_STUDYAI, on by default)
+
+**`POST /api/quiz/generate/study-from-files`** — the same multipart upload and extractor (PDF, PPTX, DOCX, TXT,
+JPEG/PNG/WebP photos of pages transcribed by `OPENAI_VISION_MODEL`) plus `outputs` (`cards,summary,quiz`, default
+all), `count` (cards 1–30), `quizCount` (1–20), `lang` `kk|ru|en` (the output language; default the request's) →
+`200 {files, truncated, lang, cards?: [{q, a, sourceQuote, page, file}], summary?: {title, points: [{text,
+sourceQuote, page, file, missing?}]}, quiz?: {id, quiz, generated, dropped}, errors?: {output: code}, dropped}`.
+Every card, summary point and quiz question carries a verbatim `sourceQuote` that must occur in the material
+(otherwise it is dropped) and where it is: `file` = 1-based index into `files`, `page` = PDF page / slide / photo
+(0 for DOCX/TXT or a quote across two pages). Quiz questions store `sourcePage`/`sourceFile` (also in attempt
+results). The prompts say to use only the uploaded material and to answer «материалда жоқ» / «в материале нет» /
+«not in the material» when it is not supported (`summary.points[0].missing`). Cost: one unit per output plus the
+photo cost; an output that fails is refunded and reported in `errors`; if all fail → 502 and everything is
+refunded. Cards and the summary are not stored (the browser saves them as a deck / a note); the quiz is a private draft.
+
+**`POST /api/quiz/attempts/{id}/explain`** `{position, lang?}` → `200 {text, cached, sourceQuote, sourcePage,
+sourceFile}`. Own attempts only (404 otherwise), graded wrong answers only (409 `not_wrong`). The explanation is
+built from the attempt's stored snapshot (prompt, options, the key the result already shows, the author's note, the
+source quote and page), never from the quiz's current key, so it reveals nothing the student cannot already see
+(security review #11 is not widened). Cached in `quiz_explanations` by a hash of that snapshot and the language: a
+repeated tap — by anyone with the same question — costs no AI call and no unit. A miss goes through the usual
+consent / `OPENAI_API_KEY` / per-minute / daily-unit checks (1 unit); `QUIZ_EXPLAIN_PER_MIN` (30) limits taps.
+
 ### Integration with the «Карточкалар және тест» tool
 
 The AI tool (`frontend/src/components/views/ai.tsx`, `cards`) can turn the same text into a quiz with
@@ -328,6 +353,8 @@ by the student end.
 | `QUIZ_AI_PER_MIN` | 3 | AI requests per minute |
 | `QUIZ_AI_DAILY_UNITS` | 12 | AI budget per Almaty day |
 | `QUIZ_AI_VISION_UNITS` | 2 | extra units per photo |
+| `FEATURE_STUDYAI` | on | study-from-files and «Неге қате?» (needs `FEATURE_QUIZ`) |
+| `QUIZ_EXPLAIN_PER_MIN` | 30 | «Неге қате?» taps per student per minute (cache hits included) |
 | `OPENAI_VISION_MODEL` | `OPENAI_MODEL` | model for photo transcription |
 | `QUIZ_LIVE_WS_URL` | derived from Host | unset in prod (same origin: `wss://studenthub.studywithraissov.com/api/quiz/live/ws`) |
 | `QUIZ_LIVE_MAX_PLAYERS` | 100 | per game |

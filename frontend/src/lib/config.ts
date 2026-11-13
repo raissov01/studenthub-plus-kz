@@ -62,6 +62,9 @@ export interface Config {
     assignments?: boolean;
     /** study groups: the starosta's group timetable, one-day changes, announcements (FEATURE_GROUPS, on by default; docs/groups.md) */
     groups?: boolean;
+    /** «Файлдан оқу» (cards, summary, practice quiz from an uploaded file, with page citations) and «Неге қате?»
+        explanations in quiz results (FEATURE_STUDYAI, on by default; needs quiz) */
+    studyai?: boolean;
   };
 }
 
@@ -73,7 +76,7 @@ export const CONFIG: Config = {
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false },
 };
 
 export type FeatureName = keyof Config['features'];

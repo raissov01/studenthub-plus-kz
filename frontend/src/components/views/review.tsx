@@ -67,6 +67,7 @@ function Session({ subject, study }: { subject: string; study: StudySnap }) {
       <button className={`flash ${flipped ? 'back' : ''}`} type="button" aria-live="polite" onClick={() => setFlipped(f => !f)}>
         <span className="eyebrow">{flipped ? tt('Жауап', 'Ответ') : tt('Сұрақ', 'Вопрос')}</span>
         <span className="q">{flipped ? c.a : c.q}</span>
+        {flipped && c.src ? <span className="cite-tag">{c.src}</span> : null}
         {flipped ? null : <span className="tiny muted">{tt('Ойша жауап беріп, түртіңіз', 'Ответьте мысленно и нажмите')}</span>}
       </button>
       {flipped ? (

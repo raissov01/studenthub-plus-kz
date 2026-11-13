@@ -503,9 +503,11 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/qa/questions/{id}/accept` | signed-in | yes | yes | courseqa |
 | POST | `/api/qa/questions/{id}/answers` | signed-in | yes | yes | courseqa |
 | POST | `/api/qa/vote` | signed-in | yes | yes | courseqa |
+| POST | `/api/quiz/attempts/{id}/explain` | signed-in (consented; own attempt, RLS; graded wrong answers only; AI per-minute limit and daily unit budget on cache miss) | yes | yes | quiz, studyai |
 | POST | `/api/quiz/generate/cards-from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
 | POST | `/api/quiz/generate/from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
 | POST | `/api/quiz/generate/from-text` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
+| POST | `/api/quiz/generate/study-from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz, studyai |
 | POST | `/api/quiz/import/xlsx` | signed-in | yes | yes | quiz |
 | POST | `/api/quiz/live/join` | anonymous (nickname; session optional; 20 joins/IP/min) | yes | yes | quiz |
 | POST | `/api/quiz/live/sessions` | signed-in (consented; quiz playable by host; max 2 open games per host) | yes | yes | quiz |

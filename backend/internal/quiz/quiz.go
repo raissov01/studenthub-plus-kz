@@ -89,6 +89,8 @@ func Routes(mux httpx.Router) {
 	h("POST /api/quiz/generate/from-text", w(generateFromText))
 	h("POST /api/quiz/generate/from-files", w(generateFromFiles))
 	h("POST /api/quiz/generate/cards-from-files", w(cardsFromFiles))
+	h("POST /api/quiz/generate/study-from-files", studyOn(w(studyFromFiles)))
+	h("POST /api/quiz/attempts/{id}/explain", studyOn(w(explainWrong)))
 	// live
 	h("POST /api/quiz/live/sessions", w(liveCreate))
 	h("GET /api/quiz/live/sessions/{code}", liveInfo)
@@ -117,6 +119,7 @@ var msgs = map[string]httpx.Msg{
 	"xlsx_invalid":      {KK: "Excel файлын оқу мүмкін болмады (.xlsx керек).", RU: "Не удалось прочитать Excel-файл (нужен .xlsx)."},
 	"xlsx_empty":        {KK: "Файлда сұрақтар табылмады. Үлгіні қолданыңыз.", RU: "В файле нет вопросов. Воспользуйтесь шаблоном."},
 	"attempt_not_found": {KK: "Нәтиже табылмады.", RU: "Результат не найден."},
+	"not_wrong":         {KK: "Түсіндірме тек қате жауапқа беріледі.", RU: "Объяснение доступно только для неверного ответа."},
 	"nothing_to_retry":  {KK: "Қате жауап жоқ — бәрі дұрыс!", RU: "Ошибок нет — всё верно!"},
 	"bad_answers":       {KK: "Жауаптар дұрыс жіберілмеді.", RU: "Ответы отправлены неверно."},
 	"ai_off":            {KK: "AI уақытша қолжетімсіз.", RU: "AI временно недоступен."},

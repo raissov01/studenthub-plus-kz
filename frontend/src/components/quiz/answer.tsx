@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useId, useState } from 'react';
 import { useApp } from '@/components/app';
-import type { Answer, PlayQuestion, ReviewedAnswer } from '@/lib/quiz-api';
+import { quizApi, type Answer, type PlayQuestion, type ReviewedAnswer } from '@/lib/quiz-api';
+import { useConfig } from '@/lib/config';
+import { citeLabel } from '@/lib/study-files';
 import { Field, Select, QuizMedia } from './common';
 export function Timer({ deadline, expire }: { deadline: number; expire?: () => void }) {
   const { tt } = useApp();
@@ -273,8 +275,9 @@ export function answerText(
     return `${tt('Аймақ', 'Область')} ${(q.zones?.findIndex((z) => z.id === value) ?? -1) + 1}`;
   return value;
 }
-export function ReviewAnswer({ a }: { a: ReviewedAnswer }) {
-  const { tt } = useApp();
+export function ReviewAnswer({ a, attemptId = null }: { a: ReviewedAnswer; attemptId?: number | null }) {
+  const { tt, lang } = useApp();
+  const cite = a.sourcePage || a.sourceFile ? citeLabel(a.sourcePage, a.sourceFile || '', true, lang) : '';
   return (
     <article className="card quiz-stack">
       <h3>
@@ -301,8 +304,53 @@ export function ReviewAnswer({ a }: { a: ReviewedAnswer }) {
       {a.sourceQuote && (
         <blockquote className="quiz-quote">
           {tt('Жауап конспектіде мына жерде:', 'Ответ в конспекте находится здесь:')} {a.sourceQuote}
+          {cite ? <span className="cite-tag"> ({cite})</span> : null}
         </blockquote>
       )}
+      {a.graded && !a.isCorrect && attemptId ? <WhyWrong attemptId={attemptId} position={a.position} /> : null}
     </article>
+  );
+}
+
+/** «Неге қате?»: a short step-by-step explanation, asked once per question (the server caches it) */
+function WhyWrong({ attemptId, position }: { attemptId: number; position: number }) {
+  const { tt, lang } = useApp();
+  const cfg = useConfig();
+  const [text, setText] = useState(''),
+    [busy, setBusy] = useState(false),
+    [err, setErr] = useState(''),
+    [open, setOpen] = useState(false);
+  const id = useId();
+  if (!cfg.features.studyai) return null;
+  const ask = async () => {
+    if (text) { setOpen((o) => !o); return; }
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await quizApi.explain(attemptId, position, lang, lang);
+      setText(r.text);
+      setOpen(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : tt('Қате. Қайталап көріңіз.', 'Ошибка. Попробуйте ещё раз.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="why-wrong">
+      <button type="button" className="btn ghost" aria-expanded={open} aria-controls={id} disabled={busy} onClick={() => void ask()}>
+        {busy ? tt('ЖИ түсіндіруде…', 'AI объясняет…') : tt('Неге қате?', 'Почему неверно?')}
+      </button>
+      <div id={id} aria-live="polite">
+        {open && text ? (
+          <p className="why-wrong-text">
+            {text}
+            <span className="tiny muted block-line">{tt('ЖИ түсіндірмесі — тексеріп оқыңыз.', 'Объяснение AI — проверяйте.')}</span>
+          </p>
+        ) : null}
+        {err ? <p className="small ai-err" role="alert">{err}</p> : null}
+      </div>
+    </div>
   );
 }

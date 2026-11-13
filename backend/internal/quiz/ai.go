@@ -59,7 +59,7 @@ type GenOptions struct {
 	Count      int      `json:"count"`
 	Difficulty string   `json:"difficulty"` // easy | medium | hard
 	Types      []string `json:"types"`      // mcq, mcq_multi, true_false
-	Lang       string   `json:"lang"`       // kk | ru
+	Lang       string   `json:"lang"`       // kk | ru | en (output language; defaults to the request's)
 	Title      string   `json:"title"`
 }
 
@@ -99,7 +99,7 @@ func (o *GenOptions) normalize(r *http.Request, cards bool) bool {
 	if o.Lang == "" {
 		o.Lang = httpx.Lang(r)
 	}
-	if o.Lang != "kk" && o.Lang != "ru" {
+	if o.Lang != "kk" && o.Lang != "ru" && o.Lang != "en" {
 		return false
 	}
 	o.Title = clean(o.Title, false)
@@ -278,11 +278,19 @@ var difficultyText = map[string]string{
 	"hard":   "hard: connecting several ideas from the notes, careful distractors",
 }
 
-func quizSystemPrompt(o GenOptions, n int) string {
-	lang := "Kazakh (қазақ тілі, Cyrillic)"
-	if o.Lang == "ru" {
-		lang = "Russian"
+// langName is the output language as the model is told it.
+func langName(l string) string {
+	switch l {
+	case "ru":
+		return "Russian"
+	case "en":
+		return "English"
 	}
+	return "Kazakh (қазақ тілі, Cyrillic)"
+}
+
+func quizSystemPrompt(o GenOptions, n int) string {
+	lang := langName(o.Lang)
 	return fmt.Sprintf(`You write study quizzes for university students from their own lecture notes.
 Use ONLY facts stated in the notes. Never invent facts and never use outside knowledge.
 Write every question, option and explanation in %s, even if the notes use another language.
@@ -426,7 +434,7 @@ func saveDraft(ctx context.Context, uid int64, o GenOptions, title, source strin
 		title = o.Title
 	}
 	if title == "" {
-		title = map[string]string{"kk": "Конспект бойынша тест", "ru": "Тест по конспекту"}[o.Lang]
+		title = map[string]string{"kk": "Конспект бойынша тест", "ru": "Тест по конспекту", "en": "Quiz from notes"}[o.Lang]
 	}
 	draft := true
 	in := Input{Title: clip(title, 200), Visibility: "private", IsDraft: &draft, Questions: qs}
@@ -508,13 +516,12 @@ type Card struct {
 	Q           string `json:"q"`
 	A           string `json:"a"`
 	SourceQuote string `json:"sourceQuote"`
+	Page        int    `json:"page,omitempty"` // page of the uploaded file the quote is on (0 = unknown / no pages)
+	File        int    `json:"file,omitempty"` // 1-based index into the response's files
 }
 
 func cardsSystemPrompt(o GenOptions) string {
-	lang := "Kazakh (қазақ тілі, Cyrillic)"
-	if o.Lang == "ru" {
-		lang = "Russian"
-	}
+	lang := langName(o.Lang)
 	return fmt.Sprintf(`You make study flashcards for university students from their own lecture notes.
 Use ONLY facts stated in the notes. Write in %s. Difficulty: %s.
 Each card: "q" is a short question or term (max 150 characters), "a" is a short answer (max 300 characters),
@@ -545,7 +552,7 @@ func parseAICards(content, normSource string) ([]Card, int, error) {
 			dropped++
 			continue
 		}
-		out = append(out, Card{q, a, sq})
+		out = append(out, Card{Q: q, A: a, SourceQuote: sq})
 	}
 	return out, dropped, nil
 }

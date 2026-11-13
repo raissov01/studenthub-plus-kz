@@ -50,7 +50,10 @@ type fileInfo struct {
 }
 
 type notes struct {
-	texts  []string // extracted text in upload order (images get filled in by transcribe)
+	texts []string // extracted text in upload order (images get filled in by transcribe)
+	// paged[i] holds file i's text page by page (PDF pages, PPTX slides, one photo) for citations;
+	// nil for DOCX / TXT, which have no pages
+	paged  [][]string
 	images map[int][]byte
 	files  []fileInfo
 	pages  int
@@ -104,31 +107,41 @@ func looksText(b []byte) bool {
 
 func pagesFor(chars int) int { return max(1, (chars+charsPerPage-1)/charsPerPage) }
 
-// pdfText extracts the text layer page by page. The parser panics on some malformed files;
-// that becomes errZip ("file_invalid").
+// pdfText extracts the text layer page by page (joined); pdfPages keeps the pages apart.
 func pdfText(data []byte) (text string, pages int, err error) {
+	ps, pages, err := pdfPages(data)
+	if err != nil {
+		return "", pages, err
+	}
+	return strings.Join(ps, "\n\n") + "\n\n", pages, nil
+}
+
+// pdfPages returns the text of each page (index 0 = page 1). The parser panics on some
+// malformed files; that becomes errZip ("file_invalid").
+func pdfPages(data []byte) (texts []string, pages int, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			text, pages, err = "", 0, errZip
+			texts, pages, err = nil, 0, errZip
 		}
 	}()
 	// a hostile file that keeps the parser reading stops at the deadline (the panic becomes errZip)
 	rd, err := pdf.NewReader(pdf.Deadline(bytes.NewReader(data), time.Now().Add(10*time.Second)), int64(len(data)))
 	if err != nil {
-		return "", 0, errZip
+		return nil, 0, errZip
 	}
 	pages = rd.NumPage()
 	if pages < 1 {
-		return "", 0, errZip
+		return nil, 0, errZip
 	}
 	if pages > maxPages {
-		return "", pages, errTooManyPages
+		return nil, pages, errTooManyPages
 	}
-	var sb strings.Builder
 	fonts := map[string]*pdf.Font{}
+	total, nonSpace := 0, 0
 	for i := 1; i <= pages; i++ {
 		p := rd.Page(i)
 		if p.V.IsNull() {
+			texts = append(texts, "")
 			continue
 		}
 		for _, name := range p.Fonts() {
@@ -139,25 +152,22 @@ func pdfText(data []byte) (text string, pages int, err error) {
 		}
 		t, err := p.GetPlainText(fonts)
 		if err != nil {
-			return "", pages, errZip
+			return nil, pages, errZip
 		}
-		sb.WriteString(t)
-		sb.WriteString("\n\n")
-		if sb.Len() > 4*maxTextRunes*4 {
+		texts = append(texts, t)
+		for _, r := range t {
+			if !unicode.IsSpace(r) {
+				nonSpace++
+			}
+		}
+		if total += len(t); total > 4*maxTextRunes*4 {
 			break
 		}
 	}
-	text = sb.String()
-	nonSpace := 0
-	for _, r := range text {
-		if !unicode.IsSpace(r) {
-			nonSpace++
-		}
-	}
 	if nonSpace < minPDFChars*pages {
-		return "", pages, errScanned
+		return nil, pages, errScanned
 	}
-	return text, pages, nil
+	return texts, pages, nil
 }
 
 func docxText(data []byte) (string, error) {
@@ -173,27 +183,40 @@ func docxText(data []byte) (string, error) {
 }
 
 func pptxText(data []byte) (string, int, error) {
+	ts, n, err := pptxSlides(data)
+	if err != nil {
+		return "", n, err
+	}
+	var sb strings.Builder
+	for i, t := range ts {
+		fmt.Fprintf(&sb, "[%d]\n%s\n", i+1, t)
+	}
+	return sb.String(), n, nil
+}
+
+// pptxSlides returns the text of each slide (index 0 = slide 1).
+func pptxSlides(data []byte) ([]string, int, error) {
 	o, err := openOOXML(data)
 	if err != nil {
-		return "", 0, err
+		return nil, 0, err
 	}
 	slides := o.numbered("ppt/slides/slide", ".xml")
 	if len(slides) > maxPages {
-		return "", len(slides), errTooManyPages
+		return nil, len(slides), errTooManyPages
 	}
-	var sb strings.Builder
-	for i, s := range slides {
+	var out []string
+	for _, s := range slides {
 		b, err := o.read(s)
 		if err != nil {
-			return "", 0, err
+			return nil, 0, err
 		}
 		t, err := xmlText(b, "t", "p")
 		if err != nil {
-			return "", 0, err
+			return nil, 0, err
 		}
-		fmt.Fprintf(&sb, "[%d]\n%s\n", i+1, t)
+		out = append(out, t)
 	}
-	return sb.String(), len(slides), nil
+	return out, len(slides), nil
 }
 
 // readNotes streams the multipart body: "files" parts (up to 5) and option fields.
@@ -263,14 +286,19 @@ func (n *notes) add(ctx context.Context, name string, data []byte) error {
 	}
 	fi := fileInfo{Name: name, Kind: kind}
 	var text string
+	var paged []string
 	switch kind {
 	case "pdf":
-		text, fi.Pages, err = pdfText(data)
+		paged, fi.Pages, err = pdfPages(data)
+		text = strings.Join(paged, "\n\n")
 	case "docx":
 		text, err = docxText(data)
 		fi.Pages = pagesFor(runes(text))
 	case "pptx":
-		text, fi.Pages, err = pptxText(data)
+		paged, fi.Pages, err = pptxSlides(data)
+		for i, t := range paged {
+			text += fmt.Sprintf("[%d]\n%s\n", i+1, t)
+		}
 	case "txt":
 		text = string(bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF")))
 		fi.Pages = pagesFor(runes(text))
@@ -287,6 +315,7 @@ func (n *notes) add(ctx context.Context, name string, data []byte) error {
 	}
 	fi.Chars = runes(text)
 	n.texts = append(n.texts, text)
+	n.paged = append(n.paged, paged)
 	n.files = append(n.files, fi)
 	n.pages += fi.Pages
 	return nil
@@ -313,6 +342,7 @@ func (n *notes) transcribe(ctx context.Context) error {
 			return err
 		}
 		n.texts[i] = clip(text, 20000)
+		n.paged[i] = []string{n.texts[i]} // a photo is one page
 		n.files[i].Chars = runes(n.texts[i])
 		delete(n.images, i)
 	}
@@ -355,6 +385,12 @@ func notesErr(w http.ResponseWriter, r *http.Request, err error) {
 // prepareNotes reads the upload, charges the budget (1 + photo cost per photo), transcribes
 // photos and returns the notes text cut to maxTextRunes. ok=false means a response was sent.
 func prepareNotes(w http.ResponseWriter, r *http.Request, u *auth.User, cards bool) (n *notes, o GenOptions, src string, cost int, truncated, ok bool) {
+	return prepareNotesFor(w, r, u, cards, nil)
+}
+
+// prepareNotesFor is prepareNotes where units (nil = 1) reads the extra form fields and says how
+// many text outputs the request asks for: each costs one unit on top of the photos.
+func prepareNotesFor(w http.ResponseWriter, r *http.Request, u *auth.User, cards bool, units func(map[string]string) (int, bool)) (n *notes, o GenOptions, src string, cost int, truncated, ok bool) {
 	if !gate(w, r, u) {
 		return
 	}
@@ -362,6 +398,14 @@ func prepareNotes(w http.ResponseWriter, r *http.Request, u *auth.User, cards bo
 	if err != nil {
 		notesErr(w, r, err)
 		return
+	}
+	outputs := 1
+	if units != nil {
+		var good bool
+		if outputs, good = units(n.opts); !good {
+			fail(w, r, "bad_options", http.StatusBadRequest)
+			return
+		}
 	}
 	o = GenOptions{Difficulty: n.opts["difficulty"], Lang: n.opts["lang"], Title: n.opts["title"]}
 	if c := strings.TrimSpace(n.opts["count"]); c != "" {
@@ -377,7 +421,7 @@ func prepareNotes(w http.ResponseWriter, r *http.Request, u *auth.User, cards bo
 		fail(w, r, "bad_options", http.StatusBadRequest)
 		return
 	}
-	cost = 1 + visionCost()*len(n.images)
+	cost = outputs + visionCost()*len(n.images)
 	if !chargeOrFail(w, r, u, cost) {
 		return
 	}
@@ -414,6 +458,10 @@ func generateFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		aiFail(w, r, err)
 		return
 	}
+	for i := range qs {
+		f, p := n.cite(qs[i].SourceQuote)
+		qs[i].SourceFile, qs[i].SourcePage = n.fileName(f), p
+	}
 	id, err := saveDraft(r.Context(), u.ID, o, title, "ai_files", qs)
 	if err != nil {
 		internal(w, r, "save draft", err)
@@ -447,6 +495,9 @@ func cardsFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	if len(cards) > o.Count {
 		cards = cards[:o.Count]
+	}
+	for i := range cards {
+		cards[i].File, cards[i].Page = n.cite(cards[i].SourceQuote)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"cards": cards, "dropped": dropped, "truncated": truncated, "files": n.files})
 }

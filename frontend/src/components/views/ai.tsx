@@ -8,6 +8,7 @@ import { track } from '@/features/analytics/track';
 import { ConfirmSheet, Icon, Row, Seg } from '@/components/ui';
 import { PlanRow } from '@/components/views/opps';
 import { CourseSheet } from '@/components/views/sheets';
+import { StudyFromFilesSheet } from '@/components/views/study-files';
 import { COURSES, INTERVIEW, SKILLS, SPECS } from '@/lib/data/static';
 import { allDecks, buildPlan, cardsFromText, matchJob, planDay, resumeText } from '@/lib/domain';
 import { dOff, diffDays, isoLocal, plural } from '@/lib/format';
@@ -56,7 +57,7 @@ const toChat = (app: App, prompt: string) => { app.setUi({ chatDraft: prompt });
 
 export function Ai() {
   const app = useApp();
-  const { tt, go, S } = app;
+  const { tt, go, S, openSheet } = app;
   const cfg = useConfig();
   const tools: [string, IconName, string, string][] = [
     ['resume', 'doc', tt('Түйіндеме құрастыру', 'Конструктор резюме'), tt('Профиліңізден қазақша, орысша, ағылшынша', 'Из профиля: на казахском, русском, английском')],
@@ -86,6 +87,7 @@ export function Ai() {
         ))}</div></section>
       <section className="section"><h2>{tt('Құралдар', 'Инструменты')}</h2>
         {cfg.features.quiz && <Row go="quiz" icon="cards" title={tt('Квиздер', 'Квизы')} sub={tt('Конспектіден тест, жаттығу және тікелей ойын', 'Тест из конспекта, тренировка и игра в прямом эфире')} />}
+        {cfg.features.quiz && cfg.features.studyai && <Row onClick={() => openSheet(<StudyFromFilesSheet />)} icon="spark" title={tt('Файлдан оқу', 'Учёба по файлу')} sub={tt('PDF не фотодан карточка, конспект және тест, бет нөмірімен', 'Карточки, конспект и тест из PDF или фото, с номером страницы')} />}
         <div className="group">{tools.map(([g, i, t, s]) => <Row key={g} go={g} icon={i} title={t} sub={s} />)}</div>
         <p className="tiny muted">{cfg.features.quiz ? tt('Карточкалар интернетсіз жұмыс істейді. Квиздер мен ЖИ чатқа интернет керек.', 'Карточки работают без интернета. Для квизов и AI-чата нужен интернет.') : tt('Құралдар интернетсіз жұмыс істейді. ЖИ чатқа интернет керек.', 'Инструменты работают без интернета. AI-чату нужен интернет.')}</p>
       </section>
@@ -347,7 +349,7 @@ export function DeckView({ id }: { id: string }) {
         <button className="btn sun" type="button" disabled={!d.cards.length} onClick={() => { startStudy(app, d.id, 'exam'); go('study'); }}><Icon n="target" s={18} /> {tt('Емтихан режимі', 'Режим экзамена')}</button>
       </div>
       <div className="group">{d.cards.length ? d.cards.map((c, i) => (
-        <div key={i} className="row"><span className="row-main"><span className="row-title">{c.q}</span><span className="row-sub">{c.a}</span></span>
+        <div key={i} className="row"><span className="row-main"><span className="row-title">{c.q}</span><span className="row-sub">{c.a}{c.src ? ' · ' + c.src : ''}</span></span>
           <button className="icon-btn" type="button" aria-label={tt('Жою', 'Удалить')} style={{ color: 'var(--muted)' }}
             onClick={() => update(s => { s.decks.find(x => x.id === d.id)?.cards.splice(i, 1); })}><Icon n="trash" s={18} /></button></div>
       )) : <div className="empty">{tt('Карточка жоқ. Төменнен қосыңыз.', 'Карточек нет. Добавьте ниже.')}</div>}</div>

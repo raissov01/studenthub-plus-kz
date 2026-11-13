@@ -19,6 +19,8 @@ import { deleteImage, deleteNote, imageUrl, putImage, saveNote, useStudy, walPut
 import type { Subject } from '@/lib/subjects';
 import { getState } from '@/lib/store';
 import { apiLang } from '@/lib/i18n';
+import { useConfig } from '@/lib/config';
+import { StudyFromFilesSheet } from '@/components/views/study-files';
 
 type Tt = (kk: string, ru: string) => string;
 /** the clock, read in event handlers only */
@@ -32,6 +34,7 @@ export function NotesScreen() {
 /* ---------- list + search ---------- */
 function NotesList() {
   const { S, tt, L, openSheet } = useApp();
+  const cfg = useConfig();
   const desktop = useDesktop();
   const { list } = useSubjects();
   const study = useStudy();
@@ -47,6 +50,11 @@ function NotesList() {
           aria-label={tt('Конспектілерден іздеу', 'Поиск по конспектам')} placeholder={tt('Конспектілерден іздеу', 'Поиск по конспектам')} />
       </div>
       <button className="btn block" type="button" onClick={() => openSheet(<NewNoteSheet />)}><Icon n="plus" s={18} /> {tt('Жаңа конспект', 'Новый конспект')}</button>
+      {cfg.features.studyai && cfg.features.quiz ? (
+        <button className="btn secondary block" type="button" id="studyFilesBtn" onClick={() => openSheet(<StudyFromFilesSheet />)}>
+          <Icon n="spark" s={18} /> {tt('Файлдан: карточка, конспект, тест', 'Из файла: карточки, конспект, тест')}
+        </button>
+      ) : null}
     </>
   );
   const results = (

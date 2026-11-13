@@ -4,6 +4,8 @@
    or poll. Reading needs an account with that university; writing, answering and voting need a confirmed student
    status (the server decides). «Anonymous» hides the author from other students only: moderators always see it.
    No private messages. The composer is a sheet. */
+import { useDraft } from '@/lib/draft';
+import { DraftNote } from '@/components/draft-note';
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { DeskDetail, DeskList } from '@/components/desk';
@@ -202,9 +204,11 @@ function FeedView({ me, initialTopic, reloadMe }: { me: CampusMe; initialTopic: 
 
 function Composer({ me, topic, onDone }: { me: CampusMe; topic: CampusTopic | ''; onDone: () => void }) {
   const { tt, lang, go } = useApp();
-  const [d, setD] = useState<CampusDraft>({ kind: 'question', topic, title: '', body: '', anonymous: false, options: ['', ''], days: 3, rules: false });
+  const blank: CampusDraft = { kind: 'question', topic, title: '', body: '', anonymous: false, options: ['', ''], days: 3, rules: false };
+  const [d, setD] = useState<CampusDraft>(blank);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const draft = useDraft('campus.post', d, setD);
   const issues = draftIssues(d, me.rulesAccepted);
   const problem = draftProblem([d.title, d.body, ...(d.kind === 'poll' ? d.options : [])].join('\n'));
   const set = (p: Partial<CampusDraft>) => setD(x => ({ ...x, ...p }));
@@ -216,6 +220,7 @@ function Composer({ me, topic, onDone }: { me: CampusMe; topic: CampusTopic | ''
       setBusy(true); setErr('');
       try {
         const r = await api<{ post: CampusPost }>('/api/campus/posts', { method: 'POST', body: draftBody(d), lang });
+        draft.clear();
         onDone();
         go('campus:' + r.post.id);
       } catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
@@ -268,6 +273,7 @@ function Composer({ me, topic, onDone }: { me: CampusMe; topic: CampusTopic | ''
         </div>
       ) : null}
       <Warn code={problem} />
+      <DraftNote d={draft} onDiscard={() => setD(blank)} />
       <ErrorLine err={err} />
       <button className="btn block" type="submit" disabled={!!issues.length || busy}>{tt('Жариялау', 'Опубликовать')}</button>
       <p className="tiny muted">{tt(`Күніне ${me.limits.postsPerDay} жазбаға дейін.`, `До ${me.limits.postsPerDay} записей в день.`)}</p>
@@ -347,6 +353,7 @@ function AnswerForm({ post, me, done }: { post: CampusPost; me: CampusMe; done: 
   const [anon, setAnon] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const draft = useDraft('campus.answer.' + post.id, body, setBody);
   if (!me.canPost) return <WriteNote me={me} />;
   const n = Array.from(body.trim()).length;
   const problem = draftProblem(body);
@@ -355,7 +362,7 @@ function AnswerForm({ post, me, done }: { post: CampusPost; me: CampusMe; done: 
       e.preventDefault();
       if (busy || n < CAMPUS_LIMITS.minAnswer || problem) return;
       setBusy(true); setErr('');
-      try { await api(`/api/campus/posts/${post.id}/answers`, { method: 'POST', body: { body: body.trim(), anonymous: anon }, lang }); setBody(''); done(); }
+      try { await api(`/api/campus/posts/${post.id}/answers`, { method: 'POST', body: { body: body.trim(), anonymous: anon }, lang }); draft.clear(); setBody(''); done(); }
       catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
     }}>
       <div className="field"><label htmlFor="cfAnswer">{post.kind === 'question' ? tt('Сіздің жауабыңыз', 'Ваш ответ') : tt('Пікіріңіз', 'Ваш комментарий')}</label>
@@ -364,6 +371,7 @@ function AnswerForm({ post, me, done }: { post: CampusPost; me: CampusMe; done: 
         <span>{tt('Аноним жауап беру', 'Ответить анонимно')}</span></label>
       {anon ? <p className="tiny muted">{tt('Басқа студенттерге «Аноним студент» болып көрінесіз. Модераторлар авторды көреді.', 'Другие студенты увидят «Анонимный студент». Модераторы видят автора.')}</p> : null}
       <Warn code={problem} />
+      <DraftNote d={draft} onDiscard={() => setBody('')} />
       <ErrorLine err={err} />
       <button className="btn" type="submit" disabled={busy || n < CAMPUS_LIMITS.minAnswer || !!problem}>{tt('Жіберу', 'Отправить')}</button>
     </form>
