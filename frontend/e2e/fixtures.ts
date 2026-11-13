@@ -37,6 +37,9 @@ export const test = base.extend<{ lang: E2ELang }>({
           json = { text: body.lang === 'ru' ? 'Начните с короткого резюме и выберите стажировку.' : 'Қысқа түйіндемеден бастап, тағылымдама таңдаңыз.' };
         } else if (/^\/api\/(events|analytics|client-errors)/.test(path)) json = { ok: true };
         else if (/^\/api\/discounts\//.test(path)) json = { worked: 0, failed: 0, mine: null };
+        // home asks which cafés / print shops are real (components/views/shops.tsx); none unless a spec says so
+        else if (path === '/api/cafes') json = { cafes: [] };
+        else if (path === '/api/print/shops') json = { shops: [] };
         else {
           failures.push(`Unmocked API request: ${route.request().method()} ${path}`);
           await route.fulfill({ status: 501, json: { error: { code: 'unmocked' } } });

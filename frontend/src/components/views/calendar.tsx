@@ -20,6 +20,8 @@ import {
   DEFAULT_EV_COLOR, EV_COLORS, evColorName, evColorVars, isEvColor, monthCounts, packCell, sortAgenda, timeRange, yearGrid, yearOptions,
 } from '@/lib/calview';
 import { typeLabel } from '@/lib/domain';
+import { oppPlace } from '@/lib/sections';
+import { useDesktop } from '@/lib/desktop';
 import { buildOneIcs } from '@/lib/ics';
 import { pathOf } from '@/lib/routes';
 import { type I18n } from '@/lib/format';
@@ -104,8 +106,9 @@ export function calItems(S: AppState, I: I18n, C: Content): CalItem[] {
   for (const o of C.opportunities) {
     if (!o.deadline || !isYmd(o.deadline.slice(0, 10))) continue;
     add({
-      key: 'opp:' + o.id, kind: 'opp', date: o.deadline.slice(0, 10), time: '', title: L(o.title),
-      sub: `${typeLabel(o.type, I)} · ${tt('өтінім мерзімі', 'приём заявок до')}`, go: 'opp:' + o.id, saved: !!S.saved[o.id],
+      // a hackathon or a contest is an event to the student, not «Тағылымдама, грант»
+      key: 'opp:' + o.id, kind: oppPlace(o).section === 'events' ? 'event' : 'opp', date: o.deadline.slice(0, 10), time: '', title: L(o.title),
+      sub: `${typeLabel(o, I)} · ${tt('өтінім мерзімі', 'приём заявок до')}`, go: 'opp:' + o.id, saved: !!S.saved[o.id],
     });
   }
   for (const j of C.jobs) {
@@ -203,7 +206,7 @@ export function eventPinTarget(id: string | number, title: { kk: string; ru?: st
 
 function useOpenDay() {
   const { setUi, go } = useApp();
-  return (d: Ymd) => { setUi({ calSel: d || todayYmd(), calMonth: '', calView: d ? 'month' : 'tasks' }); go('calendar'); };
+  return (d: Ymd) => { setUi({ calSel: d || todayYmd(), calMonth: '', calView: d ? 'auto' : 'tasks' }); go('calendar'); };
 }
 
 /** «Күнтізбеге қосу» ⇄ «Күнтізбеде»: pins an item into the student's own calendar; `full` = the detail-page button,
@@ -289,7 +292,7 @@ function exportOf(x: { key: string; title: string; date: Ymd; time: string; end?
   };
 }
 function itemExport(it: CalItem, I: I18n): Exp {
-  const title = it.kind === 'opp' || it.kind === 'job' ? I.tt('Мерзім: ', 'Дедлайн: ') + it.title : it.title;
+  const title = it.kind === 'opp' || it.kind === 'job' || it.key.startsWith('opp:') ? I.tt('Мерзім: ', 'Дедлайн: ') + it.title : it.title;
   return exportOf({
     key: it.key, title, date: it.date, time: it.time, end: it.own ? it.own.end : '', place: it.own?.place ?? '', go: it.go,
     note: it.kind === 'own' ? it.own?.note ?? '' : it.sub,
@@ -353,7 +356,7 @@ export function setItemDone(s: AppState, it: CalItem, on: boolean, target?: PinT
   const p = pins.find(x => x.ref === it.key);
   if (p) { p.done = at; return; }
   if ((it.kind === 'opp' || it.kind === 'job' || it.kind === 'event') && on) {
-    pins.push({ ref: it.key, kind: it.kind, title: target?.title ?? { kk: it.title, ru: it.title }, date: it.date, time: it.time, prio: 'mid', done: at, created: Date.now() });
+    pins.push({ ref: it.key, kind: it.key.startsWith('opp:') ? 'opp' : it.kind, title: target?.title ?? { kk: it.title, ru: it.title }, date: it.date, time: it.time, prio: 'mid', done: at, created: Date.now() });
   }
 }
 
@@ -686,7 +689,10 @@ export function CalendarView() {
   const today = todayYmd();
   const sel = isYmd(ui.calSel) ? ui.calSel : today;
   const month = /^\d{4}-\d{2}$/.test(ui.calMonth) ? { y: +ui.calMonth.slice(0, 4), m: +ui.calMonth.slice(5, 7) - 1 } : monthOf(sel);
-  const view: CalViewKind = ui.calView === 'week' || ui.calView === 'tasks' || ui.calView === 'year' ? ui.calView : 'month';
+  // a phone opens on the week as a day-by-day list (a month grid at 390px cuts every title to «Vibe…»); a laptop on the month
+  const desktop = useDesktop();
+  const asked = ui.calView === 'auto' ? (desktop ? 'month' : 'week') : ui.calView;
+  const view: CalViewKind = asked === 'week' || asked === 'tasks' || asked === 'year' ? asked : 'month';
   const week = view === 'week', year = view === 'year';
   // the month/year picker: a small popover under the title (it used to sit as a fourth way to move in time)
   const [pickOpen, setPickOpen] = useState(false);

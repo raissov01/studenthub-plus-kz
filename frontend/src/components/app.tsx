@@ -154,7 +154,7 @@ export function useApp(): App {
   if (!ctx) throw new Error('useApp outside AppProvider');
   const S = useAppState();
   const transient = useUi();
-  const ui = { ...transient, jf: { ...transient.jf, noexp: S.jobNoExperience ?? [1, 2].includes(S.profile.course) } };
+  const ui = { ...transient, jf: { ...transient.jf, noexp: S.jobNoExperience ?? false } };
   const dict = useSyncExternalStore(subscribeDict, dictVersion, () => 0);
   useEffect(() => { if (S.lang === 'en') void loadEnglish(); }, [S.lang]);
   const I = useMemo(() => i18n(S.lang, dict), [S.lang, dict]);

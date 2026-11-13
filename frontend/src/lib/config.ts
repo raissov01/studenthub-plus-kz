@@ -17,6 +17,9 @@ export interface Config {
   googleLogin: boolean;
   /** Web Push (FEATURE_WEBPUSH + VAPID keys on the server): «Браузер хабарламалары» in settings, docs/PUSH.md */
   webPush: { enabled: boolean; publicKey: string };
+  /** sample («Демо») cafés and print shops are listed (SHOW_SAMPLE_SHOPS on the server, a demo build only); otherwise
+      real students see «coming soon» until a real partner joins (lib/shops.ts) */
+  sampleShops: boolean;
   features: {
     events: boolean;
     ambassador: boolean;
@@ -61,6 +64,7 @@ export const CONFIG: Config = {
   emailAuth: false,
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
+  sampleShops: false,
   features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false },
 };
 
@@ -120,6 +124,7 @@ export async function loadConfig(): Promise<void> {
       emailAuth: j.emailAuth === true,
       googleLogin: j.googleLogin === true,
       webPush: webPush(j.webPush),
+      sampleShops: j.sampleShops === true,
       features,
     });
     snapshot = { ...CONFIG, features: { ...features } };
@@ -145,6 +150,20 @@ export function reportHref(itemId: string, kind: string, pageUrl: string, lang: 
     const u = new URL(CONFIG.reportUrl);
     if (u.hostname === 't.me') u.searchParams.set('text', text);
     else u.searchParams.set('id', itemId);
+    return u.toString();
+  } catch {
+    return CONFIG.reportUrl;
+  }
+}
+
+/** «Серіктес болу»: the same contact as reportHref (a t.me link gets the text prefilled), for a café or print shop
+    that wants to take orders through SIVA */
+export function partnerHref(kind: 'cafe' | 'print', lang: Lang): string {
+  const what = kind === 'cafe' ? tr(lang, 'кофехана', 'кофейня') : tr(lang, 'полиграфия', 'полиграфия');
+  const text = tr(lang, `SIVA серіктесі болғым келеді (${what}).\nАтауы мен орны: `, `Хочу стать партнёром SIVA (${what}).\nНазвание и адрес: `);
+  try {
+    const u = new URL(CONFIG.reportUrl);
+    if (u.hostname === 't.me') u.searchParams.set('text', text);
     return u.toString();
   } catch {
     return CONFIG.reportUrl;

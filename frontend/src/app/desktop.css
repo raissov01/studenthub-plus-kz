@@ -385,3 +385,17 @@
   /* sheets on a laptop: the close button keeps clear of the dialog padding */
   .sheet-x { top: 12px; right: 12px; }
 }
+
+/* home on a phone and tablet: the shortcuts as a 3-column launcher, icon over a label that wraps between words only
+   (never «Жұмы-с», «Кофех-ана»); after the card-grid .hq-act rule above so it wins below 1024px */
+@media (max-width: 1023px) {
+  .hq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .hq-act { flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; gap: 6px; min-height: 0;
+    padding: 10px 6px; font-size: var(--fs-cap); font-weight: 600; line-height: 1.25; }
+  .hq-label { max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+}
+@media (max-width: 359px) {
+  /* 320px: «Тағылымдама», «Сақталғандар» still fit on one line */
+  .hq-act { padding: 10px 2px; }
+  .hq-label { font-size: 11px; }
+}

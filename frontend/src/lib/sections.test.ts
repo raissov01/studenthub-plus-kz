@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventInTab, jobTab, oppPlace, pickTab, sectionOfView, sectionView, viewOfSearchCat, visibleTabs } from "./sections";
+import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, sectionCount, sectionOfView, sectionShown, sectionView, tabCount, viewOfSearchCat, visibleTabs } from "./sections";
+import type { SectionData } from "./sections";
 import { pathOf, staticSlugs, viewOfPath } from "./routes";
 
 test("old URLs land on their section; the sub-tab rides in ?t= and the default tab has no query", () => {
@@ -68,4 +69,47 @@ test("optional sub-tabs: full-time only with data, clubs and market behind their
   assert.equal(pickTab(visibleTabs("deals", off), "free"), "deals");
   assert.equal(pickTab(visibleTabs("intern", off), "wat"), "wat");
   assert.equal(pickTab(visibleTabs("intern", off), null), "company");
+});
+
+test("hackathons stored as opportunities go to Іс-шаралар › Хакатондар", () => {
+  assert.deepEqual(oppPlace({ type: "grant", subtype: "hackathon" }), { section: "events", tab: "hackathons" });
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "hackathon" }), { section: "events", tab: "hackathons" });
+});
+
+// prod on 2026-11-14: jobs 0, discounts 0, events 0, opportunities 49 (hackathons among them once classified)
+const prod: SectionData = {
+  jobs: [], discounts: [], events: [], clubs: false, market: false,
+  opportunities: [
+    { type: "company" }, { type: "company" }, { type: "grant" }, { type: "grant" }, { type: "grant", subtype: "scholarship" },
+    { type: "grant", subtype: "hackathon" }, { type: "grant", subtype: "competition" }, { type: "mobility" },
+  ],
+};
+
+test("counts per section and sub-tab", () => {
+  assert.equal(sectionCount("jobs", prod), 0);
+  assert.equal(sectionCount("intern", prod), 6);
+  assert.equal(sectionCount("events", prod), 2);
+  assert.equal(sectionCount("deals", prod), 0);
+  assert.equal(sectionCount("courses", prod), null);
+  assert.equal(tabCount("intern", "grants", prod), 3);
+  assert.equal(tabCount("intern", "wat", prod), 0);
+  assert.equal(tabCount("events", "hackathons", prod), 1);
+  assert.equal(tabCount("events", "contests", { ...prod, events: [{ cat: "contest" }, { cat: "sport" }] }), 2);
+  assert.equal(tabCount("events", "clubs", prod), null);
+});
+
+test("empty sub-tabs and sections are not offered; one tab stays for a direct link; nothing hides while loading", () => {
+  assert.deepEqual(liveTabs("intern", prod).map(t => t.id), ["company", "mobility", "grants"]);
+  assert.deepEqual(liveTabs("events", prod).map(t => t.id), ["all", "contests", "hackathons"]);
+  assert.deepEqual(liveTabs("events", { ...prod, opportunities: [], clubs: true }).map(t => t.id), ["clubs"]);
+  assert.deepEqual(liveTabs("jobs", prod).map(t => t.id), ["parttime"]);
+  assert.deepEqual(liveTabs("jobs", { ...prod, loading: true }).map(t => t.id), ["parttime", "youth"]);
+  assert.equal(sectionShown("jobs", prod), false);
+  assert.equal(sectionShown("deals", prod), false);
+  assert.equal(sectionShown("deals", { ...prod, market: true }), true);
+  assert.equal(sectionShown("events", { ...prod, opportunities: [] }), false);
+  assert.equal(sectionShown("events", { ...prod, opportunities: [], clubs: true }), true);
+  assert.equal(sectionShown("intern", prod), true);
+  assert.equal(sectionShown("courses", prod), true);
+  assert.equal(sectionShown("jobs", { ...prod, loading: true }), true);
 });

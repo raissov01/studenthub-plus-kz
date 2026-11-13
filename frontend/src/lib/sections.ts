@@ -87,7 +87,7 @@ export function pickTab(tabs: SectionTab[], t: string | null | undefined): strin
 
 /* ---------- where an item goes ---------- */
 export const JOB_SUBTYPES = ['parttime', 'youthpractice', 'fulltime'] as const;
-export const OPP_SUBTYPES = ['exchange', 'workandtravel', 'scholarship', 'competition'] as const;
+export const OPP_SUBTYPES = ['exchange', 'workandtravel', 'scholarship', 'competition', 'hackathon'] as const;
 
 /** Job.subtype: 'youthpractice' -> «Жастар практикасы», 'fulltime' -> «Тұрақты жұмыс», anything else (or none) -> «Қосымша жұмыс» */
 export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltime' {
@@ -95,11 +95,13 @@ export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltim
 }
 
 /** Opportunity type + subtype -> section and sub-tab.
-    subtype 'competition' -> Іс-шаралар / Байқаулар (whatever the type); 'workandtravel' -> Work & Travel;
+    subtype 'competition' -> Іс-шаралар / Байқаулар, 'hackathon' -> Іс-шаралар / Хакатондар (whatever the type);
+    'workandtravel' -> Work & Travel;
     type company -> Компаниядағы тағылымдама, mobility -> Академиялық ұтқырлық, intl -> Алмасу және саяхат,
     grant (no subtype, or 'scholarship') -> Гранттар мен стипендиялар. */
 export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: 'intern' | 'events'; tab: string } {
   if (o.subtype === 'competition') return { section: 'events', tab: 'contests' };
+  if (o.subtype === 'hackathon') return { section: 'events', tab: 'hackathons' };
   if (o.subtype === 'workandtravel') return { section: 'intern', tab: 'wat' };
   switch (o.type) {
     case 'mobility': return { section: 'intern', tab: 'mobility' };
@@ -130,4 +132,55 @@ export function viewOfSearchCat(k: string | null | undefined): string | null {
     case 'market': return sectionView('deals', 'free');
     default: return null;
   }
+}
+
+/* ---------- counts: a section or sub-tab with nothing in it is not offered ---------- */
+/** the feed a count is taken from (lib/types Content, plus the switches) */
+export interface SectionData extends TabCtx {
+  opportunities: Pick<Opportunity, 'type' | 'subtype'>[];
+  events: { cat: string }[];
+  discounts: unknown[];
+  /** the feed has not arrived yet: nothing is hidden, nothing is counted */
+  loading?: boolean;
+}
+
+/** how many items a sub-tab holds; null = not countable (clubs, the market, courses), always offered */
+export function tabCount(id: SectionId, tab: string, d: SectionData): number | null {
+  switch (id) {
+    case 'jobs': return d.jobs.filter(j => jobTab(j) === tab).length;
+    case 'intern': return d.opportunities.filter(o => { const p = oppPlace(o); return p.section === 'intern' && p.tab === tab; }).length;
+    case 'events':
+      if (tab === 'clubs') return null;
+      return d.events.filter(e => eventInTab(e.cat, tab)).length
+        + d.opportunities.filter(o => { const p = oppPlace(o); return p.section === 'events' && (tab === 'all' || p.tab === tab); }).length;
+    case 'deals': return tab === 'deals' ? d.discounts.length : null;
+    default: return null;
+  }
+}
+
+/** how many items a whole section holds; null = not countable (courses) */
+export function sectionCount(id: SectionId, d: SectionData): number | null {
+  switch (id) {
+    case 'jobs': return d.jobs.length;
+    case 'intern': return d.opportunities.filter(o => oppPlace(o).section === 'intern').length;
+    case 'events': return tabCount('events', 'all', d);
+    case 'deals': return d.discounts.length;
+    default: return null;
+  }
+}
+
+/** the sub-tabs offered: visibleTabs without the empty ones (at least one stays, so a direct link still lands somewhere) */
+export function liveTabs(id: SectionId, d: SectionData): SectionTab[] {
+  const tabs = visibleTabs(id, d);
+  if (d.loading) return tabs;
+  const live = tabs.filter(t => tabCount(id, t.id, d) !== 0);
+  return live.length ? live : tabs.slice(0, 1);
+}
+
+/** a section is in the menu when it holds something, or has a tab that is not counted (clubs, the market) */
+export function sectionShown(id: SectionId, d: SectionData): boolean {
+  if (d.loading) return true;
+  const n = sectionCount(id, d);
+  if (n === null || n > 0) return true;
+  return visibleTabs(id, d).some(t => tabCount(id, t.id, d) === null);
 }

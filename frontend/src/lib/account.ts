@@ -34,6 +34,9 @@ export interface AccountUser {
   scopes?: string[] | null;
   /** an admin restricted the account: reads work, writes answer 403 account_restricted */
   blocked?: boolean;
+  /** the student status was confirmed (spec 05); false for everyone until verification exists, absent from old replies.
+      The digital student card shows «Расталмаған» unless it is true. */
+  studentVerified?: boolean;
 }
 /** inboxUnread: unread in-site inbox items (GET /api/me, docs/api/inbox.md); 0 when signed out.
     console: the account has at least one /admin panel (a role, a scoped grant or a staff row) */

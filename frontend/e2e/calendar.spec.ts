@@ -25,6 +25,7 @@ test('calendar: menu entry, month navigation, a seeded deadline, own deadline su
   // open from the home card (the calendar is a bottom tab, not a hamburger-menu item)
   await card.getByRole('button', { name: t('Күнтізбе', 'Календарь'), exact: true }).click();
   await expect(page).toHaveURL(/\/calendar$/);
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   const grid = page.getByRole('grid');
   await expect(grid).toBeVisible();
   await expect(grid.getByRole('columnheader')).toHaveCount(7);
@@ -85,6 +86,7 @@ test('calendar: menu entry, month navigation, a seeded deadline, own deadline su
 
   // survives a reload
   await page.reload();
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await expect(page.getByRole('grid')).toBeVisible();
   await expect(day(mine)).toHaveAttribute('aria-label', new RegExp(t('1 жазба', '1 запись')));
   await day(mine).click();
@@ -130,6 +132,7 @@ test('own events: a chosen colour and time, titles inside the month cell with «
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   await page.goto('/calendar');
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   const d = plusDays(almatyToday(), 2);
   const grid = page.getByRole('grid');
   const cell = grid.locator(`button[data-ymd="${d}"]`);
@@ -192,6 +195,7 @@ test('own events: a chosen colour and time, titles inside the month cell with «
 
   // survives a reload
   await page.reload();
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await grid.locator(`button[data-ymd="${d}"]`).click();
   await expect(rows).toHaveCount(4);
   await expect(rows.locator('.row-title')).toHaveText([bday, run, meet, t('Кітап оқу', 'Чтение')]);
@@ -323,6 +327,7 @@ test('pin an event into the calendar from the events list: toast «Ашу», kin
   await expect(toast).toContainText(t('Күнтізбеге қосылды', 'Добавлено в календарь'));
   await toast.getByRole('button', { name: t('Ашу', 'Открыть') }).click();
   await expect(page).toHaveURL(/\/calendar$/);
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await expect(page.getByRole('grid').locator(`button[data-ymd="${date}"]`)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('grid').locator(`button[data-ymd="${date}"]`)).toHaveAttribute('aria-label', new RegExp(t('Іс-шара', 'Мероприятие')));
   const row = page.locator('.cal-day .cal-item', { hasText: evTitle });
@@ -353,6 +358,7 @@ test('pin an event into the calendar from the events list: toast «Ашу», kin
   await expect(pin).toHaveAttribute('aria-pressed', 'false');
   expect((await deviceState(page)).calendarPins).toEqual([]);
   await page.goto('/calendar');
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await page.getByRole('grid').locator(`button[data-ymd="${date}"]`).click();
   // the event itself stays on its day (it is in the feed), just no longer pinned
   await expect(row).toHaveCount(1);
@@ -444,6 +450,7 @@ test('«Сабақтар» layer: off in the month grid by default, on in the we
   await onboard(page, lang);
   await seedTimetable(page); // Monday–Friday, three classes a day
   await page.goto('/calendar');
+  await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   const today = almatyToday();
   let weekday = today;
   while ([0, 6].includes(new Date(weekday + 'T00:00:00Z').getUTCDay())) weekday = plusDays(weekday, 1);

@@ -18,7 +18,6 @@ import { StudentCardHero } from '@/components/views/profile';
 import { NotifyToggle, type Cat as NotifyCat } from '@/components/views/notify';
 import { CourseSheet, DealSheet } from '@/components/views/sheets';
 import { useAccount } from '@/lib/account';
-import { useConfig } from '@/lib/config';
 import { useDesktop } from '@/lib/desktop';
 import { DeskPage } from '@/components/desk';
 import { CITIES, COURSES, DEAL_CATS, EVENT_CATS, JOB_TAGS } from '@/lib/data/static';
@@ -27,7 +26,8 @@ import { ALL_EVENT_CATS, canCreateEvents, evTitle, evDesc } from '@/lib/events';
 import { plural } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
 import { activeFilters, clearAll, isScope, JOB_FLAGS, matches, SCOPES, scopeOfKind, type FilterCat, type Scope } from '@/lib/search';
-import { eventInTab, jobTab, oppPlace, pickTab, SECTIONS, sectionView, viewOfSearchCat, visibleTabs, type SectionId, type SectionTab } from '@/lib/sections';
+import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, SECTIONS, sectionView, tabCount, viewOfSearchCat, type SectionData, type SectionId, type SectionTab } from '@/lib/sections';
+import { useSectionData } from '@/components/NavDrawer';
 import type { App } from '@/components/app';
 import type { UiState } from '@/lib/defaults';
 import type { Discount } from '@/lib/types';
@@ -253,8 +253,8 @@ function EventsResults({ tab }: { tab: string }) {
   const { ui, tt, go, lang, I } = useApp();
   const acc = useAccount();
   const items = useEventItems(ui.evCat, tab);
-  // competitions stored as opportunities (subtype «competition») sit with the contests
-  const contests = useOpps('events', tab === 'all' || tab === 'contests' ? 'all' : '-');
+  // competitions and hackathons stored as opportunities (subtype «competition» / «hackathon») sit in their sub-tabs
+  const contests = useOpps('events', tab);
   if (tab === 'clubs') return <ClubsPanel />;
   const n = items.length + contests.length;
   return (
@@ -476,7 +476,7 @@ function Filtered({ cat, children }: { cat: FilterCat; children: (panel: boolean
 /* ---------- a section with its sub-tabs ---------- */
 
 /** an accessible tablist: arrow keys move between tabs (and select them), Home/End jump to the ends */
-function SubTabs({ section, tabs, cur, onPick }: { section: SectionId; tabs: SectionTab[]; cur: string; onPick: (id: string) => void }) {
+function SubTabs({ section, tabs, cur, onPick, data }: { section: SectionId; tabs: SectionTab[]; cur: string; onPick: (id: string) => void; data: SectionData }) {
   const { tt } = useApp();
   const box = useRef<HTMLDivElement>(null);
   // the selected tab scrolls into view (a deep link to the last tab at 360 px)
@@ -502,9 +502,12 @@ function SubTabs({ section, tabs, cur, onPick }: { section: SectionId; tabs: Sec
     <div className="subtabs" role="tablist" aria-label={tt(...SECTIONS[section].label)} ref={box} onKeyDown={onKey}>
       {tabs.map(t => {
         const on = t.id === cur;
+        // the count is drawn by CSS (data-count, ::before): the tab's name and text stay the section name, the list
+        // itself announces «Табылды: N»
+        const n = data.loading ? null : tabCount(section, t.id, data);
         return (
           <button key={t.id} id={`st-${section}-${t.id}`} className="subtab" type="button" role="tab" aria-selected={on}
-            aria-controls="sList" tabIndex={on ? 0 : -1} onClick={() => onPick(t.id)}>
+            aria-controls="sList" tabIndex={on ? 0 : -1} onClick={() => onPick(t.id)} aria-label={tt(...t.label)} data-count={n ? String(n) : undefined}>
             {tt(...t.label)}
           </button>
         );
@@ -514,11 +517,10 @@ function SubTabs({ section, tabs, cur, onPick }: { section: SectionId; tabs: Sec
 }
 
 function SectionBody({ section }: { section: SectionId }) {
-  const { content } = useApp();
-  const cfg = useConfig();
   const sp = useSearchParams();
-  const clubs = !!(cfg.features as Partial<Record<string, boolean>>).clubs;
-  const tabs = visibleTabs(section, { jobs: content.jobs, clubs, market: !!cfg.features.market });
+  const data = useSectionData();
+  // a sub-tab with nothing in it is not offered (prod: no full-time jobs, no Work & Travel today)
+  const tabs = liveTabs(section, data);
   // The tab lives in state, updated at once on a click or key. useSearchParams catches up with
   // history.replaceState only after a deferred router update, so reading the tab straight from it lets a quick second key
   // see the previous tab. A URL change is adopted when it is the live URL: an outside navigation (menu, «back») or our
@@ -550,7 +552,7 @@ function SectionBody({ section }: { section: SectionId }) {
   return (
     <Filtered cat={fcat}>
       {panel => <>
-        <SearchBox cat={fcat} panel={panel} top={many ? <SubTabs section={section} tabs={tabs} cur={tab} onPick={pick} /> : null} />
+        <SearchBox cat={fcat} panel={panel} top={many ? <SubTabs section={section} tabs={tabs} cur={tab} onPick={pick} data={data} /> : null} />
         <div id="sList" className="section" {...(many ? { role: 'tabpanel', 'aria-labelledby': `st-${section}-${tab}` } : {})}>{results}</div>
       </>}
     </Filtered>

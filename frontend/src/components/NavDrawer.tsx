@@ -7,25 +7,42 @@ import { Logo } from '@/components/Logo';
 import { Icon } from '@/components/ui';
 import { useConfig } from '@/lib/config';
 import { useAccount } from '@/lib/account';
-import { SECTIONS, sectionOfView, visibleTabs, type SectionId } from '@/lib/sections';
+import { liveTabs, SECTIONS, sectionCount, sectionOfView, sectionShown, type SectionData, type SectionId } from '@/lib/sections';
 import type { IconName } from '@/lib/types';
 
 export const OPEN_MENU = 'studenthub:menu';
 export const openMenu = () => window.dispatchEvent(new Event(OPEN_MENU));
 
-export type Item = [string, IconName, string];
+/** destination view, icon, label and (sections) how many items it holds */
+export type Item = [string, IconName, string, number?];
 const SECTION_MENU: [SectionId, IconName][] = [['jobs', 'briefcase'], ['intern', 'globe'], ['events', 'ticket'], ['courses', 'course'], ['deals', 'tag']];
 
-/** the menu's groups of destinations, shared by the phone menu and the laptop sidebar (components/SideNav.tsx) */
+/** what the section counts are taken from: the feed and the switches (lib/sections.ts SectionData) */
+export function useSectionData(): SectionData {
+  const { content } = useApp();
+  const cfg = useConfig();
+  return {
+    jobs: content.jobs, opportunities: content.opportunities, events: content.events ?? [], discounts: content.discounts,
+    clubs: !!(cfg.features as Partial<Record<string, boolean>>).clubs, market: !!cfg.features.market,
+    loading: content.source === 'loading',
+  };
+}
+
+/** the menu's groups of destinations, shared by the phone menu and the laptop sidebar (components/SideNav.tsx).
+    An Opportunities section with nothing in it (no jobs, no discounts today) is left out; the others carry their count. */
 export function useNavGroups(): [string, Item[]][] {
   const { tt } = useApp();
   const cfg = useConfig();
+  const data = useSectionData();
   const acc = useAccount();
   const role = acc.user?.role;
   const hasConsole = !!acc.user && (role === 'admin' || !!acc.console || !!acc.user.scopes?.length);
   return [
     // the sections, each with its own sub-tabs (lib/sections.ts), listed under the name
-    [tt('Мүмкіндіктер', 'Возможности'), SECTION_MENU.map(([id, icon]): Item => [SECTIONS[id].view, icon, tt(...SECTIONS[id].label)])],
+    [tt('Мүмкіндіктер', 'Возможности'), SECTION_MENU.filter(([id]) => sectionShown(id, data)).map(([id, icon]): Item => {
+      const n = data.loading ? null : sectionCount(id, data);
+      return n ? [SECTIONS[id].view, icon, tt(...SECTIONS[id].label), n] : [SECTIONS[id].view, icon, tt(...SECTIONS[id].label)];
+    })],
     [tt('Оқу', 'Учёба'), [
       ['materials', 'book', tt('Оқу материалдары', 'Учебные материалы')],
       ['ai', 'spark', tt('ЖИ көмекші', 'AI-помощник')],
@@ -51,9 +68,9 @@ export function useNavGroups(): [string, Item[]][] {
 }
 
 export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { tt, go, content } = useApp();
-  const cfg = useConfig();
+  const { tt, go } = useApp();
   const groups = useNavGroups();
+  const data = useSectionData();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
 
@@ -73,7 +90,6 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
   }, [open, onClose]);
 
   if (!open) return null;
-  const clubs = !!(cfg.features as Partial<Record<string, boolean>>).clubs;
   return (
     <div className="drawer-back" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="drawer" ref={panel} role="dialog" aria-modal="true" aria-label={tt('Мәзір', 'Меню')} id="nav-drawer">
@@ -85,16 +101,17 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
           {groups.map(([title, items]) => (
             <section key={title} className="drawer-group">
               <h2 className="drawer-title">{title}</h2>
-              {items.map(([to, icon, label]) => {
+              {items.map(([to, icon, label, count]) => {
                 const [n, prm] = to.split(':');
                 const sec = sectionOfView(n, prm ?? '');
-                const tabs = sec ? visibleTabs(sec, { jobs: content.jobs, clubs, market: !!cfg.features.market }) : [];
+                const tabs = sec ? liveTabs(sec, data) : [];
                 const subId = 'dsub-' + to.replace(/\W/g, '-');
                 return (
                   <button key={to} type="button" className="drawer-item" onClick={() => { onClose(); go(to); }} aria-describedby={tabs.length > 1 ? subId : undefined}>
                     <Icon n={icon} s={20} />
                     <span className="drawer-label"><span>{label}</span>
                       {tabs.length > 1 ? <span className="drawer-sub" id={subId} aria-hidden="true">{tabs.map(t => tt(...t.label)).join(' · ')}</span> : null}</span>
+                    {count ? <span className="drawer-count num" aria-hidden="true">{count}</span> : null}
                   </button>
                 );
               })}
