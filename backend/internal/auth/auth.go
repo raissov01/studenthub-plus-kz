@@ -50,6 +50,9 @@ type User struct {
 	// Both are read with the session on every request (lookup); ScanUser leaves them empty.
 	Scopes  []string `json:"scopes"`
 	Blocked bool     `json:"blocked"`
+	// StudentVerified: a live student verification (internal/verify, spec 05). GET /api/me fills it
+	// from verify.Status; the digital student card shows «Расталмаған» until it is true.
+	StudentVerified bool `json:"studentVerified"`
 }
 
 // Scope names of admin_grants.

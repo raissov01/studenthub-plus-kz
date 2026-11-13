@@ -65,7 +65,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
           return (
             <div key={title} className="side-group" role="group" aria-label={title}>
               <p className="side-title" aria-hidden="true"><span className="side-label">{title}</span></p>
-              {rest.map(([to, icon, label]) => item(to, icon, label, sameView(to, v)))}
+              {rest.map(([to, icon, label, count]) => item(to, icon, label, sameView(to, v), count ? <span className="side-num num" aria-hidden="true">{count}</span> : undefined))}
             </div>
           );
         })}

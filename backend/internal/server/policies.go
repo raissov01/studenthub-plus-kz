@@ -23,6 +23,8 @@ var routePolicies = map[string]RoutePolicy{
 	"GET /api/admin/feeds":                                 {"admin, moderator (admin_grants)", "no", "no (no input)", "feeds"},
 	"GET /api/admin/feeds/items":                           {"admin, moderator (admin_grants)", "no", "yes", "feeds"},
 	"POST /api/admin/feeds/items/{id}/unpublish":           {"admin, moderator (admin_grants)", "yes", "yes", "feeds"},
+	"POST /api/admin/feeds/items/{id}/category":            {"admin, moderator (admin_grants)", "yes", "yes", "feeds"},
+	"POST /api/admin/feeds/reclassify":                     {"admin", "yes", "no (no input)", "feeds"},
 	"POST /api/admin/feeds/sources/{id}":                   {"admin", "yes", "yes", "feeds"},
 	"GET /api/admin/health":                                {"admin", "no", "no (no input)", "—"},
 	"GET /api/admin/market/items":                          {"admin, moderator (admin_grants)", "no", "yes", "market"},

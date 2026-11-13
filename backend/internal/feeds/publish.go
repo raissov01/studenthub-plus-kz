@@ -93,6 +93,7 @@ func Record(id int64, r Result, sourceID, sourceName string, publishedAt time.Ti
 	o := &content.Opportunity{
 		ID:        IDPrefix + strconv.FormatInt(id, 10),
 		Type:      OppType(r.Category),
+		Subtype:   OppSubtype(r.Category),
 		Funded:    r.Funding == "fully" || r.Funding == "partly",
 		Title:     content.Bi{KK: r.TitleKK, RU: ru(r.TitleRU, r.TitleKK)},
 		Org:       content.Bi{KK: r.Organizer, RU: r.Organizer},
@@ -213,6 +214,9 @@ func approve(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
 			r[k] = v
 		}
 	}
+	if p["category_by"] == CategoryByModerator {
+		r["category_by"] = CategoryByModerator
+	}
 	str := func(k string) string { v, _ := r[k].(string); return v }
 	today := AlmatyToday(time.Now())
 	if d := str("deadline"); d != "" && d < today {
@@ -290,6 +294,10 @@ func edit(old, in map[string]any, today string) (map[string]any, error) {
 	}
 	if t, _ := next["title_kk"].(string); t == "" {
 		return nil, fieldError("title_kk")
+	}
+	// a category changed by hand is the moderator's: the keyword backfill (Reclassify) keeps it
+	if c, ok := in["category"].(string); ok && strings.TrimSpace(c) != old["category"] {
+		next["category_by"] = CategoryByModerator
 	}
 	return next, nil
 }

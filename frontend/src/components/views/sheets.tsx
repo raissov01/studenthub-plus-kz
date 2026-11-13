@@ -23,6 +23,7 @@ export function DealSheet({ id }: { id: string }) {
 /** the discount sheet's content; also the admin editor's preview */
 export function DealBody({ d }: { d: Discount }) {
   const { S, tt, L } = useApp();
+  const verified = useStudentVerified();
   const code = `${d.id.toUpperCase()}-${studentCode(S.profile)}`;
   const live = useLiveCard();
   return (
@@ -37,6 +38,7 @@ export function DealBody({ d }: { d: Discount }) {
       <div className="group"><Row icon="check" tone="ok" title={tt('Шарттары', 'Условия')} sub={L(d.cond)} chev={false} /></div>
       <DealCheck id={d.id} />
       <p className="tiny muted">{tt('Кассада QR-кодты немесе студенттік мәртебеңізді көрсетіңіз.', 'Покажите QR-код или студенческий статус на кассе.')}</p>
+      {verified ? null : <p className="tiny muted">{tt('Цифрлық студенттік әзірге расталмаған: серіктес студенттік билетті сұрауы мүмкін.', 'Цифровой студенческий пока не подтверждён: партнёр может попросить студенческий билет.')}</p>}
     </>
   );
 }
@@ -75,8 +77,19 @@ export function CourseSheet({ id }: { id: string }) {
   );
 }
 
+/** «Расталмаған» until the student status is verified (GET /api/me studentVerified, spec 05; nobody is yet): a stamp
+    across the card and the QR, so a partner never takes a self-typed name for a checked student ID */
+export function UnverifiedMark() {
+  const { tt } = useApp();
+  return <span className="unverified-mark" role="img" aria-label={tt('Студенттік мәртебе расталмаған', 'Статус студента не подтверждён')}><span aria-hidden="true">{tt('Расталмаған', 'Не подтверждён')}</span></span>;
+}
+export function useStudentVerified(): boolean {
+  return useAccount().user?.studentVerified === true;
+}
+
 export function StudentQrSheet() {
   const { S, tt, L } = useApp();
+  const verified = useStudentVerified();
   const p = S.profile;
   const live = useLiveCard();
   if (live) {
@@ -95,9 +108,22 @@ export function StudentQrSheet() {
       <span className="eyebrow">{tt('Цифрлық студенттік', 'Цифровой студенческий')}</span>
       <h2>{p.name}</h2>
       <p className="muted small">{[tt('Сейфуллин университеті', 'Университет им. С. Сейфуллина'), SPECS[p.spec] ? L(SPECS[p.spec]) : '', p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p>
-      <Qr text={`STUDENTHUB-STUDENT|${studentCode(p)}|${p.name}|${p.spec}|${p.course}`} />
-      <p style={{ textAlign: 'center' }}><span className="code">{studentCode(p)}</span></p>
-      <p className="tiny muted">{tt('Прототипте QR-код студент мәртебесін көрсету үшін ғана. Ресми растау университет жүйесі қосылғанда іске қосылады.', 'В прототипе QR-код только демонстрирует статус студента. Официальная проверка появится после подключения системы университета.')}</p>
+      {verified ? (
+        <>
+          <Qr text={`STUDENTHUB-STUDENT|${studentCode(p)}|${p.name}|${p.spec}|${p.course}`} />
+          <p style={{ textAlign: 'center' }}><span className="code">{studentCode(p)}</span></p>
+        </>
+      ) : (
+        <div className="student-card-unverified" id="studentUnverified">
+          <div className="qr-dim"><Qr text={`STUDENTHUB-UNVERIFIED|${studentCode(p)}`} /></div>
+          <UnverifiedMark />
+          <p style={{ textAlign: 'center' }}><span className="code">{studentCode(p)}</span></p>
+        </div>
+      )}
+      <p className="tiny muted">{verified
+        ? tt('Студенттік мәртебе расталған.', 'Статус студента подтверждён.')
+        : tt('Бұл карта студенттік мәртебені растамайды: аты-жөні осы құрылғыда енгізілген. Серіктес оны студенттік билет орнына қабылдамауы керек. Растау университет жүйесі қосылғанда іске қосылады.',
+          'Эта карта не подтверждает статус студента: имя введено на этом устройстве. Партнёр не должен принимать её вместо студенческого билета. Проверка заработает после подключения системы университета.')}</p>
     </>
   );
 }

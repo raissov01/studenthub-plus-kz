@@ -132,6 +132,7 @@ test('applications: mark an external job, follow-up in the calendar, old marks m
   expect(st.applied['job-101']).toBe(1767225600000);
 
   await page.goto('/calendar');
+  await page.getByRole('button', { name: t('Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await page.locator(`button[data-ymd="${day}"]`).click();
   await expect(page.getByText(t('Өтінім · хабарласу', 'Отклик · связаться'))).toBeVisible();
 });

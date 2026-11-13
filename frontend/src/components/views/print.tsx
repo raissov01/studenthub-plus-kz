@@ -18,6 +18,9 @@ import { api, apiUpload, useAccount } from '@/lib/account';
 import { hoursLabel, tengeToTiyn } from '@/lib/cafe';
 import { newKey } from '@/lib/points';
 import { useDesktop } from '@/lib/desktop';
+import { useConfig } from '@/lib/config';
+import { liveShops } from '@/lib/shops';
+import { ShopsComingSoon } from '@/components/views/shops';
 import {
   acceptAttr, blocker, bytesLabel, checkFile, colorAt, defaultOpts, duplexAt, fileError, fixOpts, isActive, isImage, lineDetail, money,
   etaLabel, newArrivals, parsePreset, paymentLabel, presetKey, presetOf, priceList, priceStateLabel, quoteBody, rangeOK, shouldPoll, sizesOf, sortReady, statusLabel, stepIndex, withPreset, workable,
@@ -55,7 +58,8 @@ function ShopList() {
   const list = useLoad<{ shops: Shop[] }>('/api/print/shops');
   const mine = useLoad<{ jobs: Job[] }>(hasAccount(acc) ? '/api/print/jobs/mine' : null);
   const active = (mine.data?.jobs ?? []).filter(j => isActive(j.status));
-  const shops = list.data?.shops ?? [];
+  const cfg = useConfig();
+  const shops = liveShops(list.data?.shops ?? [], cfg.sampleShops);
   const history = hasAccount(acc) ? <button className="link-btn" type="button" onClick={() => go('print:jobs')}>{tt('Тарих', 'История')}</button> : undefined;
   const jobs = active.length ? (
     <section className="section">
@@ -80,7 +84,7 @@ function ShopList() {
       <section className="section">
         <SectionHead title={tt('Полиграфиялар', 'Полиграфии')} more={history} />
         <ErrorLine err={list.err} />
-        {!list.data ? <Loading /> : !shops.length ? <Empty icon="printer">{tt('Әзірге полиграфия қосылмаған.', 'Полиграфии пока не подключены.')}</Empty> : desktop ? (
+        {!list.data ? (list.err ? null : <Loading />) : !shops.length ? <ShopsComingSoon kind="print" /> : desktop ? (
           <div className="desk-grid place-grid" id="printGrid">
             {openFirst(shops, s => nameOf(s, lang)).map(s => (
               <PlaceCard key={s.id} go={`print:${s.id}`} icon="printer" name={nameOf(s, lang)} open={s.openNow}

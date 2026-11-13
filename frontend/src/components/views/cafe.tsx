@@ -18,6 +18,9 @@ import {
 } from '@/lib/cafe';
 import { newKey } from '@/lib/points';
 import { useDesktop } from '@/lib/desktop';
+import { useConfig } from '@/lib/config';
+import { liveShops } from '@/lib/shops';
+import { ShopsComingSoon, useLiveShops } from '@/components/views/shops';
 
 const nameOf = (x: { nameKk: string; nameRu: string }, lang: string) => (lang !== 'kk' ? x.nameRu : x.nameKk);
 
@@ -49,8 +52,11 @@ export function CafeShortcut() {
   const acc = useAccount();
   const signed = on && hasAccount(acc);
   const mine = useLoad<{ orders: Order[] }>(signed ? '/api/cafe/orders/mine' : null);
+  const shops = useLiveShops('cafe');
   if (!on) return null;
   const active = mine.data?.orders.find(o => isActive(o.status));
+  // the «pre-order coffee» promo only when a real café takes orders (never for a sample one); a live order always shows
+  if (!active && !shops?.length) return null;
   const sub = active
     ? tt(`№${active.pickupCode} · ${statusLabel(active.status, tt)} · ${hhmm(active.pickupAt)}`, `№${active.pickupCode} · ${statusLabel(active.status, tt)} · ${hhmm(active.pickupAt)}`)
     : tt('Алдын ала тапсырыс беріп, кезексіз алыңыз', 'Закажите заранее и заберите без очереди');
@@ -70,7 +76,8 @@ function CafeList() {
   const list = useLoad<{ cafes: CafeT[] }>('/api/cafes');
   const mine = useLoad<{ orders: Order[] }>(hasAccount(acc) ? '/api/cafe/orders/mine' : null);
   const active = (mine.data?.orders ?? []).filter(o => isActive(o.status));
-  const cafes = list.data?.cafes ?? [];
+  const cfg = useConfig();
+  const cafes = liveShops(list.data?.cafes ?? [], cfg.sampleShops);
   const history = hasAccount(acc) ? <button className="link-btn" type="button" onClick={() => go('cafe:orders')}>{tt('Тарих', 'История')}</button> : undefined;
   const orders = active.length ? (
     <section className="section">
@@ -101,7 +108,7 @@ function CafeList() {
       <section className="section">
         <SectionHead title={tt('Кофеханалар', 'Кофейни')} more={history} />
         <ErrorLine err={list.err} />
-        {!list.data ? <Loading /> : !cafes.length ? <Empty icon="cup">{tt('Әзірге кофехана қосылмаған.', 'Кофейни пока не подключены.')}</Empty> : desktop ? (
+        {!list.data ? (list.err ? null : <Loading />) : !cafes.length ? <ShopsComingSoon kind="cafe" /> : desktop ? (
           <div className="desk-grid place-grid" id="cafeGrid">
             {openFirst(cafes, c => nameOf(c, lang)).map(c => (
               <PlaceCard key={c.id} go={`cafe:${c.id}`} icon="cup" name={nameOf(c, lang)} open={c.openNow}

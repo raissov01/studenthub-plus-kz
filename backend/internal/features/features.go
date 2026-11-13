@@ -66,6 +66,9 @@ func Routes(mux httpx.Router) {
 			"botUsername":    strings.TrimPrefix(config.Str("BOT_USERNAME", ""), "@"),
 			"reportUrl":      config.Str("REPORT_URL", ""),
 			"suggestFormUrl": config.Str("SUGGEST_FORM_URL", ""),
+			// sample («demo») cafés and print shops are listed only in an explicit demo build (SHOW_SAMPLE_SHOPS=true);
+			// real students see «coming soon» until a real partner joins
+			"sampleShops": config.Bool("SHOW_SAMPLE_SHOPS", false),
 			// email + password sign-in is offered only when codes can actually be delivered
 			"emailAuth": mail.Enabled(),
 			// «Sign in with Google» (FEATURE_GOOGLE_LOGIN + GOOGLE_CLIENT_ID/SECRET): only this boolean, never the ids

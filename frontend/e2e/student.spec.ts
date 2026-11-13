@@ -16,8 +16,9 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Жұмыс', 'Работа'), exact: true }).click();
     await expect(page.getByRole('tab', { name: t('Қосымша жұмыс', 'Подработка'), exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('link', { name: new RegExp(job.title[lang]) })).toBeVisible();
-    await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toHaveCount(0);
-    await expect(page.getByText(job.apply![lang], { exact: false })).toBeVisible();
+    // «Тәжірибесіз» is not on by default (UX audit P0): every vacancy shows
+    await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toBeVisible();
+    await expect(page.getByText(job.apply![lang], { exact: false }).first()).toBeVisible();
     await page.getByRole('searchbox').fill(t('кітапхана', 'библиотеки'));
     await expect(page.getByRole('link', { name: new RegExp(job.title[lang]) })).toBeVisible();
     await page.getByRole('searchbox').fill('no-such-job');
@@ -26,14 +27,14 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await page.getByRole('button', { name: new RegExp(t('^Сүзгілер', '^Фильтры')) }).click();
     const dialog = page.getByRole('dialog');
     const noexp = dialog.getByRole('button', { name: t('Тәжірибесіз', 'Без опыта'), exact: true });
-    await expect(noexp).toHaveAttribute('aria-pressed', 'true');
+    await expect(noexp).toHaveAttribute('aria-pressed', 'false');
     await noexp.click();
     await dialog.getByRole('button', { name: t('Көрсету', 'Показать'), exact: true }).click();
     await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toBeVisible();
-    expect((await deviceState(page)).jobNoExperience).toBe(false);
+    await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toHaveCount(0);
+    expect((await deviceState(page)).jobNoExperience).toBe(true);
     await fits(page);
   });
   await test.step('3. Opportunity detail, unknown GPA, share and save', async () => {

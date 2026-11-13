@@ -32,7 +32,9 @@ export function jobApplyText(j: Job, I: I18n): string {
   if (j.contact.site) return I.tt('Сайт арқылы: ', 'На сайте: ') + j.contact.site;
   return I.tt('Өтінім әдісі көрсетілмеген', 'Способ отклика не указан');
 }
-export const typeLabel = (t: string, I: I18n) => I.tp(OPP_TYPES[t]);
+/** what an opportunity is, for its badge: a hackathon or a contest by its subtype (they sit under «Іс-шаралар»), else its type */
+export const typeLabel = (o: { type: string; subtype?: string }, I: I18n) =>
+  o.subtype === 'hackathon' ? I.tt('Хакатон', 'Хакатон') : o.subtype === 'competition' ? I.tt('Байқау', 'Конкурс') : I.tp(OPP_TYPES[o.type]);
 /** search category: grants/contests and academic mobility are their own groups, the rest are internships */
 export const oppKind = (o: Opportunity) => (o.type === 'grant' ? 'grant' : o.type === 'mobility' ? 'mobility' : 'intern');
 export const OPP_KINDS = ['intern', 'grant', 'mobility'];
@@ -217,7 +219,7 @@ export function searchItems(S: AppState, I: I18n, C: Content): SearchItem[] {
   openOpps(C.opportunities).forEach(o => {
     const left = oppLeft(o);
     items.push({
-      k: oppKind(o), id: o.id, go: 'opp:' + o.id, org: L(o.org), title: L(o.title), meta: o.feed ? `${typeLabel(o.type, I)} · ${tt('ЖИ', 'ИИ')}: ${o.feed.source_name}` : typeLabel(o.type, I),
+      k: oppKind(o), id: o.id, go: 'opp:' + o.id, org: L(o.org), title: L(o.title), meta: o.feed ? `${typeLabel(o, I)} · ${tt('ЖИ', 'ИИ')}: ${o.feed.source_name}` : typeLabel(o, I),
       badge: left <= 14 ? [I.daysLeftTxt(left), 'warn'] : o.funded ? [tt('Қаржыландырылады', 'С финансированием'), 'pick'] : null, fav: !!S.saved[o.id],
     });
   });

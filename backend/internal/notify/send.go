@@ -356,7 +356,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, userID int64, kind string, on
 			deferUntil = now // transactional: no quiet hours, no cap, no deferral
 		}
 		var pause *time.Time
-		if err := tx.QueryRow(ctx, `select coalesce(telegram_id,0),paused_until from users where id=$1`, userID).Scan(&m.chatID, &pause); err != nil {
+		if err := tx.QueryRow(ctx, `select coalesce(telegram_id,0),paused_until,coalesce(lang,'kk') from users where id=$1`, userID).Scan(&m.chatID, &pause, &m.lang); err != nil {
 			return err
 		}
 		if !canDM || d.Token == "" {
@@ -435,6 +435,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, userID int64, kind string, on
 			m.markup, _ = json.Marshal(map[string]any{"inline_keyboard": keyboard[:min(len(keyboard), 50)]})
 		}
 		m.kind = kind
+		m.category = eligible[0].category
 		if kind == "digest" {
 			if _, err := tx.Exec(ctx, `insert into bot_daily_sends(user_id,day) values($1,$2::date)`, userID, Day(now)); err != nil {
 				return err

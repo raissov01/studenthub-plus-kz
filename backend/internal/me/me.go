@@ -146,6 +146,7 @@ func get(w http.ResponseWriter, r *http.Request) {
 			studentVerified, verifiedUntil = false, nil
 		}
 	}
+	u.StudentVerified = studentVerified // the same status on the user (the card's «Расталмаған» stamp reads it)
 	httpx.JSON(w, http.StatusOK, map[string]any{"user": u, "needsConsent": u.NeedsConsent(), "inboxUnread": unread, "console": console,
 		"studentVerified": studentVerified, "verifiedUntil": verifiedUntil})
 }

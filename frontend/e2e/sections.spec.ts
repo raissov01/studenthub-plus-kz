@@ -1,9 +1,21 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, label } from './fixtures';
-import { config, contestOpp, job, watOpp, youthJob } from './content';
+import { config, content, contestOpp, event, job, opportunity, watOpp, youthJob } from './content';
+
+/* Empty sub-tabs are not offered (UX audit P0), so these specs give every sub-tab an item: a mobility programme, an
+   exchange, a grant, a hackathon and a conference besides the shared fixture. */
+const fullFeed = {
+  ...content,
+  opportunities: [...content.opportunities,
+    { ...opportunity, id: 'e2e-mob', deadline: null, type: 'mobility' as const, title: { kk: 'Академиялық ұтқырлық: Польша', ru: 'Академическая мобильность: Польша' } },
+    { ...opportunity, id: 'e2e-exch', deadline: null, type: 'intl' as const, title: { kk: 'Жазғы алмасу', ru: 'Летний обмен' } },
+    { ...opportunity, id: 'e2e-grant', deadline: null, type: 'grant' as const, title: { kk: 'Ғылыми грант', ru: 'Научный грант' } }],
+  events: [{ ...event, id: 601, cat: 'hackathon', title_kk: 'Кампус хакатоны', title_ru: 'Хакатон кампуса' }, { ...event, id: 602, cat: 'conf', title_kk: 'Студенттік форум', title_ru: 'Студенческий форум' }],
+};
 
 async function withData(page: Page, market = false) {
+  await page.route('**/api/content', route => route.fulfill({ json: fullFeed }));
   if (market) {
     await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, market: true } } }));
     await page.route('**/api/market/**', route => route.fulfill({ json: { items: [], nextBefore: null } }));
@@ -125,6 +137,7 @@ test('sub-tabs: items sort by subtype, arrow keys move, the tab is in the URL an
 // keys pressed back to back: the router applies history.replaceState to useSearchParams later, so each key must see the
 // tab the previous key picked, not the one the URL hook still reports
 test('sub-tab keys pressed back to back land on the right tab', async ({ page, lang }) => {
+  await withData(page);
   await onboard(page, lang);
   await page.goto('/internships');
   await selected(page).focus();
@@ -155,7 +168,7 @@ test('home starts with search, news, deadlines and classes: no hero, no greeting
   await expect(page.locator('.hero3d, .hero3d-scene, canvas')).toHaveCount(0);
   await expect(page.getByText(/Сәлем|Привет/)).toHaveCount(0);
   await expect(page.locator('main > *').first()).toHaveAttribute('id', 'homeSearch');
-  await expect(page.locator('main > section').first().getByRole('heading').first()).toHaveText(t('Жаңалықтар', 'Новости'));
+  await expect(page.locator('main > section').first().getByRole('heading').first()).toHaveText(t('Мүмкіндіктер мен іс-шаралар', 'Возможности и события'));
 });
 
 // Screenshots for docs/design/sections (E2E_SHOTS=1, 390 px projects only)

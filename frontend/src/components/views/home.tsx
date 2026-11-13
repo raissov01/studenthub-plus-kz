@@ -148,7 +148,8 @@ export function Home() {
 
       {news.length ? (
         <section className="section" id="homeNews">
-          <SectionHead title={tt('Жаңалықтар', 'Новости')} more={<button className="link-btn" type="button" onClick={() => go('opps:events')}>{tt('Барлығын қарау', 'Смотреть все')}</button>} />
+          {/* it shows opportunities and events, not news: say so */}
+          <SectionHead title={tt('Мүмкіндіктер мен іс-шаралар', 'Возможности и события')} more={<button className="link-btn" type="button" onClick={() => { setUi({ sq: '', sk: 'all' }); go('search'); }}>{tt('Барлығын қарау', 'Смотреть все')}</button>} />
           <NewsCarousel items={news} />
         </section>
       ) : null}

@@ -8,7 +8,7 @@ import { EmployerJobBits, MyApplications, OfficialBadge } from '@/components/vie
 import { Empty, Heart, Icon, Row, SectionHead, ViewLink } from '@/components/ui';
 import { PinButton } from '@/components/views/calendar';
 import { CITIES, JOB_TAGS } from '@/lib/data/static';
-import { deadlineText, jobApplyText, oppLeft, payText, qualify, typeLabel } from '@/lib/domain';
+import { deadlineText, jobApplyText, oppLeft, payText, profileFill, qualify, typeLabel } from '@/lib/domain';
 import { diffDays } from '@/lib/format';
 import type { Job, Opportunity, Plan } from '@/lib/types';
 
@@ -45,15 +45,21 @@ export function SuggestLink({ quiet = false }: { quiet?: boolean }) {
   return <SuggestButton quiet={quiet} />;
 }
 
+/** profile completeness (lib/domain profileFill) from which a card may say «Сізге сәйкес» */
+export const MATCH_MIN_FILL = 50;
+
 /** an internship / grant / mobility card: type, funding, deadline and «Сізге сәйкес» match badge, with ♥ */
 export function OppCard({ o }: { o: Opportunity }) {
   const { S, tt, L, I } = useApp();
   const q = qualify(o, S.profile, I), left = oppLeft(o);
+  // «Сізге сәйкес» means something only once the profile says enough about the student (≥ 50 % filled);
+  // a requirement the profile already fails is still worth flagging
+  const known = profileFill(S, I) >= MATCH_MIN_FILL;
   return (
     <div className="fav-card">
       <ViewLink className="card" to={'opp:' + o.id}>
         <div className="badges">
-          <span className="badge b-sky">{typeLabel(o.type, I)}</span>
+          <span className="badge b-sky">{typeLabel(o, I)}</span>
           {o.funded ? <span className="badge b-line">{tt('Қаржыландырылады', 'Финансируется')}</span> : null}
           <OfficialBadge o={o} />
           <FeedBadge o={o} />
@@ -63,7 +69,7 @@ export function OppCard({ o }: { o: Opportunity }) {
         <span className="row-sub">{L(o.org)}</span>
         <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <span className={`tiny ${left <= 14 ? 'urgent' : 'muted'}`}><Icon n="clock" s={13} /> {deadlineText(o, I)}</span>
-          <span className={`badge ${q.ok ? 'b-ok' : 'b-line'}`}>{q.ok ? <><Icon n="check" s={12} /> {tt('Сізге сәйкес', 'Подходите')}</> : tt('Талаптарды тексеріңіз', 'Проверьте требования')}</span>
+          {q.ok && !known ? null : <span className={`badge ${q.ok ? 'b-ok' : 'b-line'}`}>{q.ok ? <><Icon n="check" s={12} /> {tt('Сізге сәйкес', 'Подходите')}</> : tt('Талаптарды тексеріңіз', 'Проверьте требования')}</span>}
         </div>
       </ViewLink>
       <Heart id={o.id} opp />

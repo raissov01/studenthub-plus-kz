@@ -195,7 +195,7 @@ export function OppBody({ o, wide }: { o: Opportunity; wide?: boolean }) {
     <>
       <div className="detail-head">
         <div className="badges">
-          <span className="badge b-sky">{typeLabel(o.type, I)}</span>
+          <span className="badge b-sky">{typeLabel(o, I)}</span>
           {o.funded ? <span className="badge b-ok">{tt('Қаржыландырылады', 'Финансируется')}</span> : null}
           <OfficialBadge o={o} />
           <FeedBadge o={o} />

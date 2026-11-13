@@ -7,7 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import type { IconName } from '@/lib/icons';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Note, Row, SectionHead, Seg } from '@/components/ui';
-import { StudentQrSheet } from '@/components/views/sheets';
+import { StudentQrSheet, UnverifiedMark, useStudentVerified } from '@/components/views/sheets';
 import { VerifySection } from '@/components/views/verify';
 import { CertificatesSection } from '@/components/views/cert-files';
 import { ADMISSION, CITIES, DOCS, GRADES, HOME_CITIES, LEVELS, SKILLS, SPECS } from '@/lib/data/static';
@@ -272,10 +272,12 @@ export function Profile() {
 /** «Цифрлық студенттік» card at the top of the discounts category; opens the QR */
 export function StudentCardHero() {
   const { S, tt, L, openSheet } = useApp();
+  const verified = useStudentVerified();
   const p = S.profile;
   return (
     <>
-      <button className="hero" type="button" onClick={() => openSheet(<StudentQrSheet />)} style={{ border: 0, textAlign: 'left', width: '100%' }}>
+      <button className={`hero${verified ? '' : ' hero-unverified'}`} type="button" onClick={() => openSheet(<StudentQrSheet />)} style={{ border: 0, textAlign: 'left', width: '100%' }}>
+        {verified ? null : <UnverifiedMark />}
         <div className="hero-top" style={{ justifyContent: 'space-between' }}>
           <div style={{ minWidth: 0 }}><span className="eyebrow" style={{ color: 'var(--head-muted)' }}>{tt('Цифрлық студенттік', 'Цифровой студенческий')}</span><h2>{p.name || tt('Аты көрсетілмеген', 'Имя не указано')}</h2><p className="small muted">{[SPECS[p.spec] ? L(SPECS[p.spec]) : '', p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p></div>
           <span className="avatar" style={{ borderRadius: 14 }}><Icon n="qr" s={26} /></span>

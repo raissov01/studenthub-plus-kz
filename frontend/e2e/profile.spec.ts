@@ -52,12 +52,16 @@ test('legacy storage migrates without losing personal data; GPA and phone can be
   }
 });
 
-test('course default and explicit no-experience choice survive profile changes and reloads', async ({ page, lang }) => {
-  await onboard(page, lang, '3');
+test('no-experience filter: off by default for every course, an explicit choice survives profile changes and reloads', async ({ page, lang }) => {
+  await onboard(page, lang, '1');
   await page.goto('/jobs');
   await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toBeVisible();
+  await page.getByRole('button', { name: new RegExp(label(lang, '^Сүзгілер', '^Фильтры')) }).click();
+  await page.getByRole('dialog').getByRole('button', { name: label(lang, 'Тәжірибесіз', 'Без опыта'), exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: label(lang, 'Көрсету', 'Показать'), exact: true }).click();
+  await expect(page.getByRole('link', { name: new RegExp(experiencedJob.title[lang]) })).toHaveCount(0);
   await page.goto('/edit');
-  await page.locator('#fCourse').selectOption('1');
+  await page.locator('#fCourse').selectOption('3');
   await page.getByRole('button', { name: label(lang, 'Сақтау', 'Сохранить'), exact: true }).click();
   await page.goto('/jobs');
   await expect(page.getByRole('link', { name: new RegExp(job.title[lang]) })).toBeVisible();

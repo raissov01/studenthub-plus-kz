@@ -80,17 +80,32 @@ export function AdminFeeds() {
 }
 
 function Feeds() {
-  const { tt } = useApp();
+  const { tt, lang, toast } = useApp();
   const [tab, setTab] = useState('pending');
   const o = useLoad<Overview>('/api/admin/feeds');
   const c = o.data?.counts ?? {};
+  const admin = useAccount().user?.role === 'admin';
+  const [rev, setRev] = useState(0);
+  const reclassify = async () => {
+    try {
+      const r = await api<{ changed: number }>('/api/admin/feeds/reclassify', { method: 'POST', body: {}, lang });
+      toast(tt(`Түзетілді: ${r.changed}`, `Исправлено: ${r.changed}`)); setRev(n => n + 1); o.reload();
+    } catch (e) { toast(errText(e)); }
+  };
   return (
     <>
       <ErrorLine err={o.err} />
       {!o.data ? <Loading /> : <Usage o={o.data} />}
       <Seg items={[['pending', tt(`Күтуде · ${c.pending ?? 0}`, `Ожидают · ${c.pending ?? 0}`)], ['published', tt(`Жарияланған · ${c.published ?? 0}`, `Опубликовано · ${c.published ?? 0}`)],
         ['sources', tt('Дереккөздер', 'Источники')]]} cur={tab} onPick={setTab} />
-      {tab === 'sources' ? (o.data ? <Sources list={o.data.sources} onDone={o.reload} /> : null) : <Items status={tab} onDone={o.reload} />}
+      {tab === 'sources' ? (o.data ? <Sources list={o.data.sources} onDone={o.reload} /> : null) : <Items key={`${tab}:${rev}`} status={tab} onDone={o.reload} />}
+      {admin ? (
+        <div className="card">
+          <span className="small muted">{tt('Хакатон, чемпионат, cup, олимпиада сияқты сөздер тақырыпта тұрған, бірақ «грант» не «тағылымдама» деп сақталған ескі жазбаларды түзетеді. Модератор қолмен қойған санатқа тимейді.',
+            'Исправит старые записи, где в заголовке хакатон, чемпионат, cup, олимпиада, а сохранены они как «грант» или «стажировка». Категории, выставленные модератором вручную, не трогает.')}</span>
+          <button className="btn ghost" type="button" id="feedsReclassify" onClick={reclassify}>{tt('Санаттарды кілт сөзбен түзету', 'Исправить категории по ключевым словам')}</button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -167,6 +182,13 @@ function Items({ status, onDone }: { status: string; onDone: () => void }) {
     onSubmit={async reason => { await api(`/api/admin/queue/${it.submission_id}/reject`, { method: 'POST', body: { reason }, lang }); closeSheet(); done(); }} />);
   const unpublish = (it: ItemRow) => openSheet(<ReasonSheet title={tt('Сайттан алу', 'Снять с сайта')} label={tt('Ескертпе (міндетті емес)', 'Комментарий (необязательно)')} required={false} min={0}
     action={tt('Алу', 'Снять')} danger onSubmit={async () => { await api(`/api/admin/feeds/items/${it.id}/unpublish`, { method: 'POST', body: {}, lang }); closeSheet(); done(); }} />);
+  // a moderator's category wins over the AI and the keyword classifier for good (backend feeds.SetCategory)
+  const setCategory = async (it: ItemRow, category: string) => {
+    try {
+      await api(`/api/admin/feeds/items/${it.id}/category`, { method: 'POST', body: { category }, lang });
+      toast(tt('Санаты сақталды', 'Категория сохранена')); done();
+    } catch (e) { toast(errText(e)); }
+  };
   const pending = status === 'pending';
   const all = q.data?.items ?? [];
   const shown = pending ? all.filter(it => it.confidence >= minConf && (!src || it.source_id === src) && (!cat || it.category === cat)) : all;
@@ -230,6 +252,12 @@ function Items({ status, onDone }: { status: string; onDone: () => void }) {
               </> : null}
               {status === 'published' ? <button className="btn danger" type="button" onClick={() => unpublish(it)}>{tt('Сайттан алу', 'Снять с сайта')}</button> : null}
             </div>
+            {status === 'published' ? (
+              <div className="field"><label htmlFor={`fcat${it.id}`}>{tt('Санатын түзету', 'Исправить категорию')}</label>
+                <select className="input" id={`fcat${it.id}`} value={it.category} onChange={e => setCategory(it, e.target.value)}>
+                  {Object.entries(FEED_CATS).map(([k, v]) => <option key={k} value={k}>{L(v)}</option>)}
+                </select></div>
+            ) : null}
           </div>
         ))}</div>
       ) : <div className="group"><div className="empty">{all.length ? tt('Бұл сүзгіге сай жазба жоқ', 'Под этот фильтр записей нет') : tt('Бос', 'Пусто')}</div></div>}
