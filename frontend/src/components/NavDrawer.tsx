@@ -40,6 +40,7 @@ export function useNavGroups(): [string, Item[]][] {
       ...(cfg.features.cafe ? [['cafe', 'cup', tt('Кофехана', 'Кофейня')] as Item] : []),
       ...(cfg.features.print ? [['print', 'printer', tt('Полиграфия', 'Полиграфия')] as Item] : []),
       ...(cfg.features.lostfound ? [['lostfound', 'lostfound', tt('Табылған заттар', 'Бюро находок')] as Item] : []),
+      ...(cfg.features.campus ? [['campus', 'users', tt('Кампус сұрақтары', 'Вопросы кампуса')] as Item] : []),
     ]],
     [tt('Менікі', 'Моё'), [
       ['saved', 'bookmark', tt('Сақталғандар', 'Сохранённое')],

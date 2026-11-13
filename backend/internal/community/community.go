@@ -49,12 +49,14 @@ const (
 	FeatureLostFound = "lostfound"
 	FeatureCourseQA  = "courseqa"
 	FeatureRoommates = "roommates"
+	FeatureCampus    = "campus"
 )
 
 // Points reasons (internal/points earning table): small, capped, server-verified.
 const (
 	ReasonLostFoundReturn = "lostfound_return" // the finder, once both sides confirmed the return
 	ReasonQAAccepted      = "qa_accepted"      // the author of an accepted answer (not the asker)
+	ReasonCampusBest      = "campus_best"      // the author of a campus best answer (not the asker)
 )
 
 // Report target kinds (reports.target_kind) and the shared queue kind for auto-hidden items.
@@ -63,12 +65,16 @@ const (
 	TargetQuestion  = "qa_question"
 	TargetAnswer    = "qa_answer"
 	TargetRoommate  = "roommate_listing"
-	KindHidden      = "community_hidden" // an item hidden by reports, waiting for the admin's decision
+	// campus feed (campus.go)
+	TargetCampusPost   = "campus_post"
+	TargetCampusAnswer = "campus_answer"
+	KindHidden         = "community_hidden" // an item hidden by reports, waiting for the admin's decision
 )
 
 func init() {
 	points.Rules[ReasonLostFoundReturn] = points.Rule{XP: 20, Coins: 5, PerDay: 1, PerWeek: 2}
 	points.Rules[ReasonQAAccepted] = points.Rule{XP: 10, Coins: 2, PerDay: 3, PerWeek: 10}
+	points.Rules[ReasonCampusBest] = points.Rule{XP: 10, Coins: 2, PerDay: 3, PerWeek: 10}
 	registerReports()
 	registerExports()
 	cronrun.OnDaily(Archive)
@@ -79,6 +85,7 @@ func Routes(mux httpx.Router) {
 	lostFoundRoutes(mux)
 	qaRoutes(mux)
 	roommateRoutes(mux)
+	campusRoutes(mux)
 }
 
 func handle(mux httpx.Router, feature, pattern string, fn http.HandlerFunc) {
@@ -129,6 +136,11 @@ var msgs = map[string]httpx.Msg{
 
 func fail(w http.ResponseWriter, r *http.Request, code string, status int) {
 	m, ok := msgs[code]
+	if strings.HasPrefix(r.URL.Path, "/api/campus/") {
+		if cm, found := campusMsgs[code]; found {
+			m, ok = cm, true
+		}
+	}
 	if !ok {
 		m = httpx.MsgBad
 	}
@@ -387,13 +399,16 @@ func tell(ctx context.Context, userID int64, key, link string, text func(lang st
 type target struct {
 	table, title string
 	feature      string
+	uni          string // SQL for the item's university (a reply takes its thread's)
 }
 
 var targets = map[string]target{
-	TargetLostFound: {"lostfound_posts", "title", FeatureLostFound},
-	TargetQuestion:  {"qa_questions", "title", FeatureCourseQA},
-	TargetAnswer:    {"qa_answers", "body", FeatureCourseQA},
-	TargetRoommate:  {"roommate_listings", "district", FeatureRoommates},
+	TargetLostFound:    {"lostfound_posts", "title", FeatureLostFound, "university"},
+	TargetQuestion:     {"qa_questions", "title", FeatureCourseQA, "university"},
+	TargetAnswer:       {"qa_answers", "body", FeatureCourseQA, "(select university from qa_questions q where q.id = question_id)"},
+	TargetRoommate:     {"roommate_listings", "district", FeatureRoommates, "university"},
+	TargetCampusPost:   {"campus_posts", "title", FeatureCampus, "university"},
+	TargetCampusAnswer: {"campus_answers", "body", FeatureCampus, "(select university from campus_posts p where p.id = post_id)"},
 }
 
 func registerReports() {
@@ -473,11 +488,7 @@ func setHidden(ctx context.Context, tx pgx.Tx, kind, rawID string, hidden bool) 
 	var text, uni string
 	q := `update ` + t.table + ` set status = 'hidden', hidden_reason = 'reports' where id = $1 and status = 'active'
 		returning user_id, left(` + t.title + `, 200), %s`
-	uniCol := "university"
-	if kind == TargetAnswer {
-		uniCol = "(select university from qa_questions q where q.id = question_id)"
-	}
-	err = tx.QueryRow(ctx, fmt.Sprintf(q, uniCol), id).Scan(&author, &text, &uni)
+	err = tx.QueryRow(ctx, fmt.Sprintf(q, t.uni), id).Scan(&author, &text, &uni)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -502,13 +513,14 @@ func adminModerate(kinds ...string) auth.Handler {
 			bad(w, r)
 			return
 		}
-		switch body.Kind {
-		case "":
+		// short names: the part after the last «_» (question, answer, post, listing)
+		if body.Kind == "" {
 			body.Kind = kinds[0]
-		case "question":
-			body.Kind = TargetQuestion
-		case "answer":
-			body.Kind = TargetAnswer
+		}
+		for _, k := range kinds {
+			if body.Kind == k[strings.LastIndex(k, "_")+1:] {
+				body.Kind = k
+			}
 		}
 		known := false
 		for _, k := range kinds {

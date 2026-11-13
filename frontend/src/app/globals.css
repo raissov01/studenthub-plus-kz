@@ -1958,6 +1958,22 @@ p.print-review { padding: 8px 10px; border: 1px solid var(--p-sky-ink); border-r
 .cm-lock { border-color: var(--danger); background: var(--danger-soft); }
 .cm-rule { border-style: dashed; }
 .cm-listing .badges { gap: 4px; }
+/* campus feed «Кампус сұрақтары» (views/campus-feed.tsx): flat, solid fills and 1px borders only */
+.cf-pinned { border-color: var(--primary); gap: 8px; }
+.cf-pinned .eyebrow { display: inline-flex; align-items: center; gap: 6px; }
+.cf-verify, .cf-privacy { overflow-wrap: anywhere; }
+.cf-rules { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.cf-rulecard { gap: 8px; }
+.cf-topic { font: inherit; font-size: var(--fs-cap); background: none; cursor: pointer; }
+.cf-poll { display: flex; flex-direction: column; gap: 10px; }
+.cf-opt { display: flex; flex-direction: column; gap: 4px; }
+.cf-opt-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cf-opt.mine .cf-opt-head { font-weight: 600; color: var(--primary); }
+.cf-bar { height: 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.cf-bar > span { display: block; height: 100%; background: var(--primary); }
+.cf-opt-btn { justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.cf-opt-edit { display: flex; gap: 8px; align-items: center; }
+.cf-opt-edit .input { flex: 1; min-width: 0; }
 /* clubs (FEATURE_CLUBS): direction badges in the pastel families, solid fill, no border except «other» */
 .dir-sky { background: var(--p-sky); color: var(--p-sky-ink); }
 .dir-violet { background: var(--p-violet); color: var(--p-violet-ink); }
