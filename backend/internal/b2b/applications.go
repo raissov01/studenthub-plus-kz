@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
 )
@@ -271,13 +272,16 @@ type EmployerApplication struct {
 	ViewedAt      *time.Time      `json:"viewedAt"`
 	RespondedAt   *time.Time      `json:"respondedAt"`
 	DaysWaiting   int             `json:"daysWaiting"`
+	// the applicant holds a verified student status (FEATURE_VERIFY): a yes/no badge, still no user id
+	StudentVerified bool `json:"studentVerified"`
 }
 
-const employerAppCols = `id, status, shared_fields, invite_message, created_at, viewed_at, responded_at`
+const employerAppCols = `id, status, shared_fields, invite_message, created_at, viewed_at, responded_at, app_student_verified(user_id)`
 
 func scanEmployerApp(row pgx.Row) (EmployerApplication, error) {
 	var a EmployerApplication
-	err := row.Scan(&a.ID, &a.Status, &a.SharedFields, &a.InviteMessage, &a.CreatedAt, &a.ViewedAt, &a.RespondedAt)
+	err := row.Scan(&a.ID, &a.Status, &a.SharedFields, &a.InviteMessage, &a.CreatedAt, &a.ViewedAt, &a.RespondedAt, &a.StudentVerified)
+	a.StudentVerified = a.StudentVerified && features.Enabled("verify")
 	a.DaysWaiting = int(Now().Sub(a.CreatedAt).Hours() / 24)
 	return a, err
 }

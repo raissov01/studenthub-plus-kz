@@ -13,6 +13,7 @@ const (
 	VerifyEmail   = "verify_email"
 	ResetPassword = "reset_password"
 	ChangeEmail   = "change_email"
+	StudentVerify = "student_verify" // internal/verify: proves a university mailbox
 )
 
 type text struct{ subject, lead, ignore string }
@@ -30,6 +31,13 @@ var codeTexts = map[string]map[string]text{
 		"kk": {"SIVA: email-ді аккаунтқа қосу", "Бұл адресті SIVA аккаунтыңызға қосу үшін осы кодты енгізіңіз:", "Егер сіз сұрамаған болсаңыз, бұл хатты елемеңіз."},
 		"ru": {"SIVA: привязка email к аккаунту", "Чтобы привязать этот адрес к аккаунту SIVA, введите код:", "Если вы этого не запрашивали, проигнорируйте письмо."},
 	},
+}
+
+func init() {
+	codeTexts[StudentVerify] = map[string]text{
+		"kk": {"SIVA: студент мәртебесін растау", "SIVA-да студент мәртебесін растау үшін осы кодты енгізіңіз:", "Егер сіз сұрамаған болсаңыз, бұл хатты елемеңіз."},
+		"ru": {"SIVA: подтверждение статуса студента", "Чтобы подтвердить статус студента в SIVA, введите этот код:", "Если вы этого не запрашивали, проигнорируйте письмо."},
+	}
 }
 
 var expiresIn = map[string]string{"kk": "Код 15 минут жарамды. Оны ешкімге айтпаңыз.", "ru": "Код действует 15 минут. Никому его не сообщайте."}

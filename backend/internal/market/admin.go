@@ -65,7 +65,7 @@ func adminItems(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			var owner int64
 			var username *string
 			if err := rows.Scan(&a.ID, &a.Title, &a.Desc, &a.Category, &a.Condition, &a.University, &pickup, &photos, &a.Status,
-				&a.HiddenReason, &a.CreatedAt, &a.ExpiresAt, &a.GivenAt, &owner, &name, &username,
+				&a.HiddenReason, &a.CreatedAt, &a.ExpiresAt, &a.GivenAt, &owner, &name, &username, &a.StudentVerified,
 				&a.OwnerID, &a.Reports, &a.CountedReports, &a.ReportReasons, &a.SubmissionID); err != nil {
 				return err
 			}

@@ -16,13 +16,16 @@ import (
 )
 
 // Names lists every switch in display order.
-var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs"}
+var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "verify"}
+
+// defaultOn lists switches that are on unless the environment turns them off (FEATURE_VERIFY=off).
+var defaultOn = map[string]bool{"verify": true}
 
 // Enabled reports whether the named feature is on. Unknown names are off.
 func Enabled(name string) bool {
 	for _, n := range Names {
 		if n == name {
-			return config.Bool("FEATURE_"+strings.ToUpper(name), false)
+			return config.Bool("FEATURE_"+strings.ToUpper(name), defaultOn[name])
 		}
 	}
 	return false

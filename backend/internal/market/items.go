@@ -54,6 +54,8 @@ type itemOut struct {
 	PickupHint    string     `json:"pickupHint"`
 	Author        *authorOut `json:"author"`
 	ContactHidden string     `json:"contactHidden,omitempty"`
+	// the publisher holds a verified student status (FEATURE_VERIFY; a badge, nothing is blocked)
+	StudentVerified bool `json:"studentVerified"`
 }
 
 // SeesContact: the publisher's Telegram and the pickup place are for signed-in viewers who
@@ -66,7 +68,8 @@ func SeesContact(viewer *auth.User, owner int64) bool {
 }
 
 const itemCols = `i.id, i.title, i.descr, i.category, i.condition, i.university, i.pickup_text, i.photos, i.status,
-	i.hidden_reason, i.created_at, i.expires_at, i.given_at, i.user_id, coalesce(u.name, ''), u.tg_username`
+	i.hidden_reason, i.created_at, i.expires_at, i.given_at, i.user_id, coalesce(u.name, ''), u.tg_username,
+	app_student_verified(i.user_id)`
 
 // scanItem reads itemCols. viewer is nil for anonymous visitors: the publisher's name is
 // only for signed-in students, the username and the exact pickup place only for those who
@@ -78,10 +81,11 @@ func scanItem(row pgx.Row, viewer *auth.User, private bool) (itemOut, error) {
 	var owner int64
 	var username *string
 	err := row.Scan(&it.ID, &it.Title, &it.Desc, &it.Category, &it.Condition, &it.University, &pickup, &photos, &it.Status,
-		&it.HiddenReason, &it.CreatedAt, &it.ExpiresAt, &it.GivenAt, &owner, &name, &username)
+		&it.HiddenReason, &it.CreatedAt, &it.ExpiresAt, &it.GivenAt, &owner, &name, &username, &it.StudentVerified)
 	if err != nil {
 		return it, err
 	}
+	it.StudentVerified = it.StudentVerified && features.Enabled("verify")
 	it.Photos = make([]string, 0, len(photos))
 	for _, p := range photos {
 		it.Photos = append(it.Photos, photoURL(p))
