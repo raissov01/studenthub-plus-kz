@@ -180,6 +180,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into notify_sends(user_id,category) values ($1,'events')`, uid)
 		exec(`insert into notifications(user_id,category,text,link) values ($1,'events','fixture','/event/1'),($2,'events','control',null)`, uid, other)
 		exec(`insert into push_subscriptions(user_id,endpoint,p256dh,auth) values ($1,'https://push.example/launch',repeat('a',87),repeat('b',22))`, uid)
+		exec(`insert into task_reminders(user_id,task_key,title,due_at,h2_at) values ($1,'dlfixture','fixture',now()+interval '1 day',now()+interval '22 hours')`, uid)
 		exec(`insert into mentor_meeting_notices(event_id,user_id) values ($1,$2)`, event, uid)
 		exec(`insert into discount_checks(discount_id,user_id,worked) values ('d1',$1,true)`, uid)
 		exec(`insert into revoked_sessions(sid,user_id,expires_at) values ('fixture-sid-1',$1,now()+interval '1 day')`, uid)
