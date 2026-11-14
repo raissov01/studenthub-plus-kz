@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
@@ -159,6 +160,15 @@ func ingest(w http.ResponseWriter, r *http.Request) {
 			values ($1, (now() at time zone 'Asia/Almaty')::date, nullif($2, '')) on conflict (anon_id) do nothing`, b.AnonID, CleanRef(b.Ref)); err != nil {
 			return err
 		}
+		if planned(events) && features.Enabled("deandash") {
+			if u := auth.Current(r); u != nil {
+				// FEATURE_DEANDASH: the account (never the device id) planned on this Almaty day
+				if _, err := tx.Exec(r.Context(), `insert into user_planning_days (user_id, day)
+					values ($1, (now() at time zone 'Asia/Almaty')::date) on conflict do nothing`, u.ID); err != nil {
+					return err
+				}
+			}
+		}
 		for _, e := range events {
 			props, _ := json.Marshal(e.Props)
 			if _, err := tx.Exec(r.Context(), `insert into analytics_events (anon_id, name, props) values ($1, $2, $3::jsonb)`, b.AnonID, e.Name, string(props)); err != nil {
@@ -173,6 +183,18 @@ func ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// PlanningEvents are the actions behind the north star «Weekly Planning Students».
+var PlanningEvents = map[string]bool{"timetable_view": true, "task_done": true, "deadline_saved": true}
+
+func planned(events []event) bool {
+	for _, e := range events {
+		if PlanningEvents[e.Name] {
+			return true
+		}
+	}
+	return false
 }
 
 // Summary is what the admin dashboard shows.

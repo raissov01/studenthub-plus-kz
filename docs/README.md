@@ -91,6 +91,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Оқу топтары және топ кестесі (FEATURE_GROUPS): староста, алым/бөлім апта, өзгеріс хабарламасы, /today | [groups.md](./groups.md) |
 | Сақталған іздеу, жаңа сәйкестік хабарламасы, «Сізге сәйкес» реті (FEATURE_ALERTS) | [ALERTS.md](./ALERTS.md) |
 | Анықтама (справка) сұрау және күйі, ЖОО қызметкерінің кезегі (FEATURE_DOCREQ) | [DOCREQ.md](./DOCREQ.md) |
+| Университет / деканат көрсеткіштері, тек жиынтық сандар (FEATURE_DEANDASH) | [DEANDASH.md](./DEANDASH.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
 | API модульдері | [api/](./api/) |
 | Промпттар / ТЗ, паритет | [prompts/](./prompts/), [PARITY.md](./PARITY.md) |

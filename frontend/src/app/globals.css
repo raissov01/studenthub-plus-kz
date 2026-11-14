@@ -2030,6 +2030,35 @@ p.print-review { padding: 8px 10px; border: 1px solid var(--p-sky-ink); border-r
 .bars i.today { background: var(--primary); }
 .bars-fig figcaption { display: flex; justify-content: space-between; gap: 8px; }
 .bars-fig figcaption span:nth-child(2) { text-align: center; }
+/* /admin/university (components/views/deandash.tsx): flat single-hue weekly bars, a dashed stub for «< 5» */
+.dd { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dd-head h1 { margin: 0 0 4px; font-size: var(--fs-xl); }
+.dd-univ { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.dd-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.dd-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 220px; max-width: 420px; }
+.dd-pick select { width: 100%; }
+.dd-privacy { display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+.dd-privacy svg { flex: none; margin-top: 2px; }
+.dd-kpi small { line-height: 1.3; }
+.dd-charts { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 760px) { .dd-charts { grid-template-columns: 1fr 1fr; } }
+.dd-chart { margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dd-bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; border-bottom: 1px solid var(--line-strong); }
+.dd-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 2px; }
+.dd-val { text-align: center; color: var(--muted); white-space: nowrap; overflow: hidden; font-size: 10px; }
+.dd-col i { display: block; background: var(--primary); border-radius: 4px 4px 0 0; min-height: 0; }
+.dd-col i.partial { background: var(--primary-soft); border: 1px solid var(--primary); border-bottom: 0; }
+.dd-col i.hid { height: 6px; background: transparent; border: 1px dashed var(--line-strong); border-bottom: 0; }
+.dd-axis { display: flex; gap: 4px; }
+.dd-axis span { flex: 1; min-width: 0; text-align: center; overflow: hidden; white-space: nowrap; font-size: 10px; }
+.dd-table summary { cursor: pointer; color: var(--muted); }
+.dd-break { margin-top: 14px; min-width: 0; }
+.dd-break h3 { margin: 0 0 6px; }
+.dd-share { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.dd-meter { display: inline-block; width: 64px; height: 8px; border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; }
+.dd-meter i { display: block; height: 100%; background: var(--primary); }
+#ddDocreq { margin-top: 6px; }
+@media (max-width: 480px) { .dd-meter { display: none; } }
 .adm-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .adm-filters .field { margin: 0; gap: 4px; }
 .adm-filters label { font-size: var(--fs-sm); color: var(--muted); }

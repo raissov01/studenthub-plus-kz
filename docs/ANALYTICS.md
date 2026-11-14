@@ -24,6 +24,10 @@
 | `telegram_open` | `in_telegram` |
 | `feedback` | `score` (1–5), `missing` (≤500 таңба, міндетті емес) |
 
+**Университет көрсеткіштері (FEATURE_DEANDASH қосулы кезде ғана):** аккаунтпен кірген студент `timetable_view`, `task_done`
+не `deadline_saved` жіберсе, сервер `user_planning_days`-ке тек (user_id, Алматы күні) жазады — оқиға аты, қасиеттері, құрылғы
+id-і жоқ (`user_active_days` сияқты). `analytics_events` бұрынғыдай анонимді қалады. Толығы: [DEANDASH.md](./DEANDASH.md).
+
 **Ешқашан жиналмайды:** аты, GPA, телефон, email, AI-чат мәтіні. Тест (`backend/internal/analytics/analytics_test.go`) соны тексереді: аты/GPA/телефон/чат мәтіні жіберілсе де, базаға түспейді.
 
 ## Бөлісу және амбассадорлар

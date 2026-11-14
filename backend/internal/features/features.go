@@ -17,7 +17,7 @@ import (
 )
 
 // Names lists every switch in display order.
-var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "assignments", "verify", "groups", "campus", "studyai", "alerts", "docreq", "quizhw", "offline"}
+var Names = []string{"events", "ambassador", "mentors", "market", "portfolio", "b2b", "quiz", "points", "cafe", "print", "surveys", "feedback", "wellbeing", "lostfound", "courseqa", "roommates", "clubs", "feeds", "streak", "fairs", "assignments", "verify", "groups", "campus", "studyai", "alerts", "docreq", "quizhw", "offline", "deandash"}
 
 // DefaultOn lists the switches that are on when their variable is unset: additive features that
 // only touch the student's own data (spec 02 assignment reminders, saved-search alerts).

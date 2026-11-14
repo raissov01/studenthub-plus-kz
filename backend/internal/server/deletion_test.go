@@ -275,6 +275,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into admin_grants(user_id,scope,granted_by,reason) values ($1,'moderator',$2,'fixture grant'),($2,'moderator',$1,'fixture grant')`, uid, other)
 		exec(`insert into user_blocks(user_id,reason,blocked_by) values ($1,'fixture block',$2),($2,'fixture block',$1)`, uid, other)
 		exec(`insert into user_active_days(user_id,day) values ($1,current_date)`, uid)
+		exec(`insert into user_planning_days(user_id,day) values ($1,current_date)`, uid)
 		// verified student status: own rows, a decision on someone else's request, card scans both ways
 		exec(`insert into student_verifications(user_id,method,status,university,photo) values ($1,'manual','pending','LAUNCH',$2)`, uid, verifyFile)
 		exec(`insert into student_verifications(user_id,method,status,university,reviewer_id,verified_at,expires_at) values ($1,'manual','verified','LAUNCH',$2,now(),now()+interval '30 days')`, other, uid)

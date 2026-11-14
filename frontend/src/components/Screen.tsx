@@ -52,6 +52,7 @@ import { sectionOfView } from '@/lib/sections';
 import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
 import { AlertsScreen } from '@/components/views/alerts';
 import { DocQueue } from '@/components/views/docreq';
+import { DeanDash } from '@/components/views/deandash';
 import { HubScreen } from '@/components/views/hub';
 
 /** the /admin/* screens (inside AdminLayout) */
@@ -67,6 +68,7 @@ function adminScreen(prm: string) {
   if (sub === 'shop') return <AdminShop />;
   if (sub === 'verify') return <VerifyQueue />;
   if (sub === 'docs') return <DocQueue />;
+  if (sub === 'university') return <DeanDash />;
   if (prm === 'health') return <AdminHealth />;
   if (prm === 'queue') return <AdminQueue />;
   if (prm === 'reports') return <AdminReports />;

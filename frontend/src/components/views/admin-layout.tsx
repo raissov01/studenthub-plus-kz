@@ -16,7 +16,7 @@ function useNav(): [string, Item[]][] {
   const acc = useAccount();
   const f = {
     cafe: useFeature('cafe'), print: useFeature('print'), clubs: useFeature('clubs'), feeds: useFeature('feeds'), market: useFeature('market'),
-    verify: useFeature('verify'), docreq: useFeature('docreq'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
+    verify: useFeature('verify'), docreq: useFeature('docreq'), dean: useFeature('deandash'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
   };
   const surveys = useFeature('surveys'), feedback = useFeature('feedback'), wellbeing = useFeature('wellbeing');
   const voice = surveys || feedback || wellbeing;
@@ -34,6 +34,9 @@ function useNav(): [string, Item[]][] {
   }
   if (f.verify && (admin || u?.role === 'university_staff')) {
     groups[0][1].push({ view: 'admin:verify', icon: 'shield', label: tt('Студент мәртебесін растау', 'Подтверждение статуса студента') });
+  }
+  if (f.dean && (admin || u?.role === 'university_staff')) {
+    groups[0][1].push({ view: 'admin:university', icon: 'chart', label: tt('Университет көрсеткіштері', 'Показатели университета') });
   }
   if (f.docreq && (admin || u?.role === 'university_staff')) {
     groups[0][1].push({ view: 'admin:docs', icon: 'file', label: tt('Анықтама өтініштері', 'Заявки на справки') });

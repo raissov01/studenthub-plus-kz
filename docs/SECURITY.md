@@ -75,6 +75,11 @@ keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates wi
 under 5 hidden (complementary suppression in breakdowns). Anonymous feedback tickets have no author
 (CHECK); the sender keeps a 256-bit device token whose SHA-256 is stored, so the token-holding
 routes are callable without a session. Flagged (threat/profanity) tickets are held for admins.
+University dashboard (FEATURE_DEANDASH, docs/DEANDASH.md): university_staff see only their bound university,
+admins any; aggregates only (no names, no per-student rows, no feedback text), every count of 1–4 is "< 5",
+shares are hidden when the part, the whole or the rest is 1–4, breakdowns fold small groups into "other" until
+no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the same cells. Planning days
+(user_planning_days) are recorded per account and day only while the switch is on; analytics_events stay anonymous.
 
 | Method | Path | Who may call | Rate limit | Input validation | Feature switch |
 | --- | --- | --- | --- | --- | --- |
@@ -182,6 +187,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/console/doc-types` | admin (any university); university_staff (bound university) | no | yes | docreq |
 | GET | `/api/console/me` | signed-in (own panels and their counts only) | no | no (no input) | — |
 | GET | `/api/console/print/{id}/stats` | staff of the shop (today's board numbers); its manager, admin (+ revenue by day, Kaspi status, team) | no | yes | print |
+| GET | `/api/console/university/dashboard` | admin (any university); university_staff (bound university only, another is 403); aggregates only, cells under 5 hidden | yes (60/user/min) | yes | deandash |
+| GET | `/api/console/university/dashboard.csv` | admin (any university); university_staff (bound university only, another is 403); the same aggregates, no row per student | yes (60/user/min) | yes | deandash |
 | GET | `/api/console/verifications` | admin (all); university_staff (bound university) | no | yes | verify |
 | GET | `/api/console/verifications/{id}/photo` | admin; university_staff (bound university); never a starosta; not the own request; no-store, sandbox CSP | no | yes | verify |
 | GET | `/api/content` | anonymous | no | no (no input) | — |

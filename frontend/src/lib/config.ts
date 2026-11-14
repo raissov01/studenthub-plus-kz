@@ -74,6 +74,8 @@ export interface Config {
     /** exam week (docs/PWA.md): the essential screens' last answers are kept per account and shown, with their time,
         when the network or the server fails (FEATURE_OFFLINE, on by default; lib/offline.ts) */
     offline?: boolean;
+    /** the university / dean's office dashboard at /admin/university: aggregates only, cells under 5 hidden (FEATURE_DEANDASH, off by default; docs/DEANDASH.md) */
+    deandash?: boolean;
   };
 }
 
@@ -85,7 +87,7 @@ export const CONFIG: Config = {
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false },
 };
 
 export type FeatureName = keyof Config['features'];

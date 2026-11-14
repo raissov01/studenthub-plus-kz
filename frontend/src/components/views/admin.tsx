@@ -124,6 +124,7 @@ function MyPanels({ p }: { p: Panels }) {
   const { tt, lang } = useApp();
   const verify = useFeature('verify');
   const docreq = useFeature('docreq');
+  const dean = useFeature('deandash');
   const nm = (o: { nameKk: string; nameRu: string | null }) => (lang !== 'kk' && o.nameRu ? o.nameRu : o.nameKk);
   const cards: ReactNode[] = [];
   if (p.moderator && !p.admin && p.moderation) {
@@ -170,6 +171,7 @@ function MyPanels({ p }: { p: Panels }) {
         <Go to="voice" primary>{tt('Сауалнама мен өтініштер', 'Опросы и обращения')}</Go>
         {p.university ? <Go to="university">{tt('Университет кабинеті', 'Кабинет университета')}</Go> : null}
         {p.university && verify ? <Go to="admin:verify">{tt('Студент мәртебесін растау', 'Подтверждение статуса студента')}</Go> : null}
+        {p.university && dean ? <Go to="admin:university">{tt('Университет көрсеткіштері', 'Показатели университета')}</Go> : null}
         {p.university && docreq ? <Go to="admin:docs">{tt('Анықтама өтініштері', 'Заявки на справки')}</Go> : null}
       </PanelCard>,
     );
@@ -269,6 +271,7 @@ function AdminOverview() {
           <Row go="admin:exports" icon="doc" title={tt('CSV экспорт', 'Экспорт CSV')} sub={tt('Excel-ге: қолданушылар, тапсырыстар, өтініштер', 'Для Excel: пользователи, заказы, обращения')} />
           {f.surveys || f.feedback || f.wellbeing ? <Row go="admin:voice" icon="chat" title={tt('Студент дауысы: барлық университет', 'Голос студентов: все вузы')} sub={tt('Сауалнамалар, өтініштер, психолог байланыстары', 'Опросы, обращения, контакты психологов')} /> : null}
           {f.verify ? <Row go="admin:verify" icon="shield" title={tt('Студент мәртебесін растау', 'Подтверждение статуса студента')} sub={tt('Деканат не әкімші растайтын өтініштер', 'Заявки на подтверждение деканатом или администратором')} /> : null}
+          {f.deandash ? <Row go="admin:university" icon="chart" title={tt('Университет көрсеткіштері', 'Показатели университета')} sub={tt('Белсенділік, топтар, студент дауысы, мансап: тек жиынтық сандар', 'Вовлечённость, группы, голос студентов, карьера: только сводные числа')} /> : null}
           {f.docreq ? <Row go="admin:docs" icon="file" title={tt('Анықтама өтініштері', 'Заявки на справки')} sub={tt('Студенттер сұраған анықтамалар және құжаттар тізімі', 'Справки, заказанные студентами, и список документов')} /> : null}
           <Row go="admin:health" icon="bolt" title={tt('Денсаулық', 'Состояние системы')} sub={tt('Қателер, бот және күнделікті тапсырмалар', 'Ошибки, бот и ежедневные задачи')} />
         </div>

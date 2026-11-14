@@ -137,6 +137,11 @@ keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates wi
 under 5 hidden (complementary suppression in breakdowns). Anonymous feedback tickets have no author
 (CHECK); the sender keeps a 256-bit device token whose SHA-256 is stored, so the token-holding
 routes are callable without a session. Flagged (threat/profanity) tickets are held for admins.
+University dashboard (FEATURE_DEANDASH, docs/DEANDASH.md): university_staff see only their bound university,
+admins any; aggregates only (no names, no per-student rows, no feedback text), every count of 1–4 is "< 5",
+shares are hidden when the part, the whole or the rest is 1–4, breakdowns fold small groups into "other" until
+no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the same cells. Planning days
+(user_planning_days) are recorded per account and day only while the switch is on; analytics_events stay anonymous.
 
 | Method | Path | Who may call | Rate limit | Input validation | Feature switch |
 | --- | --- | --- | --- | --- | --- |
