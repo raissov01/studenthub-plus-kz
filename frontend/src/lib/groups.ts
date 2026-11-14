@@ -20,7 +20,16 @@ export interface GroupEntry {
 export interface GroupOverride {
   entry_id: number; group_id: number; date: string; cancelled: boolean; room: string | null; t: string | null; end: string | null; note: string | null;
 }
-export interface Broadcast { id: number; group_id: number; body: string; due_date: string | null; link_url: string | null; created_at: string }
+export interface Broadcast { id: number; group_id: number; body: string; due_date: string | null; link_url: string | null; created_at: string; poll?: Poll }
+/** a poll in a starosta announcement: votes / total are null until the viewer may see results (voted, starosta, closed) */
+export interface Poll {
+  question: string; options: { idx: number; label: string; votes: number | null }[]; closes_at: string; closed: boolean;
+  my_vote: number | null; total: number | null;
+}
+export interface PollIn { question: string; options: string[]; closes_on: string }
+/** a member's pending verification request as the starosta sees it (GET /api/groups/{id}/verifications) */
+export interface VerifyRequest { id: number; user_id: number; name: string | null; note: string | null; created_at: string }
+export interface VerifyQueue { can_verify: boolean; used: number; limit: number; requests: VerifyRequest[] }
 export interface Member { user_id: number; name: string | null; username: string | null; role: 'member' | 'starosta'; joined_at: string }
 export interface Mine { groups: Group[]; entries: GroupEntry[]; overrides: GroupOverride[]; broadcasts: Broadcast[]; today: string }
 export interface GroupDetail { group: Group; entries: GroupEntry[]; overrides: GroupOverride[]; broadcasts: Broadcast[]; members?: Member[] }
@@ -225,3 +234,20 @@ export function cleanMine(raw: unknown): Mine {
     today: typeof x.today === 'string' ? x.today : '',
   };
 }
+
+/* ---------- polls in announcements ---------- */
+
+/** the poll the form would send, or an error code (the server checks the same: question 1–200, 2–6 different options
+    of 1–80 characters, a closing day from today to 60 days ahead) */
+export function pollInput(question: string, options: string[], closesOn: string, today: string): PollIn | 'question' | 'options' | 'date' {
+  const one = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const q = one(question);
+  if (!q || q.length > 200) return 'question';
+  const opts = options.map(one).filter(Boolean);
+  if (opts.length < 2 || opts.length > 6 || opts.some(o => o.length > 80) || new Set(opts.map(o => o.toLowerCase())).size !== opts.length) return 'options';
+  if (!YMD.test(closesOn) || !YMD.test(today) || dayNum(closesOn) < dayNum(today) || dayNum(closesOn) > dayNum(today) + 60) return 'date';
+  return { question: q, options: opts, closes_on: closesOn };
+}
+
+/** an option's share of the votes in whole percent (0 without votes) */
+export const pollShare = (votes: number | null, total: number | null) => (votes && total ? Math.round((votes / total) * 100) : 0);

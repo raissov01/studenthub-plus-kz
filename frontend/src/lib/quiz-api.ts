@@ -6,6 +6,7 @@ import type { Lang } from '@/lib/types';
 import type { PointsAward } from '@/lib/points';
 import { apiOrigin } from './content';
 import type { StudyOutput, StudyResult } from './study-files';
+import type { Homework, HomeworkMine, HomeworkReport, HomeworkResult } from './quizhw';
 /** the language the AI writes in (the UI language by default; the API itself answers in kk/ru) */
 export type QuizLang = 'kk' | 'ru' | 'en';
 export type QuestionType =
@@ -451,3 +452,17 @@ export function readLiveIdentity(role: LiveIdentity['role'], code: string): Live
     return null;
   }
 }
+
+/* ---------- quiz homework (FEATURE_QUIZHW, lib/quizhw.ts) ---------- */
+export const hwApi = {
+  mine: (lang: Lang) => api<HomeworkMine>(`${root}/homework/mine`, { lang, cache: 'no-store' }),
+  create: (quizId: number, body: { groupId: number | null; dueAt: string; maxAttempts: number; subject: string; note: string }, lang: Lang) =>
+    api<{ homework: Homework; url: string }>(`${root}/quizzes/${quizId}/homework`, { method: 'POST', body, lang }),
+  open: (code: string, lang: Lang) =>
+    api<{ homework: Homework; questions: PlayQuestion[] }>(`${root}/hw/${enc(code)}`, { lang, cache: 'no-store' }),
+  join: (code: string, lang: Lang) => api<{ homework: Homework }>(`${root}/hw/${enc(code)}/join`, { method: 'POST', lang }),
+  submit: (code: string, answers: AnswerInput[], lang: Lang) =>
+    api<HomeworkResult>(`${root}/hw/${enc(code)}/attempts`, { method: 'POST', body: { answers }, lang }),
+  report: (id: number | string, lang: Lang) => api<HomeworkReport>(`${root}/homework/${enc(String(id))}/report`, { lang, cache: 'no-store' }),
+  remove: (id: number, lang: Lang) => api<{ deleted: boolean }>(`${root}/homework/${id}`, { method: 'DELETE', lang }),
+};

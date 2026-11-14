@@ -18,7 +18,16 @@ On by default (`FEATURE_GROUPS=false` turns it off; routes then answer like unkn
 - One-day override per (entry, date): `cancelled`, or another room and/or time, with a note. The date must be today
   (Asia/Almaty) … +200 days and a day the class occurs. An override replaces only the fields it sets.
 - Announcements (starosta only): text ≤ 1000, optional due date (appears in members' calendars), optional https link.
-  10 per group per 24 h. Members cannot post (discussion stays in Telegram). Polls: not built.
+  10 per group per 24 h. Members cannot post (discussion stays in Telegram).
+- Poll in an announcement (optional `poll: {question, options, closes_on}`): question 1–200, 2–6 different options of
+  1–80 characters, single choice, closes at the end of the chosen Almaty day (today … +60 days); a poll alone takes
+  its question as the announcement. `POST /api/groups/{id}/broadcasts/{bid}/vote {option}`: a member, once (final,
+  primary key), before closing (409 `poll_closed` / `already_voted`). Totals show to a member after voting, to the
+  starosta always, to everyone after closing (`app_group_poll_counts`, security definer); who voted for what never
+  shows. Own tables `group_broadcast_polls`, `group_poll_options`, `group_poll_votes` (campus poll tables hang off
+  `campus_posts`).
+- Quiz homework for the group (starosta): docs/api/quiz.md «Homework». Verification of members by the starosta:
+  docs/VERIFY.md (4).
 
 ## Notifications
 
@@ -52,7 +61,9 @@ member's language, after the response. The idempotency key names the change (`gr
 | `POST /api/groups/{id}/entries` `{entries:[…]}` | starosta; ≤ 120 per group; 400 names the bad row `index` |
 | `PATCH` / `DELETE /api/groups/{id}/entries/{entryId}` | starosta |
 | `PUT` / `DELETE /api/groups/{id}/entries/{entryId}/overrides/{YYYY-MM-DD}` | starosta |
-| `POST /api/groups/{id}/broadcasts` `{body, due_date?, link_url?}` | starosta |
+| `POST /api/groups/{id}/broadcasts` `{body, due_date?, link_url?, poll?}` | starosta |
+| `POST /api/groups/{id}/broadcasts/{bid}/vote` `{option}` | member, once |
+| `GET /api/groups/{id}/verifications` | starosta (requests only when verified for the group's university) |
 
 Non-members get 404 (a group's existence is not revealed); members get 403 on starosta actions.
 

@@ -13,8 +13,8 @@ import { useQueryId } from '@/components/views/subjects';
 import { api, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import {
-  fromManual, groupDay, joinLinks, KINDS, occurs, PARITIES, parsePaste, repeatOn, weekParity, ymdOf,
-  type EntryIn, type Group, type GroupDetail, type GroupEntry, type Kind, type Parity,
+  fromManual, groupDay, joinLinks, KINDS, occurs, PARITIES, parsePaste, pollInput, pollShare, repeatOn, weekParity, ymdOf,
+  type Broadcast, type EntryIn, type Group, type GroupDetail, type GroupEntry, type Kind, type Parity, type PollIn, type VerifyQueue,
 } from '@/lib/groups';
 import { reloadGroups, useMyGroups } from '@/lib/groupstore';
 
@@ -237,15 +237,18 @@ function GroupPage({ id }: { id: string }) {
 
       <section className="section" id="groupNews">
         <SectionHead title={tt('Старостаның хабарламалары', 'Объявления старосты')} />
-        {star ? <BroadcastForm onSave={body => call('/broadcasts', 'POST', body, tt('Хабарлама жіберілді', 'Объявление отправлено'))} /> : null}
+        {star ? <BroadcastForm today={today} onSave={body => call('/broadcasts', 'POST', body, tt('Хабарлама жіберілді', 'Объявление отправлено'))} /> : null}
         {d.broadcasts.length ? (
           <ul className="group">{d.broadcasts.map(b => (
             <li key={b.id} className="row"><span className="row-main"><span className="row-title" style={{ whiteSpace: 'pre-wrap' }}>{b.body}</span>
               <span className="row-sub">{[b.due_date ? tt('мерзімі ', 'срок ') + b.due_date.split('-').reverse().join('.') : '', new Date(b.created_at).toLocaleDateString(lang === 'kk' ? 'kk-KZ' : lang)].filter(Boolean).join(' · ')}</span>
-              {b.link_url && /^https:\/\//.test(b.link_url) ? <a className="link-btn" href={b.link_url} target="_blank" rel="noopener noreferrer">{b.link_url}</a> : null}</span></li>
+              {b.link_url && /^https:\/\//.test(b.link_url) ? <a className="link-btn" href={b.link_url} target="_blank" rel="noopener noreferrer">{b.link_url}</a> : null}
+              {b.poll ? <PollBox b={b} gid={g.id} onVoted={refresh} /> : null}</span></li>
           ))}</ul>
         ) : <p className="tiny muted">{tt('Әзірге хабарлама жоқ. Топ чаты Telegram-да қалады; мұнда тек старостаның маңызды хабарлары.', 'Объявлений пока нет. Чат группы остаётся в Telegram; здесь только важные объявления старосты.')}</p>}
       </section>
+
+      {star && cfg.features.verify ? <VerifyRequests gid={g.id} /> : null}
 
       {star && d.members ? (
         <section className="section" id="groupMembers">
@@ -353,21 +356,39 @@ function SemesterForm({ g, onSave }: { g: Group; onSave: (v: string) => Promise<
   );
 }
 
-function BroadcastForm({ onSave }: { onSave: (b: { body: string; due_date: string; link_url: string }) => Promise<boolean> }) {
+function BroadcastForm({ today, onSave }: { today: string; onSave: (b: { body: string; due_date: string; link_url: string; poll?: PollIn }) => Promise<boolean> }) {
   const { tt } = useApp();
   const [body, setBody] = useState('');
   const [due, setDue] = useState('');
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
+  const [withPoll, setWithPoll] = useState(false);
+  const [question, setQuestion] = useState('');
+  const [options, setOptions] = useState(['', '']);
+  const [closes, setCloses] = useState('');
+  const [err, setErr] = useState('');
+  const closesOn = closes || addYmd(today, 3);
+  const reset = () => { setBody(''); setDue(''); setLink(''); setWithPoll(false); setQuestion(''); setOptions(['', '']); setCloses(''); };
   return (
     <form className="card form" id="groupBroadcast" onSubmit={async e => {
       e.preventDefault();
-      if (!body.trim() || busy) return;
-      setBusy(true);
-      if (await onSave({ body: body.trim(), due_date: due, link_url: link.trim() })) { setBody(''); setDue(''); setLink(''); }
+      if (busy || (!body.trim() && !withPoll)) return;
+      let poll: PollIn | undefined;
+      if (withPoll) {
+        const p = pollInput(question, options, closesOn, today);
+        if (typeof p === 'string') {
+          setErr(p === 'question' ? tt('Сауалнама сұрағын жазыңыз (200 таңбаға дейін).', 'Напишите вопрос опроса (до 200 символов).')
+            : p === 'options' ? tt('2–6 әртүрлі нұсқа керек (әрқайсысы 80 таңбаға дейін).', 'Нужно 2–6 разных вариантов (каждый до 80 символов).')
+              : tt('Жабылу күні — бүгіннен 60 күнге дейін.', 'Дата закрытия — от сегодня до 60 дней.'));
+          return;
+        }
+        poll = p;
+      }
+      setBusy(true); setErr('');
+      if (await onSave({ body: body.trim(), due_date: due, link_url: link.trim(), ...(poll ? { poll } : {}) })) reset();
       setBusy(false);
     }}>
-      <div className="field"><label htmlFor="gbBody">{tt('Хабарлама', 'Объявление')}</label>
+      <div className="field"><label htmlFor="gbBody">{tt('Хабарлама', 'Объявление')} {withPoll ? <span className="cal-opt">{tt('бос болса — сауалнама сұрағы', 'если пусто — вопрос опроса')}</span> : null}</label>
         <textarea className="input" id="gbBody" rows={3} maxLength={1000} value={body} onChange={e => setBody(e.target.value)} /></div>
       <div className="cal-form-row">
         <div className="field"><label htmlFor="gbDue">{tt('Мерзімі', 'Срок')} <span className="cal-opt">{tt('күнтізбеге түседі', 'попадёт в календарь')}</span></label>
@@ -375,8 +396,140 @@ function BroadcastForm({ onSave }: { onSave: (b: { body: string; due_date: strin
         <div className="field"><label htmlFor="gbLink">{tt('Сілтеме', 'Ссылка')} <span className="cal-opt">{tt('міндетті емес', 'необязательно')}</span></label>
           <input className="input" id="gbLink" type="url" inputMode="url" maxLength={500} placeholder="https://" value={link} onChange={e => setLink(e.target.value)} /></div>
       </div>
+      <label className="check"><input type="checkbox" id="gbPollOn" checked={withPoll} onChange={e => { setWithPoll(e.target.checked); setErr(''); }} /> {tt('Сауалнама қосу', 'Добавить опрос')}</label>
+      {withPoll ? (
+        <fieldset className="group-poll-form" id="groupPollForm">
+          <legend>{tt('Сауалнама: бір таңдау', 'Опрос: один выбор')}</legend>
+          <div className="field"><label htmlFor="gpQ">{tt('Сұрақ', 'Вопрос')}</label>
+            <input className="input" id="gpQ" maxLength={200} autoComplete="off" value={question} onChange={e => { setQuestion(e.target.value); setErr(''); }} /></div>
+          {options.map((o, i) => (
+            <div className="field group-poll-opt" key={i}><label htmlFor={`gpO${i}`}>{tt(`${i + 1}-нұсқа`, `Вариант ${i + 1}`)}</label>
+              <span className="group-poll-opt-row">
+                <input className="input" id={`gpO${i}`} maxLength={80} autoComplete="off" value={o} onChange={e => { setOptions(options.map((x, j) => (j === i ? e.target.value : x))); setErr(''); }} />
+                {options.length > 2 ? <button className="icon-btn" type="button" aria-label={tt(`${i + 1}-нұсқаны алып тастау`, `Убрать вариант ${i + 1}`)} onClick={() => setOptions(options.filter((_, j) => j !== i))}><Icon n="x" s={18} /></button> : null}
+              </span></div>
+          ))}
+          {options.length < 6 ? <button className="btn ghost" type="button" id="gpAdd" onClick={() => setOptions([...options, ''])}><Icon n="plus" s={18} /> {tt('Нұсқа қосу', 'Добавить вариант')}</button> : null}
+          <div className="field"><label htmlFor="gpCloses">{tt('Жабылатын күні', 'Дата закрытия')} <span className="cal-opt">{tt('сол күннің соңында', 'в конце этого дня')}</span></label>
+            <input className="input" id="gpCloses" type="date" min={today} max={addYmd(today, 60)} value={closesOn} onChange={e => { setCloses(e.target.value); setErr(''); }} /></div>
+          <p className="tiny muted">{tt('Әр қатысушы бір рет дауыс береді. Нәтиже дауыс бергеннен кейін көрінеді; кім не таңдағаны ешкімге көрсетілмейді.', 'Каждый участник голосует один раз. Результаты видны после голосования; кто что выбрал, не показывается никому.')}</p>
+        </fieldset>
+      ) : null}
+      <ErrorLine err={err} />
       <p className="tiny muted">{tt('Тәулігіне ең көбі 10 хабарлама. Қатысушылар жауап жаза алмайды — талқылау Telegram чатында.', 'Не больше 10 объявлений в сутки. Участники не отвечают здесь — обсуждение в чате Telegram.')}</p>
-      <button className="btn" type="submit" disabled={busy || !body.trim()}><Icon n="megaphone" s={18} /> {tt('Топқа жіберу', 'Отправить группе')}</button>
+      <button className="btn" type="submit" disabled={busy || (!body.trim() && !withPoll)}><Icon n="megaphone" s={18} /> {tt('Топқа жіберу', 'Отправить группе')}</button>
+    </form>
+  );
+}
+
+/** 'YYYY-MM-DD' + n days */
+function addYmd(ymd: string, n: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** a poll under an announcement: choose and vote once, then the totals (never who chose what) */
+function PollBox({ b, gid, onVoted }: { b: Broadcast; gid: number; onVoted: () => void }) {
+  const { tt, lang, toast } = useApp();
+  const p = b.poll!;
+  const [pick, setPick] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const name = `poll-${b.id}`;
+  const closes = new Date(p.closes_at).toLocaleString(lang === 'kk' ? 'kk-KZ' : lang, { timeZone: 'Asia/Almaty', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const results = p.total != null;
+  const vote = async () => {
+    if (pick == null || busy) return;
+    setBusy(true);
+    try {
+      await api(`/api/groups/${gid}/broadcasts/${b.id}/vote`, { method: 'POST', body: { option: pick }, lang });
+      toast(tt('Дауысыңыз қабылданды', 'Ваш голос принят'));
+      onVoted();
+    } catch (e) { toast(errText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <fieldset className="group-poll" id={`poll${b.id}`}>
+      <legend className="row-title">{p.question}</legend>
+      {results ? (
+        <ul className="group-poll-results">{p.options.map(o => (
+          <li key={o.idx}>
+            <span>{o.label}{p.my_vote === o.idx ? <b> · {tt('сіздің таңдауыңыз', 'ваш выбор')}</b> : null}</span>
+            <progress value={o.votes ?? 0} max={Math.max(1, p.total ?? 0)} aria-label={o.label} />
+            <span className="tiny">{pollShare(o.votes, p.total)}% ({o.votes ?? 0})</span>
+          </li>
+        ))}</ul>
+      ) : p.closed ? null : (
+        <>
+          {p.options.map(o => (
+            <label className="check" key={o.idx}><input type="radio" name={name} value={o.idx} checked={pick === o.idx} onChange={() => setPick(o.idx)} /> {o.label}</label>
+          ))}
+          <button className="btn ghost" type="button" disabled={busy || pick == null || p.my_vote != null} onClick={() => void vote()}>{tt('Дауыс беру', 'Проголосовать')}</button>
+        </>
+      )}
+      <span className="row-sub">{p.closed ? tt('Сауалнама жабылды', 'Опрос закрыт') : tt(`Жабылады: ${closes}`, `Закроется: ${closes}`)}{results ? ' · ' + tt(`${p.total} дауыс`, `голосов: ${p.total}`) : ''}</span>
+    </fieldset>
+  );
+}
+
+/** «Растау сұраулары»: a verified starosta confirms members' student status (method starosta, 60 per semester) */
+function VerifyRequests({ gid }: { gid: number }) {
+  const { tt, lang, toast, go, openSheet, closeSheet } = useApp();
+  const q = useLoad<VerifyQueue>(`/api/groups/${gid}/verifications`);
+  if (q.code === 'not_found') return null;
+  const decide = async (id: number, approve: boolean, reason = '') => {
+    try {
+      await api(`/api/console/verifications/${id}`, { method: 'POST', body: { approve, reason }, lang });
+      toast(approve ? tt('Растадыңыз', 'Подтверждено') : tt('Бас тартылды', 'Отклонено'));
+      closeSheet();
+      q.reload();
+      return true;
+    } catch (e) { toast(errText(e)); return false; }
+  };
+  const d = q.data;
+  return (
+    <section className="section" id="groupVerify">
+      <SectionHead title={tt('Растау сұраулары', 'Запросы на подтверждение')} />
+      {q.err && !d ? <ErrorLine err={q.err} /> : !d ? <Loading /> : !d.can_verify ? (
+        <div className="card">
+          <span className="row-sub">{tt('Топ мүшелерінің студент мәртебесін растау үшін алдымен өзіңіз осы университеттің расталған студенті болуыңыз керек.', 'Чтобы подтверждать статус студентов группы, сначала подтвердите свой статус студента этого университета.')}</span>
+          <button className="btn ghost" type="button" onClick={() => go('profile')}><Icon n="shield" s={18} /> {tt('Мәртебемді растау', 'Подтвердить свой статус')}</button>
+        </div>
+      ) : (
+        <>
+          <p className="tiny muted" id="groupVerifyQuota">{tt(`Осы семестрде растағаныңыз: ${d.used} / ${d.limit}. Тек өз тобыңыздағы студентті растаңыз — әр шешім журналға жазылады, әкімші оны кері қайтара алады.`, `Подтверждено в этом семестре: ${d.used} / ${d.limit}. Подтверждайте только студентов своей группы — каждое решение записывается в журнал, администратор может его отозвать.`)}</p>
+          {d.requests.length ? (
+            <ul className="group">{d.requests.map(r => (
+              <li key={r.id} className="row"><span className="row-main"><span className="row-title">{r.name || tt('Студент', 'Студент')}</span>
+                <span className="row-sub">{[r.note, new Date(r.created_at).toLocaleDateString(lang === 'kk' ? 'kk-KZ' : lang)].filter(Boolean).join(' · ')}</span></span>
+                <button className="btn" type="button" disabled={d.used >= d.limit} onClick={() => openSheet(<ConfirmSheet
+                  msg={tt(`Растайсыз ба: ${r.name || tt('бұл студент', 'этот студент')} сіздің тобыңызда оқиды?`, `Подтверждаете: ${r.name || tt('бұл студент', 'этот студент')} учится в вашей группе?`)}
+                  yesLabel={tt('Растау', 'Подтвердить')} yes={() => void decide(r.id, true)} />)}>{tt('Растау', 'Подтвердить')}</button>
+                <button className="btn ghost" type="button" onClick={() => openSheet(<RejectSheet onReject={reason => decide(r.id, false, reason)} />)}>{tt('Бас тарту', 'Отклонить')}</button>
+              </li>
+            ))}</ul>
+          ) : <p className="tiny muted">{tt('Қазір растау сұрауы жоқ. Студент профилінде «Деканат арқылы растау» өтінішін жібергенде осында көрінеді.', 'Сейчас запросов нет. Когда студент отправит в профиле заявку «Подтверждение через деканат», она появится здесь.')}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function RejectSheet({ onReject }: { onReject: (reason: string) => Promise<boolean> }) {
+  const { tt } = useApp();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="form" id="groupVerifyReject" onSubmit={async e => {
+      e.preventDefault();
+      if (!reason.trim() || busy) return;
+      setBusy(true);
+      await onReject(reason.trim());
+      setBusy(false);
+    }}>
+      <h2>{tt('Бас тарту себебі', 'Причина отказа')}</h2>
+      <div className="field"><label htmlFor="gvReason">{tt('Студентке көрсетіледі', 'Будет показана студенту')}</label>
+        <textarea className="input" id="gvReason" rows={3} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></div>
+      <button className="btn" type="submit" disabled={busy || !reason.trim()}>{tt('Бас тарту', 'Отклонить')}</button>
     </form>
   );
 }

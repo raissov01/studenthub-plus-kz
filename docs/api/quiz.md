@@ -257,6 +257,34 @@ can also become a quiz without AI: `POST /api/quiz/quizzes?source=cards` with on
 card (`prompt: card.q, answers: [card.a]`) or `mcq` built by the client. For files, the tool can call
 `cards-from-files` (flashcards) or `from-files` (quiz) with the same upload.
 
+## Homework (FEATURE_QUIZHW, on by default)
+
+Code: `backend/internal/quiz/homework.go`, frontend `components/quiz/homework.tsx`, `lib/quizhw.ts`,
+`lib/homeworkstore.ts`. Migration `20261114001000_quiz_homework_polls.sql`. Needs FEATURE_QUIZ as well.
+
+- **Assign**: `POST /api/quiz/quizzes/{id}/homework {groupId?, dueAt (RFC 3339), maxAttempts 1–10, subject?, note?}` —
+  the quiz owner (a published quiz with questions); with `groupId` only that group's starosta (RLS
+  `app_is_group_starosta`). Deadline 5 minutes … 180 days ahead; 20 per owner per day. Group members (not the owner)
+  get one notification each (category `groups`, key `quizhw:<id>`, link `/quiz/hw/<code>`), in their language.
+  Without a group it is a link homework: `/quiz/hw/<code>` (10 characters, `A–Z` without I/O, `2–9`).
+- **Students**: `GET /api/quiz/hw/{code}` (group homework: current members only, 404 otherwise; link homework: any
+  signed-in student) returns the homework and, while it is open and attempts are left, the questions **without keys**.
+  `POST /api/quiz/hw/{code}/join` puts a link homework into the student's list. `POST /api/quiz/hw/{code}/attempts
+  {answers}` grades on the server; refused at or after `dueAt` (409 `hw_closed`) and over the limit (409
+  `hw_no_attempts`, counted under a per-student advisory lock). The result is right / wrong per question only.
+- **Lists**: `GET /api/quiz/homework/mine` → `{assigned, created}` (RLS decides which: own, own groups', opened links;
+  due within the last 30 days, or own). The app shell merges `assigned` into the device's assignments
+  (`qhw-<id>`, subject guessed from the homework's subject, «Тапсырылды» after the first attempt), so it shows on the
+  calendar, in «Тапсырмалар» and gets the usual reminders.
+- **Report**: `GET /api/quiz/homework/{id}/report` (the owner; 404 otherwise): assigned / completed, each assigned
+  student's name, attempts and best percentage, the distribution of best scores (0–19 … 80–100), the average and up to
+  5 hardest graded questions (correct rate over each student's best attempt). No student's answers.
+  `DELETE /api/quiz/homework/{id}` withdraws it with its attempts.
+- **Answer keys (security review #11)**: homework attempts live in `quiz_homework_attempts` / `_answers` (right / wrong
+  per question, never the given answer or the key), so `GET /api/quiz/attempts/{id}` and «retry wrong» cannot show
+  keys. While a homework on a quiz is open, `canPlay` refuses everyone but the owner (regular play, practice submit,
+  clone, live host) and the public catalogue hides the quiz. Homework attempts pay no XP.
+
 ## Live games (Kahoot-style)
 
 The socket is same-origin: the host nginx proxies `wss://studenthub.studywithraissov.com/api/quiz/live/ws?token=…`

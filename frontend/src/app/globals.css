@@ -1188,6 +1188,23 @@ fieldset.field > legend { padding: 0; margin-bottom: 6px; }
 .quiz-progress { width: 100%; height: 8px; accent-color: var(--primary); }
 .quiz-timer { font-variant-numeric: tabular-nums; }
 .quiz-score { font-size: 3rem; font-weight: 700; color: var(--primary); }
+/* the group's week-parity note is a sentence when the semester start is unknown: let it wrap at 360–390 px */
+#groupParity .badge { white-space: normal; max-width: 100%; }
+/* polls in starosta announcements (components/views/group.tsx) */
+.group-poll-opt-row .input { flex: 1; min-width: 0; }
+.group-poll, .group-poll-form { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px; margin: 8px 0 0; display: grid; gap: 8px; min-width: 0; }
+.group-poll legend, .group-poll-form legend { padding: 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+.group-poll-opt-row { display: flex; gap: 8px; align-items: center; }
+.group-poll-results { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.group-poll-results li { display: grid; grid-template-columns: 1fr; gap: 2px; overflow-wrap: anywhere; }
+.group-poll-results progress { width: 100%; height: 10px; accent-color: var(--primary); }
+/* quiz homework: right / wrong marks, the owner's report (distribution bars, hardest questions, who completed) */
+.quiz-hw-marks, .quiz-hw-hard { padding-left: 22px; margin: 0; }
+.quiz-hw-marks li, .quiz-hw-hard li { padding: 4px 0; overflow-wrap: anywhere; }
+.quiz-hw-dist, .quiz-hw-students { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-hw-dist li { display: grid; grid-template-columns: 76px 1fr 32px; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.quiz-hw-dist progress { width: 100%; height: 12px; accent-color: var(--primary); }
+.quiz-hw-students li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .quiz-dialog { position: fixed; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 20px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); overflow-y: auto; margin: auto; }
 .quiz-dialog:not([open]) { display: none; }
 .quiz-dialog::backdrop { background: #141a3377; }

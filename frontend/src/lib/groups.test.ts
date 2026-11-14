@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classesForDate, cleanMine, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, parseDay, parsePaste, parseTimes, repeatOn,
+  classesForDate, cleanMine, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, pollInput, pollShare, parseDay, parsePaste, parseTimes, repeatOn,
   weekParity, weekdayYmd, type GroupEntry, type Mine,
 } from './groups';
 
@@ -88,4 +88,26 @@ test('own timetable to group rows, repeat on days, join links, cleaning cached d
   assert.equal(c.entries.length, 3);
   assert.deepEqual(c.overrides, []);
   assert.deepEqual(cleanMine(null).groups, []);
+});
+
+test('poll input: the same rules as the server (question, 2–6 different options, closing day ≤ 60 days ahead)', () => {
+  const today = '2026-11-14';
+  assert.deepEqual(pollInput('  Қашан  жиналамыз? ', [' Дс ', '', 'Сс'], '2026-11-20', today), { question: 'Қашан жиналамыз?', options: ['Дс', 'Сс'], closes_on: '2026-11-20' });
+  assert.equal(pollInput('', ['a', 'b'], '2026-11-20', today), 'question');
+  assert.equal(pollInput('q'.repeat(201), ['a', 'b'], '2026-11-20', today), 'question');
+  assert.equal(pollInput('q', ['a'], '2026-11-20', today), 'options');
+  assert.equal(pollInput('q', ['a', 'A'], '2026-11-20', today), 'options');
+  assert.equal(pollInput('q', ['1', '2', '3', '4', '5', '6', '7'], '2026-11-20', today), 'options');
+  assert.equal(pollInput('q', ['a', 'b'.repeat(81)], '2026-11-20', today), 'options');
+  assert.equal(pollInput('q', ['a', 'b'], '2026-11-13', today), 'date');
+  assert.equal(pollInput('q', ['a', 'b'], '2027-01-14', today), 'date');
+  assert.notEqual(pollInput('q', ['a', 'b'], '2027-01-13', today), 'date');
+  assert.notEqual(pollInput('q', ['a', 'b'], today, today), 'date');
+});
+
+test('poll share: whole percent, 0 without votes or results', () => {
+  assert.equal(pollShare(1, 3), 33);
+  assert.equal(pollShare(2, 3), 67);
+  assert.equal(pollShare(0, 3), 0);
+  assert.equal(pollShare(null, null), 0);
 });
