@@ -112,6 +112,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | DELETE | `/api/print/uploads/{id}` | signed-in (own upload not yet in a job) | yes | yes | print |
 | DELETE | `/api/qa/answers/{id}` | signed-in | yes | yes | courseqa |
 | DELETE | `/api/qa/questions/{id}` | signed-in | yes | yes | courseqa |
+| DELETE | `/api/quiz/homework/{id}` | homework owner (RLS) | yes | yes | quiz+quizhw |
 | DELETE | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
 | DELETE | `/api/staff/surveys/{id}` | university_staff (bound university), admin; draft or closed | yes | yes | surveys |
 | DELETE | `/api/university/posts/{id}` | university_staff (bound university) | yes | yes | b2b |
@@ -182,7 +183,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/console/me` | signed-in (own panels and their counts only) | no | no (no input) | — |
 | GET | `/api/console/print/{id}/stats` | staff of the shop (today's board numbers); its manager, admin (+ revenue by day, Kaspi status, team) | no | yes | print |
 | GET | `/api/console/verifications` | admin (all); university_staff (bound university) | no | yes | verify |
-| GET | `/api/console/verifications/{id}/photo` | admin; university_staff (bound university); not the own request; no-store, sandbox CSP | no | yes | verify |
+| GET | `/api/console/verifications/{id}/photo` | admin; university_staff (bound university); never a starosta; not the own request; no-store, sandbox CSP | no | yes | verify |
 | GET | `/api/content` | anonymous | no | no (no input) | — |
 | GET | `/api/cron` | cron (CRON_SECRET) | no | yes | — |
 | GET | `/api/cron/ambassador` | cron (CRON_SECRET) | no | yes | ambassador |
@@ -220,6 +221,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/feedback/recipients` | signed-in (own university's active recipients) | no | no (no input) | feedback |
 | GET | `/api/groups/mine` | signed-in (own groups, RLS) | no | no (no input) | groups |
 | GET | `/api/groups/{id}` | group member (RLS; member list for the starosta only) | no | yes | groups |
+| GET | `/api/groups/{id}/verifications` | group starosta (RLS role check); members' pending requests (no photo) only when the starosta is verified for the group's university | no | yes | groups+verify |
 | GET | `/api/health` | anonymous | no | no (no input) | — |
 | GET | `/api/jobs` | anonymous | no | yes | b2b |
 | GET | `/api/jobs/{id}` | anonymous | no | yes | b2b |
@@ -265,6 +267,9 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | GET | `/api/quiz/attempts/{id}` | signed-in (own attempt, RLS) | no | yes | quiz |
 | GET | `/api/quiz/attempts/{id}/retry` | signed-in (own attempt, RLS) | no | yes | quiz |
 | GET | `/api/quiz/generate/usage` | signed-in | no | no (no input) | quiz |
+| GET | `/api/quiz/homework/mine` | signed-in (RLS: own, own groups', opened links) | no | no (no input) | quiz+quizhw |
+| GET | `/api/quiz/homework/{id}/report` | homework owner (RLS); aggregates only, no student's answers | no | yes | quiz+quizhw |
+| GET | `/api/quiz/hw/{code}` | owner; group member (group homework) or any signed-in student (link); questions without keys | no | yes | quiz+quizhw |
 | GET | `/api/quiz/import/template.xlsx` | anonymous | no | no (no input) | quiz |
 | GET | `/api/quiz/live/history` | signed-in (own hosted games, RLS) | no | no (no input) | quiz |
 | GET | `/api/quiz/live/sessions/{code}` | anonymous (6-digit game code; title and counts only) | no | yes | quiz |
@@ -412,7 +417,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/console/cafe/{id}/team` | manager of the café (baristas only), admin (managers too); not self; audited | yes | yes | cafe |
 | POST | `/api/console/doc-requests/{id}` | admin; university_staff (bound university; another university's request is 404); not the own request; audited | yes | yes | docreq |
 | POST | `/api/console/print/{id}/team` | manager of the shop (operators only), admin (managers too); not self; audited | yes | yes | print |
-| POST | `/api/console/verifications/{id}` | admin; university_staff (bound university); not the own request; audited | yes | yes | verify |
+| POST | `/api/console/verifications/{id}` | reviewer: admin; university_staff (bound university); a verified starosta for their group's members (same university, 60/semester, method starosta); not the own request; audited | yes | yes | verify |
+| POST | `/api/console/verifications/{id}/revoke` | admin; audited; student notified | yes | yes | verify |
 | POST | `/api/discounts/{id}/check` | signed-in (consented) | yes | yes | — |
 | POST | `/api/employer/applications/{id}/status` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | POST | `/api/employer/apply` | signed-in | yes | yes | b2b |
@@ -444,7 +450,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/feedback/tickets/{id}/read` | anonymous (ticket token) or signed author | yes | yes | feedback |
 | POST | `/api/groups` | signed-in (consented; creator becomes starosta; 5 groups/day, 5 memberships) | yes | yes | groups |
 | POST | `/api/groups/join` | signed-in (consented; join code; 10 attempts/user and 30/IP per 15 min, size cap) | yes | yes | groups |
-| POST | `/api/groups/{id}/broadcasts` | group starosta (RLS; 10 per group per 24 h; members notified) | yes | yes | groups |
+| POST | `/api/groups/{id}/broadcasts` | group starosta (RLS; 10 per group per 24 h; optional poll: 2–6 options, closes ≤ 60 days; members notified) | yes | yes | groups |
+| POST | `/api/groups/{id}/broadcasts/{bid}/vote` | group member (RLS app_is_group_member); one final vote (primary key); before closing | yes | yes | groups |
 | POST | `/api/groups/{id}/code` | group starosta | yes | yes | groups |
 | POST | `/api/groups/{id}/entries` | group starosta (RLS; 120 classes per group) | yes | yes | groups |
 | POST | `/api/groups/{id}/leave` | group member (a starosta only as the last member) | yes | yes | groups |
@@ -519,6 +526,8 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/quiz/generate/from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
 | POST | `/api/quiz/generate/from-text` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
 | POST | `/api/quiz/generate/study-from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz, studyai |
+| POST | `/api/quiz/hw/{code}/attempts` | group member / link taker (consented), not the owner; before the deadline; attempts limit under an advisory lock; result without keys | yes | yes | quiz+quizhw |
+| POST | `/api/quiz/hw/{code}/join` | signed-in (consented); link homework only adds a taker row | yes | yes | quiz+quizhw |
 | POST | `/api/quiz/import/xlsx` | signed-in | yes | yes | quiz |
 | POST | `/api/quiz/live/join` | anonymous (nickname; session optional; 20 joins/IP/min) | yes | yes | quiz |
 | POST | `/api/quiz/live/sessions` | signed-in (consented; quiz playable by host; max 2 open games per host) | yes | yes | quiz |
@@ -527,6 +536,7 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/quiz/quizzes` | signed-in (consented) | yes | yes | quiz |
 | POST | `/api/quiz/quizzes/{id}/attempts` | anonymous (graded server-side; guest results not stored; unlisted needs share code) | yes | yes | quiz |
 | POST | `/api/quiz/quizzes/{id}/clone` | signed-in (consented; source quiz must be playable by caller) | yes | yes | quiz |
+| POST | `/api/quiz/quizzes/{id}/homework` | quiz owner (consented, RLS); for a group only its starosta (RLS app_is_group_starosta); group members notified once (notify key) | yes (+ 20/owner/day) | yes | quiz+quizhw |
 | POST | `/api/quiz/quizzes/{id}/share/reset` | signed-in (owner only) | yes | yes | quiz |
 | POST | `/api/quiz/s/{code}/clone` | signed-in (consented; share code grants read) | yes | yes | quiz |
 | POST | `/api/reports` | signed-in | yes | yes | — |

@@ -367,7 +367,7 @@ var routePolicies = map[string]RoutePolicy{
 	"DELETE /api/groups/{id}/entries/{entryId}":                  {"group starosta (RLS; members notified)", "yes", "yes", "groups"},
 	"PUT /api/groups/{id}/entries/{entryId}/overrides/{date}":    {"group starosta (RLS; today … +200 days; members notified)", "yes", "yes", "groups"},
 	"DELETE /api/groups/{id}/entries/{entryId}/overrides/{date}": {"group starosta (RLS; members notified)", "yes", "yes", "groups"},
-	"POST /api/groups/{id}/broadcasts":                           {"group starosta (RLS; 10 per group per 24 h; members notified)", "yes", "yes", "groups"},
+	"POST /api/groups/{id}/broadcasts":                           {"group starosta (RLS; 10 per group per 24 h; optional poll: 2–6 options, closes ≤ 60 days; members notified)", "yes", "yes", "groups"},
 	// Web Push (internal/webpush, docs/PUSH.md)
 	"POST /api/me/push":      {"signed-in", "yes", "yes (https endpoint, P-256 p256dh, 16-byte auth)", "webpush"},
 	"DELETE /api/me/push":    {"signed-in (own rows only, RLS)", "yes", "yes", "webpush"},

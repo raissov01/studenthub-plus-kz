@@ -281,6 +281,7 @@ func Routes(mux httpx.Router) {
 	h("GET /api/console/verifications", auth.Need(queue))
 	h("GET /api/console/verifications/{id}/photo", auth.Need(servePhoto))
 	h("POST /api/console/verifications/{id}", auth.Write(auth.Need(decide)))
+	h("POST /api/console/verifications/{id}/revoke", auth.Write(auth.NeedRole(revoke, "admin")))
 	h("GET /api/card/token", auth.Need(cardToken))
 	h("POST /api/card/check", auth.Write(checkCard))
 }

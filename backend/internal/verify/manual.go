@@ -41,8 +41,41 @@ var (
 )
 
 // ExtraReviewer lets another feature (a group's starosta, spec 01) approve requests of its own students.
-// Nil here: admins and the university's staff review.
+// Nil here: admins and the university's staff review. Wired in internal/server (glue_verify_starosta.go): a verified
+// starosta for the members of their own group whose request names the group's university. A decision through it
+// is recorded with method 'starosta', counts against StarostaQuota and never shows the student-ID photo.
 var ExtraReviewer func(ctx context.Context, reviewer *auth.User, studentID int64) bool
+
+// StarostaQuota is how many students one starosta may confirm per semester (SemesterStart).
+var StarostaQuota = 60
+
+// SemesterStart is the start of the semester now falls in (Almaty): 1 September for September–January,
+// 1 February for February–August.
+func SemesterStart(now time.Time) time.Time {
+	l := now.In(almaty())
+	y := l.Year()
+	switch {
+	case l.Month() >= time.September:
+		return time.Date(y, time.September, 1, 0, 0, 0, 0, almaty())
+	case l.Month() == time.January:
+		return time.Date(y-1, time.September, 1, 0, 0, 0, 0, almaty())
+	}
+	return time.Date(y, time.February, 1, 0, 0, 0, 0, almaty())
+}
+
+// StarostaUsed counts the confirmations a starosta made this semester (revoked ones included, so revoking does
+// not hand the slot back).
+func StarostaUsed(ctx context.Context, tx pgx.Tx, reviewerID int64, now time.Time) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `select count(*) from student_verifications where method = 'starosta' and reviewer_id = $1
+		and verified_at >= $2`, reviewerID, SemesterStart(now)).Scan(&n)
+	return n, err
+}
+
+var (
+	MsgQuota   = httpx.Msg{KK: "Осы семестрдегі растау лимиті таусылды (60). Деканатқа жүгініңіз.", RU: "Лимит подтверждений на этот семестр исчерпан (60). Обратитесь в деканат."}
+	MsgRevoked = httpx.Msg{KK: "Тек расталған мәртебені қайтарып алуға болады.", RU: "Отозвать можно только подтверждённый статус."}
+)
 
 var photoRe = regexp.MustCompile(`^[0-9a-f]{32}\.jpg$`)
 
@@ -307,6 +340,9 @@ type QueueItem struct {
 	PhotoURL   *string   `json:"photoUrl"`
 	Reason     *string   `json:"reason"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// Method: manual (console) or starosta (confirmed by the student's group starosta, revocable by admins)
+	Method   string  `json:"method"`
+	Reviewer *string `json:"reviewer"`
 }
 
 // queue: GET /api/console/verifications?status=pending|verified|rejected — admin (all) or university staff
@@ -333,9 +369,10 @@ func queue(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	out := []QueueItem{}
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select v.id, v.status, v.university, coalesce(u.name, ''), u.faculty, u.course, v.note,
-				v.photo is not null, v.reason, v.created_at
+				v.photo is not null, v.reason, v.created_at, v.method, rv.name
 			from student_verifications v join users u on u.id = v.user_id and u.deleted_at is null
-			where v.method = 'manual' and v.status = $1 and ($2 = '' or v.university = $2)
+			left join users rv on rv.id = v.reviewer_id
+			where v.method in ('manual', 'starosta') and v.status = $1 and ($2 = '' or v.university = $2)
 			order by case when $1 = 'pending' then v.created_at end asc, v.id desc limit 200`, status, scope)
 		if err != nil {
 			return err
@@ -343,7 +380,7 @@ func queue(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		defer rows.Close()
 		for rows.Next() {
 			var it QueueItem
-			if err := rows.Scan(&it.ID, &it.Status, &it.University, &it.Name, &it.Faculty, &it.Course, &it.Note, &it.HasPhoto, &it.Reason, &it.CreatedAt); err != nil {
+			if err := rows.Scan(&it.ID, &it.Status, &it.University, &it.Name, &it.Faculty, &it.Course, &it.Note, &it.HasPhoto, &it.Reason, &it.CreatedAt, &it.Method, &it.Reviewer); err != nil {
 				return err
 			}
 			if it.HasPhoto {
@@ -370,7 +407,7 @@ type reqRow struct {
 
 func loadRequest(ctx context.Context, tx pgx.Tx, id int64, lock bool) (reqRow, error) {
 	var rr reqRow
-	sql := `select user_id, status, university, photo from student_verifications where id = $1 and method = 'manual'`
+	sql := `select user_id, status, university, photo from student_verifications where id = $1 and method in ('manual', 'starosta')`
 	if lock {
 		sql += " for update"
 	}
@@ -380,10 +417,15 @@ func loadRequest(ctx context.Context, tx pgx.Tx, id int64, lock bool) (reqRow, e
 
 // canReview: the reviewer's scope covers the request, and it is not their own.
 func canReview(ctx context.Context, u *auth.User, rr reqRow, scope string, scoped bool) bool {
-	if scoped && (scope == "" || scope == rr.university) {
-		return true
-	}
-	return ExtraReviewer != nil && ExtraReviewer(ctx, u, rr.userID)
+	return inScope(rr, scope, scoped) || viaExtra(ctx, u, rr)
+}
+
+func inScope(rr reqRow, scope string, scoped bool) bool {
+	return scoped && (scope == "" || scope == rr.university)
+}
+
+func viaExtra(ctx context.Context, u *auth.User, rr reqRow) bool {
+	return ExtraReviewer != nil && rr.userID != u.ID && ExtraReviewer(ctx, u, rr.userID)
 }
 
 func pathID(r *http.Request) (int64, bool) {
@@ -394,8 +436,14 @@ func pathID(r *http.Request) (int64, bool) {
 // servePhoto: GET /api/console/verifications/{id}/photo — the reviewer only, never cached.
 func servePhoto(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
-	scope, scoped, ok := reviewer(w, r, u)
-	if !ok {
+	// the console reviewers only: a starosta (ExtraReviewer) never sees the student-ID photo
+	scope, scoped, err := reviewerScope(ctx, u)
+	if err != nil {
+		fail(w, r, "scope", err)
+		return
+	}
+	if !scoped {
+		httpx.Error(w, r, http.StatusForbidden, "forbidden", httpx.MsgForbid)
 		return
 	}
 	id, ok := pathID(r)
@@ -403,7 +451,6 @@ func servePhoto(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", MsgNotFound)
 		return
 	}
-	var err error
 	var rr reqRow
 	err = db.Tx(ctx, func(tx pgx.Tx) error { rr, err = loadRequest(ctx, tx, id, false); return err })
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (rr.photo == nil || !photoRe.MatchString(*rr.photo))) {
@@ -414,7 +461,8 @@ func servePhoto(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "photo", err)
 		return
 	}
-	if !canReview(ctx, u, rr, scope, scoped) || rr.userID == u.ID {
+	// the student-ID photo is for the dean's office / admins only, never for a starosta (a classmate)
+	if !inScope(rr, scope, scoped) || rr.userID == u.ID {
 		httpx.Error(w, r, http.StatusForbidden, "forbidden", httpx.MsgForbid)
 		return
 	}
@@ -479,25 +527,44 @@ func decide(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	now := Now()
 	var rr reqRow
 	var exp time.Time
-	errForbid, errOwn, errDecided := errors.New("forbid"), errors.New("own"), errors.New("decided")
+	errForbid, errOwn, errDecided, errQuota := errors.New("forbid"), errors.New("own"), errors.New("decided"), errors.New("quota")
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if rr, err = loadRequest(ctx, tx, id, true); err != nil {
 			return err
 		}
-		if !canReview(ctx, u, rr, scope, scoped) {
-			return errForbid
-		}
 		if rr.userID == u.ID {
 			return errOwn
+		}
+		starosta := false
+		if !inScope(rr, scope, scoped) {
+			if !viaExtra(ctx, u, rr) {
+				return errForbid
+			}
+			starosta = true
 		}
 		if rr.status != "pending" {
 			return errDecided
 		}
+		method := "manual"
+		if starosta && *body.Approve {
+			// one starosta's confirmations are serialized, so two parallel approvals cannot pass the quota together
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('verify:starosta:' || $1::text, 0))`, u.ID); err != nil {
+				return err
+			}
+			used, err := StarostaUsed(ctx, tx, u.ID, now)
+			if err != nil {
+				return err
+			}
+			if used >= StarostaQuota {
+				return errQuota
+			}
+			method = "starosta"
+		}
 		if *body.Approve {
 			exp = AcademicYearEnd(now)
 			_, err = tx.Exec(ctx, `update student_verifications set status = 'verified', photo = null, reviewer_id = $2,
-				reason = nullif($3, ''), verified_at = $4, expires_at = $5, decided_at = $4 where id = $1`, id, u.ID, reason, now, exp)
+				reason = nullif($3, ''), verified_at = $4, expires_at = $5, decided_at = $4, method = $6 where id = $1`, id, u.ID, reason, now, exp, method)
 		} else {
 			_, err = tx.Exec(ctx, `update student_verifications set status = 'rejected', photo = null, reviewer_id = $2,
 				reason = $3, decided_at = $4 where id = $1`, id, u.ID, reason, now)
@@ -508,6 +575,9 @@ func decide(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		action := "student_verify_reject"
 		if *body.Approve {
 			action = "student_verify_approve"
+		}
+		if starosta {
+			action = strings.Replace(action, "student_verify_", "student_verify_starosta_", 1)
 		}
 		_, err = tx.Exec(ctx, `insert into audit_log (actor_id, action, target_id, reason, meta) values ($1, $2, $3, nullif($4, ''), jsonb_build_object('verification', $5::bigint))`,
 			u.ID, action, rr.userID, reason, id)
@@ -525,6 +595,9 @@ func decide(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	case errors.Is(err, errDecided):
 		httpx.Error(w, r, http.StatusConflict, "already_decided", MsgDecided)
+		return
+	case errors.Is(err, errQuota):
+		httpx.Error(w, r, http.StatusTooManyRequests, "starosta_quota", MsgQuota)
 		return
 	case err != nil:
 		fail(w, r, "decide", err)
@@ -549,4 +622,67 @@ func decide(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		log.Printf("verify: notify decision %d: %v", id, err)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "status": map[bool]string{true: "verified", false: "rejected"}[*body.Approve]})
+}
+
+var (
+	textRevokedKK = "Студент мәртебеңізді растау кері қайтарылды. Себебі: %s. Профильде басқа жолмен қайта растауға болады."
+	textRevokedRU = "Подтверждение вашего статуса студента отозвано. Причина: %s. Подтвердить заново можно в профиле."
+)
+
+// revoke: POST /api/console/verifications/{id}/revoke {reason} — an admin withdraws a verified status (for instance
+// a starosta's confirmation that turned out wrong). Audited; the student is told why.
+func revoke(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	ctx := r.Context()
+	id, ok := pathID(r)
+	if !ok {
+		httpx.Error(w, r, http.StatusNotFound, "not_found", MsgNotFound)
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := httpx.Decode(r, &body, 2<<10); err != nil {
+		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
+		return
+	}
+	reason, okReason := cleanNote(body.Reason, 300)
+	if !okReason || reason == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "invalid_reason", MsgReason)
+		return
+	}
+	var student int64
+	var status, method string
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `select user_id, status, method from student_verifications where id = $1 for update`, id).Scan(&student, &status, &method); err != nil {
+			return err
+		}
+		if status != "verified" {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `update student_verifications set status = 'revoked', reason = $2, decided_at = $3 where id = $1`, id, reason, Now()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into audit_log (actor_id, action, target_id, reason, meta) values ($1, 'student_verify_revoke', $2, $3,
+			jsonb_build_object('verification', $4::bigint, 'method', $5::text))`, u.ID, student, reason, id, method)
+		return err
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		httpx.Error(w, r, http.StatusNotFound, "not_found", MsgNotFound)
+		return
+	case err != nil:
+		fail(w, r, "revoke", err)
+		return
+	case status != "verified":
+		httpx.Error(w, r, http.StatusConflict, "not_verified", MsgRevoked)
+		return
+	}
+	text := fmt.Sprintf(textRevokedKK, reason)
+	if userLang(ctx, student) == "ru" {
+		text = fmt.Sprintf(textRevokedRU, reason)
+	}
+	if err := Notify(ctx, student, "verify-revoke:"+strconv.FormatInt(id, 10), text); err != nil {
+		log.Printf("verify: notify revoke %d: %v", id, err)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "status": "revoked"})
 }

@@ -16,8 +16,17 @@
    user per 10 minutes. One address verifies one account at a time.
 3. **Dean's office / admin** (`manual`): a request, optionally with a student-ID photo (re-encoded JPEG, metadata
    dropped, private, deleted right after the decision). Admins review every university, `university_staff` their
-   bound university, nobody their own request. Starosta review is a hook (`verify.ExtraReviewer`) for the group
-   feature (spec 01), not wired on this branch. Decisions go to the student through `notify` (moderation).
+   bound university, nobody their own request. Decisions go to the student through `notify` (moderation).
+4. **Group starosta** (`starosta`): `verify.ExtraReviewer`, wired in `internal/server/glue_verify_starosta.go`
+   (FEATURE_GROUPS and FEATURE_VERIFY). A starosta who holds a live verification for the group's university confirms
+   the pending manual request of a member of that group naming the same university, through the same
+   `POST /api/console/verifications/{id}`; the row becomes `method = 'starosta'`, `reviewer_id` = the starosta, audit
+   action `student_verify_starosta_approve` / `_reject`. At most `verify.StarostaQuota` (60) confirmations per
+   starosta per semester (`SemesterStart`: 1 September for September–January, 1 February otherwise; revoked ones still
+   count), serialized by an advisory lock. The starosta never sees the student-ID photo. The group page shows the queue
+   («Растау сұраулары», `GET /api/groups/{id}/verifications`). Admins see these rows in the console list
+   (`method`, `reviewer`) and revoke any verified status: `POST /api/console/verifications/{id}/revoke {reason}`
+   (audited `student_verify_revoke`, the student is told why).
 
 ## Domains
 

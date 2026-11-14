@@ -73,6 +73,9 @@ func init() {
 	me.RegisterExport("groupBroadcasts", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return me.Rows(ctx, tx, "select id, group_id, body, due_date, link_url, created_at from group_broadcasts where author_id = app_user_id() order by id")
 	})
+	me.RegisterExport("groupPollVotes", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, "select broadcast_id, group_id, idx, created_at from group_poll_votes where user_id = app_user_id() order by created_at")
+	})
 }
 
 // Routes wires /api/groups/*, all behind the "groups" switch.
@@ -93,6 +96,8 @@ func Routes(mux httpx.Router) {
 	h("PUT /api/groups/{id}/entries/{entryId}/overrides/{date}", auth.Write(auth.Need(putOverride)))
 	h("DELETE /api/groups/{id}/entries/{entryId}/overrides/{date}", auth.Write(auth.Need(deleteOverride)))
 	h("POST /api/groups/{id}/broadcasts", auth.Write(auth.Need(broadcast)))
+	h("POST /api/groups/{id}/broadcasts/{bid}/vote", auth.Write(auth.Need(vote)))
+	h("GET /api/groups/{id}/verifications", auth.Need(verifyRequests))
 }
 
 // ---------- model ----------
@@ -116,6 +121,7 @@ type Broadcast struct {
 	DueDate   *string   `json:"due_date"`
 	LinkURL   *string   `json:"link_url"`
 	CreatedAt time.Time `json:"created_at"`
+	Poll      *Poll     `json:"poll,omitempty"`
 }
 
 // Member is a row of the starosta's member list.
@@ -319,6 +325,9 @@ func LoadMine(ctx context.Context, tx pgx.Tx) (*Mine, error) {
 		err := r.Scan(&b.ID, &b.GroupID, &b.Body, &b.DueDate, &b.LinkURL, &b.CreatedAt)
 		return b, err
 	})
+	if err == nil {
+		err = attachPolls(ctx, tx, out.Broadcasts)
+	}
 	if out.Entries == nil {
 		out.Entries = []Entry{}
 	}

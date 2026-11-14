@@ -69,6 +69,7 @@ func browse(w http.ResponseWriter, r *http.Request) {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select `+metaCols+` from quizzes
 			where visibility = 'public' and not is_draft and hidden_at is null and question_count > 0
+			and not exists (select 1 from quiz_homework hw where hw.quiz_id = quizzes.id and hw.due_at > now())
 			and ($1 = '' or title ilike '%' || $1 || '%' or subject ilike '%' || $1 || '%')
 			and ($2 = '' or lower(subject) = lower($2))
 			order by `+order+` limit 21 offset $3`, escapeLike(search), q.Get("subject"), page*20)

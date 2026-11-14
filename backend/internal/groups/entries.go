@@ -421,15 +421,33 @@ func broadcast(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	var in struct {
-		Body    string `json:"body"`
-		DueDate string `json:"due_date"`
-		LinkURL string `json:"link_url"`
+		Body    string  `json:"body"`
+		DueDate string  `json:"due_date"`
+		LinkURL string  `json:"link_url"`
+		Poll    *PollIn `json:"poll"`
 	}
 	if err := httpx.Decode(r, &in, 8<<10); err != nil {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_broadcast", MsgBroadcast)
 		return
 	}
-	body, okB := cleanText(in.Body, 1, 1000)
+	var poll *cleanPoll
+	if in.Poll != nil {
+		p, ok := in.Poll.clean()
+		if !ok {
+			httpx.Error(w, r, http.StatusBadRequest, "invalid_poll", MsgPoll)
+			return
+		}
+		poll = &p
+	}
+	body, okB := cleanText(in.Body, 0, 1000)
+	if okB && body == "" {
+		// a poll alone: its question is the announcement
+		if poll == nil {
+			okB = false
+		} else {
+			body = poll.question
+		}
+	}
 	link := strings.TrimSpace(in.LinkURL)
 	if !okB || (link != "" && !reHTTPS.MatchString(link)) {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_broadcast", MsgBroadcast)
@@ -462,10 +480,24 @@ func broadcast(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if due != nil {
 			dueS = due.Format("2006-01-02")
 		}
-		return tx.QueryRow(ctx, `insert into group_broadcasts (group_id, author_id, body, due_date, link_url, created_at)
+		if err := tx.QueryRow(ctx, `insert into group_broadcasts (group_id, author_id, body, due_date, link_url, created_at)
 			values ($1, app_user_id(), $2, $3::date, nullif($4, ''), $5)
 			returning id, group_id, body, to_char(due_date, 'YYYY-MM-DD'), link_url, created_at`, gid, body, dueS, link, Now()).
-			Scan(&b.ID, &b.GroupID, &b.Body, &b.DueDate, &b.LinkURL, &b.CreatedAt)
+			Scan(&b.ID, &b.GroupID, &b.Body, &b.DueDate, &b.LinkURL, &b.CreatedAt); err != nil {
+			return err
+		}
+		if poll == nil {
+			return nil
+		}
+		if err := insertPoll(ctx, tx, gid, b.ID, *poll); err != nil {
+			return err
+		}
+		bs := []Broadcast{b}
+		if err := attachPolls(ctx, tx, bs); err != nil {
+			return err
+		}
+		b = bs[0]
+		return nil
 	})
 	if answered {
 		return
@@ -485,6 +517,9 @@ func broadcast(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		if link != "" {
 			s += "\n" + html.EscapeString(link)
+		}
+		if poll != nil {
+			s += "\n" + tr(lang, "Сауалнама: ", "Опрос: ") + html.EscapeString(poll.question)
 		}
 		return s
 	})

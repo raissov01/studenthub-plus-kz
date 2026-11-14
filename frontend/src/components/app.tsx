@@ -11,6 +11,7 @@ import { jobsForViewer } from '@/lib/b2b';
 import { parseView, pathOf, ROOTS } from '@/lib/routes';
 import { setUi, update, useAppState, useUi, type UiState } from '@/lib/store';
 import { useTaskReminderSync } from '@/lib/taskremind';
+import { useHomeworkSync } from '@/lib/homeworkstore';
 import { contentIsStale, refreshContent as fetchContent, refreshQuietly, useContentFeed } from '@/lib/content-client';
 import type { AppState, Content } from '@/lib/types';
 
@@ -65,6 +66,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const acc = useAccount();
   // spec 02: the server copies of assignment reminders follow the assignments on this device
   useTaskReminderSync(useAppState().deadlines);
+  // quiz homework given to the student lands in their assignments (lib/quizhw.ts)
+  useHomeworkSync();
   const signedIn = !!acc.user, isAdult = acc.user?.isAdult;
   const content = useMemo(() => ({ ...feed, opportunities: openOpps(feed.opportunities), jobs: jobsForViewer(feed.jobs, signedIn, isAdult) }), [feed, signedIn, isAdult]);
 

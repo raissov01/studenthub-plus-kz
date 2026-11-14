@@ -8,9 +8,12 @@ import { useAccount } from '@/lib/account';
 import { locale } from '@/lib/i18n';
 import { quizApi, type AttemptSummary, type QuizMeta } from '@/lib/quiz-api';
 import { AccountGate, ErrorText, Loading, Modal, useTask } from './common';
+import { AssignHomework, HomeworkList } from './homework';
+import { useConfig } from '@/lib/config';
 export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }) {
   const { tt, lang } = useApp();
   const acc = useAccount();
+  const hwOn = !!useConfig().features.quizhw;
   const [tab, setTab] = useState(initialTab),
     [query, setQuery] = useState(''),
     [search, setSearch] = useState(''),
@@ -23,6 +26,7 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
   useEffect(() => {
     let active = true;
     if (tab !== 'discover' && !acc.user) return;
+    if (tab === 'homework') return; // HomeworkList loads its own data
     const p =
       tab === 'history'
         ? quizApi.history(lang).then((r) => {
@@ -52,7 +56,9 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
   const body = (
     <>
       <ErrorText error={error} />
-      {busy ? (
+      {tab === 'homework' ? (
+        <HomeworkList />
+      ) : busy ? (
         <Loading />
       ) : tab === 'history' ? (
         <>
@@ -153,6 +159,7 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
           ['discover', 'Шолу', 'Обзор'],
           ['mine', 'Менің квиздерім', 'Мои квизы'],
           ['history', 'Тарих', 'История'],
+          ...(hwOn ? [['homework', 'Тапсырмалар', 'Задания']] : []),
         ].map(([v, kk, ru]) => (
           <button
             type="button"
@@ -256,10 +263,12 @@ export function QuizDetail({ id, share = '' }: { id: string; share?: string }) {
   const { tt, lang } = useApp();
   const [quiz, setQuiz] = useState<QuizMeta | null>(null),
     [error, setError] = useState(''),
-    [sharing, setSharing] = useState(false);
+    [sharing, setSharing] = useState(false),
+    [assigning, setAssigning] = useState(false);
   const task = useTask();
   const router = useRouter();
   const acc = useAccount();
+  const hwOn = !!useConfig().features.quizhw;
   useEffect(() => {
     let active = true;
     quizApi.play(id, lang, share).then(
@@ -307,6 +316,11 @@ export function QuizDetail({ id, share = '' }: { id: string; share?: string }) {
             <Link className="btn ghost" href={`/quiz/${quiz.id}/host`}>
               {tt('Тікелей ойын өткізу', 'Провести игру')}
             </Link>
+            {hwOn && !quiz.isDraft && (
+              <button type="button" className="btn ghost" onClick={() => setAssigning(true)}>
+                {tt('Үй тапсырмасы ретінде беру', 'Выдать как домашнее задание')}
+              </button>
+            )}
           </>
         )}
         {acc.user && !acc.needsConsent && (
@@ -329,6 +343,7 @@ export function QuizDetail({ id, share = '' }: { id: string; share?: string }) {
       </div>
       <ErrorText error={task.error} />
       {sharing && <ShareQuiz quiz={quiz} close={() => setSharing(false)} />}
+      {assigning && <AssignHomework quiz={quiz} close={() => setAssigning(false)} />}
     </>
   );
 }

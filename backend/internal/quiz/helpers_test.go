@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("FEATURE_QUIZ", "true")
 	os.Setenv("QUIZ_LIVE_JOINS_PER_MIN", "1000")
 	os.Setenv("QUIZ_LIVE_WS_PER_MIN", "1000")
+	os.Setenv("BOT_TOKEN", "") // notify keeps the inbox row; nothing leaves the machine
 	dir, _ := os.MkdirTemp("", "quiz-upload-")
 	os.Setenv("UPLOAD_DIR", dir)
 	code := testdb.Main(m, "quiz")

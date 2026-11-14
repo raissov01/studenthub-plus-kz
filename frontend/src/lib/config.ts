@@ -48,6 +48,8 @@ export interface Config {
     roommates: boolean;
     /** verified student status and the live student card (FEATURE_VERIFY, lib/verify.ts) */
     verify: boolean;
+    /** quiz homework: a quiz assigned to a study group or by link, with a deadline and attempts (FEATURE_QUIZHW) */
+    quizhw?: boolean;
     /** «Кампус сұрақтары»: closed per-university Q&A feed with polls, anonymous mode (FEATURE_CAMPUS) */
     campus?: boolean;
     /** «Клубтар»: university clubs catalogue, club pages, join requests (FEATURE_CLUBS) */
@@ -83,7 +85,7 @@ export const CONFIG: Config = {
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, offline: true },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true },
 };
 
 export type FeatureName = keyof Config['features'];

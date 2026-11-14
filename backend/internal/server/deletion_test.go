@@ -197,6 +197,11 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into auth_codes(user_id,purpose,email,code_hash,expires_at) values ($1,'reset_password','launch-delete@example.kz','\x00',now()+interval '15 minutes')`, uid)
 		qz := id(`insert into quizzes(user_id,title,share_code) values ($1,'fixture','launchquiz') returning id`, uid)
 		exec(`insert into quiz_attempts(quiz_id,user_id,score,max_score,percentage,correct_count,total) values ($1,$2,1,1,100,1,1)`, qz, uid)
+		// quiz homework: given by the user, taken by the user
+		hw := id(`insert into quiz_homework(quiz_id,owner_id,code,title,due_at) values ($1,$2,'DELHWK2345','fixture',now()+interval '1 day') returning id`, qz, uid)
+		exec(`insert into quiz_homework_takers(homework_id,user_id) values ($1,$2)`, hw, uid)
+		ha := id(`insert into quiz_homework_attempts(homework_id,user_id,score,max_score,percentage,correct_count,total) values ($1,$2,1,1,100,1,1) returning id`, hw, uid)
+		exec(`insert into quiz_homework_answers(attempt_id,position,credit,is_correct) values ($1,1,1,true)`, ha)
 		exec(`insert into quiz_media(name,user_id,quiz_id,kind,bytes) values ($1,$2,$3,'image',7)`, quizFile, uid, qz)
 		exec(`insert into quiz_ai_usage(user_id,day,units) values ($1,current_date,1)`, uid)
 		live := id(`insert into quiz_live_sessions(code,quiz_id,host_id,status) values ('123456',$1,$2,'finished') returning id`, qz, uid)
@@ -261,6 +266,11 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		sg := id(`insert into study_groups(university,name,join_code,created_by) values ('LAUNCH','ВТ-00-1','DELFXK23',$1) returning id`, uid)
 		exec(`insert into study_group_members(group_id,user_id,role) values ($1,$2,'starosta'),($1,$3,'member')`, sg, uid, other)
 		exec(`insert into group_broadcasts(group_id,author_id,body) values ($1,$2,'fixture')`, sg, uid)
+		// a poll in a starosta announcement, voted on by the user
+		gb := id(`insert into group_broadcasts(group_id,author_id,body) values ($1,$2,'fixture poll') returning id`, sg, other)
+		exec(`insert into group_broadcast_polls(broadcast_id,group_id,question,closes_at) values ($1,$2,'Fixture?',now()+interval '1 day')`, gb, sg)
+		exec(`insert into group_poll_options(broadcast_id,idx,label) values ($1,0,'A'),($1,1,'B')`, gb)
+		exec(`insert into group_poll_votes(broadcast_id,group_id,user_id,idx) values ($1,$2,$3,1)`, gb, sg, uid)
 		// admin console: a scoped role granted to and by the user, a block, a day of activity
 		exec(`insert into admin_grants(user_id,scope,granted_by,reason) values ($1,'moderator',$2,'fixture grant'),($2,'moderator',$1,'fixture grant')`, uid, other)
 		exec(`insert into user_blocks(user_id,reason,blocked_by) values ($1,'fixture block',$2),($2,'fixture block',$1)`, uid, other)
