@@ -4,6 +4,8 @@ import { useDesktop } from '@/lib/desktop';
 import { DeskDetail, DeskPage } from '@/components/desk';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { ProfileChecklist, ProgressRows } from '@/components/views/profile-steps';
+import { MeHub } from '@/components/views/hub';
 import type { IconName } from '@/lib/icons';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Note, Row, SectionHead, Seg } from '@/components/ui';
@@ -230,7 +232,6 @@ export function Profile() {
   const { S, tt, L, I, toast, go } = useApp();
   const p = S.profile, fill = profileFill(S, I);
   const onPhoto = usePhotoPicker();
-  const alertsOn = useFeature('alerts'), docreqOn = useFeature('docreq');
   return (
     <>
       <section className="me">
@@ -254,17 +255,10 @@ export function Profile() {
         <span className="meter" role="progressbar" aria-valuenow={fill} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${fill}%` }}></i></span>
         {fill < 100 ? <span className="row-sub">{tt('Тәжірибе мен өзіңіз туралы толтырсаңыз, түйіндеме мен іріктеме дәлірек болады.', 'Заполните опыт и «о себе», чтобы резюме и подборка были точнее.')}</span> : null}
       </button>
+      <ProfileChecklist />
       <RoadmapProgress />
-      <div className="group">
-        <Row go="edit" icon="user" title={tt('Жеке ақпарат', 'Личные данные')} />
-        <Row go="gpa" icon="cap" title={tt('Білім туралы', 'Об учёбе')} />
-        <Row go="portfolio" icon="award" title={tt('Жетістіктер', 'Достижения')} />
-        <Row go="mine" icon="history" title={tt('Іс-әрекет тарихы', 'История действий')} />
-        <Row go="saved" icon="bookmark" title={tt('Сақталғандар', 'Сохранённое')} />
-        {alertsOn ? <Row go="alerts" icon="bell" title={tt('Сақталған іздеулер', 'Сохранённые поиски')} /> : null}
-        {docreqOn ? <Row go="docs" icon="file" title={tt('Құжаттарым', 'Мои документы')} /> : null}
-        <Row go="settings" icon="gear" title={tt('Параметрлер', 'Параметры')} />
-      </div>
+      <ProgressRows />
+      <MeHub />
       <VerifySection />
       <ProfileCommunity />
       <p className="note">{tt('Деректеріңіз бен суретіңіз тек осы құрылғыда сақталады.', 'Ваши данные и фото хранятся только на этом устройстве.')}</p>

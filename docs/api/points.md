@@ -86,6 +86,20 @@ TODO (жасалмаған, әдейі): монетаны ақшаға айна�
 `{"action": "roadmap_step", "ref": "internship:2"}` (`ref` = `^[a-z0-9_-]{1,40}:[0-9]{1,2}$`). Басқа әрекет → `400 bad_claim`.
 Клиент жіберген `xp`/`coins` өрістері еленбейді. Жауап `daily`-дегідей.
 
+`{"action": "profile_setup", "ref": "profile"}` — «Мен» бетіндегі «3 қадам → +50 XP» тізімі. Сервер аккаунттың өзін
+тексереді: `university`, `faculty`, `course` бар және (Telegram байланысқан не студент мәртебесі расталған). Әйтпесе
+`409 profile_incomplete`. 50 XP, монета жоқ, аккаунтқа бір рет (қайталау → `duplicate: true`).
+
+### `POST /api/points/guest` — consent, `auth.Write` + `POINTS_GUEST_PER_HOUR` (5)
+Қонақ XP («endowed progress», фронт `lib/guestxp.ts`): кірмеген студент құрылғыда алғашқы әрекеттері үшін XP көреді;
+кіргеннен кейін құрылғы тек әрекет атауларын бір рет жібереді, содан соң өз көшірмесін тазалап, санауды тоқтатады.
+`{"key": "<8–64 [A-Za-z0-9_-]>", "actions": ["class", "task", "save", "quiz"]}`.
+- XP-ті сервер өз кестесінен есептейді (`points.GuestXP`: class 10, task 10, save 10, quiz 15), қайталанған атау бір рет,
+  жиыны **ең көбі 100 XP** (`GuestCap`), **монета жоқ**. Белгісіз атау не 0/8-ден көп атау → `400 bad_claim`.
+- Аккаунтқа **бір рет**: `xp_events` (`guest_claim`, `guest`, `once`) unique жолы; қайталау (басқа кілтпен де,
+  параллель де) → `200`, `award.duplicate: true`.
+- Тек жаңа аккаунтқа: құрылғаннан 30 күн өтсе → `409 guest_claim_closed`. Келісім жоқ → `403 consent_required`.
+
 ### `POST /api/points/freeze` — consent, `auth.Write`
 `{"key": "<8–64 [A-Za-z0-9_-]>"}`. 20 монета, бір уақытта ең көбі 1 қорғаныс. Сол кілтпен қайталау — no-op.
 `409 not_enough_coins`, `409 freeze_owned`. `200 {"award": null, "me": …}`.

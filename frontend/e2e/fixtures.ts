@@ -108,3 +108,20 @@ export async function seedTimetable(page: Page, days?: number[]) {
 
 /** sample-content markers that must not appear anywhere for a real student: «үлгі», a standalone «пример», «demo» */
 export const DEMO_TEXT = /үлгі|(?<![а-яё])пример(?![а-яё])|demo/i;
+
+/* ---------- the five tabs and their hub pages (src/lib/nav.ts) ---------- */
+export type TabId = 'home' | 'opportunities' | 'learn' | 'campus-life' | 'profile';
+/** tap a tab of the bottom bar */
+export async function openTab(page: Page, tab: TabId) {
+  await page.locator(`nav.tabbar #tab-${tab}`).click();
+  await expect(page).toHaveURL(new RegExp(`/${tab === 'home' ? '' : tab}$`));
+}
+/** a module row on the current hub page, by its exact title */
+export function hubRow(page: Page, title: string) {
+  return page.locator('.hub .row', { has: page.locator('.row-title', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+}
+/** open a module through its tab: tab -> hub row */
+export async function openFromHub(page: Page, tab: TabId, title: string) {
+  await openTab(page, tab);
+  await hubRow(page, title).click();
+}

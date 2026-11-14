@@ -484,9 +484,10 @@ routes are callable without a session. Flagged (threat/profanity) tickets are he
 | POST | `/api/mentors/pairs/{id}/score` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/requests` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/requests/close` | signed-in | yes | no (no input) | mentors |
-| POST | `/api/points/claim` | signed-in (consented; device-only actions: XP only, no coins, capped; 20/user/hour) | yes (+ per-user claim limit) | yes | points |
+| POST | `/api/points/claim` | signed-in (consented; device-only actions: XP only, no coins, capped; 20/user/hour; profile_setup read from the account) | yes (+ per-user claim limit) | yes | points |
 | POST | `/api/points/daily` | signed-in (consented; once per Almaty day) | yes | no (no input) | points |
 | POST | `/api/points/freeze` | signed-in (consented; at most 1 freeze held) | yes | yes | points |
+| POST | `/api/points/guest` | signed-in (consented; account ≤30 days old; server-side XP table, ≤100 XP, no coins, once per account; 5/user/hour) | yes (+ per-user guest limit) | yes | points |
 | POST | `/api/points/pause` | signed-in (consented; once per semester, 1–14 days) | yes | yes | streak |
 | POST | `/api/points/redeem` | signed-in (consented; wallet row locked, coins >= 0 CHECK, idempotency key; 10/user/hour) | yes (+ per-user redeem limit) | yes | points |
 | POST | `/api/portfolio/certificates` | signed-in (consented) | yes | yes | portfolio |

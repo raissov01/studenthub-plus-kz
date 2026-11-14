@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("RATE_WRITE_PER_MIN", "100000")
 	os.Setenv("POINTS_REDEEMS_PER_HOUR", "100000")
 	os.Setenv("POINTS_CLAIMS_PER_HOUR", "100000")
+	os.Setenv("POINTS_GUEST_PER_HOUR", "100000")
 	os.Setenv("FEATURE_POINTS", "true")
 	os.Setenv("ALLOWED_HOSTS", "localhost")
 	os.Exit(testdb.Main(m, "points"))

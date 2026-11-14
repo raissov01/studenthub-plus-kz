@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { test, expect, onboard, fits, label } from './fixtures';
+import { test, expect, onboard, fits, label, openFromHub } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -61,8 +61,7 @@ test('campus feed: menu entry, topic chips, post of the day, poll vote', async (
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await setup(page, lang);
   await onboard(page, lang);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Кампус сұрақтары', 'Вопросы кампуса'), exact: true }).click();
+  await openFromHub(page, 'campus-life', t('Кампус сұрақтары', 'Вопросы кампуса'));
   await expect(page).toHaveURL(/\/campus$/);
   const pinned = page.getByRole('region', { name: t('Күн посты', 'Пост дня') });
   await expect(pinned).toContainText('Асхана сенбіде жұмыс істей ме?');

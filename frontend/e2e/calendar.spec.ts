@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow } from './fixtures';
 import { event, EVENT_DAY, OPP_DEADLINE } from './content';
 
 const almatyToday = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
@@ -269,33 +269,34 @@ test('year view: 12 months with marked days, a month opens in the month view; th
   await fits(page);
 });
 
-test('tab bar: «Күнтізбе» replaces notifications, which open from the header bell on every root screen', async ({ page, lang }) => {
+test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notifications open from the header bell on every tab', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   const tabs = page.getByRole('navigation', { name: 'SIVA' });
-  await expect(tabs.getByRole('button')).toHaveCount(4);
+  await expect(tabs.getByRole('button')).toHaveText([t('Басты', 'Главная'), t('Мүмкіндіктер', 'Возможности'), t('Оқу', 'Учёба'), t('Кампус', 'Кампус'), t('Мен', 'Я')]);
   await expect(tabs.getByRole('button', { name: t('Хабарлар', 'Уведомления') })).toHaveCount(0);
   const bell = page.locator('#mine-btn');
 
-  await tabs.getByRole('button', { name: t('Күнтізбе', 'Календарь'), exact: true }).click();
-  await expect(page).toHaveURL(/\/calendar$/);
-  await expect(tabs.getByRole('button', { name: t('Күнтізбе', 'Календарь'), exact: true })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('button', { name: t('Оқу', 'Учёба'), exact: true }).click();
+  await expect(page).toHaveURL(/\/learn$/);
+  await expect(tabs.getByRole('button', { name: t('Оқу', 'Учёба'), exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#back')).toBeHidden();
-  await expect(page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true })).toBeVisible();
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
   await expect(page.locator('#mine-count')).toBeVisible();
+  await hubRow(page, t('Күнтізбе', 'Календарь')).click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  // a module inside a tab: back button, the tab still marked (aria-current="true", not "page")
+  await expect(page.locator('#back')).toBeVisible();
+  await expect(tabs.getByRole('button', { name: t('Оқу', 'Учёба'), exact: true })).toHaveAttribute('aria-current', 'true');
   await fits(page);
 
-  await tabs.getByRole('button', { name: t('Іздеу', 'Поиск'), exact: true }).click();
-  await expect(page).toHaveURL(/\/search$/);
-  await expect(bell).toBeVisible();
-
-  await tabs.getByRole('button', { name: t('Профиль', 'Профиль'), exact: true }).click();
+  await tabs.getByRole('button', { name: t('Мен', 'Я'), exact: true }).click();
   await expect(page).toHaveURL(/\/profile$/);
-  await expect(bell).toHaveAccessibleName(t('Параметрлер', 'Параметры'));
+  // the bell stays the bell on «Мен» too
+  await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
 
-  await tabs.getByRole('button', { name: t('Басты бет', 'Главная'), exact: true }).click();
+  await tabs.getByRole('button', { name: t('Басты', 'Главная'), exact: true }).click();
   await bell.click();
   await expect(page).toHaveURL(/\/notifications$/);
   await expect(page.locator('#back')).toBeVisible();

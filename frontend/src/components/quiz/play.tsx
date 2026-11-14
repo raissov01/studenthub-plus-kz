@@ -6,7 +6,8 @@ import { useAccount } from '@/lib/account';
 import { quizApi, type Answer, type AnswerInput, type QuizPlay, type QuizResult } from '@/lib/quiz-api';
 import { AnswerControl, QuestionMedia, ReviewAnswer, Timer } from './answer';
 import { ErrorText, Loading, useTask } from './common';
-import { awardText, pointsChanged } from '@/lib/points';
+import { awardText, newKey, pointsChanged } from '@/lib/points';
+import { reportGuestAction } from '@/lib/guestxp';
 export function QuizPlayScreen({
   id,
   share = '',
@@ -140,6 +141,8 @@ export function QuizPlayScreen({
           share || data.quiz.shareCode || '',
         );
         setResult(res);
+        // a signed-out student: the first finished quiz counts toward guest XP (lib/guestxp.ts)
+        if (!account.user) reportGuestAction('quiz', newKey);
         const earned = awardText(res.points, tt);
         if (earned) {
           toast(earned);

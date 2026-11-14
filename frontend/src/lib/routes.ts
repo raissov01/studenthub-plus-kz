@@ -16,7 +16,7 @@ export const PLAIN = [
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
   'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'grades', 'applications', 'group',
-  'booth', 'v', 'alerts',
+  'booth', 'v', 'alerts', 'opportunities', 'learn', 'campus-life',
 ] as const;
 /** screens that need an id */
 export const WITH_ID = ['quiz', 'job', 'opp', 'event', 'plan', 'deck', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
@@ -34,8 +34,8 @@ export const SUB_SCREENS = [
     app/admin/content/[...rest] ('admin:content/new?kind=jobs' <-> /admin/content/new?kind=jobs: a query string rides along)
     and the quiz routes */
 export const MULTI_SEGMENT = ['employer', 'admin', 'quiz'] as const;
-/** the four tabs: no back button, the hamburger menu instead. Notifications open from the header bell (with a back button). */
-export const ROOTS = ['home', 'search', 'calendar', 'profile'];
+/** the five tabs (lib/nav.ts HUBS): no back button. Notifications open from the header bell (with a back button). */
+export const ROOTS = ['home', 'opportunities', 'learn', 'campus-life', 'profile'];
 /** device-local study screens whose item id rides in the query ('notes:n1' <-> /notes?id=n1), so the one saved
     page (/notes, /subjects, /review) opens every note, subject and review session offline */
 export const QUERY_ID = ['subjects', 'notes', 'review', 'surveys', 'lostfound', 'qa', 'campus', 'roommates', 'club', 'grades', 'group', 'alerts'] as const;

@@ -42,6 +42,16 @@ function NotesList() {
   const lang = apiLang(S.lang);
   const hits = searchNotes(study.notes, q);
   const subjName = (id: string) => list.find(s => s.id === id)?.name ?? '';
+  // «Файлдан оқу» in the Оқу tab (lib/nav.ts) lands here as /notes?files=1: open the sheet once the switches allow it
+  const filesOn = !!(cfg.features.studyai && cfg.features.quiz);
+  useEffect(() => {
+    if (!filesOn) return;
+    let ask = false;
+    try { ask = new URLSearchParams(window.location.search).get('files') === '1'; } catch { /* ignore */ }
+    if (!ask) return;
+    try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch { /* ignore */ }
+    openSheet(<StudyFromFilesSheet />);
+  }, [filesOn, openSheet]);
   const tools = (
     <>
       <div className="search" role="search">

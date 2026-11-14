@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, fits, label } from './fixtures';
+import { test, expect, onboard, fits, label, openFromHub } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -48,8 +48,7 @@ test('lost & found: found card goes to the dean, poster confirms a claim, contac
     return route.fulfill({ status: 501, json: { error: { code: 'unmocked_lf' } } });
   });
   await onboard(page, lang);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Табылған заттар', 'Бюро находок'), exact: true }).click();
+  await openFromHub(page, 'campus-life', t('Табылған заттар', 'Бюро находок'));
   await expect(page).toHaveURL(/\/lostfound$/);
   await expect(page.getByText('Көк брелокты кілттер')).toBeVisible();
   await fits(page);

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, fits, label } from './fixtures';
+import { test, expect, onboard, fits, label, openTab, openFromHub, hubRow } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -45,8 +45,8 @@ test('cafe: everything is hidden while FEATURE_CAFE is off', async ({ page, lang
   await signedIn(page, lang, false);
   await onboard(page, lang);
   await expect(page.locator('#cafeShortcut')).toHaveCount(0);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await expect(page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Кофехана', 'Кофейня'), exact: true })).toHaveCount(0);
+  await openTab(page, 'campus-life');
+  await expect(hubRow(page, t('Кофехана', 'Кофейня'))).toHaveCount(0);
   await page.goto('/cafe');
   await expect(page.getByText(t('Мұндай бет жоқ.', 'Такой страницы нет.'))).toBeVisible();
 });
@@ -70,8 +70,7 @@ test('cafe: menu with options → cart → slot → pay at pickup → status wit
   // the compact home shortcut and the menu entry
   await expect(page.locator('#cafeShortcut')).toBeVisible();
   expect((await page.locator('#cafeShortcut').boundingBox())!.height).toBeLessThanOrEqual(80);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: t('Кофехана', 'Кофейня'), exact: true }).click();
+  await openFromHub(page, 'campus-life', t('Кофехана', 'Кофейня'));
   await expect(page).toHaveURL(/\/cafe$/);
   await page.getByRole('button', { name: /Тест кофейня/ }).click();
   await expect(page).toHaveURL(/\/cafe\?id=3$/);

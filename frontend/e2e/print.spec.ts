@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
-import { test, expect, onboard, fits, label } from './fixtures';
+import { test, expect, onboard, fits, label, openTab, openFromHub, hubRow } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -42,8 +42,8 @@ test('print: everything is hidden while FEATURE_PRINT is off', async ({ page, la
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await signedIn(page, lang, false);
   await onboard(page, lang);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await expect(page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: 'Полиграфия' })).toHaveCount(0);
+  await openTab(page, 'campus-life');
+  await expect(hubRow(page, 'Полиграфия')).toHaveCount(0);
   await page.goto('/print');
   await expect(page.getByText(t('Мұндай бет жоқ.', 'Такой страницы нет.'))).toBeVisible();
 });
@@ -92,8 +92,7 @@ test('print: upload → the server prices it → pay at the counter → the job 
     return route.fulfill({ status: 501, json: { error: { code: 'unmocked_print' } } });
   });
   await onboard(page, lang);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  await page.getByRole('dialog', { name: t('Мәзір', 'Меню') }).getByRole('button', { name: 'Полиграфия' }).click();
+  await openFromHub(page, 'campus-life', 'Полиграфия');
   await expect(page).toHaveURL(/\/print$/);
   await page.getByRole('button', { name: /Тест полиграфия/ }).click();
   await expect(page).toHaveURL(/\/print\?id=4$/);

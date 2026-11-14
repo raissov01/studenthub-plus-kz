@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, withContent } from './fixtures';
+import { test, expect, onboard, fits, label, withContent, openTab, hubRow } from './fixtures';
 import { config, content, contestOpp, opportunity } from './content';
 import type { Opportunity } from '../src/lib/types';
 
@@ -54,13 +54,15 @@ test('prod-like feed: empty sections and sub-tabs are not offered, counts are sh
   // jobs 0, discounts 0, no events: only internships and the hackathon / contest
   await withContent(page, { jobs: [], discounts: [], events: [], opportunities: [opportunity, contestOpp, hack] });
   await onboard(page, lang);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  const menu = page.getByRole('dialog', { name: t('Мәзір', 'Меню') });
-  await expect(menu.getByRole('button', { name: t('Тағылымдама', 'Стажировки'), exact: true })).toBeVisible();
-  await expect(menu.getByRole('button', { name: t('Жұмыс', 'Работа'), exact: true })).toHaveCount(0);
-  await expect(menu.getByRole('button', { name: t('Жеңілдіктер', 'Скидки'), exact: true })).toHaveCount(0);
-  const events = menu.getByRole('button', { name: t('Іс-шаралар', 'Мероприятия'), exact: true });
-  await expect(events.locator('.drawer-count')).toHaveText('2');
+  // the «Мүмкіндіктер» tab: empty sections are not offered, the rest carry their count
+  await openTab(page, 'opportunities');
+  await expect(hubRow(page, t('Тағылымдама', 'Стажировки'))).toBeVisible();
+  await expect(hubRow(page, t('Жұмыс', 'Работа'))).toHaveCount(0);
+  await expect(hubRow(page, t('Жеңілдіктер', 'Скидки'))).toHaveCount(0);
+  await expect(hubRow(page, t('Гранттар мен стипендиялар', 'Гранты и стипендии'))).toHaveCount(0);
+  await expect(hubRow(page, t('Хакатондар', 'Хакатоны')).locator('.hub-count')).toHaveText('1');
+  const events = hubRow(page, t('Іс-шаралар', 'Мероприятия'));
+  await expect(events.locator('.hub-count')).toHaveText('2');
   await events.click();
   // Events: «Барлығы», «Байқаулар», «Хакатондар»; no empty «Конференциялар»
   await expect(page.getByRole('tab')).toHaveCount(3);
@@ -139,8 +141,7 @@ test('content is untouched by these rules: the regular fixture still offers ever
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   expect(content.jobs.length).toBeGreaterThan(0);
   await onboard(page, lang);
-  await page.getByRole('button', { name: t('Мәзір', 'Меню'), exact: true }).click();
-  const menu = page.getByRole('dialog', { name: t('Мәзір', 'Меню') });
-  await expect(menu.getByRole('button', { name: t('Жұмыс', 'Работа'), exact: true })).toBeVisible();
-  await expect(menu.getByRole('button', { name: t('Жеңілдіктер', 'Скидки'), exact: true })).toBeVisible();
+  await openTab(page, 'opportunities');
+  await expect(hubRow(page, t('Жұмыс', 'Работа'))).toBeVisible();
+  await expect(hubRow(page, t('Жеңілдіктер', 'Скидки'))).toBeVisible();
 });

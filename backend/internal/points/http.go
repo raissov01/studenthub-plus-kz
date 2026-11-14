@@ -33,6 +33,8 @@ var (
 	MsgReason    = httpx.Msg{KK: "Себебін жазыңыз (5–500 таңба).", RU: "Укажите причину (5–500 символов)."}
 	MsgNoAccount = httpx.Msg{KK: "Пайдаланушы табылмады.", RU: "Пользователь не найден."}
 	MsgBadClaim  = httpx.Msg{KK: "Бұл әрекетке ұпай берілмейді.", RU: "За это действие баллы не начисляются."}
+	MsgSetup     = httpx.Msg{KK: "Алдымен үш қадамды орындаңыз: университет, факультет пен курс, растау не Telegram.", RU: "Сначала выполните три шага: вуз, факультет и курс, подтверждение или Telegram."}
+	MsgGuestOld  = httpx.Msg{KK: "Қонақ XP-ін аккаунт ашылғаннан кейін 30 күн ішінде ғана қосуға болады.", RU: "XP гостя можно добавить только в первые 30 дней после создания аккаунта."}
 )
 
 func init() {
@@ -58,6 +60,7 @@ func Routes(mux httpx.Router) {
 	h("GET /api/points/me", auth.Need(getMe))
 	h("POST /api/points/daily", auth.Write(auth.Need(daily)))
 	h("POST /api/points/claim", auth.Write(auth.Need(claim)))
+	h("POST /api/points/guest", auth.Write(auth.Need(guestClaim)))
 	h("POST /api/points/freeze", auth.Write(auth.Need(buyFreeze)))
 	h("PATCH /api/points/settings", auth.Write(auth.Need(patchSettings)))
 	h("GET /api/points/leaderboard", auth.Need(leaderboard))
@@ -275,6 +278,18 @@ func claim(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	switch {
 	case body.Action == ReasonRoadmapStep && reRoadmapRef.MatchString(body.Ref):
 		e = Earn{Reason: ReasonRoadmapStep, RefType: "roadmap", RefID: body.Ref}
+	case body.Action == ReasonProfileSetup:
+		// the checklist is read from the account itself, never from the request
+		ok, err := profileReady(r.Context(), u)
+		if err != nil {
+			fail(w, r, "profile setup", err)
+			return
+		}
+		if !ok {
+			httpx.Error(w, r, http.StatusConflict, "profile_incomplete", MsgSetup)
+			return
+		}
+		e = Earn{Reason: ReasonProfileSetup, RefType: "profile", RefID: "setup", Coins: -1}
 	default:
 		httpx.Error(w, r, http.StatusBadRequest, "bad_claim", MsgBadClaim)
 		return
