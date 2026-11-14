@@ -78,7 +78,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Полиграфия: файл жүктеу, сервер бағасы, кезек, оператор тақтасы, пилот runbook және полиграфияға сұрақтар | [print.md](./print.md) |
 | Контент (Google Sheets, data/*.json) | [CONTENT.md](./CONTENT.md) |
 | Мүмкіндіктер ағыны (Telegram, сайттар, ИИ сүзгісі) | [feeds.md](./feeds.md) |
-| PWA, офлайн | [PWA.md](./PWA.md) |
+| PWA, офлайн, емтихан аптасы (FEATURE_OFFLINE), жүктеме тесті, API денсаулығы | [PWA.md](./PWA.md) |
 | Браузер хабарламалары (Web Push) | [PUSH.md](./PUSH.md) |
 | Google арқылы кіру (OAuth, Console қадамдары, Android дизайны) | [GOOGLE_LOGIN.md](./GOOGLE_LOGIN.md) |
 | Тілдер (kk / ru / en), ағылшын сөздігі | [I18N.md](./I18N.md) |

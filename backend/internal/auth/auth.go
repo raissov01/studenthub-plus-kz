@@ -131,15 +131,22 @@ func lookup(r *http.Request) *cached {
 	var u *User
 	var revoked bool
 	err = db.WithUser(r.Context(), c.UserID, func(tx pgx.Tx) error {
-		var err error
-		u, err = ScanUser(tx.QueryRow(r.Context(), "select "+UserColumns+" from users where id = app_user_id()"))
+		// one round trip (columns in ScanUser order, then the session checks): every signed-in request runs this,
+		// and the 9:00 rush is bound by database round trips, not CPU (scripts/load)
+		var x User
+		err := tx.QueryRow(r.Context(), "select "+UserColumns+`,
+				exists(select 1 from revoked_sessions where sid = $1),
+				exists(select 1 from user_blocks where user_id = app_user_id()),
+				array(select scope from admin_grants where user_id = app_user_id() order by scope)
+			from users where id = app_user_id()`, c.sid()).
+			Scan(&x.ID, &x.TelegramID, &x.Email, &x.EmailVerified, &x.Username, &x.Name, &x.Lang, &x.University, &x.Faculty,
+				&x.Course, &x.City, &x.Role, &x.ConsentAt, &x.IsAdult, &x.CreatedAt, &x.SessionVersion, &x.DeletedAt, &x.GoogleLinked,
+				&revoked, &x.Blocked, &x.Scopes)
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow(r.Context(), `select exists(select 1 from revoked_sessions where sid = $1),
-				exists(select 1 from user_blocks where user_id = app_user_id()),
-				array(select scope from admin_grants where user_id = app_user_id() order by scope)`, c.sid()).
-			Scan(&revoked, &u.Blocked, &u.Scopes)
+		u = &x
+		return nil
 	})
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, db.ErrNoDB) {

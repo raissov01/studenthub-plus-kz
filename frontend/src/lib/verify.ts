@@ -2,7 +2,7 @@
    Paths, in the order the profile offers them: the university Google account (Workspace hd / domain), a code sent
    to the university email, a request the university staff / an admin confirms. A badge only: nothing in the app is
    blocked for unverified students. */
-import { api, type Lang } from '@/lib/account';
+import { api, apiRead, type Lang } from '@/lib/account';
 
 export type VerifyStatus = 'none' | 'pending' | 'verified' | 'expired' | 'rejected';
 export interface Verification {
@@ -43,7 +43,9 @@ export const validCode = (s: string) => /^\d{6}$/.test(s.trim());
 
 /* ---------- card ---------- */
 export interface CardToken { token: string; url: string; validUntil: string; secondsLeft: number; windowSec: number; verified: boolean; verifiedUntil: string | null }
-export const getCardToken = (lang: Lang) => api<CardToken>('/api/card/token', { lang, cache: 'no-store' });
+/** the live token, or offline / with the server down the one this account saved last (savedAt > 0): it is shown only
+    while its own window lasts (cardLive), after that the card says honestly that it cannot be checked */
+export const getCardToken = (lang: Lang) => apiRead<CardToken>('/api/card/token', { lang });
 
 export interface CardCheck { result: 'valid' | 'expired' | 'invalid'; verified: boolean; name?: string; university?: string; verifiedUntil?: string; checkedAt: string }
 export const checkCard = (token: string, lang: Lang, discount?: string) =>

@@ -6,6 +6,9 @@
 import { useSyncExternalStore } from 'react';
 import { isOnline } from '@/lib/pwa';
 import { clearTickets } from '@/lib/tickets';
+import { clearReadCache, failKind, isTransient, READ_TIMEOUT_MS, readCacheable, readCached, savedAccount, writeCached, type FailKind, type KV } from '@/lib/offline';
+import { reportFail, reportOk } from '@/lib/netstate';
+import { offlineReadsOn } from '@/lib/config';
 import { apiLang, tr } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
 
@@ -44,6 +47,12 @@ export interface AccountState {
   loaded: boolean; user: AccountUser | null; needsConsent: boolean; inboxUnread: number; console?: boolean;
   /** verified student status (FEATURE_VERIFY, lib/verify.ts); verifiedUntil = ISO time it runs out */
   studentVerified?: boolean; verifiedUntil?: string | null;
+  /** the account comes from the copy saved on this device (the server could not be reached on start): when that
+      copy was fetched (ms), 0 for a live answer. lib/offline.ts */
+  savedAt?: number;
+  /** a request answered 401 while signed in: the session ran out. The page stays; components/Pwa.tsx SessionBar asks
+      to sign in again over it, so nothing typed is lost. Cleared by the next answer with an account. */
+  sessionExpired?: boolean;
 }
 
 let token = '';
@@ -70,13 +79,54 @@ export function useAccount(): AccountState {
 export class ApiError extends Error {
   /** seconds from the Retry-After header of a 429, 0 otherwise */
   retryAfter = 0;
+  /** offline / network / timeout / server / session (401) / client (other 4xx): lib/offline.ts failKind */
+  readonly kind: FailKind;
   /** `detail`: the whole `error` object, for the extra fields some endpoints add (admin content: `field`, `path`) */
-  constructor(public status: number, public code: string, message: string, public detail: Record<string, unknown> = {}, public data?: unknown) { super(message); }
+  constructor(public status: number, public code: string, message: string, public detail: Record<string, unknown> = {}, public data?: unknown) {
+    super(message);
+    this.kind = failKind(status, code);
+  }
 }
 
+/* One wording per kind of failure, so «no internet» is never said when the internet works (review F1). */
+const MSG = {
+  offline: ['Интернет жоқ — бұл әрекетке интернет керек.', 'Нет интернета — для этого нужно подключение.'],
+  network: ['Серверге жету мүмкін болмады. Интернет бар болса — ақау бізде, сәлден соң қайталаңыз.', 'Не удалось связаться с сервером. Если интернет есть — проблема у нас, повторите чуть позже.'],
+  timeout: ['Сервер тым ұзақ жауап беріп жатыр. Қайталап көріңіз.', 'Сервер отвечает слишком долго. Попробуйте ещё раз.'],
+  server: ['Серверде уақытша ақау — интернетіңіз дұрыс. Сәлден соң қайталаңыз.', 'Временный сбой на сервере — с вашим интернетом всё в порядке. Повторите чуть позже.'],
+  session: ['Кіру мерзімі бітті — қайта кіріңіз. Жазғаныңыз өшпейді.', 'Сессия истекла — войдите снова. Введённое не пропадёт.'],
+} as const;
+const msg = (k: keyof typeof MSG, lang?: Lang) => tr(lang ?? 'kk', MSG[k][0], MSG[k][1]);
+/** the friendly text for a kind of failure (components/views/common.tsx ErrorState) */
+export const failText = (k: FailKind, lang?: Lang) => (k === 'client' ? tr(lang ?? 'kk', 'Болмады. Кейінірек қайталаңыз.', 'Не получилось. Попробуйте позже.') : msg(k, lang));
+
 /** the device knows it has no network: fail at once with a clear reason instead of a long timeout */
-const offlineError = (lang?: Lang) =>
-  new ApiError(0, 'offline', tr(lang ?? 'kk', 'Интернет жоқ — бұл әрекетке интернет керек.', 'Нет интернета — для этого нужно подключение.'));
+const offlineError = (lang?: Lang) => new ApiError(0, 'offline', msg('offline', lang));
+
+const endedListeners = new Set<() => void>();
+/** a write answered 401 while signed in (the session ran out): components/Shell.tsx opens «sign in again» over the page */
+export function onSessionEnded(fn: () => void): () => void {
+  endedListeners.add(fn);
+  return () => { endedListeners.delete(fn); };
+}
+
+/** a fetch that never got an answer: the caller's abort, our read timeout, or no route to the server */
+function noAnswer(e: unknown, lang?: Lang): ApiError {
+  const name = e instanceof DOMException || e instanceof Error ? e.name : '';
+  if (name === 'TimeoutError') return new ApiError(0, 'timeout', msg('timeout', lang));
+  if (name === 'AbortError') return new ApiError(0, 'aborted', msg('network', lang));
+  return new ApiError(0, 'network', isOnline() ? msg('network', lang) : msg('offline', lang));
+}
+
+/** a GET gives up after READ_TIMEOUT_MS (and still honours the caller's own signal) */
+function readSignal(signal?: AbortSignal): AbortSignal | undefined {
+  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') return signal;
+  const t = AbortSignal.timeout(READ_TIMEOUT_MS);
+  if (!signal) return t;
+  return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, t]) : signal;
+}
+
+const storage = (): KV | null => { try { return typeof window === 'undefined' ? null : window.localStorage; } catch { return null; } };
 
 /** Mini App sessions slide: a Bearer request may come back with a fresh token in X-Session-Token (docs/ACCOUNTS.md).
     It replaces the in-memory token (never stored); cookie sessions are renewed by the server itself. */
@@ -92,24 +142,71 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
   if (opts.lang) headers['accept-language'] = apiLang(opts.lang);
+  const method = (opts.method || 'GET').toUpperCase();
+  const read = method === 'GET';
   if (!isOnline()) throw offlineError(opts.lang);
   let r: Response;
   try {
-    r = await fetch(path, { method: opts.method || 'GET', cache: opts.cache, signal: opts.signal, headers, credentials: 'same-origin', body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
-  } catch {
-    throw new ApiError(0, 'network', tr(opts.lang ?? 'kk', 'Серверге қосылу мүмкін болмады. Интернетті тексеріңіз.', 'Нет связи с сервером. Проверьте интернет.'));
+    r = await fetch(path, { method, cache: opts.cache, signal: read ? readSignal(opts.signal) : opts.signal, headers, credentials: 'same-origin', body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+  } catch (e) {
+    const err = noAnswer(e, opts.lang);
+    if (read && err.code !== 'aborted') reportFail(err.kind);
+    throw err;
   }
   renew(r);
   let j: unknown = null;
   try { j = await r.json(); } catch { /* empty body */ }
   if (!r.ok) {
     const e = (j as { error?: { code?: string; message?: string } & Record<string, unknown> } | null)?.error;
-    const err = new ApiError(r.status, e?.code || 'http_' + r.status, e?.message || (tr(opts.lang ?? 'kk', 'Болмады. Кейінірек қайталаңыз.', 'Не получилось. Попробуйте позже.')), e ?? {}, j);
+    const code = e?.code || 'http_' + r.status;
+    const kind = failKind(r.status, code);
+    let text = e?.message || tr(opts.lang ?? 'kk', 'Болмады. Кейінірек қайталаңыз.', 'Не получилось. Попробуйте позже.');
+    // a crash, a proxy's 502 page or a timeout says what happened in words, not «error»; an endpoint's own 5xx reason stays
+    if ((kind === 'server' || kind === 'timeout') && (!e?.message || code === 'internal' || code === 'unavailable' || code.startsWith('http_'))) text = msg(kind, opts.lang);
+    if (kind === 'session' && state.user && !/^\/api\/(?:me|auth\/)/.test(path)) {
+      text = msg('session', opts.lang);
+      if (!state.sessionExpired) set({ sessionExpired: true });
+      // the student just pressed «send»: ask to sign in again right away (a background read only shows the bar)
+      if (!read) endedListeners.forEach(l => l());
+    }
+    if (kind === 'server' || kind === 'timeout') { if (read) reportFail(kind); } else reportOk();
+    const err = new ApiError(r.status, code, text, e ?? {}, j);
     const ra = Number(r.headers.get('retry-after'));
     if (Number.isFinite(ra) && ra > 0) err.retryAfter = Math.ceil(ra);
     throw err;
   }
+  reportOk();
+  if (read && readCacheable(path) && offlineReadsOn()) {
+    const uid = path === '/api/me' ? (j as MeResp | null)?.user?.id : state.user?.id;
+    const ls = storage();
+    // a session token never goes to storage (sign-in replies carry one; GET /api/me does not, but be sure)
+    const keep = path === '/api/me' && j && typeof j === 'object' ? { ...(j as MeResp), token: undefined } : j;
+    if (ls && uid) writeCached(ls, path, uid, keep, Date.now());
+  }
   return j as T;
+}
+
+/** A read of an essential screen (lib/offline.ts readCacheable): the live answer, or — when the device is offline or
+    the server is down / slow — the copy this account saved last time, with its time («соңғы жаңарту 08:42»).
+    Anything else (401, 403, 404, no saved copy) throws as api() does. */
+export async function apiRead<T>(path: string, opts: { lang?: Lang; signal?: AbortSignal } = {}): Promise<{ data: T; savedAt: number }> {
+  try {
+    return { data: await api<T>(path, { ...opts, cache: 'no-store' }), savedAt: 0 };
+  } catch (e) {
+    const uid = state.user?.id;
+    const ls = storage();
+    if (e instanceof ApiError && isTransient(e.kind) && uid && ls && offlineReadsOn()) {
+      const saved = readCached<T>(ls, path, uid, Date.now());
+      if (saved) return { data: saved.data, savedAt: saved.at };
+    }
+    throw e;
+  }
+}
+
+/** forget every saved answer (sign-out, account deletion, «delete all data», another account) */
+export function dropSavedReads() {
+  const ls = storage();
+  if (ls) clearReadCache(ls);
 }
 
 /** multipart upload (market photos) with the same session and error handling as api() */
@@ -170,7 +267,7 @@ type MeResp = { user: AccountUser | null; needsConsent: boolean; token?: string;
 const withRights = (u: AccountUser | null): AccountUser | null =>
   u && u.scopes == null && state.user?.id === u.id ? { ...u, scopes: state.user.scopes, blocked: state.user.blocked } : u;
 const apply = (r: MeResp) => set({
-  loaded: true, user: withRights(r.user), needsConsent: !!r.user && r.needsConsent,
+  loaded: true, savedAt: 0, sessionExpired: false, user: withRights(r.user), needsConsent: !!r.user && r.needsConsent,
   inboxUnread: !r.user ? 0 : typeof r.inboxUnread === 'number' ? r.inboxUnread : state.user?.id === r.user.id ? state.inboxUnread : 0,
   console: !r.user ? false : typeof r.console === 'boolean' ? r.console : state.user?.id === r.user.id ? state.console : false,
   studentVerified: !r.user ? false : typeof r.studentVerified === 'boolean' ? r.studentVerified : state.user?.id === r.user.id ? state.studentVerified : false,
@@ -182,8 +279,21 @@ const apply = (r: MeResp) => set({
 let loading: Promise<void> | null = null;
 export function loadMe(force = false): Promise<void> {
   if (loading && !force) return loading;
-  loading = api<MeResp>('/api/me').then(r => { if (!r.user) clearTickets(); apply(r); }, () => set({ loaded: true, user: null, needsConsent: false, inboxUnread: 0 }));
+  loading = api<MeResp>('/api/me').then(r => { if (!r.user) forget(); apply(r); }, e => {
+    // the server could not be reached (offline, down, slow): open with the account saved here, so the student's
+    // groups, card and timetable stay on screen. A definite answer later (refreshMe) replaces it.
+    const ls = storage();
+    const saved = e instanceof ApiError && isTransient(e.kind) && ls && offlineReadsOn() ? savedAccount<MeResp>(ls, Date.now()) : null;
+    if (saved?.data?.user) { apply(saved.data); set({ savedAt: saved.at }); return; }
+    set({ loaded: true, user: null, needsConsent: false, inboxUnread: 0 });
+  });
   return loading;
+}
+
+/** the server said «nobody is signed in»: the device copies of this account's data go */
+function forget() {
+  clearTickets();
+  dropSavedReads();
 }
 
 /** quiet re-check of GET /api/me (focus, visibility, the inbox poll): only a real answer changes the state, so a
@@ -191,7 +301,7 @@ export function loadMe(force = false): Promise<void> {
 let refreshing: Promise<void> | null = null;
 export function refreshMe(): Promise<void> {
   if (refreshing) return refreshing;
-  refreshing = api<MeResp>('/api/me').then(r => { if (!r.user) clearTickets(); apply(r); }, () => { /* keep the state */ })
+  refreshing = api<MeResp>('/api/me').then(r => { if (!r.user) forget(); apply(r); }, () => { /* keep the state */ })
     .finally(() => { refreshing = null; });
   return refreshing;
 }
@@ -278,7 +388,7 @@ export async function unlinkGoogle(lang: Lang): Promise<void> {
 export async function signOut(all: boolean, lang: Lang): Promise<void> {
   await api('/api/auth/logout', { method: 'POST', body: { all }, lang });
   token = '';
-  clearTickets();
+  forget();
   set({ user: null, needsConsent: false, inboxUnread: 0 });
 }
 
@@ -310,6 +420,6 @@ export async function downloadExport(lang: Lang): Promise<void> {
 export async function deleteAccount(lang: Lang): Promise<void> {
   await api('/api/me', { method: 'DELETE', body: { confirm: 'DELETE' }, lang });
   token = '';
-  clearTickets();
+  forget();
   set({ user: null, needsConsent: false, inboxUnread: 0 });
 }

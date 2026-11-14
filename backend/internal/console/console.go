@@ -32,15 +32,13 @@ func HasConsole(ctx context.Context, u *auth.User) (bool, error) {
 		return true, nil
 	}
 	var ok bool
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select exists (select 1 from cafe_staff where user_id = $1)
+	err := db.QueryRow(ctx, `select exists (select 1 from cafe_staff where user_id = $1)
 			or exists (select 1 from print_staff where user_id = $1)
 			or exists (select 1 from club_admins where user_id = $1)
 			or exists (select 1 from feedback_recipient_staff where user_id = $1)
 			or exists (select 1 from employer_members m join employers e on e.id = m.employer_id where m.user_id = $1 and e.status <> 'closed')
 			or exists (select 1 from ambassador_terms where user_id = $1 and status = 'active')
 			or exists (select 1 from mentors where user_id = $1 and status in ('approved', 'paused'))`, u.ID).Scan(&ok)
-	})
 	return ok, err
 }
 

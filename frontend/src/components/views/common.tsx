@@ -6,7 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { ConsentSheet, SignInSheet } from '@/components/views/account';
-import { api, ApiError, canScope, useAccount, type AccountState } from '@/lib/account';
+import { api, apiRead, ApiError, canScope, failText, useAccount, type AccountState } from '@/lib/account';
+import { onRetry } from '@/lib/netstate';
+import { readCacheable, updatedLabel, type FailKind } from '@/lib/offline';
 import { featureOn, useConfig, useConfigReady, type FeatureName } from '@/lib/config';
 import { useOnline } from '@/lib/pwa';
 
@@ -23,6 +25,37 @@ export function Loading() {
 
 export const errText = (e: unknown, fb = '') => (e instanceof ApiError || e instanceof Error ? e.message : fb);
 export const errCode = (e: unknown) => (e instanceof ApiError ? e.code : '');
+export const errKind = (e: unknown): FailKind | '' => (e instanceof ApiError ? e.kind : '');
+
+/** A screen that could not load and has nothing saved: what happened in words (offline / server down / timeout /
+    session ended) and a way forward — «Қайталау», or «Қайта кіру» for an ended session. Never a blank page. */
+export function ErrorState({ kind, err, retry }: { kind: FailKind | ''; err?: string; retry?: () => void }) {
+  const { tt, lang, openSheet } = useApp();
+  const title = kind === 'offline' ? tt('Интернет жоқ', 'Нет интернета')
+    : kind === 'server' ? tt('Сервер уақытша істемей тұр', 'Сервер временно не работает')
+      : kind === 'timeout' ? tt('Сервер баяу жауап беріп жатыр', 'Сервер отвечает медленно')
+        : kind === 'network' ? tt('Серверге жету мүмкін болмады', 'Не удалось связаться с сервером')
+          : kind === 'session' ? tt('Кіру мерзімі бітті', 'Сессия истекла')
+            : tt('Жүктелмеді', 'Не загрузилось');
+  const text = kind && kind !== 'client' ? failText(kind, lang) : err || failText('client', lang);
+  return (
+    <div className="card net-state" role="alert" data-kind={kind || 'client'}>
+      <b>{title}</b>
+      <p className="small">{text}</p>
+      {kind === 'session'
+        ? <button className="btn" type="button" onClick={() => openSheet(<SignInSheet />)}><Icon n="send" s={18} /> {tt('Қайта кіру', 'Войти снова')}</button>
+        : retry ? <button className="btn ghost" type="button" onClick={retry}>{tt('Қайталау', 'Повторить')}</button> : null}
+    </div>
+  );
+}
+
+/** «Сақталған көшірме · соңғы жаңарту 08:42» above data that came from the device copy, not the server */
+export function SavedNote({ at }: { at: number }) {
+  const { tt } = useApp();
+  const now = useSyncExternalStore(noSub, () => Math.floor(Date.now() / 60_000) * 60_000, () => 0);
+  if (!at) return null;
+  return <p className="saved-note tiny muted" role="status">{tt('Сақталған көшірме', 'Сохранённая копия')} · {tt('соңғы жаңарту', 'последнее обновление')} <span className="num">{updatedLabel(at, now || at)}</span></p>;
+}
 
 export function ErrorLine({ err }: { err: string }) {
   return err ? <p className="small urgent" role="alert">{err}</p> : null;
@@ -98,24 +131,28 @@ export function SignInCard({ text }: { text: string }) {
   );
 }
 
-/** GET a JSON endpoint; `path` null = do not load. `reload()` refetches. */
-export function useLoad<T>(path: string | null): { data: T | null; err: string; code: string; loading: boolean; reload: () => void } {
+/** GET a JSON endpoint; `path` null = do not load. `reload()` refetches (so does the banner's «Қайталау»).
+    An essential screen's endpoint (lib/offline.ts readCacheable) falls back to this account's saved copy when the
+    network or the server fails: `savedAt` is then that copy's time (0 for a live answer). `kind` says why it failed. */
+export function useLoad<T>(path: string | null): { data: T | null; err: string; code: string; kind: FailKind | ''; savedAt: number; loading: boolean; reload: () => void } {
   const { lang } = useApp();
   const [n, setN] = useState(0);
   const key = path ? `${path}#${n}#${lang}` : '';
-  const [res, setRes] = useState<{ key: string; data: T | null; err: string; code: string }>({ key: '', data: null, err: '', code: '' });
+  const [res, setRes] = useState<{ key: string; data: T | null; err: string; code: string; kind: FailKind | ''; savedAt: number }>({ key: '', data: null, err: '', code: '', kind: '', savedAt: 0 });
   useEffect(() => {
     if (!path) return;
     let live = true;
-    api<T>(path, { lang }).then(
-      d => { if (live) setRes({ key, data: d, err: '', code: '' }); },
-      e => { if (live) setRes(r => ({ key, data: r.data, err: errText(e), code: errCode(e) })); },
+    const load = readCacheable(path) ? apiRead<T>(path, { lang }) : api<T>(path, { lang }).then(data => ({ data, savedAt: 0 }));
+    load.then(
+      d => { if (live) setRes({ key, data: d.data, err: '', code: '', kind: '', savedAt: d.savedAt }); },
+      e => { if (live) setRes(r => ({ key, data: r.data, err: errText(e), code: errCode(e), kind: errKind(e), savedAt: r.savedAt })); },
     );
     return () => { live = false; };
   }, [path, key, lang]);
   const reload = useCallback(() => setN(x => x + 1), []);
+  useEffect(() => (path ? onRetry(reload) : undefined), [path, reload]);
   const loading = !!path && res.key !== key;
-  return { data: path ? res.data : null, err: loading ? '' : res.err, code: loading ? '' : res.code, loading, reload };
+  return { data: path ? res.data : null, err: loading ? '' : res.err, code: loading ? '' : res.code, kind: loading ? '' : res.kind, savedAt: res.savedAt, loading, reload };
 }
 
 /* ---------- dates: the API speaks UTC, people read Almaty time (UTC+5) ---------- */

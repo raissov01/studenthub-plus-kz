@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/reqstats"
 )
 
 var (
@@ -28,7 +29,8 @@ func Handler() http.Handler {
 	once.Do(func() {
 		mux := http.NewServeMux()
 		registerAll(mux)
-		handler = recoverer(secure(mux))
+		// reqstats: requests / 5xx / slow per minute for the admin health page (a panic counts as a 500)
+		handler = recoverer(reqstats.Middleware(limitFromEnv(secure(mux))))
 	})
 	return handler
 }

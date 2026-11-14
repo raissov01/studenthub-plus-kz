@@ -3,7 +3,9 @@
    queue. FEATURE_VERIFY; see lib/verify.ts. Nothing is blocked for unverified students: the status is a badge. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
-import { ErrorLine, Feature, Loading, errCode, errText, hasAccount, useFeature } from '@/components/views/common';
+import { ErrorLine, ErrorState, Feature, Loading, SavedNote, errCode, errKind, errText, hasAccount, useFeature } from '@/components/views/common';
+import { onRetry } from '@/lib/netstate';
+import type { FailKind } from '@/lib/offline';
 import { Icon, Qr, Row, UniversitySelect } from '@/components/ui';
 import { api, apiBlob, apiUpload, googleStartUrl, refreshMe, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
@@ -189,30 +191,43 @@ function VerifySection_() {
 export function LiveCardQr({ discount }: { discount?: string }) {
   const { tt, lang } = useApp();
   const [tok, setTok] = useState<CardToken | null>(null);
+  /** > 0: the token is this account's saved copy (offline / server down), fetched at that time */
+  const [savedAt, setSavedAt] = useState(0);
+  const [fail, setFail] = useState<FailKind | ''>('');
   const [now, setNow] = useState(() => Date.now());
   const [err, setErr] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fetchTok = useCallback(() => {
-    getCardToken(lang).then(t => { setTok(t); setErr(''); }, e => setErr(errCode(e) === 'consent_required' ? errText(e) : ''));
+    getCardToken(lang).then(t => { setTok(t.data); setSavedAt(t.savedAt); setFail(t.savedAt ? 'offline' : ''); setErr(''); }, e => {
+      if (errCode(e) === 'consent_required') setErr(errText(e));
+      else setFail(errKind(e) || 'network');
+    });
   }, [lang]);
   useEffect(() => {
     fetchTok();
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(tick); if (timer.current) clearTimeout(timer.current); };
   }, [fetchTok]);
+  useEffect(() => onRetry(fetchTok), [fetchTok]);
   const live = cardLive(tok, now);
   useEffect(() => {
     if (!tok) return;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(fetchTok, Math.max(500, Date.parse(tok.validUntil) - Date.now() + 300));
-  }, [tok, fetchTok]);
+    const left = Date.parse(tok.validUntil) - Date.now();
+    // a saved token that already ran out: try the network again now and then, not every half second
+    timer.current = setTimeout(fetchTok, savedAt && left <= 0 ? 15_000 : Math.max(500, left + 300));
+  }, [tok, savedAt, fetchTok]);
   if (err) return <ErrorLine err={err} />;
-  if (!tok) return <Loading />;
+  if (!tok) return fail ? <ErrorState kind={fail} retry={fetchTok} /> : <Loading />;
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   return (
     <div className="live-card" id="liveCard">
+      <SavedNote at={savedAt} />
       {live ? <Qr text={cardUrlFor(tok, discount)} /> : (
         <div className="card verify-state warn" role="status">
-          <p>{tt('Интернет жоқ — кассир картаны тексере алмайды. Желіге қосылғанда QR қайта шығады.', 'Нет интернета — кассир не сможет проверить карту. QR появится снова, когда будет сеть.')}</p>
+          <p>{offline || !savedAt
+            ? tt('Интернет жоқ — кассир картаны тексере алмайды. Желіге қосылғанда QR қайта шығады.', 'Нет интернета — кассир не сможет проверить карту. QR появится снова, когда будет сеть.')
+            : tt('Сервер уақытша қолжетімсіз — кассир картаны қазір тексере алмайды. Сервер қайтқанда QR қайта шығады.', 'Сервер временно недоступен — кассир сейчас не сможет проверить карту. QR появится снова, когда сервер вернётся.')}</p>
         </div>
       )}
       <p className="small muted" style={{ textAlign: 'center' }} aria-live="polite">

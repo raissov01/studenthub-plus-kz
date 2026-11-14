@@ -143,6 +143,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }
 
+/** Children get their own openSheet / closeSheet: a layer over the page (the «sign in again» dialog after a session
+    ended, components/Pwa.tsx) that must not replace — and so wipe — the sheet the student was typing in. */
+export function SheetScope({ openSheet, closeSheet, children }: { openSheet: (node: ReactNode) => void; closeSheet: () => void; children: ReactNode }) {
+  const ctx = useContext(AppCtx);
+  if (!ctx) throw new Error('SheetScope outside AppProvider');
+  const value = useMemo<Ctx>(() => ({ ...ctx, openSheet, closeSheet, closeSheetDom: closeSheet }), [ctx, openSheet, closeSheet]);
+  return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
+}
+
 export interface App extends Ctx, I18n {
   S: AppState;
   ui: UiState;

@@ -2276,3 +2276,17 @@ a.card { display: flex; flex-direction: column; }
 .setup-act { flex: none; min-height: 40px; padding-inline: 12px; }
 /* five tabs on a 320–400px phone: a long name («Мүмкіндіктер») may run into the neighbours' spare space rather than be cut */
 .tabbar .tab span:last-child { overflow: visible; text-overflow: clip; max-width: none; letter-spacing: -.02em; }
+/* ---------- exam week: the saved-copy line, the «sign in again» layer, the error state (docs/PWA.md) ---------- */
+.offline-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.offline-when { color: var(--muted); white-space: nowrap; }
+.offline-retry {
+  flex: none; min-height: 36px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.session-bar { border-color: var(--danger); }
+.sheet-back.sheet-layer { z-index: 45; }
+.net-state { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.net-state .btn { align-self: stretch; }
+.saved-note { margin: 0 0 8px; }
+/* the group page's «semester start unknown» note is a sentence, not a chip: it wraps at 360/390 px */
+#groupParity .badge { white-space: normal; max-width: 100%; border-radius: 10px; }

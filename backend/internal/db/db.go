@@ -58,12 +58,24 @@ func Tx(ctx context.Context, fn func(pgx.Tx) error) error {
 // every query to the student's own rows.
 func WithUser(ctx context.Context, userID int64, fn func(pgx.Tx) error) error {
 	return Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "select set_config('app.user_id', $1, true)", strconv.FormatInt(userID, 10)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "set local role app_user"); err != nil {
+		// one round trip for both (set_config('role', …, true) is SET LOCAL ROLE): every signed-in request runs this
+		if _, err := tx.Exec(ctx, "select set_config('app.user_id', $1, true), set_config('role', 'app_user', true)", strconv.FormatInt(userID, 10)); err != nil {
 			return err
 		}
 		return fn(tx)
 	})
 }
+
+// QueryRow runs one read-only statement as the connection owner without an explicit transaction: one round trip
+// instead of begin + query + commit. Only for a single statement that needs no RLS context (GET /api/me's checks).
+func QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	p, err := Pool(ctx)
+	if err != nil {
+		return errRow{err}
+	}
+	return p.QueryRow(ctx, sql, args...)
+}
+
+type errRow struct{ err error }
+
+func (r errRow) Scan(...any) error { return r.err }

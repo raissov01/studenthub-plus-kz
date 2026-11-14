@@ -5,7 +5,9 @@
      a page never saved -> /offline.html instead of the browser's error page
    - /_next/static/* (fingerprinted build files): cache first
    - fonts, icons, the campus map, the manifest: the saved copy at once, refreshed in the background
-   - NEVER cached: /api/* (not even touched), /p/* (public portfolio, no-store), router data requests (RSC),
+   - NEVER cached: /api/* (not even touched — the essential reads are kept per account by the page itself, lib/offline.ts:
+     the session cookie is HttpOnly and Mini App requests carry a Bearer token, so this worker could neither tell whose
+     answer it holds nor see those requests), /p/* (public portfolio, no-store), router data requests (RSC),
      anything sent with an Authorization header, non-GET requests, other sites except Google Fonts
    Versions: VERSION (below) for changes to this file's logic, BUILD (from ?v=, set per deploy by the page) for
    everything else. Old caches are deleted when a new worker activates. A new worker waits until the student
@@ -14,7 +16,7 @@
    «notificationclick» focuses an open SIVA window on that url, or opens one. */
 'use strict';
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'dev';
 const PREFIX = 'studenthub-';
 const PAGES = `${PREFIX}pages-${VERSION}-${BUILD}`;
@@ -24,7 +26,7 @@ const CURRENT = [PAGES, STATIC];
 const OFFLINE_URL = '/offline.html';
 /** saved on install: the screens that must open without internet (schedule is on «/», the map on «/map», the student
     QR card on «/discounts» — it is drawn from the profile in localStorage, the HTML holds no personal data) */
-const SHELL_PAGES = ['/', '/map', '/settings', '/roadmap', '/profile', '/mine', '/events', '/search', '/notifications', '/saved', '/services', '/discounts', '/calendar', '/subjects', '/notes', '/review', '/timetable'];
+const SHELL_PAGES = ['/', '/map', '/settings', '/roadmap', '/profile', '/mine', '/events', '/search', '/notifications', '/saved', '/services', '/discounts', '/calendar', '/subjects', '/notes', '/review', '/timetable', '/group', '/grades'];
 /** saved on install (all must exist: a missing one fails the install, and the old worker stays) */
 const STATIC_FILES = [
   OFFLINE_URL, '/manifest.webmanifest', '/campus-map.jpg', '/favicon.ico',

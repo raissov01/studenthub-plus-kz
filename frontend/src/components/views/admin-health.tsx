@@ -14,6 +14,10 @@ interface Health {
   cronRuns: { endpoint: string; lastSuccessAt: string | null }[];
   moderationQueue: number | null;
   telegram: { configured: boolean; reachable: boolean; installed: boolean; pendingUpdates: number; lastErrorAt: string | null };
+  /** one «select 1» round trip from the API process; absent from older servers */
+  dbLatencyMs?: number | null;
+  /** the API process's answers over the last 15 minutes (backend/internal/reqstats) */
+  api?: { windowMinutes: number; requests: number; errors5xx: number; errorRate: number; slow: number; avgMs: number };
 }
 const JOBS: [string, FeatureName | null, string, string][] = [
   ['/api/cron', null, 'Еске салулар және тазалау', 'Напоминания и очистка'],
@@ -76,6 +80,11 @@ function HealthDashboard() {
         <SectionHead title={tt('Негізгі қызметтер', 'Основные службы')} />
         <div className="group">
           <Row title={tt('Дерекқорға қосылу', 'Связь с базой данных')} sub={h.dbReachable ? tt('Байланыс бар', 'Связь есть') : tt('Қосылу мүмкін болмады', 'Не удалось подключиться')} chev={false} />
+          <Row title={tt('Дерекқордың жауап уақыты', 'Время ответа базы данных')} sub={typeof h.dbLatencyMs === 'number' ? `${h.dbLatencyMs.toFixed(1)} ms` : unknown} chev={false} />
+          {h.api ? <Row title={tt(`API: соңғы ${h.api.windowMinutes} минут`, `API: последние ${h.api.windowMinutes} минут`)} sub={<span id="healthApi" className={h.api.errorRate >= 0.02 ? 'urgent' : ''}>
+            {tt(`Сұраныс: ${h.api.requests} · 5xx қате: ${h.api.errors5xx} (${(h.api.errorRate * 100).toFixed(1)}%) · баяу (2 с-тан көп): ${h.api.slow} · орташа: ${h.api.avgMs} ms`,
+              `Запросов: ${h.api.requests} · ошибок 5xx: ${h.api.errors5xx} (${(h.api.errorRate * 100).toFixed(1)}%) · медленных (больше 2 с): ${h.api.slow} · в среднем: ${h.api.avgMs} ms`)}
+          </span>} chev={false} /> : null}
           <Row title={tt('Модерацияны күткен өтінімдер', 'Заявки, ожидающие модерации')} sub={h.moderationQueue === null ? unknown : String(h.moderationQueue)} chev={false} />
         </div>
       </section>

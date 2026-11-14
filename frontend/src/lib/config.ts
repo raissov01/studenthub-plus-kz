@@ -69,6 +69,9 @@ export interface Config {
     alerts?: boolean;
     /** «Құжаттарым»: справка requests with status, processed by the university's staff (FEATURE_DOCREQ; docs/DOCREQ.md) */
     docreq?: boolean;
+    /** exam week (docs/PWA.md): the essential screens' last answers are kept per account and shown, with their time,
+        when the network or the server fails (FEATURE_OFFLINE, on by default; lib/offline.ts) */
+    offline?: boolean;
   };
 }
 
@@ -80,7 +83,7 @@ export const CONFIG: Config = {
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, offline: true },
 };
 
 export type FeatureName = keyof Config['features'];
@@ -119,8 +122,9 @@ export async function loadConfig(): Promise<void> {
   let j: Partial<Config> & { features?: Record<string, unknown> };
   try {
     if (navigator.onLine === false) throw new Error('offline');
-    const r = await fetch('/api/config', { headers: { accept: 'application/json' } });
-    if (!r.ok) { markReady(); return; }
+    // a server that is down or hangs keeps the saved switches too, or every feature would look switched off
+    const r = await fetch('/api/config', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error('config ' + r.status);
     j = await r.json();
     try { window.localStorage.setItem(CONFIG_KEY, JSON.stringify(j)); } catch { /* ignore */ }
   } catch {
@@ -157,6 +161,8 @@ export function useConfigReady(): boolean {
   return useSyncExternalStore(subscribe, () => ready, () => false);
 }
 export const featureOn = (c: Config, f: FeatureName) => !!c.features[f];
+/** the essential screens' read cache (lib/offline.ts) is on unless the server switched it off */
+export const offlineReadsOn = () => snapshot.features.offline !== false;
 
 /** Report link with the item prefilled where the target supports it. */
 export function reportHref(itemId: string, kind: string, pageUrl: string, lang: Lang): string {

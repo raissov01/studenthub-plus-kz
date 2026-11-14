@@ -1,8 +1,13 @@
 'use client';
 /* Offline support UI (docs/PWA.md): service worker registration, the «no internet» line on top of every screen and
    the «new version ready» bar. The page is never reloaded by itself; only the student's tap applies an update. */
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
+import { refreshMe, useAccount } from '@/lib/account';
+import { reloadGroups } from '@/lib/groupstore';
+import { refreshQuietly } from '@/lib/content-client';
+import { onRetry, retryAll, useNetState } from '@/lib/netstate';
+import { updatedLabel } from '@/lib/offline';
 import { acceptUpdate, registerServiceWorker, useOnline, useUpdateReady } from '@/lib/pwa';
 
 export function PwaRegister() {
@@ -15,16 +20,53 @@ export function PwaRegister() {
   return null;
 }
 
-export function OfflineBanner() {
+const noSub = () => () => {};
+const WIFI_OFF = 'M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.3-1.6M1.4 9a15 15 0 0 1 4.4-2.7M10.7 5.1A15 15 0 0 1 22.6 9M12 20h.01';
+const SERVER = 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01';
+
+/** The line on top of every screen when the saved copy is what the student sees (docs/PWA.md → «Емтихан аптасы»):
+    no internet, or the internet works but the server is down / slow / unreachable — said in those words, with the
+    time of the last answer from the server («соңғы жаңарту 08:42») and, for the server case, «Қайталау». */
+export function NetBanner() {
   const { tt } = useApp();
   const online = useOnline();
-  if (online) return null;
+  const net = useNetState();
+  // «Қайталау» also refreshes the account, the student's groups and the feed (each screen's own load registers itself)
+  useEffect(() => {
+    const offs = [onRetry(() => { void refreshMe(); }), onRetry(() => { void reloadGroups(); }), onRetry(refreshQuietly)];
+    return () => offs.forEach(off => off());
+  }, []);
+  const now = useSyncExternalStore(noSub, () => Math.floor(Date.now() / 60_000) * 60_000, () => 0);
+  const when = net.lastOk ? updatedLabel(net.lastOk, now || net.lastOk) : '';
+  if (online && !net.problem) return null;
+  const text = !online ? tt('Интернет жоқ — сақталған деректер көрсетілуде', 'Нет интернета — показаны сохранённые данные')
+    : net.problem === 'server' ? tt('Сервер уақытша істемей тұр — сақталған деректер көрсетілуде', 'Сервер временно не работает — показаны сохранённые данные')
+      : net.problem === 'timeout' ? tt('Сервер баяу жауап беріп жатыр — сақталған деректер көрсетілуде', 'Сервер отвечает медленно — показаны сохранённые данные')
+        : tt('Серверге жету мүмкін болмады — сақталған деректер көрсетілуде', 'Не удалось связаться с сервером — показаны сохранённые данные');
   return (
-    <div className="offline-bar" role="status">
+    <div className="offline-bar" role="status" data-net={online ? net.problem : 'offline'}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.3-1.6M1.4 9a15 15 0 0 1 4.4-2.7M10.7 5.1A15 15 0 0 1 22.6 9M12 20h.01" />
+        <path d={online ? SERVER : WIFI_OFF} />
       </svg>
-      <span>{tt('Интернет жоқ — сақталған деректер көрсетілуде', 'Нет интернета — показаны сохранённые данные')}</span>
+      <span className="offline-text">
+        <span>{text}</span>
+        {when ? <span className="offline-when"> · {tt('соңғы жаңарту', 'последнее обновление')} <span className="num">{when}</span></span> : null}
+      </span>
+      {online ? <button className="offline-retry" type="button" onClick={retryAll}>{tt('Қайталау', 'Повторить')}</button> : null}
+    </div>
+  );
+}
+
+/** A request answered 401 while the student was signed in: the session ran out. The page — and any sheet with what
+    they typed — stays; «Қайта кіру» opens the sign-in over it (components/Shell.tsx, a separate layer). */
+export function SessionBar({ onSignIn }: { onSignIn: () => void }) {
+  const { tt } = useApp();
+  const acc = useAccount();
+  if (!acc.sessionExpired || !acc.user) return null;
+  return (
+    <div className="offline-bar session-bar" role="alert">
+      <span className="offline-text">{tt('Кіру мерзімі бітті. Қайта кіріңіз — жазғаныңыз орнында қалады.', 'Сессия истекла. Войдите снова — введённое останется на месте.')}</span>
+      <button className="offline-retry" type="button" onClick={onSignIn}>{tt('Қайта кіру', 'Войти снова')}</button>
     </div>
   );
 }

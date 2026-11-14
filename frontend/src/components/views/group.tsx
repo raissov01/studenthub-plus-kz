@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { copyText, useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Row, SectionHead, UniversitySelect } from '@/components/ui';
-import { ErrorLine, errText, Feature, Loading, NotFound, SignInCard, hasAccount, useLoad, useQueryParam } from '@/components/views/common';
+import { ErrorLine, ErrorState, errText, Feature, Loading, NotFound, SavedNote, SignInCard, hasAccount, useLoad, useQueryParam } from '@/components/views/common';
 import { useQueryId } from '@/components/views/subjects';
 import { api, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
@@ -138,7 +138,7 @@ function GroupPage({ id }: { id: string }) {
   const q = useLoad<GroupDetail>(`/api/groups/${id}`);
   const [edit, setEdit] = useState<GroupEntry | null>(null);
   if (q.code === 'not_found') return <NotFound />;
-  if (q.err && !q.data) return <ErrorLine err={q.err} />;
+  if (q.err && !q.data) return <ErrorState kind={q.kind} err={q.err} retry={q.reload} />;
   if (!q.data) return <Loading />;
   const d = q.data;
   const g = d.group;
@@ -163,6 +163,7 @@ function GroupPage({ id }: { id: string }) {
 
   return (
     <>
+      <SavedNote at={q.savedAt} />
       <section className="card" id="groupHead">
         <h2>{g.name}</h2>
         <p className="row-sub">{g.university} · {tt(`${g.members} қатысушы`, `${g.members} участников`)}{star ? ' · ' + tt('сіз старостасыз', 'вы староста') : ''}</p>

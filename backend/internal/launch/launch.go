@@ -16,6 +16,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/reqstats"
 )
 
 func Routes(mux httpx.Router) {
@@ -84,6 +85,10 @@ type healthReport struct {
 	CronRuns        []cronStatus  `json:"cronRuns"`
 	ModerationQueue *int          `json:"moderationQueue"`
 	Telegram        webhookStatus `json:"telegram"`
+	// DBLatencyMs: one «select 1» round trip from this process (null when the database did not answer)
+	DBLatencyMs *float64 `json:"dbLatencyMs"`
+	// API: this process's answers over the last 15 minutes (internal/reqstats)
+	API reqstats.Summary `json:"api"`
 }
 
 func health(w http.ResponseWriter, r *http.Request, _ *auth.User) {
@@ -91,7 +96,16 @@ func health(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 	for _, path := range cronrun.Endpoints {
 		out.CronRuns = append(out.CronRuns, cronStatus{Endpoint: path})
 	}
+	out.API = reqstats.Snapshot()
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	if p, perr := db.Pool(ctx); perr == nil {
+		start := time.Now()
+		var one int
+		if p.QueryRow(ctx, "select 1").Scan(&one) == nil {
+			ms := float64(time.Since(start).Microseconds()) / 1000
+			out.DBLatencyMs = &ms
+		}
+	}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "select 1"); err != nil {
 			return err

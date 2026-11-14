@@ -241,14 +241,11 @@ func Status(ctx context.Context, userID int64) (bool, *time.Time, error) {
 		return false, nil, nil
 	}
 	var until *time.Time
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `select expires_at from student_verifications
-			where user_id = $1 and status = 'verified' and expires_at > $2`, userID, Now()).Scan(&until)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		return err
-	})
+	err := db.QueryRow(ctx, `select expires_at from student_verifications
+		where user_id = $1 and status = 'verified' and expires_at > $2`, userID, Now()).Scan(&until)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
 	return until != nil, until, err
 }
 

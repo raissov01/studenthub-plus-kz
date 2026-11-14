@@ -3,7 +3,7 @@
    Screens render only after hydration: they depend on the device's data, date and clock, which the server cannot know. */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { useApp } from '@/components/app';
+import { SheetScope, useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
 import { Boot } from '@/components/Boot';
 import { NavDrawer, OPEN_MENU } from '@/components/NavDrawer';
@@ -14,9 +14,9 @@ import { Icon } from '@/components/ui';
 import { Onboarding } from '@/components/views/profile';
 import { hasAccount } from '@/components/views/common';
 import { useInboxPoll } from '@/components/views/inbox';
-import { useAccount } from '@/lib/account';
+import { onSessionEnded, useAccount } from '@/lib/account';
 import { badgeText } from '@/lib/inbox';
-import { OfflineBanner, UpdateBar } from '@/components/Pwa';
+import { NetBanner, SessionBar, UpdateBar } from '@/components/Pwa';
 import { unreadCount } from '@/lib/domain';
 import { IC, type IconName } from '@/lib/icons';
 import { CHECKIN_KEY } from '@/lib/events';
@@ -154,13 +154,18 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', on);
   }, [sheet, go, setUi]);
 
-  // Escape closes a sheet
+  // «sign in again» after a session ended: a layer over the page and over any open sheet, so nothing typed is lost
+  const [relogin, setRelogin] = useState<ReactNode>(null);
+  const closeRelogin = useCallback(() => setRelogin(null), []);
+  useEffect(() => onSessionEnded(() => setRelogin(<SignInSheet />)), []);
+
+  // Escape closes a sheet (the sign-in layer first)
   useEffect(() => {
-    if (!sheet) return;
-    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') closeSheet(); };
+    if (!sheet && !relogin) return;
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (relogin) closeRelogin(); else closeSheet(); } };
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
-  }, [sheet, closeSheet]);
+  }, [sheet, closeSheet, relogin, closeRelogin]);
 
   // badge: the device's own unread notices + the account inbox (GET /api/me inboxUnread), kept fresh by the poll
   const acc = useAccount();
@@ -216,7 +221,7 @@ export function Shell({ children }: { children: ReactNode }) {
             onSignIn={acc.loaded && !hasAccount(acc) ? () => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />) : undefined} />
         ) : null}
       </aside>
-      <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined} aria-live={name === 'quiz' ? undefined : 'polite'}>{hydrated ? <><OfflineBanner />{children}</> : null}</main>
+      <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined} aria-live={name === 'quiz' ? undefined : 'polite'}>{hydrated ? <><NetBanner /><SessionBar onSignIn={() => setRelogin(<SignInSheet />)} />{children}</> : null}</main>
       {hydrated ? <Boot root={root} /> : null}
       <nav className="tabbar" aria-label="SIVA">
         <div className="tabbar-in">
@@ -228,6 +233,11 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </nav>
       {sheet ? <SheetDialog onClose={closeSheet} closeLabel={tt('Жабу', 'Закрыть')} fallbackLabel={tt('Терезе', 'Окно')}>{sheet}</SheetDialog> : null}
+      {relogin ? (
+        <SheetScope openSheet={setRelogin} closeSheet={closeRelogin}>
+          <SheetDialog layer onClose={closeRelogin} closeLabel={tt('Жабу', 'Закрыть')} fallbackLabel={tt('Терезе', 'Окно')}>{relogin}</SheetDialog>
+        </SheetScope>
+      ) : null}
       <NavDrawer open={menu} onClose={closeMenu} />
       <UpdateBar />
       {toastMsg ? (
@@ -245,7 +255,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 
 /** the bottom sheet (a centred dialog on a laptop): named by its first heading, focus moves in on open, stays inside
     while it is open (Tab wraps) and goes back to whatever opened it on close; a 44px close button in the corner */
-function SheetDialog({ children, onClose, closeLabel, fallbackLabel }: { children: ReactNode; onClose: () => void; closeLabel: string; fallbackLabel: string }) {
+function SheetDialog({ children, onClose, closeLabel, fallbackLabel, layer }: { children: ReactNode; onClose: () => void; closeLabel: string; fallbackLabel: string; layer?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [labelId, setLabelId] = useState<string | undefined>(undefined);
   const [ownClose, setOwnClose] = useState(false);
@@ -279,7 +289,7 @@ function SheetDialog({ children, onClose, closeLabel, fallbackLabel }: { childre
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   return (
-    <div className="sheet-back" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={layer ? 'sheet-back sheet-layer' : 'sheet-back'} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby={labelId} aria-label={labelId ? undefined : fallbackLabel}
         ref={box} tabIndex={-1} onKeyDown={onKey}>
         <div className="grab"></div>

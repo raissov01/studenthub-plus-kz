@@ -53,16 +53,21 @@ type Loader struct {
 	Client  *http.Client        // http.DefaultClient when nil
 	Warn    func(string)        // stderr when nil
 	DataDir string              // located on first use when empty (see DataDir)
+	// SheetTTL: a sheet fetched less than this long ago is served from memory instead of asking Google again
+	// (0 = every Load fetches). Default uses a minute: the 9:00 rush asks for the feed thousands of times a minute.
+	SheetTTL time.Duration
 
-	mu      sync.Mutex
-	memory  map[string]memEntry
-	bundled map[string][]Record
+	mu       sync.Mutex
+	inflight *flight // the Load requests are sharing right now (handler.go shared)
+	memory   map[string]memEntry
+	bundled  map[string][]Record
 }
 
 type memEntry struct {
 	records  []Record
 	rejected int
 	at       string
+	fetched  time.Time
 }
 
 type part struct {
@@ -261,12 +266,20 @@ func (l *Loader) loadKind(ctx context.Context, kind string) part {
 	}
 	key := EnvKeys[kind]
 	if url := jsx.Trim(getenv(key)); url != "" {
+		if l.SheetTTL > 0 {
+			l.mu.Lock()
+			mem, ok := l.memory[kind]
+			l.mu.Unlock()
+			if ok && time.Since(mem.fetched) < l.SheetTTL {
+				return part{mem.records, mem.rejected, mem.at, "sheets"}
+			}
+		}
 		if !hasHTTPSPrefix(url) {
 			l.warn(fmt.Sprintf("[content] %s: %s https:// деп басталмайды — data/%s.json қолданылады", kind, key, kind))
 		} else {
 			records, rejected, err := l.fetchSheet(ctx, kind, url)
 			if err == nil {
-				e := memEntry{records, rejected, time.Now().UTC().Format("2006-01-02T15:04:05.000Z")}
+				e := memEntry{records, rejected, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), time.Now()}
 				l.mu.Lock()
 				if l.memory == nil {
 					l.memory = map[string]memEntry{}

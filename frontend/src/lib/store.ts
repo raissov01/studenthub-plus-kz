@@ -7,6 +7,7 @@ import { cleanDeadlines, cleanPins } from '@/lib/calendar';
 import type { AppState } from '@/lib/types';
 import { defaults, dropDemo, UI_INIT, type UiState } from '@/lib/defaults';
 import { clearTickets } from '@/lib/tickets';
+import { clearReadCache } from '@/lib/offline';
 import { clearStudyData } from '@/lib/studydb';
 import { clearDrafts } from '@/lib/draft';
 import { cleanScores } from '@/lib/scores';
@@ -101,6 +102,7 @@ export function update(mutate: (s: AppState) => void) {
 export function resetState() {
   try { window.localStorage.removeItem(KEY); } catch { /* ignore */ }
   clearTickets();
+  try { clearReadCache(window.localStorage); } catch { /* no storage */ } // saved API answers (lib/offline.ts)
   void clearStudyData(); // notes, photos, subjects, review states (IndexedDB)
   clearDrafts(); // unsent form drafts (lib/draft.ts)
   state = defaults();
