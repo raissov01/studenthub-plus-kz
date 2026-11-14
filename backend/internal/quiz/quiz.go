@@ -101,6 +101,8 @@ func Routes(mux httpx.Router) {
 	// admin
 	h("POST /api/admin/quiz/quizzes/{id}/hide", auth.Write(auth.NeedScope(adminHide, auth.ScopeModerator)))
 	h("POST /api/admin/quiz/quizzes/{id}/restore", auth.Write(auth.NeedScope(adminRestore, auth.ScopeModerator)))
+	// homework (FEATURE_QUIZHW as well)
+	homeworkRoutes(h)
 }
 
 var msgs = map[string]httpx.Msg{

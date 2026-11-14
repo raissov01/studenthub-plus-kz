@@ -30,17 +30,21 @@ type Meta struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 	IsMine          bool      `json:"isMine"`
 	Hidden          bool      `json:"hidden,omitempty"`
-	OwnerID         int64     `json:"-"`
+	// HomeworkOpen: a homework on this quiz is still open, so only the owner may play, submit or clone it
+	// through the regular routes (security review #11: no keys to students before or during the homework).
+	HomeworkOpen bool  `json:"homeworkOpen,omitempty"`
+	OwnerID      int64 `json:"-"`
 }
 
 const metaCols = `id, title, description, subject, visibility, is_draft, share_code, time_per_question, shuffle,
-	source, question_count, plays, version, created_at, updated_at, hidden_at is not null, user_id`
+	source, question_count, plays, version, created_at, updated_at, hidden_at is not null, user_id,
+	exists (select 1 from quiz_homework hw where hw.quiz_id = quizzes.id and hw.due_at > now())`
 
 func scanMeta(row pgx.Row, viewer int64) (*Meta, error) {
 	var m Meta
 	err := row.Scan(&m.ID, &m.Title, &m.Description, &m.Subject, &m.Visibility, &m.IsDraft, &m.ShareCode,
 		&m.TimePerQuestion, &m.Shuffle, &m.Source, &m.QuestionCount, &m.Plays, &m.Version, &m.CreatedAt,
-		&m.UpdatedAt, &m.Hidden, &m.OwnerID)
+		&m.UpdatedAt, &m.Hidden, &m.OwnerID, &m.HomeworkOpen)
 	if err != nil {
 		return nil, err
 	}
@@ -311,12 +315,12 @@ func loadPlay(ctx context.Context, tx pgx.Tx, m *Meta, only []int64) ([]PlayQues
 }
 
 // canPlay: owner always; others only published public quizzes, or public/unlisted via the
-// share code. Hidden quizzes stay open to the owner only.
+// share code. Hidden quizzes and quizzes with an open homework stay open to the owner only.
 func canPlay(m *Meta, viewer int64, share string) bool {
 	if m.IsMine || (viewer != 0 && viewer == m.OwnerID) {
 		return true
 	}
-	if m.IsDraft || m.Hidden {
+	if m.IsDraft || m.Hidden || m.HomeworkOpen {
 		return false
 	}
 	switch m.Visibility {
