@@ -198,7 +198,7 @@ func QueuePayload(itemID int64, s Source, r Result) map[string]any {
 		"organizer": r.Organizer, "deadline": r.Deadline, "event_date": r.EventDate, "eligibility": r.Eligibility,
 		"funding": r.Funding, "online": r.Online, "city": r.City, "country": r.Country,
 		"apply_url": r.ApplyURL, "source_url": r.SourceURL, "confidence": r.Confidence, "ai_reason": r.Reason,
-		"ai_notes": r.Notes,
+		"ai_notes": r.Notes, "job_subtype": r.JobSubtype, "pay": r.Pay, "pay_per": r.PayPer,
 	}
 }
 

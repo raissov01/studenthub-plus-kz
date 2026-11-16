@@ -27,9 +27,6 @@ var keywords = []string{
 	// internships, jobs
 	"стажир", "тағылымдама", "internship", "intern ", "практик", "вакансия", "vacancy", "карьер", "career",
 	"трудоустр", "жұмысқа", "junior",
-	"подработк", "вакансии", "требуется", "требуются", "без опыта", "жұмыс", "жарты күн", "тәжірибесіз",
-	"part-time", "part time", "parttime", "full-time", "entry level", "entry-level", "no experience", "hiring", "молодёжная практика", "молодежная практика", "жастар практикасы",
-	"зарплат", "жалақы", "стажёр", "стажер",
 	// summer programs, Work & Travel
 	"летняя школа", "летняя программа", "жазғы мектеп", "жазғы бағдарлама", "summer program", "summer camp", "work and travel", "work & travel", "work&travel", "воркэнд", "ворк энд",
 	// events
@@ -42,6 +39,14 @@ var keywords = []string{
 	"набор", "admission", "отбор", "іріктеу", "участ", "қатыс",
 }
 
+// jobKeywords count only for a job / internship source: on a scholarship channel «жұмыс» or «требуется»
+// is chatter. (Summer programs and Work & Travel stay in keywords for every source.)
+var jobKeywords = []string{
+	"подработк", "вакансии", "требуется", "требуются", "без опыта", "жұмыс", "жарты күн", "тәжірибесіз",
+	"part-time", "part time", "parttime", "full-time", "entry level", "entry-level", "no experience", "hiring",
+	"молодёжная практика", "молодежная практика", "жастар практикасы", "зарплат", "жалақы", "стажёр", "стажер",
+}
+
 // negative: obvious ads and noise; any hit drops the post unless it also names a grant/scholarship.
 var negative = []string{"#реклама", "реклама", "промокод", "скидк", "розыгрыш", "giveaway", "казино", "ставки", "букмекер", "airdrop", "криптовалют", "крипто-"}
 
@@ -51,7 +56,7 @@ var strong = []string{"грант", "стипенд", "scholarship", "fellowship
 func Prefilter(p Post, s Source) (ok bool, reason string) {
 	text := strings.ToLower(p.Text)
 	// our own channel posts (FEEDS_PUBLISH_CHANNEL) link back to /opportunity/feed-<n>: never re-collect them
-	if strings.Contains(text, "/opportunity/"+IDPrefix) {
+	if strings.Contains(text, "/opportunity/"+IDPrefix) || strings.Contains(text, "/job/"+IDPrefix) {
 		return false, "own feed post"
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(p.Text)) < 40 {
@@ -61,7 +66,7 @@ func Prefilter(p Post, s Source) (ok bool, reason string) {
 	if containsAny(text, negative) && !hasStrong {
 		return false, "advertising"
 	}
-	if s.Relevant || hasStrong || containsAny(text, keywords) {
+	if s.Relevant || hasStrong || containsAny(text, keywords) || ((s.Category == "job" || s.Category == "internship") && containsAny(text, jobKeywords)) {
 		return true, ""
 	}
 	return false, "no keywords"

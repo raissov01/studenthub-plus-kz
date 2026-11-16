@@ -270,6 +270,9 @@ func approve(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
 	_ = json.Unmarshal(s.Payload, &p)
 	for _, k := range editable {
 		if v, ok := p[k]; ok {
+			if s, isStr := v.(string); k == "job_subtype" && isStr && s == "" {
+				continue
+			}
 			r[k] = v
 		}
 	}
@@ -328,7 +331,10 @@ func edit(old, in map[string]any, today string) (map[string]any, error) {
 				return nil, fieldError(k)
 			}
 		case "job_subtype":
-			if s != "" && !slices.Contains(content.JobSubtypes, s) {
+			if s == "" { // an empty choice never wipes the AI's subtype
+				continue
+			}
+			if !slices.Contains(content.JobSubtypes, s) {
 				return nil, fieldError(k)
 			}
 		case "funding":

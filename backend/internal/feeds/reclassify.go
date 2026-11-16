@@ -48,7 +48,7 @@ type ReclassifyResult struct {
 func Reclassify(ctx context.Context, tx pgx.Tx, actor int64) (ReclassifyResult, error) {
 	res := ReclassifyResult{To: map[string]int{}}
 	rows, err := tx.Query(ctx, `select id, status, category, coalesce(data->>'title_kk', ''), coalesce(data->>'title_ru', ''), submission_id
-		from feed_items where status in ('pending', 'published') and coalesce(data->>'category_by', '') <> $1
+		from feed_items where status in ('pending', 'published') and (status = 'pending' or auto) and coalesce(data->>'category_by', '') <> $1
 		order by id for update`, CategoryByModerator)
 	if err != nil {
 		return res, err

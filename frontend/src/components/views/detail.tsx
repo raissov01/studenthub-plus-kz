@@ -120,7 +120,7 @@ export function JobBody({ j, wide }: { j: Job; wide?: boolean }) {
       <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}><span className="big-num">{pt.main}</span><span className="muted small">{pt.sub}</span></div>
       <dl className="kv">
         {Number.isFinite(perHour) && perHour > 0 ? <><dt>{tt('Сағатына', 'В час')}</dt><dd className="num">≈ {I.money(perHour)}</dd></> : null}
-        <dt>{tt('Кесте', 'График')}</dt><dd>{L(j.sched)}</dd>
+        {L(j.sched).trim() ? <><dt>{tt('Кесте', 'График')}</dt><dd>{L(j.sched)}</dd></> : null}
         <dt>{tt('Қала', 'Город')}</dt><dd>{L(CITIES[j.city])}</dd>
       </dl>
     </div>

@@ -24,7 +24,7 @@ export function payText(j: Job, I: I18n) {
   if (!(j.pay > 0)) return { main: tt('Келісім бойынша', 'По договорённости'), sub: '' };
   if (j.per === 'month') return { main: money(j.pay, I.lang), sub: tt('айына', 'в месяц') };
   if (j.per === 'hour') return { main: money(j.pay, I.lang), sub: tt('сағатына', 'в час') };
-  return { main: money(j.pay, I.lang), sub: tt(`ауысымға · ${j.hours} сағ`, `за смену · ${j.hours} ч`) };
+  return { main: money(j.pay, I.lang), sub: j.hours > 0 ? tt(`ауысымға · ${j.hours} сағ`, `за смену · ${j.hours} ч`) : tt('ауысымға', 'за смену') };
 }
 /** Prefer the publisher's instructions, then an actual contact method; never invent one. */
 export function jobApplyText(j: Job, I: I18n): string {

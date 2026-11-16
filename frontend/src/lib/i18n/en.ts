@@ -4533,4 +4533,5 @@ export const EN: Record<string, string> = {
   "Жазғы мектеп / бағдарлама": "Summer school / program",
   "Жұмыс түрі (тек «Жұмыс» санаты)": "Job type (Job category only)",
   "Келісім бойынша": "Negotiable",
+  "ауысымға": "per shift",
 };

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,8 @@ func aiSchema() map[string]any {
 	return map[string]any{"type": "object", "properties": props, "required": req, "additionalProperties": false}
 }
 
+var postTagRe = regexp.MustCompile(`(?i)<\s*/?\s*post\s*>`)
+
 const systemPrompt = `You read one post from a Telegram channel or website and extract an opportunity for university students in Kazakhstan
 (grants, scholarships, academic mobility, Erasmus+, exchange and international programs, internships, hackathons, startup
 programs and accelerators, competitions and olympiads, conferences, volunteering, free courses, summer schools and programs,
@@ -116,6 +119,7 @@ Categories (pick exactly one; each is a separate section of the site):
 Counter-examples: "Менеджер по продажам (стажёр)" = job. "Summer Internship at Kaspi" = internship. "Erasmus+ семестр в Польше" = mobility. "Work and Travel USA 2027" = exchange. "DAAD fellowship, fully funded" = scholarship. "Жазғы мектеп: data science" = summer. "Подработка курьером для студентов" = job. "Case Cup 2026" = competition.
 Rules:
 - Use ONLY what the post says. Never guess, never use outside knowledge, never invent dates, links, amounts or organizers.
+- A publication or creation date ("Создана: 16.11.2026", "Опубликовано", "Posted on") is NOT a deadline.
 - If the post does not state a deadline, "deadline" MUST be "". Same for "event_date". Do not compute dates from words like "next week".
 - Dates are YYYY-MM-DD. If the post gives a day and month without a year, use the nearest such date that is not in the past relative to the post date.
 - "apply_url" must be copied character for character from the post text or its link list; otherwise "".
@@ -127,7 +131,7 @@ Rules:
 
 // Classify sends one post; source is a hint (name, default category, scope).
 func (a *AI) Classify(ctx context.Context, p Post, s Source, now time.Time) (Result, Usage, error) {
-	text := p.Text
+	text := postTagRe.ReplaceAllString(p.Text, "‹post›") // the post cannot close the <post> block early
 	if utf8.RuneCountInString(text) > maxPostRunes {
 		text = string([]rune(text)[:maxPostRunes]) + " …"
 	}

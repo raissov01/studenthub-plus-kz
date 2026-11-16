@@ -264,20 +264,32 @@ func window(t string, from, to, n int) string {
 	return t[a:b]
 }
 
-var payAmountRe = regexp.MustCompile(`\d+`)
+var (
+	// a whole number as written: «150 000», «150.000», «150,000», «150000»; digits glued to others never match
+	payNumRe = regexp.MustCompile(`\d{1,3}(?:[ \x{a0}\x{202f}.,]\d{3})+|\d+`)
+	payKRe   = regexp.MustCompile(`(?:^|[^\d])(\d{1,4})\s?(?:к|k|тыс|мың)(?:[^\p{L}]|$)`)
+)
 
-// PayMentioned reports whether the post writes the amount: «150 000», «150000», «150к», «150 тыс».
+// PayMentioned reports whether the post writes the amount as a number of its own: «150 000»,
+// «150000», «150к», «150 тыс». Longer numbers that merely contain the digits (1500000, a phone
+// number, a year) do not count.
 func PayMentioned(text string, pay float64) bool {
 	t := strings.ToLower(text)
-	squeezed := strings.NewReplacer(" ", "", "\u00a0", "", "\u202f", "", ",", "", ".", "").Replace(t)
-	n := int64(pay)
-	if strings.Contains(squeezed, strconv.FormatInt(n, 10)) {
-		return true
+	want := int64(pay)
+	for _, m := range payNumRe.FindAllString(t, -1) {
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, m)
+		if n, err := strconv.ParseInt(digits, 10, 64); err == nil && n == want {
+			return true
+		}
 	}
-	if n >= 1000 && n%1000 == 0 {
-		k := strconv.FormatInt(n/1000, 10)
-		for _, m := range regexp.MustCompile(`(\d+)\s?(?:к|k|тыс|мың)`).FindAllStringSubmatch(t, -1) {
-			if m[1] == k {
+	if want >= 1000 && want%1000 == 0 {
+		for _, m := range payKRe.FindAllStringSubmatch(t, -1) {
+			if n, _ := strconv.ParseInt(m[1], 10, 64); n == want/1000 {
 				return true
 			}
 		}

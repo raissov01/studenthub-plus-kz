@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: PageProps<'/job/[id]'>): Prom
   const { id } = await params;
   const j = await findJob(id);
   if (!j) return {};
-  const pay = `${money(j.pay)} ${j.per === 'month' ? 'айына' : j.per === 'hour' ? 'сағатына' : 'ауысымға'}`;
+  const pay = j.pay > 0 ? `${money(j.pay)} ${j.per === 'month' ? 'айына' : j.per === 'hour' ? 'сағатына' : 'ауысымға'}` : 'Келісім бойынша';
   return pageMeta({
     title: `${j.title.kk} — ${j.org.kk}`,
     description: `${pay}, ${CITIES[j.city]?.kk ?? ''}. ${j.desc.kk}`,

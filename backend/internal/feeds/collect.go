@@ -322,7 +322,11 @@ func ChannelText(r Result, sourceName, siteURL string, id int64) string {
 	if r.ApplyURL != "" {
 		b.WriteString("Өтінім: " + e(r.ApplyURL) + "\n")
 	}
-	b.WriteString("\n" + e(siteURL) + "/opportunity/" + IDPrefix + fmt.Sprint(id) + "\n")
+	section := "/opportunity/"
+	if IsJob(r.Category) {
+		section = "/job/"
+	}
+	b.WriteString("\n" + e(siteURL) + section + IDPrefix + fmt.Sprint(id) + "\n")
 	b.WriteString("<i>ИИ қорытындысы, түпнұсқасын тексеріңіз</i>: " + e(sourceName) + " " + e(r.SourceURL))
 	return b.String()
 }

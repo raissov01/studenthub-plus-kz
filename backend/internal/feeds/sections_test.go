@@ -38,11 +38,25 @@ func TestClassifySections(t *testing.T) {
 		{"other", "Воркэнд Трэвел для студентов", "exchange"},
 		{"internship", "Work and Travel USA — сезонная работа", "exchange"},
 		// academic mobility
-		{"exchange", "Erasmus+ семестр в Польше для студентов КазНУ", "mobility"},
+		{"exchange", "Erasmus+: семестр за рубежом для студентов КазНУ", "mobility"},
+		{"exchange", "Обмен на семестр в партнёрском вузе Польши", "mobility"},
+		{"exchange", "Erasmus+ алмасу", "exchange"},
+		{"other", "Курс по Python на весь семестр", "other"},
+		{"conference", "Конференция по итогам семестра", "conference"},
 		{"other", "Академическая мобильность в Германии", "mobility"},
 		{"exchange", "Академиялық ұтқырлық бағдарламасы", "mobility"},
 		{"exchange", "Semester abroad at TU Berlin", "mobility"},
 		{"exchange", "Youth cultural exchange in Japan", "exchange"},
+		// reviewer cases: vacancies stay vacancies
+		{"job", "Стажёр бухгалтера", "job"},
+		{"job", "Стажёр в агентство недвижимости", "job"},
+		{"internship", "Стажёр в агентство недвижимости", "job"},
+		{"internship", "Sales trainee, Almaty", "job"},
+		{"internship", "Вакансия стажёра в отдел аналитики", "internship"},
+		{"course", "Part-time MBA course", "course"},
+		{"job", "Вожатый в летний лагерь", "job"},
+		{"other", "Network travel booking intern", "internship"},
+		{"grant", "Work and Travel грант", "grant"},
 		// scholarships and grants
 		{"grant", "DAAD fellowship, fully funded", "scholarship"},
 		{"other", "Стипендия Правительства Республики Корея (GKS)", "scholarship"},
@@ -67,7 +81,10 @@ func TestClassifySections(t *testing.T) {
 	for _, c := range []struct{ cat, title, typ, sub string }{
 		{"exchange", "Work and Travel USA 2027", "mobility", "workandtravel"},
 		{"summer", "Летняя школа", "intl", "exchange"},
-		{"mobility", "Erasmus+ семестр", "mobility", ""},
+		{"mobility", "Erasmus+ семестр за рубежом", "mobility", ""},
+		{"mobility", "Work and Travel USA", "mobility", "workandtravel"},
+		{"grant", "Work and Travel грант", "grant", ""},
+		{"scholarship", "Work and Travel stipend", "grant", ""},
 		{"scholarship", "Chevening", "grant", ""},
 		{"internship", "Стажировка", "company", ""},
 	} {

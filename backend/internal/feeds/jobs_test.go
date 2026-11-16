@@ -73,6 +73,16 @@ func TestPayMentioned(t *testing.T) {
 		{"от 150к", 150000, true},
 		{"150 тыс. тенге", 150000, true},
 		{"зарплата 200 000", 150000, false},
+		// a longer number, a phone, a year or a date that merely contains the digits is not the pay
+		{"зарплата 1500000", 150000, false},
+		{"звоните +7 701 150 00 00", 150000, false},
+		{"оплата 150 000 тг", 150000, true},
+		{"в 2026 год набор", 2026, true},
+		{"2026 год", 202, false},
+		{"20.11.2026", 202, false},
+		{"id 9150000", 150000, false},
+		{"от 150 000 до 200 000 тг", 200000, true},
+		{"от 1500к", 150000, false},
 	}
 	for _, c := range cases {
 		if got := PayMentioned(c.text, c.pay); got != c.want {
@@ -112,7 +122,7 @@ func TestWorkAndTravelAndSummer(t *testing.T) {
 }
 
 func TestPrefilterJobsAndSummer(t *testing.T) {
-	s := Source{}
+	s := Source{Category: "job"}
 	pad := " Подробности в сообщении, пишите нам сегодня."
 	yes := []string{
 		"Подработка для студентов в Астане, свободный график" + pad,
@@ -128,6 +138,17 @@ func TestPrefilterJobsAndSummer(t *testing.T) {
 		if ok, why := Prefilter(post(x), s); !ok {
 			t.Errorf("rejected %q: %s", x, why)
 		}
+	}
+	// job words are chatter on a scholarship channel; summer programs count everywhere
+	if ok, _ := Prefilter(post("Требуется курьер, без опыта работы, оплата ежедневно"+pad), Source{Category: "scholarship"}); ok {
+		t.Error("job words passed a scholarship source")
+	}
+	if ok, _ := Prefilter(post("Summer school in Vienna for undergraduate students"+pad), Source{Category: "scholarship"}); !ok {
+		t.Error("summer school rejected")
+	}
+	// our own job posts are never collected again
+	if ok, why := Prefilter(post("Курьер на подработку https://siva.kz/job/feed-12 Подробности в сообщении тут"), s); ok || why != "own feed post" {
+		t.Errorf("own job post: %v %s", ok, why)
 	}
 	if ok, _ := Prefilter(post("Сегодня в городе хорошая погода и мы гуляли по набережной весь день"), s); ok {
 		t.Error("chatter passed")

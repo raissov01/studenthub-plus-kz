@@ -382,7 +382,7 @@ export function FeedEditSheet({ id, payload, onDone }: { id: number; payload: Re
       if (busy) return;
       setBusy(true); setErr('');
       try {
-        await api(`/api/admin/queue/${id}`, { method: 'PATCH', body: { payload: f }, lang });
+        await api(`/api/admin/queue/${id}`, { method: 'PATCH', body: { payload: Object.fromEntries(EDIT_FIELDS.map(([k]) => k).filter(k => f[k] !== (typeof payload[k] === 'string' ? payload[k] as string : '')).map(k => [k, f[k]])) }, lang });
         closeSheet(); toast(tt('Түзетілді. Енді жариялауға болады', 'Исправлено. Теперь можно опубликовать')); onDone();
       } catch (e2) {
         setErr(e2 instanceof ApiError && e2.code === 'not_pending' ? tt('Бұл жазба бұрын шешілген', 'Запись уже рассмотрена') : errText(e2));

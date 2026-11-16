@@ -26,7 +26,8 @@ var (
 	// only move items the AI did not file as money
 	reWeakContest = regexp.MustCompile(`конкурс|байқау|contest|competition|challenge|челлендж`)
 	// Work & Travel: «Work and Travel USA», «Work&Travel», «воркэнд трэвел» (seasonal work abroad for students)
-	reWorkTravel = regexp.MustCompile(`work\s*(?:&|and|n)?\s*travel|ворк\s*(?:энд|&)?\s*тр[эе]вел|воркэнд`)
+	// (whole words: "Network travel booking intern" is not one)
+	reWorkTravel = regexp.MustCompile(`(^|[^\p{L}])(work\s*(?:&|and|n)?\s*travel|ворк\s*(?:энд|&)?\s*тр[эе]вел|воркэнд)([^\p{L}]|$)`)
 )
 
 // IsWorkAndTravel: a title names the Work & Travel program.
@@ -79,7 +80,8 @@ func OppSubtypeOf(category string, titles ...string) string {
 	if st := OppSubtype(category); st != "" {
 		return st
 	}
-	if IsWorkAndTravel(titles...) {
+	// only an exchange / mobility post: a grant or a scholarship that mentions the program stays put
+	if (category == "exchange" || category == "mobility") && IsWorkAndTravel(titles...) {
 		return "workandtravel"
 	}
 	if category == "summer" {
@@ -96,16 +98,17 @@ func OppSubtypeOf(category string, titles ...string) string {
 // filed under one of its "from" categories. Hackathons and contests are decided above.
 
 var (
-	// an unambiguous internship; "trainee" is not here: hh.kz "trainee" ads are mostly sales jobs
-	reStrongIntern = regexp.MustCompile(`стажировк|internship|(^|[^\p{L}])intern([^\p{L}]|$)|тағылымдама|стажёр-|стажер-|стажёр |стажер `)
+	// an unambiguous internship. Neither "стажёр" nor "trainee" is here: hh.kz "Стажёр бухгалтера",
+	// "Sales trainee" are vacancies
+	reStrongIntern = regexp.MustCompile(`стажировк|internship|(^|[^\p{L}])intern([^\p{L}]|$)|тағылымдама`)
 	// a plain vacancy role: a "стажёр / trainee" in such a role is a job
-	reJobRole = regexp.MustCompile(`менеджер по продаж|sales manager|sales representative|торговый представитель|продавц|кассир|курьер|водител|call.?центр|оператор|промоутер|официант|бариста|barista|консультант по продаж|агент по недвижим|риелтор|сатушы`)
+	reJobRole = regexp.MustCompile(`менеджер по продаж|sales manager|sales representative|sales trainee|trainee.{0,20}sales|торговый представитель|продавц|кассир|курьер|водител|call.?центр|оператор|промоутер|официант|бариста|barista|консультант по продаж|агент по недвижим|агентств\p{L}* недвижим|риелтор|риэлтор|real estate agent|бухгалтер|администратор|сатушы`)
 	// «подработка», «part-time», «без опыта», «жарты күн»
-	reJobWord = regexp.MustCompile(`подработк|part.?time|parttime|без опыта|жарты күн|тәжірибесіз|вакансия`)
+	reJobWord = regexp.MustCompile(`подработк|part.?time|parttime|без опыта|жарты күн|тәжірибесіз`)
 	// summer school / program / camp
 	reSummer = regexp.MustCompile(`летн\p{L}* (школ|программ|институт|академи|лагер)|жазғы (мектеп|бағдарлама|лагерь|академия)|summer[ -](school|program|camp|institute|academy)`)
 	// semester exchange, Erasmus+, academic mobility
-	reMobility = regexp.MustCompile(`академическ\p{L}* мобильн|академиялық ұтқырлық|academic mobility|semester abroad|exchange semester|семестр`)
+	reMobility = regexp.MustCompile(`академическ\p{L}* мобильн|академиялық ұтқырлық|academic mobility|semester abroad|exchange semester|study abroad semester|семестр\p{L}* (за рубежом|по обмену|в партн\p{L}+ вуз)|обмен\p{L}* семестр|семестр\p{L}* шетел|шетелдегі семестр`)
 	reStipend  = regexp.MustCompile(`стипенд|scholarship|fellowship|шәкіртақы|bursary`)
 )
 
@@ -123,9 +126,10 @@ var sectionRules = []sectionRule{
 	{re: reStrongIntern, from: []string{"job", "summer", "other"}, to: "internship"},
 	// a "стажёр" in a sales / courier / cashier role is a vacancy
 	{re: reJobRole, not: regexp.MustCompile(`стажировк|internship|тағылымдама`), from: []string{"internship"}, to: "job"},
-	{re: reJobWord, not: reStrongIntern, from: []string{"internship", "other", "course"}, to: "job"},
-	{re: reSummer, not: regexp.MustCompile(reStrongIntern.String() + `|` + reWorkTravel.String()), from: []string{"other", "course", "exchange", "mobility", "conference", "volunteer", "internship", "job"}, to: "summer"},
-	{re: reMobility, from: []string{"exchange", "other", "course", "conference"}, to: "mobility"},
+	{re: reJobWord, not: reStrongIntern, from: []string{"internship", "other"}, to: "job"},
+	// a camp counsellor vacancy ("Вожатый в летний лагерь") stays a job: "job" is not in the from-list
+	{re: reSummer, not: regexp.MustCompile(reStrongIntern.String() + `|` + reWorkTravel.String()), from: []string{"other", "course", "exchange", "mobility", "conference", "volunteer", "internship"}, to: "summer"},
+	{re: reMobility, from: []string{"exchange", "other"}, to: "mobility"},
 	{re: reStipend, from: []string{"grant", "other"}, to: "scholarship"},
 }
 
