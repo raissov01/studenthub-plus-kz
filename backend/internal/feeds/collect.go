@@ -251,6 +251,19 @@ func (c *Collector) process(ctx context.Context, rep *Report) error {
 
 func (c *Collector) processOne(ctx context.Context, sp storedPost, rep *Report) error {
 	now := c.now()
+	// the same post URL already read from another source (category feeds of one site): no AI call
+	var seen bool
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		seen, err = markSamePost(ctx, tx, sp)
+		return err
+	}); err != nil {
+		return err
+	}
+	if seen {
+		rep.Duplicates++
+		return nil
+	}
 	res, usage, aiErr := c.AI.Classify(ctx, sp.Post, sp.Source, now)
 	rep.AICalls++
 	rep.Tokens += usage.Total()

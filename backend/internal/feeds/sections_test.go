@@ -31,7 +31,7 @@ func TestClassifySections(t *testing.T) {
 		{"course", "Hansen Summer Institute on Leadership", "summer"},
 		{"exchange", "Summer school in Vienna 2027", "summer"},
 		{"summer", "Summer Internship at Kaspi.kz", "internship"},
-		{"summer", "Paid summer internship, CERN", "internship"},
+		{"summer", "Paid summer internship, CERN", "research"},
 		// Work & Travel: exchange (subtype workandtravel is set when the record is built)
 		{"job", "Work and Travel USA 2027: набор открыт", "exchange"},
 		{"summer", "Work&Travel: летняя программа", "exchange"},

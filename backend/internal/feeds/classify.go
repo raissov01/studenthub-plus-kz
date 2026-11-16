@@ -23,7 +23,7 @@ var (
 	// unambiguous contest words: they win over any category
 	reStrongContest = regexp.MustCompile(`чемпионат|championship|турнир|tournament|кубок|(^|[^\p{L}])cup([^\p{L}]|$)|жарыс`)
 	// олимпиада, olympiad (not «олимпийский»): academic olympiads are their own category, shown with the contests
-	reOlympiad = regexp.MustCompile(`олимпиад|olympiad|olimpiad`)
+	reOlympiad = regexp.MustCompile(`олимпиад|olympiad|olimpiad|(^|[^\p{L}])(icpc|ioi|ioai|egoi)([^\p{L}]|$)|спортивн\p{L}* программирован|спорттық бағдарламалау`)
 	// «конкурс» / «байқау» also name an application round for a grant or a scholarship, so they
 	// only move items the AI did not file as money
 	reWeakContest = regexp.MustCompile(`конкурс|байқау|contest|competition|challenge|челлендж`)
@@ -119,14 +119,16 @@ var (
 	// summer school / program (a camp is its own category)
 	reSummer = regexp.MustCompile(`летн\p{L}* (школ|программ|институт|академи)|жазғы (мектеп|бағдарлама|академия)|summer[ -](school|program|institute|academy)`)
 	// a youth / leadership / language camp, a summer camp (not a bootcamp)
-	reCamp     = regexp.MustCompile(`(youth|leadership|language|international|summer|winter|english|stem|science|лидерск\p{L}*|молодёжн\p{L}*|молодежн\p{L}*|языков\p{L}*|летн\p{L}*|зимн\p{L}*|международн\p{L}*)[ -]+(camp|лагер)|жастар лагер|лидерлік лагер|жазғы лагер|(^|[^\p{L}])camp([^\p{L}]|$)`)
+	reCamp     = regexp.MustCompile(`медиа-?лагер|media camp|(youth|leadership|language|international|summer|winter|english|stem|science|лидерск\p{L}*|молодёжн\p{L}*|молодежн\p{L}*|языков\p{L}*|летн\p{L}*|зимн\p{L}*|международн\p{L}*)[ -]+(camp|лагер)|жастар лагер|лидерлік лагер|жазғы лагер|(^|[^\p{L}])camp([^\p{L}]|$)`)
 	reBootcamp = regexp.MustCompile(`boot\s?camp|буткемп|boot-camp`)
 	// summits, forums of the youth, Model UN
-	reSummit = regexp.MustCompile(`саммит|summit|model united nations|model un([^\p{L}]|$)|(^|[^\p{L}])mun([^\p{L}]|$)|модель оон|youth forum|молодёжн\p{L}* форум|молодежн\p{L}* форум|жастар форум|youth conference|молодёжн\p{L}* конференц|молодежн\p{L}* конференц`)
+	reSummit = regexp.MustCompile(`саммит|summit|model united nations|model un([^\p{L}]|$)|(^|[^\p{L}])mun([^\p{L}]|$)|модель оон|youth forum|молодёжн\p{L}* форум|молодежн\p{L}* форум|жастар форум|youth conference|молодёжн\p{L}* конференц|молодежн\p{L}* конференц|muncommunity|delegate applications`)
 	// an academic conference stays a conference
 	reAcademicConf = regexp.MustCompile(`научн|ғылыми|scientific|academic conference|research conference|симпозиум|symposium`)
 	// student research programs and fellowships (not market / user research)
-	reResearch    = regexp.MustCompile(`(undergraduate|student|summer|academic|scientific|youth) research|research (program|programme|fellowship|internship|scholar|assistantship|opportunit)|научно-исследовательск\p{L}* (программ|стажиров|практик)|исследовательск\p{L}* (программ|стажиров|стипенд)|студенческ\p{L}* исследовани|ғылыми-зерттеу|зерттеу (бағдарлама|тағылымдама|стипенди)|(^|[^\p{L}])reu([^\p{L}]|$)`)
+	// A summer student programme / internship / fellowship at a research institute or lab (CERN, Max Planck,
+	// EPFL …) is research, not a plain internship or summer school: research > internship > summer.
+	reResearch    = regexp.MustCompile(`(undergraduate|student|summer|academic|scientific|youth) research|summer (student|fellowship)|(^|[^\p{L}])(cern|церн|epfl|эпфл)([^\p{L}]|$)|max.?planck|макс.?планк|helmholtz|fraunhofer|ғылыми тағылымдама|научн\p{L}* стажировк|research (program|programme|fellowship|internship|scholar|assistantship|opportunit)|научно-исследовательск\p{L}* (программ|стажиров|практик)|исследовательск\p{L}* (программ|стажиров|стипенд)|студенческ\p{L}* исследовани|ғылыми-зерттеу|зерттеу (бағдарлама|тағылымдама|стипенди)|(^|[^\p{L}])reu([^\p{L}]|$)`)
 	reNotResearch = regexp.MustCompile(`market research|marketing research|user research|ux research|маркетингов\p{L}* исследовани|исследовани\p{L}* рынка|опрос`)
 	// semester exchange, Erasmus+, academic mobility
 	reMobility = regexp.MustCompile(`академическ\p{L}* мобильн|академиялық ұтқырлық|academic mobility|semester abroad|exchange semester|study abroad semester|семестр\p{L}* (за рубежом|по обмену|в партн\p{L}+ вуз)|обмен\p{L}* семестр|семестр\p{L}* шетел|шетелдегі семестр`)
@@ -155,7 +157,7 @@ var sectionRules = []sectionRule{
 	{re: reCamp, not: regexp.MustCompile(reStrongIntern.String() + `|` + reWorkTravel.String() + `|` + reBootcamp.String()), from: []string{"other", "course", "exchange", "summer", "conference", "volunteer", "mobility"}, to: "camp"},
 	{re: reSummer, not: regexp.MustCompile(reStrongIntern.String() + `|` + reWorkTravel.String()), from: []string{"other", "course", "exchange", "mobility", "conference", "volunteer", "internship"}, to: "summer"},
 	// summits, youth forums, Model UN; a scientific conference stays a conference
-	{re: reSummit, not: reAcademicConf, from: []string{"conference", "other", "exchange", "course", "volunteer", "summer"}, to: "summit"},
+	{re: reSummit, not: reAcademicConf, from: []string{"conference", "other", "exchange", "course", "volunteer", "summer", "scholarship", "grant"}, to: "summit"},
 	{re: reMobility, from: []string{"exchange", "other"}, to: "mobility"},
 	{re: reStipend, from: []string{"grant", "other"}, to: "scholarship"},
 }

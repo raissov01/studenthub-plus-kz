@@ -265,25 +265,44 @@ func window(t string, from, to, n int) string {
 }
 
 var (
-	// a whole number as written: «150 000», «150.000», «150,000», «150000»; digits glued to others never match
-	payNumRe = regexp.MustCompile(`\d{1,3}(?:[ \x{a0}\x{202f}.,]\d{3})+|\d+`)
-	payKRe   = regexp.MustCompile(`(?:^|[^\d])(\d{1,4})\s?(?:к|k|тыс|мың)(?:[^\p{L}]|$)`)
+	// a run of digit groups joined by spaces / dots / commas: «150 000», «150.000», «150000», «150 000 2026»
+	payRunRe = regexp.MustCompile(`\d+(?:[ \x{a0}\x{202f}.,]\d+)*`)
+	payKRe   = regexp.MustCompile(`(?:^|[^\d])(\d{1,4})\s?(?:к|k|тыс\p{L}*|мың\p{L}*)(?:[^\p{L}]|$)`)
+	payGroup = regexp.MustCompile(`[ \x{a0}\x{202f}.,]`)
 )
 
+// payNumbers reads the whole numbers of a text: after the first group of a run only groups of exactly
+// three digits continue it (150 000), anything else (a year, a phone tail) starts a new number.
+func payNumbers(t string) []int64 {
+	var out []int64
+	for _, run := range payRunRe.FindAllString(t, -1) {
+		groups := payGroup.Split(run, -1)
+		cur, head := groups[0], len(groups[0])
+		for _, g := range groups[1:] {
+			if len(g) == 3 && head <= 3 {
+				cur += g
+				continue
+			}
+			if n, err := strconv.ParseInt(cur, 10, 64); err == nil {
+				out = append(out, n)
+			}
+			cur, head = g, len(g)
+		}
+		if n, err := strconv.ParseInt(cur, 10, 64); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // PayMentioned reports whether the post writes the amount as a number of its own: «150 000»,
-// «150000», «150к», «150 тыс». Longer numbers that merely contain the digits (1500000, a phone
-// number, a year) do not count.
+// «150000», «150к», «150 тыс», «150 тысяч», «150 мыңнан». Longer numbers that merely contain the
+// digits (1500000, a phone number, a year) do not count.
 func PayMentioned(text string, pay float64) bool {
 	t := strings.ToLower(text)
 	want := int64(pay)
-	for _, m := range payNumRe.FindAllString(t, -1) {
-		digits := strings.Map(func(r rune) rune {
-			if r >= '0' && r <= '9' {
-				return r
-			}
-			return -1
-		}, m)
-		if n, err := strconv.ParseInt(digits, 10, 64); err == nil && n == want {
+	for _, n := range payNumbers(t) {
+		if n == want {
 			return true
 		}
 	}

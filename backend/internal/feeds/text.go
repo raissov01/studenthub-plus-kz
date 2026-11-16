@@ -29,6 +29,9 @@ var keywords = []string{
 	"трудоустр", "жұмысқа", "junior",
 	// summer programs, Work & Travel
 	"летняя школа", "летняя программа", "жазғы мектеп", "жазғы бағдарлама", "summer program", "summer camp", "work and travel", "work & travel", "work&travel", "воркэнд", "ворк энд",
+	// camps, summits, research programs, olympiads (a bare "camp" would match "campus": spaces around it)
+	"лагер", " camp ", " camp,", " camp.", "camp:", "research program", "research fellowship", "research intern", "summer research",
+	"исследовательск", "зерттеу", "научн", "ғылыми", "model un", "muncommunity",
 	// events
 	"конференц", "conference", "форум", "forum", "summit", "саммит", "семинар", "workshop", "воркшоп", "митап", "meetup",
 	"тренинг", "training", "bootcamp", "буткемп", "курс", "course", "мастер-класс", "masterclass", "webinar", "вебинар",
@@ -61,6 +64,10 @@ func Prefilter(p Post, s Source) (ok bool, reason string) {
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(p.Text)) < 40 {
 		return false, "too short"
+	}
+	// results / winners announcements are news, unless the same post opens a registration
+	if ResultsPost(p.Text) {
+		return false, "results announcement"
 	}
 	hasStrong := containsAny(text, strong)
 	if containsAny(text, negative) && !hasStrong {
@@ -178,3 +185,18 @@ func Hamming(a, b uint64) int { return bits.OnesCount64(a ^ b) }
 // NearDuplicate: simhash distance threshold for "the same post". A repost with an emoji and a
 // hashtag line differs in 8-9 bits, two different announcements from one template in ~24.
 const NearDuplicate = 12
+
+var (
+	reResultsHead = regexp.MustCompile(`итоги|результаты|победител|жеңімпаз|нәтижелер|results|winners|laureates|лауреат|призёр|призер|списки? (допущ|участник)`)
+	reRegOpen     = regexp.MustCompile(`регистрац|тіркел|приём заявок|прием заявок|подать заявку|өтінім|қабылдау|открыт\p{L}* набор|набор открыт|ашық|apply|applications|registration|deadline|дедлайн`)
+)
+
+// ResultsPost: the head of the post (first 160 characters) announces results or winners and the post
+// opens no registration or application: a report, not an opportunity.
+func ResultsPost(text string) bool {
+	head := strings.ToLower(text)
+	if r := []rune(head); len(r) > 160 {
+		head = string(r[:160])
+	}
+	return reResultsHead.MatchString(head) && !reRegOpen.MatchString(strings.ToLower(text))
+}

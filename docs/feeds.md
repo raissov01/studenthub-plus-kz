@@ -72,7 +72,20 @@ summer school|program|camp` — `summer`; Work and Travel — әрқашан `ex
 (market / user / UX research емес); `youth / leadership / language / summer camp`, `лагерь` — `camp`
 (bootcamp, лагерьдегі вожатый вакансиясы, Camp America / Work and Travel емес); `summit / саммит /
 молодёжный форум / youth conference / Model UN` — `summit` (ғылыми конференция, симпозиум — `conference`). `/admin/feeds` сүзгісінде барлық санат бар (қаз/орыс атаулары), сондықтан
-модератор бөлім бойынша жаппай жариялай алады. Кезектегі жазбаны түзету терезесінде `job_subtype` таңдауға болады.
+модератор бөлім бойынша жаппай жариялай алады.
+
+**Басымдық:** зерттеу институты не лабораториясындағы бағдарлама (CERN, Max Planck, EPFL, `summer student
+programme`, `research fellowship`, «Ғылыми тағылымдамалар») әрқашан `research`: `research > internship > summer`,
+яғни «Max Planck-тағы жазғы стажировка» `internship` те, `summer` де емес. Олимпиада (ICPC, IOI, IOAI,
+«спорттық бағдарламалау» қоса) әрқашан `olympiad`. Хакатон бәрінен басым.
+
+**Нәтижелер:** «итоги / результаты / победители / жеңімпаздар / нәтижелер / winners» посттың басында тұрса және
+пост тіркеуді не өтінімді ашпаса (`регистрац`, `тіркел`, `өтінім`, `deadline`…), ол мүмкіндік емес, жаңалық:
+префильтр оны ИИ-ге жібермейді (`ResultsPost`, себебі `results announcement`), промпт та солай дейді.
+
+**Бірнеше дереккөзде бір пост:** бір сайттың санат-лентасы (`rss-oc-*`, `rss-od-contests`) бір посты екі
+дереккөзден келсе, екіншісі ИИ шақырусыз `duplicate` болады және жазбаға «Басқа дереккөздер» болып қосылады
+(`markSamePost`, пост URL бойынша). Одан кейін де `apply_url` / атау + мерзім / simhash тексерулері жұмыс істейді. Кезектегі жазбаны түзету терезесінде `job_subtype` таңдауға болады.
 
 Жарияланған жазба (`job` емес) `/api/content` ішінде кәдімгі мүмкіндік: `id: feed-<n>`, `source: "feed"`, түрі санаттан
 (`hackathon/startup/grant/scholarship/competition → grant`, `mobility/exchange → mobility`, `internship → company`,
@@ -221,6 +234,12 @@ go test ./internal/feeds/...      # парсер fixture-лері, тексер�
 | `tg-opportunities-zula`, `tg-studygrants`, `tg-iec-workandtravel` | tg_public | мүмкіндіктер, жазғы мектептер, Work and Travel USA (CMO Kazakhstan) | KZ / халықаралық | medium | қосулы |
 | `tg-kbtu-career` | tg_public | @kbtucareer — KBTU карьера орталығы | KZ | medium | қосулы |
 | `tg-jobkz`, `tg-career-you`, `tg-edugrant-kg`, `tg-job-for-junior` | tg_public | үлкен вакансия/стажировка арналары | KZ / халықаралық | low | өшірулі |
+| `tg-grantscholar`, `tg-studyqa`, `tg-noborders-abroad`, `tg-stagirovky` | tg_public | толық қаржыландырылатын жазғы зерттеу, PhD, стипендия арналары | халықаралық | medium | қосулы |
+| `tg-bolashak-news` | tg_public | [@bolashakcipnews](https://t.me/s/bolashakcipnews) — Халықаралық бағдарламалар орталығы (мерекелік құттықтаулар бар: префильтр қосулы) | KZ | high | қосулы |
+| `tg-cpfed` | tg_public | [@cpfed](https://t.me/s/cpfed) — Бағдарламалау федерациясы (ICPC, олимпиадалар; нәтиже посттары сүзіледі) | KZ | high | қосулы |
+| `rss-oc-conferences`, `rss-oc-exchange`, `rss-oc-fellowships`, `rss-oc-competitions` | rss | opportunitiescorners.com санат-лентасы (негізгі лентамен бір сайт) | халықаралық | medium | қосулы |
+| `rss-sc-leadership`, `rss-od-contests` | rss | scholarshipscorner.website лидерлік бағдарламалар; opportunitydesk.org байқаулары | халықаралық | medium | қосулы |
+| `tg-nauka-kz`, `tg-timun` | tg_public | ғылыми конференциялар (сирек), Tashkent Model UN | KZ / халықаралық | low | өшірулі |
 | `rss-opportunity-desk` | rss | [opportunitydesk.org](https://opportunitydesk.org/feed/) | халықаралық | medium | қосулы |
 | `rss-scholars4dev` | rss | [scholars4dev.com](https://www.scholars4dev.com/feed/) | халықаралық | medium | қосулы |
 | `tg-omacademy` | tg_public | @omacademytc — гранттар (көбіне талапкерлерге) | KZ | low | өшірулі |
