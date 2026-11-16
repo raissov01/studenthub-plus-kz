@@ -332,10 +332,10 @@ sources:
     lang: kk
     category: research
     scope: KZ
-    trust: high
+    trust: medium
     enabled: true
     relevant: false
-    note: "checked 2026-11-17, last post 2026-11-15. Official CIP channel: Bolashak, 'Scientific internships' (Научные стажировки), calls. Bilingual kk/ru, also holiday greetings and meeting reports -> keep prefilter; trust high but review queue recommended for the first week."
+    note: "checked 2026-11-17, last post 2026-11-15. Official CIP channel: Bolashak, 'Scientific internships' (Научные стажировки), calls. Bilingual kk/ru, also holiday greetings and meeting reports -> keep prefilter; trust medium: everything goes through the review queue."
 
   - id: tg-cpfed
     kind: tg_public
@@ -344,7 +344,7 @@ sources:
     lang: kk
     category: olympiad
     scope: KZ
-    trust: high
+    trust: medium
     enabled: true
     relevant: false
     note: "checked 2026-11-17, last post 2026-11-14. Official federation: ICPC Kazakhstan Regional, national championship, IOAI/EGOI olympiads. Many result/report posts -> prefilter; only registration announcements are useful."

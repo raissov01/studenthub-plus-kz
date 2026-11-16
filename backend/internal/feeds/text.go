@@ -66,7 +66,7 @@ func Prefilter(p Post, s Source) (ok bool, reason string) {
 		return false, "too short"
 	}
 	// results / winners announcements are news, unless the same post opens a registration
-	if ResultsPost(p.Text) {
+	if !s.Relevant && ResultsPost(p.Text) {
 		return false, "results announcement"
 	}
 	hasStrong := containsAny(text, strong)
@@ -187,16 +187,15 @@ func Hamming(a, b uint64) int { return bits.OnesCount64(a ^ b) }
 const NearDuplicate = 12
 
 var (
-	reResultsHead = regexp.MustCompile(`итоги|результаты|победител|жеңімпаз|нәтижелер|results|winners|laureates|лауреат|призёр|призер|списки? (допущ|участник)`)
-	reRegOpen     = regexp.MustCompile(`регистрац|тіркел|приём заявок|прием заявок|подать заявку|өтінім|қабылдау|открыт\p{L}* набор|набор открыт|ашық|apply|applications|registration|deadline|дедлайн`)
+	// the post STARTS with results / winners (an emoji or a bullet before it is fine); «results» as a whole word
+	// only («Results-driven accelerator» is not a report)
+	reResultsHead = regexp.MustCompile(`^[^\p{L}\p{N}]*(итог|результат|победител|жеңімпаз|нәтижелер|лауреат|призёр|призер|winners?([^\p{L}-]|$)|results([^\p{L}-]|$)|списки? (допущ|участник))`)
+	// the same post still opens something: a registration, a call, a next round, a new intake
+	reRegOpen = regexp.MustCompile(`регистрац|тіркел|заявк|анкет|приём работ|прием работ|набор|өтініш|өтінім|қабылдау|қатысу|байқау жариял|(конкурс|набор) объяв|объявля\p{L}* (конкурс|набор)|второй тур|следующ\p{L}* (этап|тур|набор|конкурс)|лучшие.{0,40}стипенд|открыт|ашық|apply|application|registration|deadline|дедлайн|call (is )?(now )?open|open call|submit|sign.?up|next (hackathon|round|call|edition|intake)`)
 )
 
-// ResultsPost: the head of the post (first 160 characters) announces results or winners and the post
-// opens no registration or application: a report, not an opportunity.
+// ResultsPost: the post starts with results or winners and opens nothing (no registration, call,
+// next round or new intake): a report, not an opportunity.
 func ResultsPost(text string) bool {
-	head := strings.ToLower(text)
-	if r := []rune(head); len(r) > 160 {
-		head = string(r[:160])
-	}
-	return reResultsHead.MatchString(head) && !reRegOpen.MatchString(strings.ToLower(text))
+	return reResultsHead.MatchString(strings.ToLower(text)) && !reRegOpen.MatchString(strings.ToLower(text))
 }

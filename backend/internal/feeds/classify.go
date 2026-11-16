@@ -123,13 +123,25 @@ var (
 	reBootcamp = regexp.MustCompile(`boot\s?camp|буткемп|boot-camp`)
 	// summits, forums of the youth, Model UN
 	reSummit = regexp.MustCompile(`саммит|summit|model united nations|model un([^\p{L}]|$)|(^|[^\p{L}])mun([^\p{L}]|$)|модель оон|youth forum|молодёжн\p{L}* форум|молодежн\p{L}* форум|жастар форум|youth conference|молодёжн\p{L}* конференц|молодежн\p{L}* конференц|muncommunity|delegate applications`)
+	// money words: a scholarship / grant / degree / university in the title keeps the post out of summit
+	reMoney = regexp.MustCompile(`scholarship|стипенд|шәкіртақы|bursary|(^|[^\p{L}])grant|грант|universit|college|университет|master|bachelor|магистр|бакалавр`)
 	// an academic conference stays a conference
 	reAcademicConf = regexp.MustCompile(`научн|ғылыми|scientific|academic conference|research conference|симпозиум|symposium`)
 	// student research programs and fellowships (not market / user research)
-	// A summer student programme / internship / fellowship at a research institute or lab (CERN, Max Planck,
-	// EPFL …) is research, not a plain internship or summer school: research > internship > summer.
-	reResearch    = regexp.MustCompile(`(undergraduate|student|summer|academic|scientific|youth) research|summer (student|fellowship)|(^|[^\p{L}])(cern|церн|epfl|эпфл)([^\p{L}]|$)|max.?planck|макс.?планк|helmholtz|fraunhofer|ғылыми тағылымдама|научн\p{L}* стажировк|research (program|programme|fellowship|internship|scholar|assistantship|opportunit)|научно-исследовательск\p{L}* (программ|стажиров|практик)|исследовательск\p{L}* (программ|стажиров|стипенд)|студенческ\p{L}* исследовани|ғылыми-зерттеу|зерттеу (бағдарлама|тағылымдама|стипенди)|(^|[^\p{L}])reu([^\p{L}]|$)`)
-	reNotResearch = regexp.MustCompile(`market research|marketing research|user research|ux research|маркетингов\p{L}* исследовани|исследовани\p{L}* рынка|опрос`)
+	// Research programmes. Plain phrases first (no institute needed); a lab / institute name counts only with a
+	// programme word (reResearchWord) and without a degree word: «Max Planck PhD scholarship» is a scholarship.
+	// research > internship > summer.
+	reResearch     = regexp.MustCompile(`(undergraduate|student|summer|academic|scientific|youth) research|ғылыми тағылымдама|научн\p{L}* стажировк|research (program|programme|fellowship|internship|scholar|assistantship|opportunit)|научно-исследовательск\p{L}* (программ|стажиров|практик)|исследовательск\p{L}* (программ|стажиров|стипенд)|студенческ\p{L}* исследовани|ғылыми-зерттеу|зерттеу (бағдарлама|тағылымдама|стипенди)|(^|[^\p{L}])reu([^\p{L}]|$)`)
+	reInstitute    = regexp.MustCompile(`(^|[^\p{L}])(cern|церн|epfl|эпфл)([^\p{L}]|$)|max.?planck|макс.?планк|helmholtz|fraunhofer`)
+	reResearchWord = regexp.MustCompile(`summer|intern|стажиров|стажёр|research|programme|program|исследоват|зерттеу|тағылымдама|ғылыми|научн|летн|жазғы`)
+	reDegree       = regexp.MustCompile(`master|bachelor|магистр|бакалавр|(^|[^\p{L}])phd|doctoral|докторант`)
+	// «Summer Student Programme» at a lab; at a company it is an internship
+	reSummerStudent = regexp.MustCompile(`summer student (program|programme)`)
+	reCompany       = regexp.MustCompile(`google|microsoft|amazon|apple|(^|[^\p{L}])meta([^\p{L}]|$)|nvidia|kpmg|deloitte|pwc|mckinsey|(^|[^\p{L}])bcg|bloomberg|kaspi|halyk|jusan|bank|банк|(^|[^\p{L}])(ltd|llc|inc|corp|тоо)([^\p{L}]|$)`)
+	// a summer fellowship counts as research only at a university / institute / lab
+	reSummerFellowship = regexp.MustCompile(`summer fellowship`)
+	reAcademicHost     = regexp.MustCompile(`universit|institut|laborator|(^|[^\p{L}])lab([^\p{L}]|$)|университет|институт|лаборатор`)
+	reNotResearch      = regexp.MustCompile(`market research|marketing research|user research|ux research|маркетингов\p{L}* исследовани|исследовани\p{L}* рынка|опрос`)
 	// semester exchange, Erasmus+, academic mobility
 	reMobility = regexp.MustCompile(`академическ\p{L}* мобильн|академиялық ұтқырлық|academic mobility|semester abroad|exchange semester|study abroad semester|семестр\p{L}* (за рубежом|по обмену|в партн\p{L}+ вуз)|обмен\p{L}* семестр|семестр\p{L}* шетел|шетелдегі семестр`)
 	reStipend  = regexp.MustCompile(`стипенд|scholarship|fellowship|шәкіртақы|bursary`)
@@ -137,10 +149,13 @@ var (
 
 type sectionRule struct {
 	re   *regexp.Regexp
+	also *regexp.Regexp // when set, the title must match this too
 	not  *regexp.Regexp // the rule does not apply when the title also matches this
 	from []string
 	to   string
 }
+
+var researchFrom = []string{"internship", "scholarship", "grant", "other", "course", "exchange", "summer", "mobility", "conference"}
 
 var sectionRules = []sectionRule{
 	// Work & Travel is an exchange program, not a vacancy or a camp, whatever the AI filed it as
@@ -152,19 +167,24 @@ var sectionRules = []sectionRule{
 	{re: reJobWord, not: reStrongIntern, from: []string{"internship", "other"}, to: "job"},
 	// a camp counsellor vacancy ("Вожатый в летний лагерь") stays a job: "job" is not in the from-list
 	// a research program or fellowship is research, even when the AI called it an internship, a scholarship or a summer school
-	{re: reResearch, not: reNotResearch, from: []string{"internship", "scholarship", "grant", "other", "course", "exchange", "summer", "mobility", "conference"}, to: "research"},
+	{re: reResearch, not: reNotResearch, from: researchFrom, to: "research"},
+	{re: reInstitute, also: reResearchWord, not: reDegree, from: researchFrom, to: "research"},
+	{re: reSummerStudent, not: reCompany, from: researchFrom, to: "research"},
+	{re: reSummerFellowship, also: reAcademicHost, not: reDegree, from: researchFrom, to: "research"},
 	// youth / leadership / language camps abroad; "Вожатый в летний лагерь" (job) and bootcamps stay put
 	{re: reCamp, not: regexp.MustCompile(reStrongIntern.String() + `|` + reWorkTravel.String() + `|` + reBootcamp.String()), from: []string{"other", "course", "exchange", "summer", "conference", "volunteer", "mobility"}, to: "camp"},
 	{re: reSummer, not: regexp.MustCompile(reStrongIntern.String() + `|` + reWorkTravel.String()), from: []string{"other", "course", "exchange", "mobility", "conference", "volunteer", "internship"}, to: "summer"},
 	// summits, youth forums, Model UN; a scientific conference stays a conference
-	{re: reSummit, not: reAcademicConf, from: []string{"conference", "other", "exchange", "course", "volunteer", "summer", "scholarship", "grant"}, to: "summit"},
+	{re: reSummit, not: reAcademicConf, from: []string{"conference", "other", "exchange", "course", "volunteer", "summer"}, to: "summit"},
+	// a "fully funded" summit filed as a scholarship is a summit; a scholarship at "Summit University" or for a degree is not
+	{re: reSummit, not: regexp.MustCompile(reAcademicConf.String() + `|` + reMoney.String()), from: []string{"scholarship", "grant"}, to: "summit"},
 	{re: reMobility, from: []string{"exchange", "other"}, to: "mobility"},
 	{re: reStipend, from: []string{"grant", "other"}, to: "scholarship"},
 }
 
 func applySectionRules(category, t string) string {
 	for _, r := range sectionRules {
-		if r.re.MatchString(t) && (r.not == nil || !r.not.MatchString(t)) && slices.Contains(r.from, category) {
+		if r.re.MatchString(t) && (r.also == nil || r.also.MatchString(t)) && (r.not == nil || !r.not.MatchString(t)) && slices.Contains(r.from, category) {
 			category = r.to
 		}
 	}

@@ -32,6 +32,12 @@ func TestSourcesRegistryBatch2(t *testing.T) {
 			t.Errorf("%s must not be relevant:true", id)
 		}
 	}
+	// channels with greetings / results posts go through the review queue, not auto-publish
+	for _, id := range []string{"tg-bolashak-news", "tg-cpfed"} {
+		if byID[id].Trust == "high" {
+			t.Errorf("%s must not auto-publish", id)
+		}
+	}
 	for _, s := range list {
 		if !slices.Contains(Categories, s.Category) {
 			t.Errorf("%s: category %s", s.ID, s.Category)

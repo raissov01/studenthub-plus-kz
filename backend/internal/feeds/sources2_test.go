@@ -47,7 +47,7 @@ func TestResultsAnnouncementsAreNotOpportunities(t *testing.T) {
 		"Победители конкурса эссе объявлены, спасибо всем участникам" + pad,
 	}
 	for _, x := range no {
-		if ok, why := Prefilter(post(x), Source{Relevant: true}); ok || why != "results announcement" {
+		if ok, why := Prefilter(post(x), Source{}); ok || why != "results announcement" {
 			t.Errorf("%q: %v %q", x, ok, why)
 		}
 		if !ResultsPost(x) {
@@ -60,7 +60,7 @@ func TestResultsAnnouncementsAreNotOpportunities(t *testing.T) {
 		"Қазақстан спорттық бағдарламалау чемпионатының іріктеу кезеңіне тіркелу ашық" + pad,
 	}
 	for _, x := range yes {
-		if ok, why := Prefilter(post(x), Source{Relevant: true}); !ok {
+		if ok, why := Prefilter(post(x), Source{}); !ok {
 			t.Errorf("%q rejected: %s", x, why)
 		}
 	}

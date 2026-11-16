@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -292,6 +293,9 @@ func ExpireItems(ctx context.Context, tx pgx.Tx, now time.Time, ttlDays int) (in
 // A post that became an item is a duplicate of it (the source is added to its "other sources"), one
 // the AI found irrelevant is irrelevant here too. Returns true when sp was settled without the AI.
 func markSamePost(ctx context.Context, tx pgx.Tx, sp storedPost) (bool, error) {
+	if strings.TrimSpace(sp.URL) == "" { // RSS items without <link>: "" is no identity
+		return false, nil
+	}
 	var status string
 	var item *int64
 	err := tx.QueryRow(ctx, `select p.status, i.id from feed_posts p left join feed_items i on i.post_id = p.id
