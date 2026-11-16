@@ -4533,4 +4533,7 @@ export const EN: Record<string, string> = {
   "Өтінімдер аптасына": "Applications per week",
   "Өтініш мәтіндері мұнда көрсетілмейді. Көңіл-күй белгісі студенттің құрылғысынан шықпайды.": "Feedback texts are not shown here. Mood check-ins never leave the student's device.",
   "Өтініштер (кезеңде)": "Feedback tickets (in period)",
+  "Конспектілер, карточкалар, қайталау, файлдан оқу": "Notes, flashcards, review, study from files",
+  "Оқу құралдары": "Study tools",
+  "Тағы": "More",
 };

@@ -117,6 +117,7 @@ const META: Record<string, Meta> = {
   },
   subjects: { title: (_, x) => t('Пәндер', 'Предметы')(x), tab: 'home' },
   timetable: { title: (_, x) => t('Сабақ кестесі', 'Расписание занятий')(x), tab: 'home' },
+  tools: { title: (_, x) => t('Оқу құралдары', 'Учебные инструменты')(x), tab: 'home' },
   notes: { title: (_, x) => t('Конспектілер', 'Конспекты')(x), tab: 'home' },
   review: { title: (_, x) => t('Қайталау', 'Повторение')(x), tab: 'home' },
   surveys: { title: (_, x) => t('Сауалнамалар', 'Опросы')(x), tab: 'home' },

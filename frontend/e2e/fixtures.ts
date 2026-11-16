@@ -112,9 +112,15 @@ export const DEMO_TEXT = /үлгі|(?<![а-яё])пример(?![а-яё])|demo/
 /* ---------- the five tabs and their hub pages (src/lib/nav.ts) ---------- */
 export type TabId = 'home' | 'opportunities' | 'learn' | 'campus-life' | 'profile';
 /** tap a tab of the bottom bar */
-export async function openTab(page: Page, tab: TabId) {
+export async function openTab(page: Page, tab: TabId, opts: { more?: boolean } = {}) {
   await page.locator(`nav.tabbar #tab-${tab}`).click();
   await expect(page).toHaveURL(new RegExp(`/${tab === 'home' ? '' : tab}$`));
+  if (opts.more !== false) await openMore(page);
+}
+/** unfold the hub page's collapsed «Тағы» group (the rarely used modules), when it has one */
+export async function openMore(page: Page) {
+  const b = page.locator('.hub .nav-more-btn[aria-expanded="false"]');
+  if (await b.count()) await b.first().click();
 }
 /** a module row on the current hub page, by its exact title */
 export function hubRow(page: Page, title: string) {

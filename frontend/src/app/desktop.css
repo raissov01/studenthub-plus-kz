@@ -101,6 +101,11 @@
   .side-fold[aria-expanded="true"] svg { transform: rotate(-90deg); }
   .side-sub { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; margin-left: 10px; border-left: 1px solid var(--line); }
   .side-sub .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
+  .side-more { margin-top: 2px; }
+  .side-more .nav-more-btn { min-height: 32px; padding: 4px 10px; border: 0; background: none; font-size: var(--fs-cap); }
+  .side-more-list { display: flex; flex-direction: column; gap: 2px; margin-top: 0; }
+  .side-more-list .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
+  .side-console { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
   .side-kbd { flex: none; font: inherit; font-size: var(--fs-cap); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; line-height: 20px; }
   :root[data-side="mini"] .side-kbd, :root[data-adm] .side-kbd { display: none; }
   /* collapsed to icons: labels stay for screen readers */
