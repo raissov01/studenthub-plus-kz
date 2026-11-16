@@ -20,9 +20,11 @@ export function gradYear(p: Profile) {
 export const hourly = (j: Job) => (j.per === 'hour' ? j.pay : j.per === 'shift' ? (j.hours ? j.pay / j.hours : 0) : j.pay / ((j.hours || 8) * 22));
 export function payText(j: Job, I: I18n) {
   const { tt } = I;
+  // feed jobs often do not state a salary (pay 0): never show «0 ₸»
+  if (!(j.pay > 0)) return { main: tt('Келісім бойынша', 'По договорённости'), sub: '' };
   if (j.per === 'month') return { main: money(j.pay, I.lang), sub: tt('айына', 'в месяц') };
   if (j.per === 'hour') return { main: money(j.pay, I.lang), sub: tt('сағатына', 'в час') };
-  return { main: money(j.pay, I.lang), sub: tt(`ауысымға · ${j.hours} сағ`, `за смену · ${j.hours} ч`) };
+  return { main: money(j.pay, I.lang), sub: j.hours > 0 ? tt(`ауысымға · ${j.hours} сағ`, `за смену · ${j.hours} ч`) : tt('ауысымға', 'за смену') };
 }
 /** Prefer the publisher's instructions, then an actual contact method; never invent one. */
 export function jobApplyText(j: Job, I: I18n): string {
@@ -34,7 +36,9 @@ export function jobApplyText(j: Job, I: I18n): string {
 }
 /** what an opportunity is, for its badge: a hackathon or a contest by its subtype (they sit under «Іс-шаралар»), else its type */
 export const typeLabel = (o: { type: string; subtype?: string }, I: I18n) =>
-  o.subtype === 'hackathon' ? I.tt('Хакатон', 'Хакатон') : o.subtype === 'competition' ? I.tt('Байқау', 'Конкурс') : I.tp(OPP_TYPES[o.type]);
+  o.subtype === 'hackathon' ? I.tt('Хакатон', 'Хакатон') : o.subtype === 'competition' ? I.tt('Байқау', 'Конкурс')
+    : o.subtype === 'camp' ? I.tt('Лагерь', 'Лагерь') : o.subtype === 'summit' ? I.tt('Саммит', 'Саммит')
+    : o.subtype === 'research' ? I.tt('Зерттеу', 'Исследования') : I.tp(OPP_TYPES[o.type]);
 /** search category: grants/contests and academic mobility are their own groups, the rest are internships */
 export const oppKind = (o: Opportunity) => (o.type === 'grant' ? 'grant' : o.type === 'mobility' ? 'mobility' : 'intern');
 export const OPP_KINDS = ['intern', 'grant', 'mobility'];

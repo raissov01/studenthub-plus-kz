@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -198,7 +200,7 @@ func QueuePayload(itemID int64, s Source, r Result) map[string]any {
 		"organizer": r.Organizer, "deadline": r.Deadline, "event_date": r.EventDate, "eligibility": r.Eligibility,
 		"funding": r.Funding, "online": r.Online, "city": r.City, "country": r.Country,
 		"apply_url": r.ApplyURL, "source_url": r.SourceURL, "confidence": r.Confidence, "ai_reason": r.Reason,
-		"ai_notes": r.Notes,
+		"ai_notes": r.Notes, "job_subtype": r.JobSubtype, "pay": r.Pay, "pay_per": r.PayPer,
 	}
 }
 
@@ -285,4 +287,34 @@ func ExpireItems(ctx context.Context, tx pgx.Tx, now time.Time, ttlDays int) (in
 		}
 	}
 	return len(expired), nil
+}
+
+// markSamePost: another source already read this very post URL (a site's category feeds overlap).
+// A post that became an item is a duplicate of it (the source is added to its "other sources"), one
+// the AI found irrelevant is irrelevant here too. Returns true when sp was settled without the AI.
+func markSamePost(ctx context.Context, tx pgx.Tx, sp storedPost) (bool, error) {
+	if strings.TrimSpace(sp.URL) == "" { // RSS items without <link>: "" is no identity
+		return false, nil
+	}
+	var status string
+	var item *int64
+	err := tx.QueryRow(ctx, `select p.status, i.id from feed_posts p left join feed_items i on i.post_id = p.id
+		where p.url = $1 and p.source_id <> $2 and p.id <> $3 and p.status in ('processed', 'irrelevant')
+		order by p.id limit 1`, sp.URL, sp.Source.ID, sp.ID).Scan(&status, &item)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if status == "irrelevant" {
+		return true, setPost(ctx, tx, sp.ID, "irrelevant", "same post as in another source")
+	}
+	if item == nil {
+		return false, nil
+	}
+	if err := addExtraSource(ctx, tx, *item, ExtraSource{SourceID: sp.Source.ID, URL: sp.URL}); err != nil {
+		return false, err
+	}
+	return true, setPost(ctx, tx, sp.ID, "duplicate", fmt.Sprintf("item %d: same post URL", *item))
 }

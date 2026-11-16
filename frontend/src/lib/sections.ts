@@ -25,9 +25,11 @@ export const SECTIONS: Record<SectionId, Section> = {
     tabs: [
       { id: 'company', label: ['Компаниядағы тағылымдама', 'Стажировки в компаниях'] },
       { id: 'mobility', label: ['Академиялық ұтқырлық', 'Академическая мобильность'] },
-      { id: 'wat', label: ['Work & Travel', 'Work & Travel'] },
-      { id: 'exchange', label: ['Алмасу және саяхат', 'Обмены и поездки'] },
+      { id: 'research', label: ['Зерттеу', 'Исследования'] },
       { id: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'] },
+      { id: 'exchange', label: ['Алмасу және саяхат', 'Обмены и поездки'] },
+      { id: 'camps', label: ['Лагерь мен саммиттер', 'Лагеря и саммиты'] },
+      { id: 'wat', label: ['Work & Travel', 'Work & Travel'] },
     ],
   },
   events: {
@@ -87,7 +89,7 @@ export function pickTab(tabs: SectionTab[], t: string | null | undefined): strin
 
 /* ---------- where an item goes ---------- */
 export const JOB_SUBTYPES = ['parttime', 'youthpractice', 'fulltime'] as const;
-export const OPP_SUBTYPES = ['exchange', 'workandtravel', 'scholarship', 'competition', 'hackathon'] as const;
+export const OPP_SUBTYPES = ['exchange', 'workandtravel', 'scholarship', 'competition', 'hackathon', 'camp', 'summit', 'research'] as const;
 
 /** Job.subtype: 'youthpractice' -> «Жастар практикасы», 'fulltime' -> «Тұрақты жұмыс», anything else (or none) -> «Қосымша жұмыс» */
 export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltime' {
@@ -96,13 +98,15 @@ export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltim
 
 /** Opportunity type + subtype -> section and sub-tab.
     subtype 'competition' -> Іс-шаралар / Байқаулар, 'hackathon' -> Іс-шаралар / Хакатондар (whatever the type);
-    'workandtravel' -> Work & Travel;
+    'workandtravel' -> Work & Travel; 'camp' / 'summit' -> Лагерь мен саммиттер; 'research' -> Зерттеу (academic tabs come first);
     type company -> Компаниядағы тағылымдама, mobility -> Академиялық ұтқырлық, intl -> Алмасу және саяхат,
     grant (no subtype, or 'scholarship') -> Гранттар мен стипендиялар. */
 export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: 'intern' | 'events'; tab: string } {
   if (o.subtype === 'competition') return { section: 'events', tab: 'contests' };
   if (o.subtype === 'hackathon') return { section: 'events', tab: 'hackathons' };
   if (o.subtype === 'workandtravel') return { section: 'intern', tab: 'wat' };
+  if (o.subtype === 'camp' || o.subtype === 'summit') return { section: 'intern', tab: 'camps' };
+  if (o.subtype === 'research') return { section: 'intern', tab: 'research' };
   switch (o.type) {
     case 'mobility': return { section: 'intern', tab: 'mobility' };
     case 'intl': return { section: 'intern', tab: 'exchange' };

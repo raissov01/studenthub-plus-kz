@@ -1,7 +1,7 @@
 'use client';
 /* Rows and cards of the search lists (vacancy, opportunity), the «Ұсын» link, and «Менің тізімім». */
 import { useApp } from '@/components/app';
-import { FeedBadge } from '@/components/views/feeds';
+import { FeedBadge, isFeed } from '@/components/views/feeds';
 import { SuggestButton } from '@/components/views/ambassador';
 import { MyDbEvents } from '@/components/views/events';
 import { EmployerJobBits, MyApplications, OfficialBadge } from '@/components/views/jobs-b2b';
@@ -34,8 +34,9 @@ export function JobRow({ j, heart, why }: { j: Job; heart?: boolean; why?: Pair 
         <EmployerJobBits j={j} />
         <span className="row-sub card-detail">{tt("Өтінім: ", "Отклик: ")}{jobApplyText(j, I)}</span>
         <Why why={why} />
-        {tags.length || applied ? (
+        {tags.length || applied || isFeed(j) ? (
           <span className="badges">
+            <FeedBadge o={j} />
             {applied ? <span className="badge b-ok"><Icon n="check" s={12} /> {tt('Өтінім жіберілді', 'Отклик отправлен')}</span> : null}
             {tags.map(k => <span key={k} className="badge b-line">{tp(JOB_TAGS[k])}</span>)}
           </span>

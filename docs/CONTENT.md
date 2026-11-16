@@ -145,7 +145,7 @@ Sheets парақтарына ортақ ережелер:
 | Баған | Міндетті | Сипаттама |
 |---|---|---|
 | `type` | иә | `mobility` (академиялық ұтқырлық), `intl` (халықаралық бағдарлама), `company` (тағылымдама), `grant` (грант / байқау) |
-| `subtype` | жоқ | `exchange`, `workandtravel`, `scholarship`, `competition`, `hackathon` — қай ішкі қойындыда шығатынын нақтылайды (төмендегі «Бөлімдер мен ішкі қойындылар»). Бос болса — `type` бойынша |
+| `subtype` | жоқ | `exchange`, `workandtravel`, `scholarship`, `competition`, `hackathon`, `camp`, `summit`, `research` — қай ішкі қойындыда шығатынын нақтылайды (төмендегі «Бөлімдер мен ішкі қойындылар»). Бос болса — `type` бойынша |
 | `funded` | жоқ | Қаржыландырылса `TRUE` |
 | `title_kk`, `title_ru` | `title_kk` — иә | Атауы |
 | `org_kk`, `org_ru` | жоқ | Ұйым |
@@ -200,6 +200,8 @@ Sheets парақтарына ортақ ережелер:
 | Тағылымдама (`/internships`) | Компаниядағы тағылымдама (`company`, әдепкі) | `opportunities`: `type = company` |
 | | Академиялық ұтқырлық (`mobility`) | `type = mobility` (бұрынғы «Ұтқырлық / Мобильдік» санаты) |
 | | Work & Travel (`wat`) | `subtype = workandtravel` (кез келген `type`, әдетте `intl`) |
+| | Лагерь мен саммиттер (`camps`) | `subtype = camp` немесе `summit` |
+| | Зерттеу (`research`) | `subtype = research` |
 | | Алмасу және саяхат (`exchange`) | `type = intl` (`subtype` бос немесе `exchange`) |
 | | Гранттар мен стипендиялар (`grants`) | `type = grant` (`subtype` бос немесе `scholarship`) |
 | Іс-шаралар (`/events`) | Барлығы (`all`, әдепкі) | барлық іс-шара + `subtype = competition` / `hackathon` мүмкіндіктер |

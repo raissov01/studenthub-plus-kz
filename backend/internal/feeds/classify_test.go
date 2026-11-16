@@ -18,7 +18,7 @@ func TestClassifyTitles(t *testing.T) {
 		{"other", "Datathon Astana", "", "hackathon"},
 		{"grant", "AI Ideathon Almaty", "", "hackathon"},
 		{"competition", "Республикалық хакатон «Digital Qazaqstan»", "", "hackathon"},
-		{"scholarship", "Халықаралық математика олимпиадасы", "Международная олимпиада по математике", "competition"},
+		{"scholarship", "Халықаралық математика олимпиадасы", "Международная олимпиада по математике", "olympiad"},
 		{"internship", "Студенттік футбол турнирі", "", "competition"},
 		{"other", "Startup challenge: идеяңды ұсын", "", "competition"},
 		{"internship", "Үздік эссе байқауы", "Конкурс эссе", "competition"},

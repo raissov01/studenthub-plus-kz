@@ -1,11 +1,13 @@
-# Opportunity feed sources (docs/feeds.md). Every entry was checked on 2026-11-05: the Telegram
-# preview / feed / page answered and had recent posts. Never add a handle or URL you have not opened.
+# Opportunity feed sources (docs/feeds.md). Every entry was checked on 2026-11-05 (the job sources on
+# 2026-11-17): the Telegram preview / feed / page answered and had recent posts. Never add a handle or
+# URL you have not opened.
 #
 #   id        stable, lowercase; also the key in feed_sources (renaming = a new source)
 #   kind      tg_public (t.me/s preview, default) | tg_mtproto (user session, optional) | rss | html
 #   handle    Telegram username without @ (tg_*); url for rss / html
 #   category  the usual category, a hint for the AI: hackathon startup grant scholarship internship
-#             mobility exchange competition conference volunteer course other
+#             mobility exchange competition conference volunteer course job summer camp summit olympiad
+#             research other
 #   scope     KZ | international
 #   trust     high (official / the owner's own) | medium | low. Only "high" sources may publish
 #             themselves (FEEDS_AUTOPUBLISH_MIN_CONFIDENCE); everything else goes to the queue.
@@ -106,6 +108,343 @@ sources:
     trust: medium
     enabled: true
     note: Internships and junior vacancies from Astana IT University's career center. Needs FEEDS_TG_SESSION.
+
+  # ---------- jobs for students (category job; summer schools / Work & Travel come as exchange / summer) ----------
+  - id: tg-rabota-astana
+    kind: tg_public
+    handle: rabota_astana
+    name: Работа в Астане
+    lang: ru
+    category: job
+    scope: KZ
+    trust: low
+    enabled: true
+    note: Generic vacancies in Astana (20 posts a day). The AI drops experienced-only ones; everything goes to the queue.
+
+  - id: tg-almaty-rabota
+    kind: tg_public
+    handle: almaty_rabota
+    name: Работа в Алматы
+    lang: ru
+    category: job
+    scope: KZ
+    trust: low
+    enabled: true
+    note: Generic vacancies in Almaty. The AI drops experienced-only ones; everything goes to the queue.
+
+  # hh.kz vacancy RSS (area 40 = Kazakhstan). api.hh.ru answers 403 to anonymous clients, so only RSS.
+  - id: rss-hh-kz-podrabotka
+    kind: rss
+    url: https://hh.kz/search/vacancy/rss?area=40&experience=noExperience&text=%D0%BF%D0%BE%D0%B4%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B0
+    name: hh.kz (подработка, без опыта)
+    lang: ru
+    category: job
+    scope: KZ
+    trust: low
+    enabled: true
+    relevant: true
+    note: 20 newest vacancies for the query «подработка» with no experience required.
+
+  - id: rss-hh-kz-stazher
+    kind: rss
+    url: https://hh.kz/search/vacancy/rss?area=40&experience=noExperience&text=%D1%81%D1%82%D0%B0%D0%B6%D0%B5%D1%80
+    name: hh.kz (стажёр, без опыта)
+    lang: ru
+    category: internship
+    scope: KZ
+    trust: low
+    enabled: true
+    relevant: true
+    note: 20 newest vacancies for «стажер» with no experience required; the AI files each as internship or job.
+
+  # ---------- Telegram, Kazakhstan ----------
+  - id: tg-opportunities-zula
+    kind: tg_public
+    handle: opportunities_zula
+    name: Opportunities with Zula
+    lang: ru
+    category: other
+    scope: KZ
+    trust: medium
+    enabled: true
+    relevant: true
+    note: Daily Central Asia / KZ-aware digest (Almaty events, Technovation, scholarships, global programs, competitions). 11.3K subs. checked 2026-11-17, last post 2026-11-16.
+
+  - id: tg-kbtu-career
+    kind: tg_public
+    handle: kbtucareer
+    name: KBTU Career Center
+    lang: ru
+    category: internship
+    scope: KZ
+    trust: medium
+    enabled: true
+    note: KBTU career centre; part-time/intern vacancies (Schneider, Kazzinc), online internships; also alumni chatter and a few non-student job ads. 8.7K subs. checked 2026-11-17, last post 2026-11-16.
+
+  - id: tg-iec-workandtravel
+    kind: tg_public
+    handle: ieckazakhstan
+    name: Work and Travel USA (CMO Kazakhstan)
+    lang: ru
+    category: exchange
+    scope: KZ
+    trust: medium
+    enabled: true
+    relevant: true
+    note: Official Kazakhstan channel of the IEC/CMO agency (Astana) for Work and Travel USA; mostly program notices and fraud warnings, recruitment posts appear before each season. checked 2026-11-17, last post 2026-11-15.
+
+  - id: tg-jobkz
+    kind: tg_public
+    handle: jobkz_1
+    name: JobKZ vacancies
+    lang: ru
+    category: job
+    scope: KZ
+    trust: low
+    enabled: false
+    note: General KZ vacancy firehose (38.6K subs), mostly experienced roles; needs the prefilter (keep relevant off), queue only. checked 2026-11-17, last post 2026-11-16.
+
+  # ---------- Telegram, international ----------
+  - id: tg-studygrants
+    kind: tg_public
+    handle: studygrants
+    name: StudyGrants (internships, scholarships, summer schools)
+    lang: ru
+    category: summer
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: RU-language daily posts on paid internships, summer programs (LPI, Hansen Summer Institute), scholarships; some ads for admission consulting. 4.1K subs. checked 2026-11-17, last post 2026-11-16.
+
+  - id: tg-career-you
+    kind: tg_public
+    handle: career_you
+    name: Career You
+    lang: ru
+    category: internship
+    scope: international
+    trust: low
+    enabled: false
+    note: Career guides plus weekly roundups of internships worldwide (Google, Bloomberg, CERN) and relocation roles; part of posts are course ads. 18.4K subs. checked 2026-11-17, last post 2026-11-14.
+
+  - id: tg-edugrant-kg
+    kind: tg_public
+    handle: edugrant_kg
+    name: EDUgrant (scholarships, forums, internships)
+    lang: ru
+    category: exchange
+    scope: international
+    trust: low
+    enabled: false
+    note: Kyrgyz-run channel; exchange programs, forums, youth camps and volunteering open to Central Asians, fully funded. About 1 post a week; ads of consultants. checked 2026-11-17, last post 2026-11-11.
+
+  - id: tg-job-for-junior
+    kind: tg_public
+    handle: jobforjunior
+    name: Job for Junior
+    lang: ru
+    category: job
+    scope: international
+    trust: low
+    enabled: false
+    note: Junior/intern vacancies (mostly remote or abroad; international game studios internships). 86K subs. checked 2026-11-17, last post 2026-11-16.
+
+  # ---------- hh.kz RSS (search results, Astana) ----------
+  - id: rss-hh-astana-parttime
+    kind: rss
+    url: https://hh.kz/search/vacancy/rss?area=159&schedule=partTime&experience=noExperience&order_by=publication_time
+    name: hh.kz Astana, part-time, no experience
+    lang: ru
+    category: job
+    scope: KZ
+    trust: low
+    enabled: true
+    relevant: true
+    note: hh.kz official vacancy RSS (area 159 = Astana, 20 newest). Item description holds company, region and salary only. checked 2026-11-17, newest item 2026-11-16.
+
+  - id: rss-hh-astana-intern
+    kind: rss
+    url: https://hh.kz/search/vacancy/rss?area=159&search_field=name&order_by=publication_time&text=intern+OR+%D1%81%D1%82%D0%B0%D0%B6%D1%91%D1%80+OR+%D1%81%D1%82%D0%B0%D0%B6%D0%B5%D1%80+OR+%D1%81%D1%82%D0%B0%D0%B6%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0
+    name: hh.kz Astana, intern / стажёр in title
+    lang: ru
+    category: internship
+    scope: KZ
+    trust: low
+    enabled: true
+    relevant: true
+    note: Vacancies with intern/стажёр/стажировка in the title, Astana, 20 newest (newest 2026-11-16, 20th 2026-10-29). Some are real-estate "trainee" sales jobs. checked 2026-11-17.
+
+  # ---------- academic, summits, olympiads, exchange (checked 2026-11-17) ----------
+  # --- Telegram ---
+  - id: tg-grantscholar
+    kind: tg_public
+    handle: grantscholar
+    name: Гранты/Стипендии (grantscholar)
+    lang: ru
+    category: research
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last post 2026-11-16. Daily fully funded posts with deadline/eligible countries: CERN/Max Planck/MPIIB summer research, PhD, Erasmus Mundus, free courses. Best academic source found."
+
+  - id: tg-stagirovky
+    kind: tg_public
+    handle: stagirovky
+    name: Стажировочная
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: false
+    note: "checked 2026-11-17, last post 2026-11-16. Scholarships/volunteering/internships for foreign students (tagged #стипендия #волонтерство). Has ads (POIZON, courses) -> keep keyword prefilter."
+
+  - id: tg-studyqa
+    kind: tg_public
+    handle: studyqa
+    name: Стадика (StudyQA)
+    lang: ru
+    category: research
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: false
+    note: "checked 2026-11-17, last post 2026-11-16. Funded PhD, Max Planck / summer internships, scholarships; also ads and articles (IELTS tips) -> keep prefilter. Some posts exclude KZ, AI must check eligibility."
+
+  - id: tg-noborders-abroad
+    kind: tg_public
+    handle: noborders_abroad
+    name: No Borders Abroad
+    lang: ru
+    category: research
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: false
+    note: "checked 2026-11-17, last post 2026-11-14. Summer research programs (EPFL, DIGS-ILS), volunteering, competitions; many art residencies -> prefilter drops them."
+
+  - id: tg-bolashak-news
+    kind: tg_public
+    handle: bolashakcipnews
+    name: BOLASHAK NEWS (Center for International Programs)
+    lang: kk
+    category: research
+    scope: KZ
+    trust: medium
+    enabled: true
+    relevant: false
+    note: "checked 2026-11-17, last post 2026-11-15. Official CIP channel: Bolashak, 'Scientific internships' (Научные стажировки), calls. Bilingual kk/ru, also holiday greetings and meeting reports -> keep prefilter; trust medium: everything goes through the review queue."
+
+  - id: tg-cpfed
+    kind: tg_public
+    handle: cpfed
+    name: Kazakhstan Competitive Programming Federation
+    lang: kk
+    category: olympiad
+    scope: KZ
+    trust: medium
+    enabled: true
+    relevant: false
+    note: "checked 2026-11-17, last post 2026-11-14. Official federation: ICPC Kazakhstan Regional, national championship, IOAI/EGOI olympiads. Many result/report posts -> prefilter; only registration announcements are useful."
+
+  - id: tg-nauka-kz
+    kind: tg_public
+    handle: nauka_kz
+    name: Kazakhstan Science Hub
+    lang: ru
+    category: conference
+    scope: KZ
+    trust: low
+    enabled: false
+    relevant: true
+    note: "checked 2026-11-17, last post 2026-10-21 (27 days, borderline). Announcements of academic conferences in KZ/CIS universities. Off by default because of sparse posting."
+
+  - id: tg-timun
+    kind: tg_public
+    handle: timun_conference
+    name: TIMUN (Tashkent International Model UN)
+    lang: en
+    category: summit
+    scope: international
+    trust: low
+    enabled: false
+    relevant: false
+    note: "checked 2026-11-17, last post 2026-11-15. Central Asia's biggest Model UN, single event channel: delegate applications and article contests, rest is event chatter. Off by default."
+
+  # --- RSS ---
+  - id: rss-oc-conferences
+    kind: rss
+    url: https://opportunitiescorners.com/category/conferences/feed/
+    name: Opportunities Corners - Conferences & youth summits
+    lang: en
+    category: summit
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last item 2026-11-16 (6 items). Fully funded youth summits/forums (Leadership and Peace Summit, European Youth Summit, ICANN). Same site as rss-opportunities-corners: dedup by link."
+
+  - id: rss-oc-exchange
+    kind: rss
+    url: https://opportunitiescorners.com/category/exchange-programs/feed/
+    name: Opportunities Corners - Exchange & summer research
+    lang: en
+    category: research
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last item 2026-11-15 (6 items). In practice summer research/school programs: CERN, Stanford, HZDR, UNIL. Dedup by link with the main feed."
+
+  - id: rss-oc-fellowships
+    kind: rss
+    url: https://opportunitiescorners.com/category/fellowships/feed/
+    name: Opportunities Corners - Fellowships
+    lang: en
+    category: research
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last item 2026-11-10 (6 items). Summer fellowships (Rockefeller, Purdue, GovAI), leadership fellowships. Dedup by link with the main feed."
+
+  - id: rss-oc-competitions
+    kind: rss
+    url: https://opportunitiescorners.com/category/competitions/feed/
+    name: Opportunities Corners - Competitions
+    lang: en
+    category: competition
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last item 2026-11-10 (6 items, ~1/month). Fully funded trip competitions and hackathons. Low volume."
+
+  - id: rss-sc-leadership
+    kind: rss
+    url: https://scholarshipscorner.website/category/leadership-programs/feed/
+    name: Scholarships Corner - Leadership programs
+    lang: en
+    category: exchange
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last item 2026-11-16 (10 items). Leadership/exchange programs (MCW Young Leaders, Hurford Youth Fellowship, Yale World Fellows, MEPI, YSEALI). The summer-programs feed of the same site overlaps with rss-oc-exchange, skipped."
+
+  - id: rss-od-contests
+    kind: rss
+    url: https://opportunitydesk.org/category/contests/feed/
+    name: Opportunity Desk - Contests
+    lang: en
+    category: competition
+    scope: international
+    trust: medium
+    enabled: true
+    relevant: true
+    note: "checked 2026-11-17, last item 2026-11-14 (10 items). Global contests/hackathons for youth; some are Africa-only, the AI must check eligibility. Dedup by link with rss-opportunity-desk."
 
   # ---------- websites, Kazakhstan ----------
   - id: html-enic-kz

@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/content"
 )
 
 // Result is the AI's structured answer, flat, every field required (see aiSchema).
@@ -34,11 +36,19 @@ type Result struct {
 	Language    string  `json:"language"`
 	Confidence  float64 `json:"confidence"`
 	Reason      string  `json:"reason"`
+	// job only (category "job"): JobSubtypes value, salary in tenge as the post states it (0 = not stated)
+	// and its period (shift | month | hour); empty / 0 for every other category
+	JobSubtype string  `json:"job_subtype"`
+	Pay        float64 `json:"pay"`
+	PayPer     string  `json:"pay_per"`
 	// CategoryBy is "moderator" once a moderator set the category by hand (Reclassify skips it)
 	CategoryBy string `json:"category_by,omitempty"`
 	// filled by Validate, never by the model
 	Notes []string `json:"validation_notes,omitempty"`
 }
+
+// JobPers are the pay periods of content.Job (shift, month, hour).
+var JobPers = content.JobPer
 
 var Fundings = []string{"fully", "partly", "none", "unknown"}
 
@@ -132,6 +142,23 @@ func Validate(r Result, p Post, now time.Time) (Result, error) {
 	}
 	// the original is always the post itself, whatever the model wrote
 	r.SourceURL = p.URL
+	if r.Category == "job" {
+		if !slices.Contains(content.JobSubtypes, r.JobSubtype) {
+			r.JobSubtype = "parttime"
+		}
+		if math.IsNaN(r.Pay) || r.Pay < 0 || r.Pay > 1e7 {
+			r.Pay = 0
+		}
+		if r.Pay > 0 && !PayMentioned(p.Text, r.Pay) {
+			note("pay %.0f is not written in the post: dropped", r.Pay)
+			r.Pay, dropped = 0, true
+		}
+		if !slices.Contains(JobPers, r.PayPer) {
+			r.PayPer = "month"
+		}
+	} else {
+		r.JobSubtype, r.Pay, r.PayPer = "", 0, ""
+	}
 	if dropped && r.Confidence > GuessedCap {
 		r.Confidence = GuessedCap
 	}
@@ -235,4 +262,56 @@ func window(t string, from, to, n int) string {
 		b++
 	}
 	return t[a:b]
+}
+
+var (
+	// a run of digit groups joined by spaces / dots / commas: «150 000», «150.000», «150000», «150 000 2026»
+	payRunRe = regexp.MustCompile(`\d+(?:[ \x{a0}\x{202f}.,]\d+)*`)
+	payKRe   = regexp.MustCompile(`(?:^|[^\d])(\d{1,4})\s?(?:к|k|тыс\p{L}*|мың\p{L}*)(?:[^\p{L}]|$)`)
+	payGroup = regexp.MustCompile(`[ \x{a0}\x{202f}.,]`)
+)
+
+// payNumbers reads the whole numbers of a text: after the first group of a run only groups of exactly
+// three digits continue it (150 000), anything else (a year, a phone tail) starts a new number.
+func payNumbers(t string) []int64 {
+	var out []int64
+	for _, run := range payRunRe.FindAllString(t, -1) {
+		groups := payGroup.Split(run, -1)
+		cur, head := groups[0], len(groups[0])
+		for _, g := range groups[1:] {
+			if len(g) == 3 && head <= 3 {
+				cur += g
+				continue
+			}
+			if n, err := strconv.ParseInt(cur, 10, 64); err == nil {
+				out = append(out, n)
+			}
+			cur, head = g, len(g)
+		}
+		if n, err := strconv.ParseInt(cur, 10, 64); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// PayMentioned reports whether the post writes the amount as a number of its own: «150 000»,
+// «150000», «150к», «150 тыс», «150 тысяч», «150 мыңнан». Longer numbers that merely contain the
+// digits (1500000, a phone number, a year) do not count.
+func PayMentioned(text string, pay float64) bool {
+	t := strings.ToLower(text)
+	want := int64(pay)
+	for _, n := range payNumbers(t) {
+		if n == want {
+			return true
+		}
+	}
+	if want >= 1000 && want%1000 == 0 {
+		for _, m := range payKRe.FindAllStringSubmatch(t, -1) {
+			if n, _ := strconv.ParseInt(m[1], 10, 64); n == want/1000 {
+				return true
+			}
+		}
+	}
+	return false
 }

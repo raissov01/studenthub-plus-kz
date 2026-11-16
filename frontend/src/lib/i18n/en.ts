@@ -4533,4 +4533,13 @@ export const EN: Record<string, string> = {
   "Өтінімдер аптасына": "Applications per week",
   "Өтініш мәтіндері мұнда көрсетілмейді. Көңіл-күй белгісі студенттің құрылғысынан шықпайды.": "Feedback texts are not shown here. Mood check-ins never leave the student's device.",
   "Өтініштер (кезеңде)": "Feedback tickets (in period)",
+  "Жазғы мектеп / бағдарлама": "Summer school / program",
+  "Жұмыс түрі (тек «Жұмыс» санаты)": "Job type (Job category only)",
+  "Келісім бойынша": "Negotiable",
+  "ауысымға": "per shift",
+  "Зерттеу": "Research",
+  "Лагерь": "Camp",
+  "Лагерь мен саммиттер": "Camps and summits",
+  "Саммит": "Summit",
+  "Саммит / форум": "Summit / forum",
 };

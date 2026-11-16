@@ -80,7 +80,7 @@ func TestCollectorPipeline(t *testing.T) {
 		"src-high": {
 			{ExternalID: "10", URL: "https://t.me/high/10", Text: hackText, Links: []string{"https://hack.example.kz/apply/astana-code"}, PostedAt: &recent},
 			{ExternalID: "11", URL: "https://t.me/high/11", Text: "Всем хорошего дня и продуктивной недели, друзья! Не забывайте пить воду.", PostedAt: &recent},
-			{ExternalID: "12", URL: "https://t.me/high/12", Text: "Конкурс эссе: обзор итогов прошлогоднего конкурса и фото победителей с церемонии.", PostedAt: &recent},
+			{ExternalID: "12", URL: "https://t.me/high/12", Text: "Конкурс эссе: обзор прошлогоднего конкурса и фото гостей с церемонии.", PostedAt: &recent},
 		},
 		"src-med": {
 			// the same hackathon reposted by another channel

@@ -33,11 +33,11 @@ func init() {
 		if _, err := db.Pool(ctx); errors.Is(err, db.ErrNoDB) {
 			return nil, nil
 		}
-		recs, err := Published(ctx)
+		opps, jobs, err := PublishedSplit(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return map[string][]content.Record{"opportunities": recs}, nil
+		return map[string][]content.Record{"opportunities": opps, "jobs": jobs}, nil
 	})
 	moderation.OnApprove(SubmissionKind, approve)
 	moderation.OnReject(SubmissionKind, reject)
@@ -76,7 +76,15 @@ type record struct {
 	Feed   FeedMeta `json:"feed"`
 }
 
-// Record builds the /api/content opportunity for a published item.
+// jobRecord is a feed item in the content.Job shape plus source and feed meta.
+type jobRecord struct {
+	*content.Job
+	Source string   `json:"source"`
+	Feed   FeedMeta `json:"feed"`
+}
+
+// Record builds the /api/content record of a published item: a job for category "job", else an
+// opportunity. The second result is the deadline for the expiry filter.
 func Record(id int64, r Result, sourceID, sourceName string, publishedAt time.Time, auto bool, extras []ExtraLabel) (json.RawMessage, string) {
 	posted := AlmatyToday(publishedAt)
 	var deadline *string
@@ -90,10 +98,58 @@ func Record(id int64, r Result, sourceID, sourceName string, publishedAt time.Ti
 		}
 		return s
 	}
+	meta := func(summary content.Bi) FeedMeta {
+		return FeedMeta{
+			Category: r.Category, SourceID: sourceID, SourceName: sourceName, OriginalURL: r.SourceURL, ApplyURL: r.ApplyURL,
+			EventDate: r.EventDate, Online: r.Online, Eligibility: r.Eligibility, Funding: r.Funding, Country: r.Country,
+			Reviewed: !auto, Note: AINote, ExtraSources: extras, Summary: summary, Confidence: r.Confidence,
+		}
+	}
+	if extras == nil {
+		extras = []ExtraLabel{}
+	}
+	if IsJob(r.Category) {
+		desc := content.Bi{KK: r.SummaryKK, RU: ru(r.SummaryRU, r.SummaryKK)}
+		sub := r.JobSubtype
+		if !slices.Contains(content.JobSubtypes, sub) {
+			sub = "parttime"
+		}
+		per := r.PayPer
+		if !slices.Contains(JobPers, per) {
+			per = "month"
+		}
+		req := []content.Bi{}
+		if r.Eligibility != "" {
+			req = append(req, content.Bi{KK: r.Eligibility, RU: r.Eligibility})
+		}
+		j := &content.Job{
+			ID:        IDPrefix + strconv.FormatInt(id, 10),
+			Subtype:   sub,
+			Title:     content.Bi{KK: r.TitleKK, RU: ru(r.TitleRU, r.TitleKK)},
+			Org:       content.Bi{KK: r.Organizer, RU: r.Organizer},
+			City:      CityCode(r.City, r.Online),
+			Pay:       r.Pay,
+			Per:       per,
+			Tags:      []string{},
+			Skills:    []string{},
+			Spec:      []string{"all"},
+			Desc:      desc,
+			Req:       req,
+			SourceURL: r.SourceURL,
+			PostedAt:  &posted,
+			Contact:   content.Contact{Site: httpsOnly(r.ApplyURL)},
+			Deadline:  deadline,
+		}
+		if r.Online {
+			j.Tags = append(j.Tags, "remote")
+		}
+		raw, _ := json.Marshal(jobRecord{j, ContentSource, meta(desc)})
+		return raw, r.Deadline
+	}
 	o := &content.Opportunity{
 		ID:        IDPrefix + strconv.FormatInt(id, 10),
 		Type:      OppType(r.Category),
-		Subtype:   OppSubtype(r.Category),
+		Subtype:   OppSubtypeOf(r.Category, r.TitleKK, r.TitleRU),
 		Funded:    r.Funding == "fully" || r.Funding == "partly",
 		Title:     content.Bi{KK: r.TitleKK, RU: ru(r.TitleRU, r.TitleKK)},
 		Org:       content.Bi{KK: r.Organizer, RU: r.Organizer},
@@ -107,14 +163,7 @@ func Record(id int64, r Result, sourceID, sourceName string, publishedAt time.Ti
 		Deadline:  deadline,
 		City:      CityCode(r.City, r.Online),
 	}
-	if extras == nil {
-		extras = []ExtraLabel{}
-	}
-	raw, _ := json.Marshal(record{o, ContentSource, FeedMeta{
-		Category: r.Category, SourceID: sourceID, SourceName: sourceName, OriginalURL: r.SourceURL, ApplyURL: r.ApplyURL,
-		EventDate: r.EventDate, Online: r.Online, Eligibility: r.Eligibility, Funding: r.Funding, Country: r.Country,
-		Reviewed: !auto, Note: AINote, ExtraSources: extras, Summary: o.Desc, Confidence: r.Confidence,
-	}})
+	raw, _ := json.Marshal(record{o, ContentSource, meta(o.Desc)})
 	return raw, r.Deadline
 }
 
@@ -125,10 +174,16 @@ func httpsOnly(u string) string {
 	return ""
 }
 
-// Published returns the live feed records, newest first.
+// Published returns the live feed opportunity records (not jobs), newest first.
 func Published(ctx context.Context) ([]content.Record, error) {
-	var out []content.Record
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	opps, _, err := PublishedSplit(ctx)
+	return opps, err
+}
+
+// PublishedSplit returns the live feed records, newest first: opportunities and jobs
+// (category "job") separately, since /api/content keeps them in different lists.
+func PublishedSplit(ctx context.Context) (opps, jobs []content.Record, err error) {
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		names := map[string]string{}
 		srows, err := tx.Query(ctx, `select id, name from feed_sources`)
 		if err != nil {
@@ -170,11 +225,15 @@ func Published(ctx context.Context) ([]content.Record, error) {
 				labels = append(labels, ExtraLabel{Name: names[e.SourceID], URL: e.URL})
 			}
 			raw, deadline := Record(id, r, sid, names[sid], at, auto, labels)
-			out = append(out, content.RawRecord(raw, deadline))
+			if IsJob(r.Category) {
+				jobs = append(jobs, content.RawRecord(raw, deadline))
+			} else {
+				opps = append(opps, content.RawRecord(raw, deadline))
+			}
 		}
 		return rows.Err()
 	})
-	return out, err
+	return opps, jobs, err
 }
 
 // ---------- moderation hooks ----------
@@ -193,7 +252,7 @@ func itemID(p json.RawMessage) (int64, error) {
 
 // editable fields of the queue payload, copied into the item on approval
 var editable = []string{"category", "title_kk", "title_ru", "summary_kk", "summary_ru", "organizer", "deadline",
-	"event_date", "eligibility", "funding", "apply_url"}
+	"event_date", "eligibility", "funding", "apply_url", "job_subtype"}
 
 func approve(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
 	id, err := itemID(s.Payload)
@@ -211,6 +270,9 @@ func approve(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
 	_ = json.Unmarshal(s.Payload, &p)
 	for _, k := range editable {
 		if v, ok := p[k]; ok {
+			if s, isStr := v.(string); k == "job_subtype" && isStr && s == "" {
+				continue
+			}
 			r[k] = v
 		}
 	}
@@ -266,6 +328,13 @@ func edit(old, in map[string]any, today string) (map[string]any, error) {
 		switch k {
 		case "category":
 			if !slices.Contains(Categories, s) {
+				return nil, fieldError(k)
+			}
+		case "job_subtype":
+			if s == "" { // an empty choice never wipes the AI's subtype
+				continue
+			}
+			if !slices.Contains(content.JobSubtypes, s) {
 				return nil, fieldError(k)
 			}
 		case "funding":

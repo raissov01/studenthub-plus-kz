@@ -251,6 +251,19 @@ func (c *Collector) process(ctx context.Context, rep *Report) error {
 
 func (c *Collector) processOne(ctx context.Context, sp storedPost, rep *Report) error {
 	now := c.now()
+	// the same post URL already read from another source (category feeds of one site): no AI call
+	var seen bool
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		seen, err = markSamePost(ctx, tx, sp)
+		return err
+	}); err != nil {
+		return err
+	}
+	if seen {
+		rep.Duplicates++
+		return nil
+	}
 	res, usage, aiErr := c.AI.Classify(ctx, sp.Post, sp.Source, now)
 	rep.AICalls++
 	rep.Tokens += usage.Total()
@@ -322,7 +335,11 @@ func ChannelText(r Result, sourceName, siteURL string, id int64) string {
 	if r.ApplyURL != "" {
 		b.WriteString("Өтінім: " + e(r.ApplyURL) + "\n")
 	}
-	b.WriteString("\n" + e(siteURL) + "/opportunity/" + IDPrefix + fmt.Sprint(id) + "\n")
+	section := "/opportunity/"
+	if IsJob(r.Category) {
+		section = "/job/"
+	}
+	b.WriteString("\n" + e(siteURL) + section + IDPrefix + fmt.Sprint(id) + "\n")
 	b.WriteString("<i>ИИ қорытындысы, түпнұсқасын тексеріңіз</i>: " + e(sourceName) + " " + e(r.SourceURL))
 	return b.String()
 }

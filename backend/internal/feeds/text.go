@@ -27,6 +27,11 @@ var keywords = []string{
 	// internships, jobs
 	"стажир", "тағылымдама", "internship", "intern ", "практик", "вакансия", "vacancy", "карьер", "career",
 	"трудоустр", "жұмысқа", "junior",
+	// summer programs, Work & Travel
+	"летняя школа", "летняя программа", "жазғы мектеп", "жазғы бағдарлама", "summer program", "summer camp", "work and travel", "work & travel", "work&travel", "воркэнд", "ворк энд",
+	// camps, summits, research programs, olympiads (a bare "camp" would match "campus": spaces around it)
+	"лагер", " camp ", " camp,", " camp.", "camp:", "research program", "research fellowship", "research intern", "summer research",
+	"исследовательск", "зерттеу", "научн", "ғылыми", "model un", "muncommunity",
 	// events
 	"конференц", "conference", "форум", "forum", "summit", "саммит", "семинар", "workshop", "воркшоп", "митап", "meetup",
 	"тренинг", "training", "bootcamp", "буткемп", "курс", "course", "мастер-класс", "masterclass", "webinar", "вебинар",
@@ -35,6 +40,14 @@ var keywords = []string{
 	// calls to apply
 	"дедлайн", "deadline", "өтінім", "заявк", "apply", "registration", "регистрац", "тіркел", "қабылдау", "приём", "прием",
 	"набор", "admission", "отбор", "іріктеу", "участ", "қатыс",
+}
+
+// jobKeywords count only for a job / internship source: on a scholarship channel «жұмыс» or «требуется»
+// is chatter. (Summer programs and Work & Travel stay in keywords for every source.)
+var jobKeywords = []string{
+	"подработк", "вакансии", "требуется", "требуются", "без опыта", "жұмыс", "жарты күн", "тәжірибесіз",
+	"part-time", "part time", "parttime", "full-time", "entry level", "entry-level", "no experience", "hiring",
+	"молодёжная практика", "молодежная практика", "жастар практикасы", "зарплат", "жалақы", "стажёр", "стажер",
 }
 
 // negative: obvious ads and noise; any hit drops the post unless it also names a grant/scholarship.
@@ -46,17 +59,21 @@ var strong = []string{"грант", "стипенд", "scholarship", "fellowship
 func Prefilter(p Post, s Source) (ok bool, reason string) {
 	text := strings.ToLower(p.Text)
 	// our own channel posts (FEEDS_PUBLISH_CHANNEL) link back to /opportunity/feed-<n>: never re-collect them
-	if strings.Contains(text, "/opportunity/"+IDPrefix) {
+	if strings.Contains(text, "/opportunity/"+IDPrefix) || strings.Contains(text, "/job/"+IDPrefix) {
 		return false, "own feed post"
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(p.Text)) < 40 {
 		return false, "too short"
 	}
+	// results / winners announcements are news, unless the same post opens a registration
+	if !s.Relevant && ResultsPost(p.Text) {
+		return false, "results announcement"
+	}
 	hasStrong := containsAny(text, strong)
 	if containsAny(text, negative) && !hasStrong {
 		return false, "advertising"
 	}
-	if s.Relevant || hasStrong || containsAny(text, keywords) {
+	if s.Relevant || hasStrong || containsAny(text, keywords) || ((s.Category == "job" || s.Category == "internship") && containsAny(text, jobKeywords)) {
 		return true, ""
 	}
 	return false, "no keywords"
@@ -168,3 +185,17 @@ func Hamming(a, b uint64) int { return bits.OnesCount64(a ^ b) }
 // NearDuplicate: simhash distance threshold for "the same post". A repost with an emoji and a
 // hashtag line differs in 8-9 bits, two different announcements from one template in ~24.
 const NearDuplicate = 12
+
+var (
+	// the post STARTS with results / winners (an emoji or a bullet before it is fine); «results» as a whole word
+	// only («Results-driven accelerator» is not a report)
+	reResultsHead = regexp.MustCompile(`^[^\p{L}\p{N}]*(итог|результат|победител|жеңімпаз|нәтижелер|лауреат|призёр|призер|winners?([^\p{L}-]|$)|results([^\p{L}-]|$)|списки? (допущ|участник))`)
+	// the same post still opens something: a registration, a call, a next round, a new intake
+	reRegOpen = regexp.MustCompile(`регистрац|тіркел|заявк|анкет|приём работ|прием работ|набор|өтініш|өтінім|қабылдау|қатысу|байқау жариял|(конкурс|набор) объяв|объявля\p{L}* (конкурс|набор)|второй тур|следующ\p{L}* (этап|тур|набор|конкурс)|лучшие.{0,40}стипенд|открыт|ашық|apply|application|registration|deadline|дедлайн|call (is )?(now )?open|open call|submit|sign.?up|next (hackathon|round|call|edition|intake)`)
+)
+
+// ResultsPost: the post starts with results or winners and opens nothing (no registration, call,
+// next round or new intake): a report, not an opportunity.
+func ResultsPost(text string) bool {
+	return reResultsHead.MatchString(strings.ToLower(text)) && !reRegOpen.MatchString(strings.ToLower(text))
+}

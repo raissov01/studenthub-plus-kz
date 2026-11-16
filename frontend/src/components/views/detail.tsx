@@ -110,6 +110,7 @@ export function JobBody({ j, wide }: { j: Job; wide?: boolean }) {
         {j.tags.filter(k => JOB_TAGS[k]).map(k => <span key={k} className="badge b-line">{tp(JOB_TAGS[k])}</span>)}
       </div>
       <h1>{L(j.title)}</h1>
+      <FeedBadge o={j} />
       <ShareRow path={pathOf('job:' + j.id)} title={L(j.title)} kind="job" id={j.id} />
       <p className="muted">{L(j.org)} {real ? null : <VerifiedBadge item={j} kind="job" id={j.id} />}</p>
     </div>
@@ -119,13 +120,13 @@ export function JobBody({ j, wide }: { j: Job; wide?: boolean }) {
       <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}><span className="big-num">{pt.main}</span><span className="muted small">{pt.sub}</span></div>
       <dl className="kv">
         {Number.isFinite(perHour) && perHour > 0 ? <><dt>{tt('Сағатына', 'В час')}</dt><dd className="num">≈ {I.money(perHour)}</dd></> : null}
-        <dt>{tt('Кесте', 'График')}</dt><dd>{L(j.sched)}</dd>
+        {L(j.sched).trim() ? <><dt>{tt('Кесте', 'График')}</dt><dd>{L(j.sched)}</dd></> : null}
         <dt>{tt('Қала', 'Город')}</dt><dd>{L(CITIES[j.city])}</dd>
       </dl>
     </div>
   );
   const cal = <CalendarActions item={'job:' + j.id} target={deadlinePinTarget('job', j)} />;
-  const info = <EmployerJobInfo j={j} />;
+  const info = <><EmployerJobInfo j={j} /><FeedNote o={j} /></>;
   const body = (
     <>
       <section className="section"><h2>{tt('Не істеу керек', 'Что нужно делать')}</h2><p style={real ? { whiteSpace: 'pre-line', overflowWrap: 'anywhere' } : undefined}>{L(j.desc)}</p></section>

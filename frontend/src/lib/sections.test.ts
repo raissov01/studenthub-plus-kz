@@ -113,3 +113,25 @@ test("empty sub-tabs and sections are not offered; one tab stays for a direct li
   assert.equal(sectionShown("courses", prod), true);
   assert.equal(sectionShown("jobs", { ...prod, loading: true }), true);
 });
+
+test("feed jobs and summer programs land in their tabs", () => {
+  assert.equal(jobTab({ subtype: "parttime" }), "parttime");
+  assert.equal(jobTab({ subtype: "youthpractice" }), "youth");
+  // summer school (type intl, subtype exchange) -> Тағылымдама / Алмасу және саяхат; Work & Travel keeps its tab
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "exchange" }), { section: "intern", tab: "exchange" });
+  assert.deepEqual(oppPlace({ type: "mobility", subtype: "workandtravel" }), { section: "intern", tab: "wat" });
+});
+
+test("camps, summits and research programs have their own Тағылымдама tabs; academic tabs come first", () => {
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "camp" }), { section: "intern", tab: "camps" });
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "summit" }), { section: "intern", tab: "camps" });
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "research" }), { section: "intern", tab: "research" });
+  // an olympiad is stored as a competition: Іс-шаралар › Байқаулар
+  assert.deepEqual(oppPlace({ type: "grant", subtype: "competition" }), { section: "events", tab: "contests" });
+  const off = { jobs: [], clubs: false, market: false };
+  const ids = visibleTabs("intern", off).map(t => t.id);
+  assert.deepEqual(ids, ["company", "mobility", "research", "grants", "exchange", "camps", "wat"]);
+  assert.ok(ids.indexOf("research") < ids.indexOf("exchange") && ids.indexOf("research") < ids.indexOf("camps"));
+  assert.equal(tabCount("intern", "camps", { ...prod, opportunities: [{ type: "intl", subtype: "camp" }, { type: "intl", subtype: "summit" }] }), 2);
+  assert.equal(tabCount("intern", "research", { ...prod, opportunities: [{ type: "intl", subtype: "research" }] }), 1);
+});
