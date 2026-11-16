@@ -169,7 +169,7 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	text, ok := callUpstream(r.Context(), cfg, append([]message{{"system", systemPrompt(lang, body["profile"])}}, messages...))
+	text, ok := callUpstream(r.Context(), cfg, append([]message{{"system", systemPrompt(lang, body["profile"]) + buildCatalog(r.Context(), lang, body["profile"], messages)}}, messages...))
 	if !ok {
 		fail(http.StatusBadGateway, "upstream", 0)
 		return
