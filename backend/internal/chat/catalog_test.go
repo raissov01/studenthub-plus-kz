@@ -56,7 +56,33 @@ func TestMatchTopics(t *testing.T) {
 		{"хакатон бар ма", []string{"hackathons"}, false},
 		{"подработка в Астане", []string{"jobs"}, false},
 		{"жұмыс іздеймін", []string{"jobs"}, false},
-		{"летом куда поехать", []string{"exchange", "wat"}, false},
+		{"летом куда поехать", nil, false},
+		{"summer school бар ма?", []string{"exchange", "wat"}, false},
+		{"летняя стажировка", []string{"intern", "exchange", "wat"}, false},
+		// academic questions must not be hijacked
+		{"приложение не работает", nil, false},
+		{"бұл қалай жұмыс істейді?", nil, false},
+		{"курстық жұмысты қалай жазам?", nil, false},
+		{"как написать курсовую работу", nil, false},
+		{"летняя сессия когда?", nil, false},
+		{"жазғы семестрде пән қайта тапсыру", nil, false},
+		{"пересдать есть возможность?", nil, false},
+		// academic misses
+		{"шәкіртақы қашан түседі?", []string{"grants"}, false},
+		{"шетелде оқу", []string{"grants"}, false},
+		{"study abroad", []string{"grants"}, false},
+		{"Болашақ бағдарламасы", []string{"grants"}, false},
+		{"магистратураға грант", []string{"grants"}, false},
+		{"өндірістік практика қайда?", []string{"intern"}, false},
+		{"жастар практикасы", []string{"jobs"}, false},
+		{"жұмыс іздеймін", []string{"jobs"}, false},
+		{"ищу работу", []string{"jobs"}, false},
+		{"қандай мүмкіндіктер бар?", nil, true},
+		// new feed categories
+		{"лагерь или саммит бар ма", []string{"camps"}, false},
+		{"Model UN", []string{"camps"}, false},
+		{"олимпиада", []string{"contests"}, false},
+		{"зерттеу бағдарламасы, research fellowship", []string{"research"}, false},
 		{"какие возможности есть?", nil, true},
 		{"как посчитать GPA?", nil, false},
 	}
@@ -107,7 +133,7 @@ func TestCatalogBlock(t *testing.T) {
 
 	t.Run("empty case says none", func(t *testing.T) {
 		b := catalogBlock(content.Content{}, now, "ru", "есть грант?", "")
-		if !strings.Contains(b, "Items: none published right now.") || !strings.Contains(b, "/internships?t=grants") || !strings.Contains(b, "say honestly") {
+		if !strings.Contains(b, "Items: none published right now.") || !strings.Contains(b, "/internships?t=grants") || !strings.Contains(b, "after your advice") {
 			t.Fatalf("%s", b)
 		}
 	})
@@ -155,14 +181,17 @@ func TestCatalogBlock(t *testing.T) {
 }
 
 func TestChatCatalog(t *testing.T) {
-	old := loadContent
-	t.Cleanup(func() { loadContent = old })
+	old, oldTimeout := loadContent, catalogTimeout
+	t.Cleanup(func() { loadContent, catalogTimeout = old, oldTimeout })
+	resetFeed := func() { feedCache.mu.Lock(); feedCache.at = time.Time{}; feedCache.mu.Unlock() }
+	t.Cleanup(resetFeed)
 	sysOf := func(u *upstream) string {
 		return u.last(t)["messages"].([]any)[0].(map[string]any)["content"].(string)
 	}
 
 	t.Run("catalog reaches the upstream request", func(t *testing.T) {
 		u := newUpstream(t)
+		resetFeed()
 		loadContent = func(context.Context, time.Time) content.Content { return fakeFeed() }
 		if r := post(t, "10.1.0.1", map[string]any{"messages": []any{user("стажировкалар бар ма?")}}); r.code != 200 {
 			t.Fatalf("%d %v", r.code, r.body)
@@ -174,6 +203,7 @@ func TestChatCatalog(t *testing.T) {
 
 	t.Run("no catalog and no feed load for unrelated questions", func(t *testing.T) {
 		u := newUpstream(t)
+		resetFeed()
 		loadContent = func(context.Context, time.Time) content.Content { t.Fatal("feed loaded"); return content.Content{} }
 		post(t, "10.1.0.2", map[string]any{"messages": []any{user("Привет")}})
 		if strings.Contains(sysOf(u), "APP CATALOG") {
@@ -183,6 +213,7 @@ func TestChatCatalog(t *testing.T) {
 
 	t.Run("load failure: chat works as before", func(t *testing.T) {
 		u := newUpstream(t)
+		resetFeed()
 		loadContent = func(context.Context, time.Time) content.Content { panic("sheet down") }
 		r := post(t, "10.1.0.3", map[string]any{"messages": []any{user("какие стажировки есть?")}})
 		if r.code != 200 || r.body["text"] != "Сәлем!" {
@@ -190,6 +221,50 @@ func TestChatCatalog(t *testing.T) {
 		}
 		if s := sysOf(u); strings.Contains(s, "APP CATALOG") || s != systemPrompt("kk", nil) {
 			t.Fatalf("prompt changed: %s", s)
+		}
+	})
+
+	t.Run("timeout: partial feed is dropped, old behaviour", func(t *testing.T) {
+		u := newUpstream(t)
+		resetFeed()
+		catalogTimeout = 20 * time.Millisecond
+		loadContent = func(ctx context.Context, _ time.Time) content.Content {
+			<-ctx.Done()
+			return fakeFeed()
+		}
+		post(t, "10.1.0.4", map[string]any{"messages": []any{user("стажировки есть?")}})
+		if s := sysOf(u); strings.Contains(s, "APP CATALOG") {
+			t.Fatalf("partial catalog: %s", s)
+		}
+	})
+
+	t.Run("feed is cached between chats", func(t *testing.T) {
+		newUpstream(t)
+		resetFeed()
+		calls := 0
+		loadContent = func(context.Context, time.Time) content.Content { calls++; return fakeFeed() }
+		for i := 0; i < 3; i++ {
+			post(t, "10.1.0.5", map[string]any{"messages": []any{user("стажировки есть?")}})
+		}
+		if calls != 1 {
+			t.Fatalf("loads %d", calls)
+		}
+	})
+
+	t.Run("follow-up question keeps the previous topic", func(t *testing.T) {
+		u := newUpstream(t)
+		resetFeed()
+		loadContent = func(context.Context, time.Time) content.Content { return fakeFeed() }
+		post(t, "10.1.0.6", map[string]any{"messages": []any{user("Work and Travel бар ма?"),
+			map[string]any{"role": "assistant", "content": "Иә, бар."}, user("дедлайны қашан?")}})
+		if s := sysOf(u); !strings.Contains(s, "WAT USA") {
+			t.Fatalf("no catalog: %s", s)
+		}
+		// a long unrelated question does not inherit the topic
+		post(t, "10.1.0.7", map[string]any{"messages": []any{user("Work and Travel бар ма?"),
+			map[string]any{"role": "assistant", "content": "Иә."}, user(strings.Repeat("GPA қалай есептеледі және қандай формуламен ", 3))}})
+		if s := sysOf(u); strings.Contains(s, "APP CATALOG") {
+			t.Fatalf("catalog for unrelated long question")
 		}
 	})
 }
