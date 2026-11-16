@@ -89,10 +89,10 @@ var topics = []topic{
 	{key: "contests", title: "Contests and olympiads", section: [2]string{"Іс-шаралар / Байқаулар", "Мероприятия / Конкурсы"}, path: "/events?t=contests",
 		words: []string{"конкурс*", "байқау*", "байкау*", "contest*", "competition*", "olympiad*", "олимпиад*"}},
 	// New feed categories (subtypes camp, summit, research); empty until such items are published.
-	{key: "camps", title: "Camps and summits", section: [2]string{"Іс-шаралар / Лагерь мен саммиттер", "Мероприятия / Лагеря и саммиты"}, path: "/events?t=camps",
+	{key: "camps", title: "Camps and summits", section: [2]string{"Тағылымдама / Лагерь мен саммиттер", "Стажировки / Лагеря и саммиты"}, path: "/internships?t=camps",
 		words:   []string{"лагер*", "camp", "camps", "саммит*", "summit*", "форум*", "forum*", "конференц*", "conference*"},
 		phrases: []string{"model un", "model united"}},
-	{key: "research", title: "Research programs", section: [2]string{"Зерттеу", "Исследования"}, path: "/events?t=research",
+	{key: "research", title: "Research programs", section: [2]string{"Тағылымдама / Зерттеу", "Стажировки / Исследования"}, path: "/internships?t=research",
 		words: []string{"зерттеу*", "исследован*", "research*", "fellowship*"}},
 	{key: "jobs", title: "Jobs and part-time work", section: [2]string{"Жұмыс", "Работа"}, path: "/jobs",
 		words: []string{"подработк*", "ваканс*", "vacanc*", "vakansi*", "job", "jobs", "parttime"},
