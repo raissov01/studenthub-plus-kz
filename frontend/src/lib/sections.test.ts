@@ -113,3 +113,11 @@ test("empty sub-tabs and sections are not offered; one tab stays for a direct li
   assert.equal(sectionShown("courses", prod), true);
   assert.equal(sectionShown("jobs", { ...prod, loading: true }), true);
 });
+
+test("feed jobs and summer programs land in their tabs", () => {
+  assert.equal(jobTab({ subtype: "parttime" }), "parttime");
+  assert.equal(jobTab({ subtype: "youthpractice" }), "youth");
+  // summer school (type intl, subtype exchange) -> Тағылымдама / Алмасу және саяхат; Work & Travel keeps its tab
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "exchange" }), { section: "intern", tab: "exchange" });
+  assert.deepEqual(oppPlace({ type: "mobility", subtype: "workandtravel" }), { section: "intern", tab: "wat" });
+});

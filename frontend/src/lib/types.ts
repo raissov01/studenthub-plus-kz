@@ -25,6 +25,9 @@ export interface Provenance {
   city: string;
 }
 export interface Job extends Provenance {
+  /** 'feed' on opportunity-feed jobs (id 'feed-<n>', docs/feeds.md) */
+  source?: string;
+  feed?: FeedMeta;
   apply?: LText;
   id: string;
   today?: boolean;

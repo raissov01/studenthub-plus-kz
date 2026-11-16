@@ -41,7 +41,8 @@ type ReclassifyResult struct {
 }
 
 // Reclassify is the one-off backfill of Classify over the items stored before it existed:
-// pending and published items whose title names a hackathon or a contest get that category
+// pending and published items whose title names a hackathon, a contest, a summer school, Work & Travel,
+// a vacancy, an internship or a scholarship get that category
 // (and a pending item's queue payload too, so approving it does not bring the old one back).
 // Items a moderator categorised by hand are skipped. Running it again changes nothing.
 func Reclassify(ctx context.Context, tx pgx.Tx, actor int64) (ReclassifyResult, error) {

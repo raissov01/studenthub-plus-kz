@@ -13,7 +13,12 @@ export const FEED_CATS: Record<string, LText> = {
   scholarship: { kk: 'Стипендия', ru: 'Стипендия' }, internship: { kk: 'Тағылымдама', ru: 'Стажировка' },
   mobility: { kk: 'Академиялық ұтқырлық', ru: 'Академическая мобильность' }, exchange: { kk: 'Алмасу бағдарламасы', ru: 'Программа обмена' },
   competition: { kk: 'Байқау', ru: 'Конкурс' }, conference: { kk: 'Конференция', ru: 'Конференция' }, volunteer: { kk: 'Еріктілік', ru: 'Волонтёрство' },
-  course: { kk: 'Курс', ru: 'Курс' }, other: { kk: 'Басқа', ru: 'Другое' },
+  course: { kk: 'Курс', ru: 'Курс' }, job: { kk: 'Жұмыс', ru: 'Работа' }, summer: { kk: 'Жазғы мектеп / бағдарлама', ru: 'Летняя школа / программа' },
+  other: { kk: 'Басқа', ru: 'Другое' },
+};
+const JOB_SUB: Record<string, LText> = {
+  parttime: { kk: 'Қосымша жұмыс', ru: 'Подработка' }, youthpractice: { kk: 'Жастар практикасы', ru: 'Молодёжная практика' },
+  fulltime: { kk: 'Тұрақты жұмыс', ru: 'Постоянная работа' },
 };
 const FUNDING: Record<string, LText> = {
   fully: { kk: 'Толық қаржыландырылады', ru: 'Полностью финансируется' }, partly: { kk: 'Ішінара қаржыландырылады', ru: 'Частично финансируется' },
@@ -21,10 +26,12 @@ const FUNDING: Record<string, LText> = {
 };
 
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
-export const isFeed = (o: Opportunity): o is Opportunity & { feed: FeedMeta } => !!o.feed && o.source === 'feed';
+/** an opportunity or a job (category «job») that came from the feed */
+type Feedable = Pick<Opportunity, 'source' | 'feed'>;
+export const isFeed = <T extends Feedable>(o: T): o is T & { feed: FeedMeta } => !!o.feed && o.source === 'feed';
 
 /** «ИИ · <source>» on cards: the item was found and summarised automatically */
-export function FeedBadge({ o }: { o: Opportunity }) {
+export function FeedBadge({ o }: { o: Feedable }) {
   const { tt } = useApp();
   if (!isFeed(o)) return null;
   return <span className="badge b-line feed-badge" title={tt('ЖИ қорытындысы, түпнұсқасын тексеріңіз', 'Краткое изложение ИИ, проверьте оригинал')}>
@@ -32,7 +39,7 @@ export function FeedBadge({ o }: { o: Opportunity }) {
 }
 
 /** the source block of a feed opportunity: AI note, original post, application link and the facts the post states */
-export function FeedNote({ o }: { o: Opportunity }) {
+export function FeedNote({ o }: { o: Feedable }) {
   const { tt, L, I } = useApp();
   if (!isFeed(o)) return null;
   const f = o.feed;
@@ -46,7 +53,7 @@ export function FeedNote({ o }: { o: Opportunity }) {
         {f.apply_url ? <><dt>{tt('Өтінім', 'Заявка')}</dt><dd><a href={f.apply_url} target="_blank" rel="noopener noreferrer">{hostOf(f.apply_url)}</a></dd></> : null}
         {f.event_date ? <><dt>{tt('Өтетін күні', 'Дата проведения')}</dt><dd>{I.fDate(new Date(f.event_date + 'T00:00:00'))}</dd></> : null}
         {f.eligibility ? <><dt>{tt('Кімге', 'Для кого')}</dt><dd>{f.eligibility}</dd></> : null}
-        <dt>{tt('Қаржыландыру', 'Финансирование')}</dt><dd>{L(FUNDING[f.funding] ?? FUNDING.unknown)}</dd>
+        {f.category === 'job' ? null : <><dt>{tt('Қаржыландыру', 'Финансирование')}</dt><dd>{L(FUNDING[f.funding] ?? FUNDING.unknown)}</dd></>}
         {f.online ? <><dt>{tt('Формат', 'Формат')}</dt><dd>{tt('Онлайн', 'Онлайн')}</dd></> : null}
         {f.extra_sources.length ? <><dt>{tt('Басқа дереккөздер', 'Другие источники')}</dt>
           <dd>{f.extra_sources.map((e, i) => <span key={e.url}>{i ? ', ' : ''}<a href={e.url} target="_blank" rel="noopener noreferrer">{e.name || hostOf(e.url)}</a></span>)}</dd></> : null}
@@ -193,7 +200,7 @@ function Items({ status, onDone }: { status: string; onDone: () => void }) {
   const all = q.data?.items ?? [];
   const shown = pending ? all.filter(it => it.confidence >= minConf && (!src || it.source_id === src) && (!cat || it.category === cat)) : all;
   const sources = [...new Map(all.map(it => [it.source_id, it.source])).entries()];
-  const cats = [...new Set(all.map(it => it.category))];
+  const cats = [...new Set([...Object.keys(FEED_CATS), ...all.map(it => it.category)])]; // every section, even an empty one
   const chosen = shown.filter(it => picked.has(it.id));
   const bulk = (action: 'approve' | 'reject', filter: BulkFilter) => openSheet(<BulkSheet action={action} filter={filter} onDone={() => { setPicked(new Set()); done(); }} />);
   const toggle = (id: number) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -354,11 +361,12 @@ function useLoadPost<T>(path: string, body: unknown): { data: T | null; err: str
   return state;
 }
 
-const EDIT_FIELDS: [string, LText, 'text' | 'area' | 'date' | 'cat'][] = [
+const EDIT_FIELDS: [string, LText, 'text' | 'area' | 'date' | 'cat' | 'jobsub'][] = [
   ['title_kk', { kk: 'Атауы (қаз.)', ru: 'Название (каз.)' }, 'text'], ['title_ru', { kk: 'Атауы (орыс.)', ru: 'Название (рус.)' }, 'text'],
   ['summary_kk', { kk: 'Қысқаша (қаз.)', ru: 'Кратко (каз.)' }, 'area'], ['summary_ru', { kk: 'Қысқаша (орыс.)', ru: 'Кратко (рус.)' }, 'area'],
   ['category', { kk: 'Санаты', ru: 'Категория' }, 'cat'], ['organizer', { kk: 'Ұйымдастырушы', ru: 'Организатор' }, 'text'],
   ['deadline', { kk: 'Өтінім мерзімі', ru: 'Срок заявки' }, 'date'], ['event_date', { kk: 'Өтетін күні', ru: 'Дата проведения' }, 'date'],
+  ['job_subtype', { kk: 'Жұмыс түрі (тек «Жұмыс» санаты)', ru: 'Тип работы (только категория «Работа»)' }, 'jobsub'],
   ['eligibility', { kk: 'Кімге', ru: 'Для кого' }, 'text'], ['apply_url', { kk: 'Өтінім сілтемесі', ru: 'Ссылка на заявку' }, 'text'],
 ];
 
@@ -387,6 +395,7 @@ export function FeedEditSheet({ id, payload, onDone }: { id: number; payload: Re
           <label htmlFor={'fe_' + k}>{L(label)}</label>
           {kind === 'area' ? <textarea className="input" id={'fe_' + k} maxLength={700} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} />
             : kind === 'cat' ? <div className="chips wrap" id={'fe_' + k}>{Object.keys(FEED_CATS).map(c => <Chip key={c} pressed={f[k] === c} onClick={() => setF({ ...f, [k]: c })}>{L(FEED_CATS[c])}</Chip>)}</div>
+              : kind === 'jobsub' ? <div className="chips wrap" id={'fe_' + k}>{Object.keys(JOB_SUB).map(c => <Chip key={c} pressed={f[k] === c} onClick={() => setF({ ...f, [k]: c })}>{L(JOB_SUB[c])}</Chip>)}</div>
               : <input className="input" id={'fe_' + k} type={kind === 'date' ? 'date' : 'text'} maxLength={kind === 'text' ? 400 : undefined} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} />}
         </div>
       ))}

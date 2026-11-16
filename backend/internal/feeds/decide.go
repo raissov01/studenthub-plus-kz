@@ -61,6 +61,9 @@ func URLKey(raw string) string {
 	return c
 }
 
+// IsJob: the category is published as a job (the "jobs" list of /api/content), not an opportunity.
+func IsJob(category string) bool { return category == "job" }
+
 // OppType maps a feed category onto the four opportunity types of /api/content.
 func OppType(category string) string {
 	switch category {
@@ -70,6 +73,8 @@ func OppType(category string) string {
 		return "company"
 	case "grant", "scholarship", "hackathon", "startup", "competition":
 		return "grant"
+	case "summer":
+		return "intl"
 	default: // conference, volunteer, course, other
 		return "intl"
 	}

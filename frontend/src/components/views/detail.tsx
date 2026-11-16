@@ -110,6 +110,7 @@ export function JobBody({ j, wide }: { j: Job; wide?: boolean }) {
         {j.tags.filter(k => JOB_TAGS[k]).map(k => <span key={k} className="badge b-line">{tp(JOB_TAGS[k])}</span>)}
       </div>
       <h1>{L(j.title)}</h1>
+      <FeedBadge o={j} />
       <ShareRow path={pathOf('job:' + j.id)} title={L(j.title)} kind="job" id={j.id} />
       <p className="muted">{L(j.org)} {real ? null : <VerifiedBadge item={j} kind="job" id={j.id} />}</p>
     </div>
@@ -125,7 +126,7 @@ export function JobBody({ j, wide }: { j: Job; wide?: boolean }) {
     </div>
   );
   const cal = <CalendarActions item={'job:' + j.id} target={deadlinePinTarget('job', j)} />;
-  const info = <EmployerJobInfo j={j} />;
+  const info = <><EmployerJobInfo j={j} /><FeedNote o={j} /></>;
   const body = (
     <>
       <section className="section"><h2>{tt('Не істеу керек', 'Что нужно делать')}</h2><p style={real ? { whiteSpace: 'pre-line', overflowWrap: 'anywhere' } : undefined}>{L(j.desc)}</p></section>

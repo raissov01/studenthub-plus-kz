@@ -34,8 +34,10 @@ const (
 )
 
 // Categories the AI may return.
+// "job" items (part-time, entry-level, youth practice) are published as /api/content jobs, "summer"
+// (summer school / program) as an opportunity under «Алмасу және саяхат».
 var Categories = []string{"hackathon", "startup", "grant", "scholarship", "internship", "mobility", "exchange",
-	"competition", "conference", "volunteer", "course", "other"}
+	"competition", "conference", "volunteer", "course", "job", "summer", "other"}
 
 // Source is one registry entry (backend/feeds/sources.yaml).
 type Source struct {

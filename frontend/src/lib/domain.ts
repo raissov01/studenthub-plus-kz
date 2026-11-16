@@ -20,6 +20,8 @@ export function gradYear(p: Profile) {
 export const hourly = (j: Job) => (j.per === 'hour' ? j.pay : j.per === 'shift' ? (j.hours ? j.pay / j.hours : 0) : j.pay / ((j.hours || 8) * 22));
 export function payText(j: Job, I: I18n) {
   const { tt } = I;
+  // feed jobs often do not state a salary (pay 0): never show «0 ₸»
+  if (!(j.pay > 0)) return { main: tt('Келісім бойынша', 'По договорённости'), sub: '' };
   if (j.per === 'month') return { main: money(j.pay, I.lang), sub: tt('айына', 'в месяц') };
   if (j.per === 'hour') return { main: money(j.pay, I.lang), sub: tt('сағатына', 'в час') };
   return { main: money(j.pay, I.lang), sub: tt(`ауысымға · ${j.hours} сағ`, `за смену · ${j.hours} ч`) };

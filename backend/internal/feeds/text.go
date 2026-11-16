@@ -27,6 +27,11 @@ var keywords = []string{
 	// internships, jobs
 	"стажир", "тағылымдама", "internship", "intern ", "практик", "вакансия", "vacancy", "карьер", "career",
 	"трудоустр", "жұмысқа", "junior",
+	"подработк", "вакансии", "требуется", "требуются", "без опыта", "жұмыс", "жарты күн", "тәжірибесіз",
+	"part-time", "part time", "parttime", "full-time", "entry level", "entry-level", "no experience", "hiring", "молодёжная практика", "молодежная практика", "жастар практикасы",
+	"зарплат", "жалақы", "стажёр", "стажер",
+	// summer programs, Work & Travel
+	"летняя школа", "летняя программа", "жазғы мектеп", "жазғы бағдарлама", "summer program", "summer camp", "work and travel", "work & travel", "work&travel", "воркэнд", "ворк энд",
 	// events
 	"конференц", "conference", "форум", "forum", "summit", "саммит", "семинар", "workshop", "воркшоп", "митап", "meetup",
 	"тренинг", "training", "bootcamp", "буткемп", "курс", "course", "мастер-класс", "masterclass", "webinar", "вебинар",

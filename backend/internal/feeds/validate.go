@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/content"
 )
 
 // Result is the AI's structured answer, flat, every field required (see aiSchema).
@@ -34,11 +36,19 @@ type Result struct {
 	Language    string  `json:"language"`
 	Confidence  float64 `json:"confidence"`
 	Reason      string  `json:"reason"`
+	// job only (category "job"): JobSubtypes value, salary in tenge as the post states it (0 = not stated)
+	// and its period (shift | month | hour); empty / 0 for every other category
+	JobSubtype string  `json:"job_subtype"`
+	Pay        float64 `json:"pay"`
+	PayPer     string  `json:"pay_per"`
 	// CategoryBy is "moderator" once a moderator set the category by hand (Reclassify skips it)
 	CategoryBy string `json:"category_by,omitempty"`
 	// filled by Validate, never by the model
 	Notes []string `json:"validation_notes,omitempty"`
 }
+
+// JobPers are the pay periods of content.Job (shift, month, hour).
+var JobPers = content.JobPer
 
 var Fundings = []string{"fully", "partly", "none", "unknown"}
 
@@ -132,6 +142,23 @@ func Validate(r Result, p Post, now time.Time) (Result, error) {
 	}
 	// the original is always the post itself, whatever the model wrote
 	r.SourceURL = p.URL
+	if r.Category == "job" {
+		if !slices.Contains(content.JobSubtypes, r.JobSubtype) {
+			r.JobSubtype = "parttime"
+		}
+		if math.IsNaN(r.Pay) || r.Pay < 0 || r.Pay > 1e7 {
+			r.Pay = 0
+		}
+		if r.Pay > 0 && !PayMentioned(p.Text, r.Pay) {
+			note("pay %.0f is not written in the post: dropped", r.Pay)
+			r.Pay, dropped = 0, true
+		}
+		if !slices.Contains(JobPers, r.PayPer) {
+			r.PayPer = "month"
+		}
+	} else {
+		r.JobSubtype, r.Pay, r.PayPer = "", 0, ""
+	}
 	if dropped && r.Confidence > GuessedCap {
 		r.Confidence = GuessedCap
 	}
@@ -235,4 +262,25 @@ func window(t string, from, to, n int) string {
 		b++
 	}
 	return t[a:b]
+}
+
+var payAmountRe = regexp.MustCompile(`\d+`)
+
+// PayMentioned reports whether the post writes the amount: «150 000», «150000», «150к», «150 тыс».
+func PayMentioned(text string, pay float64) bool {
+	t := strings.ToLower(text)
+	squeezed := strings.NewReplacer(" ", "", "\u00a0", "", "\u202f", "", ",", "", ".", "").Replace(t)
+	n := int64(pay)
+	if strings.Contains(squeezed, strconv.FormatInt(n, 10)) {
+		return true
+	}
+	if n >= 1000 && n%1000 == 0 {
+		k := strconv.FormatInt(n/1000, 10)
+		for _, m := range regexp.MustCompile(`(\d+)\s?(?:к|k|тыс|мың)`).FindAllStringSubmatch(t, -1) {
+			if m[1] == k {
+				return true
+			}
+		}
+	}
+	return false
 }

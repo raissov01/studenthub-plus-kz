@@ -21,7 +21,7 @@ sources.yaml ─► feeds-collect (30 мин сайын) ─► feed_posts ─�
    `relevant: true` дереккөз (тек мүмкіндік жазатын сайт) бұл қадамды өткізеді.
 3. **ИИ** — бір `chat/completions` шақыруы, `response_format: json_schema, strict` — жалпақ схема, барлық өріс міндетті,
    `anyOf` жоқ: `is_relevant, category, title_kk, title_ru, summary_kk, summary_ru, organizer, country, city, online,
-   deadline, event_date, eligibility, funding, apply_url, source_url, language, confidence, reason`.
+   deadline, event_date, eligibility, funding, apply_url, source_url, language, confidence, reason, job_subtype, pay, pay_per`.
    Промпт ойдан қосуға тыйым салады: постта мерзім жоқ болса — `deadline` бос.
 4. **Тексеру** (`internal/feeds/validate.go`), ИИ-ге сенбейміз:
    - күн `ЖЖЖЖ-АА-КК` болуы, ақылға қонымды болуы (−1 жыл … +3 жыл) және **посттың мәтінінде жазылуы** керек
@@ -29,7 +29,10 @@ sources.yaml ─► feeds-collect (30 мин сайын) ─► feed_posts ─�
    - `apply_url` http(s) болуы және посттың мәтінінде не сілтемелерінде болуы керек; әйтпесе өшіріледі;
    - `source_url` әрқашан посттың өз сілтемесі (ИИ жазғаны елемейді);
    - бір өріс өшірілсе, `confidence` 0.6-дан аспайды, яғни мұндай жазба өздігінен жарияланбайды;
-   - белгісіз санат не атаусыз жауап — жазба жасалмайды (`failed`).
+   - белгісіз санат не атаусыз жауап — жазба жасалмайды (`failed`);
+   - `job` санатында `job_subtype` (`parttime | fulltime | youthpractice`, әйтпесе `parttime`), `pay` (теңге) мен
+     `pay_per` (`shift | month | hour`, әйтпесе `month`) тексеріледі: сома посттың мәтінінде жазылмаса (`150 000`,
+     `150000`, `150к`, `150 тыс`) — `pay = 0` болады және `confidence` 0.6-дан аспайды. Басқа санатта бұл өрістер бос.
 5. **Қайталану**: бірдей `apply_url` (utm, www, соңғы `/` есепке алынбайды; жалаң домен не канал түбірі кілт емес),
    бірдей атау + мерзім, не мәтіні дерлік бірдей (simhash, 64 бит, ≤12 бит айырмашылық). Ертерек жазба қалады,
    кейінгі дереккөз `extra_sources`-қа қосылып, сайтта «Басқа дереккөздер» болып көрінеді.
@@ -39,7 +42,32 @@ sources.yaml ─► feeds-collect (30 мин сайын) ─► feed_posts ─�
    екеуі де жоқ болса — 45 күннен кейін (`FEEDS_UNDATED_TTL_DAYS`). Кезектегі мерзімі өткен жазба кезектен
    автоматты түрде шығады.
 
-Жарияланған жазба `/api/content` ішінде кәдімгі мүмкіндік: `id: feed-<n>`, `source: "feed"`, түрі санаттан
+### Санаттар мен бөлімдер
+
+Әр санат сайттың өз бөліміне түседі; ИИ промптында анықтамалар мен қарсы мысалдар бар, ал `Classify`
+(`classify.go`) анық тақырып кілт сөздерімен ИИ қателерін түзетеді (хакатон/чемпионаттан басқа ережелер
+`sectionRules` кестесінде, тәртіппен, әрқайсысы тек өз «from» санатындағыларды жылжытады). Модератор қолмен
+қойған санат (`category_by: moderator`) қайта түзетілмейді.
+
+| Санат | `/api/content` | Бөлім |
+| --- | --- | --- |
+| `job` | **`jobs`** тізімі (`content.Job`: атауы, жұмыс беруші, қала, `pay`/`per`, `subtype`, мерзім, дереккөз, ИИ ескертпесі) | Жұмыс › Қосымша жұмыс / Жастар практикасы / Тұрақты жұмыс (`job_subtype`) |
+| `internship` | opportunity, `company` | Тағылымдама › Компаниядағы тағылымдама |
+| `summer` | opportunity, `intl`, `subtype: exchange` | Тағылымдама › Алмасу және саяхат |
+| `exchange` + тақырыпта Work & Travel | opportunity, `mobility`, `subtype: workandtravel` | Тағылымдама › Work & Travel |
+| `mobility`, `exchange` | opportunity, `mobility` | Тағылымдама › Академиялық ұтқырлық |
+| `grant`, `scholarship` | opportunity, `grant` | Тағылымдама › Гранттар мен стипендиялар |
+| `hackathon`, `competition` | `grant` + `subtype: hackathon / competition` | Іс-шаралар › Хакатондар / Байқаулар |
+
+Түзету ережелері (тақырып бойынша): ойдан «стажёр» деген сатушы/курьер/кассир/оператор хабарландыруы — `job`;
+`стажировка / internship / intern / тағылымдама` бар `job | summer | other` — `internship` (жазғы ақылы
+стажировка `summer` емес); `подработка / part-time / без опыта / жарты күн` — `job`; `летняя школа / жазғы мектеп /
+summer school|program|camp` — `summer`; Work and Travel — әрқашан `exchange`; `академическая мобильность /
+академиялық ұтқырлық / semester abroad / семестр` — `mobility`; `стипендия / scholarship / fellowship` бар
+`grant | other` — `scholarship`. `/admin/feeds` сүзгісінде барлық санат бар (қаз/орыс атаулары), сондықтан
+модератор бөлім бойынша жаппай жариялай алады. Кезектегі жазбаны түзету терезесінде `job_subtype` таңдауға болады.
+
+Жарияланған жазба (`job` емес) `/api/content` ішінде кәдімгі мүмкіндік: `id: feed-<n>`, `source: "feed"`, түрі санаттан
 (`hackathon/startup/grant/scholarship/competition → grant`, `mobility/exchange → mobility`, `internship → company`,
 қалғаны `intl`); `hackathon` санаты `subtype: hackathon` алып «Іс-шаралар › Хакатондар» ішінде, `competition` —
 `subtype: competition` алып «Іс-шаралар › Байқаулар» ішінде шығады. ЖИ хакатонды не чемпионатты «грант» деп жиі
@@ -167,7 +195,7 @@ go test ./internal/feeds/...      # парсер fixture-лері, тексер�
 
 ## Дереккөздер (`backend/feeds/sources.yaml`)
 
-Әрқайсысы 2026-11-05 күні ашылып тексерілді (пост бар, соңғы күні жақын). Тексерілмеген handle қоспаңыз.
+Әрқайсысы 2026-11-05 күні (жұмыс дереккөздері 2026-11-17) ашылып тексерілді (пост бар, соңғы күні жақын). Тексерілмеген handle қоспаңыз.
 `enabled` тек алғашқы рет қолданылады; кейін `/admin/feeds`-тегі қосқыш шешеді.
 
 | id | түрі | дереккөз | ауқым | trust | әдепкі |
@@ -178,12 +206,24 @@ go test ./internal/feeds/...      # парсер fixture-лері, тексер�
 | `tg-aitu-career` | tg_mtproto | AITU Career and Employment (username жоқ, @beknazar_02 оқиды) | KZ | medium | қосулы (сессия керек) |
 | `html-enic-kz` | html | [enic-kazakhstan.edu.kz/novosti](https://enic-kazakhstan.edu.kz/novosti) — Жоғары білімді дамыту ұлттық орталығы (Erasmus+ ұлттық офисі осында) | KZ | high | қосулы |
 | `rss-the-tech-internships` | rss | [the-tech.kz — стажировки](https://the-tech.kz/tag/stazhirovki/feed/) | KZ | medium | қосулы |
+| `tg-rabota-astana` | tg_public | [@rabota_astana](https://t.me/s/rabota_astana) — Астанадағы вакансиялар | KZ | low | қосулы |
+| `tg-almaty-rabota` | tg_public | [@almaty_rabota](https://t.me/s/almaty_rabota) — Алматыдағы вакансиялар | KZ | low | қосулы |
+| `rss-hh-kz-podrabotka` | rss | hh.kz RSS, `area=40`, `experience=noExperience`, «подработка» | KZ | low | қосулы |
+| `rss-hh-kz-stazher` | rss | hh.kz RSS, `area=40`, `noExperience`, «стажер» | KZ | low | қосулы |
+| `rss-hh-astana-parttime`, `rss-hh-astana-intern` | rss | hh.kz RSS, Астана (`area=159`), part-time / стажёр | KZ | low | қосулы |
+| `tg-opportunities-zula`, `tg-studygrants`, `tg-iec-workandtravel` | tg_public | мүмкіндіктер, жазғы мектептер, Work and Travel USA (CMO Kazakhstan) | KZ / халықаралық | medium | қосулы |
+| `tg-kbtu-career` | tg_public | @kbtucareer — KBTU карьера орталығы | KZ | medium | қосулы |
+| `tg-jobkz`, `tg-career-you`, `tg-edugrant-kg`, `tg-job-for-junior` | tg_public | үлкен вакансия/стажировка арналары | KZ / халықаралық | low | өшірулі |
 | `rss-opportunity-desk` | rss | [opportunitydesk.org](https://opportunitydesk.org/feed/) | халықаралық | medium | қосулы |
 | `rss-scholars4dev` | rss | [scholars4dev.com](https://www.scholars4dev.com/feed/) | халықаралық | medium | қосулы |
 | `tg-omacademy` | tg_public | @omacademytc — гранттар (көбіне талапкерлерге) | KZ | low | өшірулі |
 | `tg-universitetlar` | tg_public | @America_Universitetlari — халықаралық стипендиялар, өзбекше | халықаралық | low | өшірулі |
 | `tg-nu-edu-kz` | tg_public | @nu_edu_kz — NU студенттерінің арнасы, сирек | KZ | low | өшірулі |
 | `rss-opportunities-corners` | rss | opportunitiescorners.com | халықаралық | low | өшірулі |
+
+hh.kz-тің JSON API (`api.hh.ru`) анонимге 403 береді, сондықтан тек RSS (`/search/vacancy/rss`) қолданылады; RSS
+элементінде мәтін аз (компания, өңір, жалақы), сондықтан бұл дереккөздер `relevant: true`. Жұмыс дереккөздерінің
+бәрі `trust: low`: тек кезекке түседі.
 
 ### Алынбағандар және себебі
 
