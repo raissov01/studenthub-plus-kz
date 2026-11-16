@@ -60,7 +60,8 @@ test('prod-like feed: empty sections and sub-tabs are not offered, counts are sh
   await expect(hubRow(page, t('Жұмыс', 'Работа'))).toHaveCount(0);
   await expect(hubRow(page, t('Жеңілдіктер', 'Скидки'))).toHaveCount(0);
   await expect(hubRow(page, t('Гранттар мен стипендиялар', 'Гранты и стипендии'))).toHaveCount(0);
-  await expect(hubRow(page, t('Хакатондар', 'Хакатоны')).locator('.hub-count')).toHaveText('1');
+  // hackathons are a tab of «Іс-шаралар», no menu row of their own
+  await expect(hubRow(page, t('Хакатондар', 'Хакатоны'))).toHaveCount(0);
   const events = hubRow(page, t('Іс-шаралар', 'Мероприятия'));
   await expect(events.locator('.hub-count')).toHaveText('2');
   await events.click();

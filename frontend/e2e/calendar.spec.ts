@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow, openMore } from './fixtures';
 import { event, EVENT_DAY, OPP_DEADLINE } from './content';
 
 const almatyToday = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
@@ -284,6 +284,7 @@ test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notification
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
   await expect(page.locator('#mine-count')).toBeVisible();
+  await openMore(page); // «Күнтізбе» sits in the collapsed «Тағы» group
   await hubRow(page, t('Күнтізбе', 'Календарь')).click();
   await expect(page).toHaveURL(/\/calendar$/);
   // a module inside a tab: back button, the tab still marked (aria-current="true", not "page")

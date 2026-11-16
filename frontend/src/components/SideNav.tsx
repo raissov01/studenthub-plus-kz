@@ -8,14 +8,15 @@ import { useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
 import { Icon } from '@/components/ui';
-import { useNavGroups } from '@/components/NavDrawer';
+import { useConsoleEntry, useNavGroups } from '@/components/NavDrawer';
+import { NavMore } from '@/components/NavMore';
 import { openModule, useNavCtx } from '@/components/views/hub';
 import { useAccount } from '@/lib/account';
 import { useAdmNav, useSideMini } from '@/lib/desktop';
 import { parseView } from '@/lib/routes';
 import { initialOf } from '@/lib/format';
 import { sectionOfView } from '@/lib/sections';
-import { moduleCount, type NavModule } from '@/lib/nav';
+import { MODULES, MORE_LABEL, menuModule, moduleCount, type NavModule } from '@/lib/nav';
 import type { IconName } from '@/lib/icons';
 
 /** the same destination: 'opps:jobs?t=youth' is the «Жұмыс» section */
@@ -31,6 +32,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
   const app = useApp();
   const { S, tt, go, ui } = app;
   const groups = useNavGroups();
+  const adminEntry = useConsoleEntry();
   const ctx = useNavCtx();
   const acc = useAccount();
   const [saved, setMini] = useSideMini();
@@ -46,17 +48,21 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
   const onNotif = here === 'notif';
   const onSearch = here === 'search';
   const vq = v + (here === 'opps' && typeof window !== 'undefined' ? window.location.search : '');
-  // the one module item that matches this screen (the calendar on its tasks view is «Тапсырмалар»)
-  const isCur = (x: NavModule) => {
+  // the one module item that matches this screen (the calendar on its tasks view is «Тапсырмалар»; a screen that
+  // lives inside another one's page, like the GPA calculator, lights up that page's item)
+  const is = (x: NavModule) => {
     if (x.id === 'assignments') return here === 'calendar' && ui.calView === 'tasks';
     if (x.id === 'calendar') return here === 'calendar' && ui.calView !== 'tasks';
     return sameView(x.view, vq);
   };
+  const isCur = (x: NavModule) => is(x) || MODULES.some(y => y.slot === 'sub' && !y.searchOnly && menuModule(y) === x && is(y));
   const item = (key: string, icon: IconName, label: string, current: boolean, onClick: () => void, extra?: ReactNode) => (
     <button key={key} type="button" className="side-item" aria-current={current ? 'page' : undefined} onClick={onClick} title={mini ? label : undefined}>
       <Icon n={icon} s={20} /><span className="side-label">{label}</span>{extra}
     </button>
   );
+  const row = (x: NavModule) => item(x.id, x.icon, tt(...x.label), isCur(x), () => openModule(app, x),
+    (n => (n ? <span className="side-num num" aria-hidden="true">{n}</span> : undefined))(moduleCount(x, ctx)));
   return (
     <div className="side-in">
       <div className="side-head">
@@ -74,7 +80,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
           {item('notif', 'bell', tt('Хабарламалар', 'Уведомления'), onNotif, () => go('notif'),
             badge ? <span className="side-count" aria-label={tt(`${unread} оқылмаған`, `${unread} непрочитанных`)}>{badge}</span> : null)}
         </div>
-        {groups.map(({ hub, items }) => {
+        {groups.map(({ hub, items, more }) => {
           const isOpen = (open[hub.id] ?? hub.id === tabRoot) && !mini;
           const listId = `side-g-${hub.id}`;
           const hubCur = here === hub.id;
@@ -92,13 +98,18 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
               </div>
               {isOpen ? (
                 <div className="side-sub" id={listId}>
-                  {items.map(x => item(x.id, x.icon, tt(...x.label), isCur(x), () => openModule(app, x),
-                    (n => (n ? <span className="side-num num" aria-hidden="true">{n}</span> : undefined))(moduleCount(x, ctx))))}
+                  {items.map(row)}
+                  {more.length ? (
+                    <NavMore id={`side-more-${hub.id}`} label={tt(...MORE_LABEL)} current={more.some(isCur)} className="side-more" listClass="side-more-list">
+                      {more.map(row)}
+                    </NavMore>
+                  ) : null}
                 </div>
               ) : null}
             </div>
           );
         })}
+        {adminEntry ? <div className="side-group side-console">{row(adminEntry)}</div> : null}
       </nav>
       <div className="side-foot">
         <button type="button" className="side-me" onClick={() => go('profile')} title={mini ? name : undefined}>

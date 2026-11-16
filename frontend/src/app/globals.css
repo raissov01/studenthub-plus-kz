@@ -2098,6 +2098,8 @@ p.print-review { padding: 8px 10px; border: 1px solid var(--p-sky-ink); border-r
   .adm-layout > .adm-main:only-child { grid-column: 1 / -1; width: 100%; max-width: 820px; margin-inline: auto; }
 }
 .adm-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.adm-more .nav-more-btn { min-height: 38px; padding: 6px 10px; border: 0; background: none; text-transform: none; }
+.adm-more .nav-more-list { margin-top: 2px; display: flex; flex-direction: column; gap: 2px; }
 .adm-nav-title { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 0 10px 4px; }
 .adm-nav-item { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border: 0; border-radius: 10px;
   background: none; color: var(--text); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
@@ -2303,7 +2305,22 @@ a.card { display: flex; flex-direction: column; }
 .doc-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .doc-form .toggle-row input[type="radio"] { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); flex: none; }
 /* ---------- navigation: hubs, guest XP, profile checklist (lib/nav.ts, lib/guestxp.ts, lib/setup.ts) ---------- */
-.hub-segs { margin-bottom: 4px; }
+/* the collapsed «Тағы» group at the end of a hub's list (components/NavMore.tsx) and the collapsed admin groups */
+.nav-more-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line);
+  border-radius: var(--r); background: var(--surface); color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600;
+  text-align: left; cursor: pointer;
+}
+.nav-more-btn svg { flex: none; transition: transform .15s; }
+.nav-more-btn[aria-expanded="true"] svg { transform: rotate(90deg); }
+.nav-more-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.nav-more-list { margin-top: 8px; }
+.hub-more .nav-more-list .group { margin: 0; }
+.hub-console { margin-top: 8px; }
+.drawer-more { margin-top: 4px; }
+.drawer-more .nav-more-btn { border: 0; background: none; min-height: 40px; padding-inline: 10px; }
+.drawer-console { border-top: 1px solid var(--line); }
+.tabbed-bar { margin-bottom: 12px; }
 .hub-sec .group .row-sub { white-space: normal; }
 .hub-search { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); width: 100%; }
 .pts-guest .pts-guest-cta { color: var(--primary); font-weight: 600; justify-content: flex-end; flex: 2 1 0; }

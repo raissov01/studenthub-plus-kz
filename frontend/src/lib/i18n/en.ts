@@ -4542,4 +4542,7 @@ export const EN: Record<string, string> = {
   "Лагерь мен саммиттер": "Camps and summits",
   "Саммит": "Summit",
   "Саммит / форум": "Summit / forum",
+  "Конспектілер, карточкалар, қайталау, файлдан оқу": "Notes, flashcards, review, study from files",
+  "Оқу құралдары": "Study tools",
+  "Тағы": "More",
 };

@@ -5,7 +5,7 @@ import { DeskDetail, DeskPage } from '@/components/desk';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ProfileChecklist, ProgressRows } from '@/components/views/profile-steps';
-import { MeHub } from '@/components/views/hub';
+import { MeConsole, MeHub } from '@/components/views/hub';
 import type { IconName } from '@/lib/icons';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Note, Row, SectionHead, Seg } from '@/components/ui';
@@ -261,6 +261,7 @@ export function Profile() {
       <MeHub />
       <VerifySection />
       <ProfileCommunity />
+      <MeConsole />
       <p className="note">{tt('Деректеріңіз бен суретіңіз тек осы құрылғыда сақталады.', 'Ваши данные и фото хранятся только на этом устройстве.')}</p>
     </>
   );

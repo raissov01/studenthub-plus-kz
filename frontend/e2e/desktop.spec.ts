@@ -23,7 +23,16 @@ test('sidebar: the five tabs as collapsible groups that never overflow, active s
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(side.getByRole('button', { name: 'Мүмкіндіктер: жию' })).toHaveAttribute('aria-expanded', 'true');
-  for (const name of ['Жұмыс', 'Тағылымдама', 'Іс-шаралар', 'Жеңілдіктер']) await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['Жұмыс', 'Тағылымдама', 'Іс-шаралар']) await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
+  // the rarely used modules sit in a collapsed «Тағы» group: a button with aria-expanded / aria-controls
+  const more = side.getByRole('button', { name: 'Тағы', exact: true }).first();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(side.getByRole('button', { name: 'Жеңілдіктер', exact: true })).toHaveCount(0);
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#' + (await more.getAttribute('aria-controls')))).toBeVisible();
+  await expect(side.getByRole('button', { name: 'Жеңілдіктер', exact: true })).toBeVisible();
   await side.getByRole('button', { name: 'Тағылымдама', exact: true }).click();
   await expect(page).toHaveURL(/\/internships$/);
   await expect(side.getByRole('button', { name: 'Тағылымдама', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -44,6 +53,7 @@ test('sidebar: the five tabs as collapsible groups that never overflow, active s
   await side.getByRole('button', { name: 'Оқу', exact: true }).click();
   await expect(page).toHaveURL(/\/learn$/);
   await expect(side.getByRole('button', { name: 'Оқу', exact: true })).toHaveAttribute('aria-current', 'page');
+  await side.locator('#side-g-learn').getByRole('button', { name: 'Тағы', exact: true }).click();
   await side.getByRole('button', { name: 'Күнтізбе', exact: true }).click();
   await expect(page).toHaveURL(/\/calendar$/);
   await expect(side.getByRole('button', { name: 'Күнтізбе', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -271,6 +281,19 @@ test('console: on a laptop /admin shows one full menu, and the queue points AI f
   await page.goto('/admin/queue');
   // the admin section list is the only list with labels; the app sidebar is down to icons (labels stay for screen readers)
   await expect(page.locator('.adm-nav')).toBeVisible();
+  // the primary entries are always listed; the rest sit in groups that are collapsed until asked for (and remembered)
+  const adm = page.locator('.adm-nav');
+  for (const n of [t('Модерация кезегі'), t('Шағымдар'), t('Контент')]) await expect(adm.getByRole('button', { name: n, exact: true })).toBeVisible();
+  const grp = adm.getByRole('button', { name: t('Модерация'), exact: true });
+  await expect(grp).toHaveAttribute('aria-expanded', 'false');
+  await expect(adm.getByRole('button', { name: t('Жұмыс орны'), exact: true })).toHaveCount(0);
+  await grp.click();
+  await expect(grp).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#' + (await grp.getAttribute('aria-controls')))).toBeVisible();
+  await expect(adm.getByRole('button', { name: t('Жұмыс орны'), exact: true })).toBeVisible();
+  await page.reload();
+  await expect(adm.getByRole('button', { name: t('Модерация'), exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await adm.getByRole('button', { name: t('Модерация'), exact: true }).click();
   const sideW = await page.locator('.sidenav').evaluate(el => el.getBoundingClientRect().width);
   expect(sideW).toBeLessThan(100);
   await expect(page.locator('.side-toggle')).toBeHidden();

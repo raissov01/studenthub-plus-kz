@@ -8,7 +8,8 @@ import { Icon } from '@/components/ui';
 import { openModule, useNavCtx, useSectionData } from '@/components/views/hub';
 
 export { useSectionData };
-import { HUBS, MODULES, moduleCount, moduleShown, type Hub, type NavModule } from '@/lib/nav';
+import { HUBS, MORE_LABEL, hubMenu, moduleCount, type Hub, type NavModule } from '@/lib/nav';
+import { NavMore } from '@/components/NavMore';
 import type { IconName } from '@/lib/types';
 
 export const OPEN_MENU = 'studenthub:menu';
@@ -16,18 +17,24 @@ export const openMenu = () => window.dispatchEvent(new Event(OPEN_MENU));
 
 export type Item = [string, IconName, string];
 
-/** the tab groups with their shown modules (Басты has none), shared by this drawer and the laptop sidebar */
-export function useNavGroups(): { hub: Hub; items: NavModule[] }[] {
+/** the tab groups with their shown modules (Басты has none): the primary list and the «Тағы» group; shared by this
+    drawer and the laptop sidebar */
+export function useNavGroups(): { hub: Hub; items: NavModule[]; more: NavModule[] }[] {
   const ctx = useNavCtx();
-  return HUBS.filter(h => h.id !== 'home').map(hub => ({
-    hub, items: MODULES.filter(x => x.hub === hub.id && !x.searchOnly && moduleShown(x, ctx)),
-  }));
+  return HUBS.filter(h => h.id !== 'home').map(hub => { const m = hubMenu(hub.id, ctx); return { hub, items: m.primary, more: m.more }; });
+}
+
+/** «Басқару панелі»: shown apart at the bottom, only to an account with a console */
+export function useConsoleEntry(): NavModule | undefined {
+  const ctx = useNavCtx();
+  return hubMenu('profile', ctx).console[0];
 }
 
 export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const app = useApp();
   const { tt } = app;
   const groups = useNavGroups();
+  const adminEntry = useConsoleEntry();
   const ctx = useNavCtx();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -56,18 +63,30 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
           <button className="icon-btn" type="button" onClick={onClose} aria-label={tt('Жабу', 'Закрыть')}><Icon n="x" s={22} /></button>
         </div>
         <nav aria-label={tt('Бөлімдер', 'Разделы')}>
-          {groups.map(({ hub, items }) => (
-            <section key={hub.id} className="drawer-group">
-              <h2 className="drawer-title">{tt(...hub.label)}</h2>
-              {items.map(x => (
-                <button key={x.id} type="button" className="drawer-item" onClick={() => { onClose(); openModule(app, x); }}>
-                  <Icon n={x.icon} s={20} />
-                  <span className="drawer-label"><span>{tt(...x.label)}</span></span>
-                  {(n => (n ? <span className="drawer-count num" aria-hidden="true">{n}</span> : null))(moduleCount(x, ctx))}
-                </button>
-              ))}
+          {groups.map(({ hub, items, more }) => {
+            const row = (x: NavModule) => (
+              <button key={x.id} type="button" className="drawer-item" onClick={() => { onClose(); openModule(app, x); }}>
+                <Icon n={x.icon} s={20} />
+                <span className="drawer-label"><span>{tt(...x.label)}</span></span>
+                {(n => (n ? <span className="drawer-count num" aria-hidden="true">{n}</span> : null))(moduleCount(x, ctx))}
+              </button>
+            );
+            return (
+              <section key={hub.id} className="drawer-group">
+                <h2 className="drawer-title">{tt(...hub.label)}</h2>
+                {items.map(row)}
+                {more.length ? <NavMore id={`drawer-more-${hub.id}`} label={tt(...MORE_LABEL)} className="drawer-more">{more.map(row)}</NavMore> : null}
+              </section>
+            );
+          })}
+          {adminEntry ? (
+            <section className="drawer-group drawer-console">
+              <button type="button" className="drawer-item" onClick={() => { onClose(); openModule(app, adminEntry); }}>
+                <Icon n={adminEntry.icon} s={20} />
+                <span className="drawer-label"><span>{tt(...adminEntry.label)}</span></span>
+              </button>
             </section>
-          ))}
+          ) : null}
         </nav>
       </div>
     </div>

@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, fits, label, deviceState, seedTimetable, hubRow, openTab } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, seedTimetable, hubRow, openTab, openMore, openFromHub } from './fixtures';
 import { config, opportunity } from './content';
 import { CONFIG } from '../src/lib/config';
-import { LEGACY_DESTINATIONS, MODULES } from '../src/lib/nav';
+import { LEGACY_DESTINATIONS, MODULES, menuModule } from '../src/lib/nav';
 import type { Lang } from '../src/lib/types';
 
 /* The information architecture (src/lib/nav.ts): five tabs with hub pages, every module reachable from its hub and
@@ -19,7 +19,7 @@ async function allOn(page: Page) {
   await page.route(/\/api\/market\/items(\?.*)?$/, r => r.fulfill({ json: { items: [], nextBefore: null } }));
 }
 
-test('five tabs: hub pages with segments, aria-current, focus order', async ({ page, lang }) => {
+test('five tabs: hub pages with a short primary list and «Тағы», aria-current, focus order', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   const bar = page.getByRole('navigation', { name: 'SIVA' });
@@ -34,32 +34,38 @@ test('five tabs: hub pages with segments, aria-current, focus order', async ({ p
   }
   await fits(page);
 
-  for (const [tab, title, segs] of [
-    ['opportunities', names[1], [t('Мансап', 'Карьера'), t('Гранттар мен курстар', 'Гранты и курсы'), t('Іс-шаралар', 'Мероприятия')]],
-    ['learn', names[2], [t('Кесте', 'Расписание'), t('Пәндер мен бағалар', 'Предметы и оценки'), t('ЖИ және дайындық', 'ИИ и подготовка')]],
-    ['campus-life', names[3], [t('Қауымдастық', 'Сообщество'), t('Орындар мен қызметтер', 'Места и сервисы')]],
-  ] as [('opportunities' | 'learn' | 'campus-life'), string, string[]][]) {
-    await openTab(page, tab);
+  // each hub page: at most six primary rows (academic help first), then the collapsed «Тағы» group
+  for (const [tab, title, first, more] of [
+    ['opportunities', names[1], [t('Тағылымдама', 'Стажировки'), t('Іс-шаралар', 'Мероприятия'), t('Жұмыс', 'Работа')], [t('Мүмкіндік ұсыну', 'Предложить возможность')]],
+    ['learn', names[2], [t('Сабақ кестесі', 'Расписание занятий'), t('Тапсырмалар', 'Задания'), t('Бағалар', 'Оценки'), t('Оқу құралдары', 'Учебные инструменты'), t('ЖИ көмекші', 'AI-помощник')], [t('Пәндер', 'Предметы'), t('Күнтізбе', 'Календарь'), t('Даму жоспары', 'План развития')]],
+    ['campus-life', names[3], [t('Ресми хабарландырулар', 'Официальные объявления'), t('Университет қызметтері', 'Услуги университета'), t('Кампус картасы', 'Карта кампуса')], []],
+  ] as [('opportunities' | 'learn' | 'campus-life'), string, string[], string[]][]) {
+    await openTab(page, tab, { more: false });
     await expect(bar.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(bar.locator('[aria-current]')).toHaveCount(1);
     await expect(page.locator('#title')).toHaveText(title);
     await expect(page.locator('#back')).toBeHidden();
-    const chips = page.getByRole('group', { name: new RegExp(`^${title}`) });
-    // switched-off modules leave whole segments out (campus: «Көмек және дауыс» is all switched off in e2e)
-    if (segs.length > 1) {
-      await expect(chips.getByRole('button')).toHaveText([t('Барлығы', 'Все'), ...segs]);
-      await chips.getByRole('button', { name: segs[1], exact: true }).click();
-      await expect(chips.getByRole('button', { name: segs[1], exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.hub-sec')).toHaveCount(1);
-      await expect(page.locator('.hub-sec h2')).toHaveText(segs[1]);
-      await expect(page).toHaveURL(/\?s=\w+$/);
+    const primary = page.locator('.hub-sec:not(.hub-more) .row-title');
+    expect(await primary.count()).toBeLessThanOrEqual(6);
+    await expect.poll(async () => (await primary.allInnerTexts()).slice(0, first.length)).toEqual(first);
+    // the rarely used modules sit behind a button, closed until asked for
+    const toggle = page.locator('.hub .nav-more-btn');
+    if (more.length) {
+      await expect(toggle).toHaveText(t('Тағы', 'Ещё'));
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      for (const m of more) await expect(hubRow(page, m)).toHaveCount(0);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const id = await toggle.getAttribute('aria-controls');
+      await expect(page.locator(`#${id}`)).toBeVisible();
+      for (const m of more) await expect(hubRow(page, m)).toHaveCount(1);
+      // the choice is remembered on this device
       await page.reload();
-      await expect(page.locator('.hub-sec h2')).toHaveText(segs[1]);
-      await chips.getByRole('button', { name: t('Барлығы', 'Все'), exact: true }).click();
-      await expect(page.locator('.hub-sec')).toHaveCount(segs.length);
+      await expect(page.locator('.hub .nav-more-btn')).toHaveAttribute('aria-expanded', 'true');
+      await page.locator('.hub .nav-more-btn').click();
+      await expect(page.locator('.hub .nav-more-btn')).toHaveAttribute('aria-expanded', 'false');
     } else {
-      await expect(chips).toHaveCount(0);
-      await expect(page.locator('.hub-sec h2')).toHaveText(segs);
+      await expect(toggle).toHaveCount(0);
     }
     await fits(page);
   }
@@ -79,9 +85,11 @@ test('every former menu destination and every orphan module is reachable: its hu
   for (const v of LEGACY_DESTINATIONS) {
     if (v === 'admin') continue; // needs an account with a panel (unit test: lib/nav.test.ts)
     const mod = MODULES.find(x => x.view === v)!;
-    // the hub row
-    await page.goto('/' + mod.hub);
-    await expect(hubRow(page, L(mod.label)), `${v} in /${mod.hub}`).toHaveCount(1);
+    // the hub row (a module inside another page: that page's row)
+    const owner = menuModule(mod);
+    await page.goto('/' + owner.hub);
+    await openMore(page);
+    await expect(hubRow(page, L(owner.label)), `${v} in /${owner.hub}`).toHaveCount(1);
     // search finds it by name under «Бөлімдер»
     await page.goto('/search?q=' + encodeURIComponent(L(mod.label)));
     const mods = page.locator('#sMods');
@@ -115,6 +123,48 @@ test('switched-off modules are hidden from hubs and search; old URLs of the rest
     await page.goto(path);
     await expect(page.locator('#title')).toHaveText(title);
   }
+});
+
+test('«Оқу құралдары» and the other merged pages: one entry, tabs in the URL, every old address opens its tab', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await allOn(page);
+  await onboard(page, lang);
+  const tabs = (name: string) => page.getByRole('tablist', { name }).getByRole('tab');
+  // the hub row opens the page on its first tab; the tab is written into the URL and survives a reload
+  await openFromHub(page, 'learn', t('Оқу құралдары', 'Учебные инструменты'));
+  await expect(page).toHaveURL(/\/tools$/);
+  const names = [t('Конспектілер', 'Конспекты'), t('Карточкалар', 'Карточки'), t('Қайталау', 'Повторение'), t('Файлдан оқу', 'Учёба по файлам'), t('Оқу материалдары', 'Учебные материалы')];
+  await expect(tabs(t('Оқу құралдары', 'Учебные инструменты'))).toHaveText(names);
+  await expect(tabs(t('Оқу құралдары', 'Учебные инструменты')).first()).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: names[1], exact: true }).click();
+  await expect(page).toHaveURL(/\/tools\?t=cards$/);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: names[1], exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: names[1], exact: true }).press('ArrowRight');
+  await expect(page.getByRole('tab', { name: names[2], exact: true })).toHaveAttribute('aria-selected', 'true');
+  await fits(page);
+  // the old addresses still open, each on its own tab
+  for (const [path, tab, list] of [
+    ['/notes', names[0], t('Оқу құралдары', 'Учебные инструменты')], ['/cards', names[1], t('Оқу құралдары', 'Учебные инструменты')], ['/review', names[2], t('Оқу құралдары', 'Учебные инструменты')],
+    ['/materials', names[4], t('Оқу құралдары', 'Учебные инструменты')],
+    ['/gpa', t('GPA калькулятор', 'Калькулятор GPA'), t('Бағалар', 'Оценки')], ['/grades', t('Бағалар', 'Оценки'), t('Бағалар', 'Оценки')],
+    ['/privacy', t('Құпиялылық', 'Конфиденциальность'), t('Параметрлер', 'Параметры')], ['/mine', t('Іс-әрекет тарихы', 'История действий'), t('Параметрлер', 'Параметры')],
+    ['/surveys', t('Сауалнамалар', 'Опросы'), t('Ұсыныс және шағым', 'Предложения и жалобы')], ['/alerts', t('Сақталған іздеулер', 'Сохранённые поиски'), t('Менің өтінімдерім', 'Мои отклики')],
+    ['/points', t('Ұпай', 'Баллы'), t('Жетістіктер', 'Достижения')],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('tablist', { name: list }).getByRole('tab', { name: tab, exact: true }), path).toHaveAttribute('aria-selected', 'true');
+  }
+  // from an old address a tab click moves to the page's own address
+  await page.goto('/gpa');
+  await page.getByRole('tab', { name: t('Бағалар', 'Оценки'), exact: true }).click();
+  await expect(page).toHaveURL(/\/grades$/);
+  await page.getByRole('tab', { name: t('GPA калькулятор', 'Калькулятор GPA'), exact: true }).click();
+  await expect(page).toHaveURL(/\/grades\?t=gpa$/);
+  // «Хакатондар» and «Мансап жәрмеңкелері» are tabs of «Іс-шаралар»; search still finds them by name
+  await page.goto('/search?q=' + encodeURIComponent(t('Хакатондар', 'Хакатоны')));
+  await page.locator('#sMods .row', { hasText: t('Хакатондар', 'Хакатоны') }).first().click();
+  await expect(page).toHaveURL(/\/events\?t=hackathons$/);
 });
 
 /* ---------- guest XP ---------- */

@@ -1,19 +1,17 @@
 'use client';
 /* Renders the screen for a view id ('home', 'opps:jobs', 'job:j1', ...). */
-import { Ai, Cards, Chat, DeckView, Exam, Interview, Match, PlanView, Resume, Study } from '@/components/views/ai';
+import { Ai, Chat, DeckView, Exam, Interview, Match, PlanView, Resume, Study } from '@/components/views/ai';
 import { JobView, OppView } from '@/components/views/detail';
-import { Home, Materials, Notifications, Saved, Services } from '@/components/views/home';
+import { Home, Notifications, Saved, Services } from '@/components/views/home';
 import { Search, SectionScreen } from '@/components/views/search';
 import { MapView } from '@/components/views/map';
-import { Mine } from '@/components/views/opps';
-import { Admission, DocView, Docs, Edit, Gpa, Pay, Portfolio, Profile, Settings } from '@/components/views/profile';
+import { Admission, DocView, Docs, Pay, Profile } from '@/components/views/profile';
 import { AdminHealth } from '@/components/views/admin-health';
 import { Admin } from '@/components/views/admin';
 import { AdminUsers } from '@/components/views/admin-users';
 import { AdminAudit, AdminExports, AdminModeration, AdminRoles, AdminVoice } from '@/components/views/admin-console';
 import { AdminShop } from '@/components/views/admin-shop';
 import { AdminLayout } from '@/components/views/admin-layout';
-import { Privacy } from '@/components/views/privacy';
 import { Roadmap } from '@/components/views/roadmap';
 import { Ambassador, CertificateView } from '@/components/views/ambassador';
 import { Checkin, DbEventView, Organize } from '@/components/views/events';
@@ -28,32 +26,28 @@ import { AdminContent } from '@/components/views/admin-content';
 import { AdminFeeds } from '@/components/views/feeds';
 import { MySuggestionsPage, SuggestPage } from '@/components/views/suggest';
 import { CalendarView } from '@/components/views/calendar';
-import { AdminPoints, Points } from '@/components/views/points';
+import { AdminPoints } from '@/components/views/points';
 import { CafeScreen } from '@/components/views/cafe';
 import { AdminCafe } from '@/components/views/cafe-admin';
 import { PrintScreen } from '@/components/views/print';
 import { AdminPrint } from '@/components/views/print-admin';
 import { SubjectsScreen } from '@/components/views/subjects';
 import { TimetableScreen } from '@/components/views/timetable';
-import { NotesScreen } from '@/components/views/notes';
-import { ReviewScreen } from '@/components/views/review';
-import { FeedbackScreen, SurveysScreen, VoiceStaff, WellbeingScreen } from '@/components/views/voice';
+import { VoiceStaff, WellbeingScreen } from '@/components/views/voice';
 import { LostFoundScreen } from '@/components/views/lostfound';
 import { QAScreen } from '@/components/views/qa';
 import { RoommatesScreen } from '@/components/views/roommates';
 import { CampusScreen } from '@/components/views/campus-feed';
 import { AdminClubs, ClubScreen, ClubsScreen } from '@/components/views/clubs';
 import { GroupScreen } from '@/components/views/group';
-import { GradesScreen } from '@/components/views/grades';
-import { ApplicationsScreen } from '@/components/views/applications';
 import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
 import { sectionOfView } from '@/lib/sections';
 import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
-import { AlertsScreen } from '@/components/views/alerts';
 import { DocQueue } from '@/components/views/docreq';
 import { DeanDash } from '@/components/views/deandash';
 import { HubScreen } from '@/components/views/hub';
+import { TabbedPage } from '@/components/views/tabbed';
 
 /** the /admin/* screens (inside AdminLayout) */
 function adminScreen(prm: string) {
@@ -90,14 +84,16 @@ export function Screen({ v }: { v: string }) {
   const [name, prm] = parseView(v);
   switch (name) {
     case 'search': return <Search />;
+    // screens that are tabs of one menu entry (lib/pages.ts): «Оқу құралдары», «Бағалар» + GPA, «Параметрлер» + privacy…
+    case 'tools': case 'notes': case 'cards': case 'review': case 'materials': case 'grades': case 'gpa': case 'applications': case 'alerts':
+    case 'feedback': case 'surveys': case 'portfolio': case 'points': case 'settings': case 'privacy': case 'mine': case 'edit':
+      return <TabbedPage name={name} />;
     case 'notif': return <Notifications />;
     case 'profile': return <Profile />;
     case 'services': return <Services />;
-    case 'materials': return <Materials />;
     case 'saved': return <Saved />;
     // the sections (/jobs, /internships, /events, /courses, /discounts), each with its own sub-tabs
     case 'opps': case 'bonus': { const sec = sectionOfView(name, prm) ?? 'jobs'; return <SectionScreen key={sec} section={sec} />; }
-    case 'mine': return <Mine />;
     case 'job': return <JobView id={prm} />;
     case 'opp': return <OppView id={prm} />;
     case 'event': return /^\d+$/.test(prm) ? <DbEventView id={prm} /> : <NotFound />;
@@ -107,21 +103,15 @@ export function Screen({ v }: { v: string }) {
     case 'interview': return <Interview />;
     case 'exam': return <Exam />;
     case 'plan': return <PlanView id={prm} />;
-    case 'cards': return <Cards />;
     case 'deck': return <DeckView id={prm} />;
     case 'study': return <Study />;
     case 'match': return <Match id={prm || undefined} />;
-    case 'edit': return <Edit />;
-    case 'gpa': return <Gpa />;
     case 'docs': return <Docs />;
     case 'doc': return <DocView id={prm} />;
     case 'admission': return <Admission />;
     case 'map': return <MapView tab={prm === 'near' ? 'near' : 'campus'} />;
     case 'pay': return <Pay />;
-    case 'portfolio': return <Portfolio />;
-    case 'settings': return <Settings />;
     case 'roadmap': return <Roadmap />;
-    case 'privacy': return <Privacy />;
     case 'admin': return <AdminLayout view={v}>{adminScreen(prm)}</AdminLayout>;
     case 'ambassador': return prm === 'mentors' ? <AmbassadorMentors /> : <Ambassador prm={prm} />;
     case 'mentors': return <Mentors prm={prm} />;
@@ -135,27 +125,19 @@ export function Screen({ v }: { v: string }) {
     case 'suggest': return <SuggestPage />;
     case 'suggestions': return <MySuggestionsPage />;
     case 'calendar': return <CalendarView />;
-    case 'points': return <Points />;
     case 'cafe': return <CafeScreen prm={prm} />;
     case 'print': return <PrintScreen prm={prm} />;
     case 'subjects': return <SubjectsScreen />;
     case 'timetable': return <TimetableScreen />;
-    case 'notes': return <NotesScreen />;
-    case 'review': return <ReviewScreen />;
-    case 'surveys': return <SurveysScreen />;
-    case 'feedback': return <FeedbackScreen />;
     case 'wellbeing': return <WellbeingScreen />;
     case 'voice': return <VoiceStaff />;
     case 'lostfound': return <LostFoundScreen />;
     case 'qa': return <QAScreen />;
     case 'campus': return <CampusScreen />;
-    case 'alerts': return <AlertsScreen />;
     case 'roommates': return <RoommatesScreen />;
     case 'clubs': return <ClubsScreen />;
     case 'club': return <ClubScreen />;
     case 'group': return <GroupScreen />;
-    case 'grades': return <GradesScreen />;
-    case 'applications': return <ApplicationsScreen />;
     case 'booth': return <BoothScreen />;
     case 'v': return <CardCheckScreen />;
     // the hubs of the tabs Мүмкіндіктер, Оқу, Кампус (lib/nav.ts)
