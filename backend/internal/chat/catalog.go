@@ -80,9 +80,9 @@ var topics = []topic{
 	{key: "wat", title: "Work & Travel", section: [2]string{"Тағылымдама / Work & Travel", "Стажировки / Work & Travel"}, path: "/internships?t=wat",
 		phrases: []string{"work and travel", "work travel", "work&travel", "work & travel", "ворк энд тревел", "ворк энд травел", "уорк энд тревел", "уорк энд травел", "воркэнд", "ворк тревел", "ворк и тревел"}},
 	{key: "exchange", title: "Exchange and summer programs", section: [2]string{"Тағылымдама / Алмасу және саяхат", "Стажировки / Обмены и поездки"}, path: "/internships?t=exchange",
-		words: []string{"обмен*", "алмасу*", "exchange*"}},
+		words: []string{"обмен*", "алмасу*", "exchange*", "конференц*", "conference*"}},
 	{key: "grants", title: "Grants and scholarships", section: [2]string{"Тағылымдама / Гранттар мен стипендиялар", "Стажировки / Гранты и стипендии"}, path: "/internships?t=grants",
-		words:   []string{"грант*", "стипенд*", "шәкіртақы*", "шакиртакы*", "scholarship*", "grant*", "stipend*", "bursar*", "шетел*", "abroad", "болашак*", "болашақ*", "bolashak*", "daad", "fulbright", "chevening", "магистрату*"},
+		words:   []string{"грант*", "стипенд*", "шәкіртақы*", "шакиртакы*", "scholarship*", "grant*", "stipend*", "bursar*", "fellowship*", "шетел*", "abroad", "болашак*", "болашақ*", "bolashak*", "daad", "fulbright", "chevening", "магистрату*"},
 		phrases: []string{"за рубеж", "за границ"}},
 	{key: "hackathons", title: "Hackathons", section: [2]string{"Іс-шаралар / Хакатондар", "Мероприятия / Хакатоны"}, path: "/events?t=hackathons",
 		words: []string{"хакатон*", "hackathon*", "hakaton*"}},
@@ -90,10 +90,11 @@ var topics = []topic{
 		words: []string{"конкурс*", "байқау*", "байкау*", "contest*", "competition*", "olympiad*", "олимпиад*"}},
 	// New feed categories (subtypes camp, summit, research); empty until such items are published.
 	{key: "camps", title: "Camps and summits", section: [2]string{"Тағылымдама / Лагерь мен саммиттер", "Стажировки / Лагеря и саммиты"}, path: "/internships?t=camps",
-		words:   []string{"лагер*", "camp", "camps", "саммит*", "summit*", "форум*", "forum*", "конференц*", "conference*"},
+		words:   []string{"лагер*", "camp", "camps", "саммит*", "summit*", "форум*", "forum*"},
 		phrases: []string{"model un", "model united"}},
 	{key: "research", title: "Research programs", section: [2]string{"Тағылымдама / Зерттеу", "Стажировки / Исследования"}, path: "/internships?t=research",
-		words: []string{"зерттеу*", "исследован*", "research*", "fellowship*"}},
+		phrases: []string{"research program", "research internship", "research fellowship", "summer research", "зерттеу бағдарлама", "ғылыми тағылымдама", "научная стажировка", "научные стажировки", "исследовательская программа", "исследовательские программы"},
+		words:   []string{"reu"}},
 	{key: "jobs", title: "Jobs and part-time work", section: [2]string{"Жұмыс", "Работа"}, path: "/jobs",
 		words: []string{"подработк*", "ваканс*", "vacanc*", "vakansi*", "job", "jobs", "parttime"},
 		phrases: []string{"part-time", "part time", "жастар практикас", "молодежная практик", "жұмыс іздей", "жұмыс іздеу", "жұмыс тап", "жұмыс бар ма", "жұмысқа орнал", "жұмысқа тұр",
@@ -110,6 +111,9 @@ var youthPhrases = []string{"жастар практикас", "молодежн
 // are not enough: «жазғы семестр», «летняя сессия» are study questions.
 var summerPhrases = []string{"summer school", "summer program", "summer intern", "жазғы мектеп", "жазғы бағдарлама", "жазғы стажир", "жазғы тағылым",
 	"летняя школа", "летние программ", "летняя программ", "летняя стажир", "летние стажир", "летом работ", "жазда жұмыс"}
+
+// researchStop marks study questions (coursework, papers) that are not about research programs.
+var researchStop = []string{"курстық", "курсов", "диплом", "мақала", "paper", "essay", "әдіс", "методолог"}
 
 // stopPhrases mark study and app questions where «жұмыс»/«работа» is not about a job.
 var stopPhrases = []string{"курстық", "курсов", "диплом", "лаборатор", "өзіндік", "сөж", "сессия", "не работает", "не открывается", "жұмыс істе", "жұмыс істей"}
@@ -156,6 +160,9 @@ func matchTopics(msg string) (keys []string, general bool) {
 		if t.key == "jobs" && stop && !matchAny(words, t.words) { // only phrases matched, but it is a study/app question
 			ok = false
 		}
+		if t.key == "research" && containsAny(norm, researchStop) {
+			ok = false
+		}
 		if ok {
 			keys = append(keys, t.key)
 		}
@@ -193,7 +200,7 @@ func pick(b content.Bi, lang string) string {
 // oppKey mirrors oppPlace in frontend/src/lib/sections.ts.
 func oppKey(o content.Opportunity) string {
 	switch {
-	case o.Subtype == "competition", o.Subtype == "olympiad":
+	case o.Subtype == "competition":
 		return "contests"
 	case o.Subtype == "camp", o.Subtype == "summit":
 		return "camps"
@@ -386,7 +393,7 @@ func topicSource(messages []message) string {
 		return users[0]
 	}
 	low := strings.ToLower(users[0])
-	if utf8.RuneCountInString(users[0]) < 60 || containsAny(low, followUpWords) {
+	if containsAny(low, followUpWords) {
 		for _, u := range users[1:min(len(users), 3)] {
 			if about(u) {
 				return u

@@ -82,7 +82,12 @@ func TestMatchTopics(t *testing.T) {
 		{"лагерь или саммит бар ма", []string{"camps"}, false},
 		{"Model UN", []string{"camps"}, false},
 		{"олимпиада", []string{"contests"}, false},
-		{"зерттеу бағдарламасы, research fellowship", []string{"research"}, false},
+		{"зерттеу бағдарламасы, research fellowship", []string{"research", "grants"}, false},
+		{"summer research program", []string{"research"}, false},
+		{"Курстық жұмысқа зерттеу әдістерін қалай жазамын?", nil, false},
+		{"How to write a research paper introduction?", nil, false},
+		{"Есть ли научные конференции для студентов?", []string{"exchange"}, false},
+		{"DAAD fellowship", []string{"grants"}, false},
 		{"какие возможности есть?", nil, true},
 		{"как посчитать GPA?", nil, false},
 	}
@@ -259,6 +264,12 @@ func TestChatCatalog(t *testing.T) {
 			map[string]any{"role": "assistant", "content": "Иә, бар."}, user("дедлайны қашан?")}})
 		if s := sysOf(u); !strings.Contains(s, "WAT USA") {
 			t.Fatalf("no catalog: %s", s)
+		}
+		// a new short question does not inherit the topic without follow-up words
+		post(t, "10.1.0.8", map[string]any{"messages": []any{user("Гранттар бар ма?"),
+			map[string]any{"role": "assistant", "content": "Иә."}, user("интеграл қалай шығарамын")}})
+		if s := sysOf(u); strings.Contains(s, "APP CATALOG") {
+			t.Fatalf("sticky topic")
 		}
 		// a long unrelated question does not inherit the topic
 		post(t, "10.1.0.7", map[string]any{"messages": []any{user("Work and Travel бар ма?"),
