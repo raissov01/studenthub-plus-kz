@@ -11,7 +11,7 @@ import { Icon } from '@/components/ui';
 import { useNavGroups } from '@/components/NavDrawer';
 import { openModule, useNavCtx } from '@/components/views/hub';
 import { useAccount } from '@/lib/account';
-import { useSideMini } from '@/lib/desktop';
+import { useAdmNav, useSideMini } from '@/lib/desktop';
 import { parseView } from '@/lib/routes';
 import { initialOf } from '@/lib/format';
 import { sectionOfView } from '@/lib/sections';
@@ -35,7 +35,8 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
   const acc = useAccount();
   const [saved, setMini] = useSideMini();
   // /admin brings its own section list (views/admin-layout.tsx, desktop.css): the sidebar is icons-only there
-  const mini = saved || /^admin(:|$)/.test(v);
+  const adm = useAdmNav();
+  const mini = saved || adm;
   // a group the student folded or unfolded keeps that; otherwise only the current tab's group is open
   const [open, setOpen] = useState<Record<string, boolean>>({});
 

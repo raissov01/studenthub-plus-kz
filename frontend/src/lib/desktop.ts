@@ -33,3 +33,15 @@ export function useSideMini(): [boolean, (v: boolean) => void] {
   };
   return [mini, set];
 }
+
+const admListeners = new Set<() => void>();
+const readAdm = () => document.documentElement.dataset.adm === '1';
+/** /admin's own section list is on screen (views/admin-layout.tsx sets it): the sidebar is icons-only there.
+    One flag for the CSS (:root[data-adm]) and the sidebar's script, so they never disagree. */
+export function useAdmNav(): boolean {
+  return useSyncExternalStore(cb => { admListeners.add(cb); return () => { admListeners.delete(cb); }; }, readAdm, () => false);
+}
+export function setAdmNav(on: boolean) {
+  if (on) document.documentElement.dataset.adm = '1'; else delete document.documentElement.dataset.adm;
+  admListeners.forEach(f => f());
+}

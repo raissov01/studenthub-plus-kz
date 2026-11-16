@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, seedTimetable } from './fixtures';
 import { config } from './content';
+import { none, signedIn } from './admin-helpers';
 
 /* The laptop layout (≥1024px, app/desktop.css + components/SideNav.tsx), run only in the kk-1280 project:
    the sidebar replaces the bottom tabs and the menu, the home is a dashboard, sheets are centred dialogs,
@@ -250,4 +251,43 @@ test('settings: a section list with deep links; edit profile: grouped fields, li
   await expect(bar.getByRole('button', { name: 'Сақтау' })).toBeInViewport();
   await bar.getByRole('button', { name: 'Сақтау' }).click();
   await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('studenthub.v1') || '{}'))).profile?.name).toBe('Дана Серікқызы');
+});
+
+test('console: on a laptop /admin shows one full menu, and the queue points AI feed items to bulk publishing', async ({ page }) => {
+  const lang = 'kk' as const;
+  const t = (kk: string) => kk;
+  // the device's own choice (full sidebar) is stored before /admin and must survive it
+  await signedIn(page, lang, 'student', ['moderator']);
+  await page.route('**/api/console/me', route => route.fulfill({ json: { ...none, moderator: true, moderation: { pending: 177, reports: 0 } } }));
+  await page.route('**/api/admin/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/admin/queue') return route.fulfill({ json: { pendingByKind: { feed_item: 177 }, items: [{
+      id: 9, kind: 'feed_item', payload: { title_kk: 'Hurford Youth Fellows', source: 'Opportunity Desk' }, submitted_by: null, university: null,
+      status: 'pending', created_at: '2026-11-08T10:00:00Z', age_hours: 216, author: null, checklist: null,
+    }] } });
+    return route.fulfill({ status: 403, json: { error: { code: 'forbidden' } } });
+  });
+  await onboard(page, lang);
+  await page.goto('/admin/queue');
+  // the admin section list is the only list with labels; the app sidebar is down to icons (labels stay for screen readers)
+  await expect(page.locator('.adm-nav')).toBeVisible();
+  const sideW = await page.locator('.sidenav').evaluate(el => el.getBoundingClientRect().width);
+  expect(sideW).toBeLessThan(100);
+  await expect(page.locator('.side-toggle')).toBeHidden();
+  await expect(page.getByText(t('ЖИ жинады') + ' · Opportunity Desk')).toBeVisible();
+  await expect(page.getByText(t('Автор аккаунтын өшірген'))).toHaveCount(0);
+  await page.locator('.adm-main').getByRole('button', { name: t('Жаппай жариялауға өту') }).click();
+  await expect(page).toHaveURL(/\/admin\/feeds$/);
+  await fits(page);
+  // leaving /admin gives the sidebar back its full width, and the saved choice was not touched
+  await page.goto('/');
+  await expect.poll(() => page.locator('.sidenav').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(200);
+  await expect(page.locator('.side-toggle')).toHaveAttribute('aria-pressed', 'false');
+  // a device that chose icons keeps that after /admin too
+  await page.locator('.side-toggle').click();
+  await page.goto('/admin/queue');
+  await expect(page.locator('.adm-nav')).toBeVisible();
+  await page.goto('/');
+  await expect.poll(() => page.locator('.sidenav').evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(100);
+  await expect(page.locator('.side-toggle')).toHaveAttribute('aria-pressed', 'true');
 });

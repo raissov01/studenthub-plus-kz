@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui';
 import { useFeature } from '@/components/views/common';
 import { canScope, useAccount } from '@/lib/account';
 import type { IconName } from '@/lib/icons';
+import { setAdmNav } from '@/lib/desktop';
 
 type Item = { view: string; icon: IconName; label: string };
 
@@ -116,9 +117,11 @@ export function AdminLayout({ view, children }: { view: string; children: ReactN
     return () => window.removeEventListener('keydown', onKey);
   }, [signed]);
   const base = view.replace(/\?.*$/, '');
+  const showNav = signed && items.length > 1;
+  useEffect(() => { setAdmNav(showNav); return () => setAdmNav(false); }, [showNav]);
   return (
     <div className="adm-layout">
-      {signed && items.length > 1 ? (
+      {showNav ? (
         <nav className="adm-nav" aria-label={tt('Басқару бөлімдері', 'Разделы управления')}>
           <button className="adm-k" type="button" onClick={() => setPalette(true)}><Icon n="search" s={16} /> {tt('Бөлімге өту', 'Перейти к разделу')} <kbd>Ctrl K</kbd></button>
           {groups.filter(([, x]) => x.length).map(([title, list]) => (

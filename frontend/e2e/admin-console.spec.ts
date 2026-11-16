@@ -1,26 +1,10 @@
-import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, label } from './fixtures';
-import { config } from './content';
-import type { Lang } from '../src/lib/types';
+import { none, signedIn } from './admin-helpers';
 
 /* The role-scoped /admin console with a mocked API: each person sees only their own panels; the super admin's user
    directory filters, opens a user, and blocks with a reason. Server-side enforcement is covered by the Go tests and
    the real-API spec (e2e/real-api/admin.spec.ts). */
 
-const none = { admin: false, moderator: false, blocked: false, moderation: null, cafes: [], printShops: [], clubs: [], university: null, feedback: [], employer: null, ambassador: false, mentor: false };
-
-async function signedIn(page: Page, lang: Lang, role: string, scopes: string[], features: Record<string, boolean> = {}) {
-  // the home screen's own widgets of the switched-on features (not under test here)
-  await page.route('**/api/clubs?**', route => route.fulfill({ json: { clubs: [] } }));
-  await page.route('**/api/clubs', route => route.fulfill({ json: { clubs: [] } }));
-  await page.route('**/api/cafe/orders/mine', route => route.fulfill({ json: { orders: [] } }));
-  await page.route('**/api/print/jobs/mine', route => route.fulfill({ json: { jobs: [] } }));
-  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, cafe: true, print: true, clubs: true, market: true, feeds: true, ...features } } }));
-  await page.route('**/api/me', route => route.fulfill({ json: {
-    user: { id: 501, name: 'Аружан Тест', role, scopes, blocked: false, lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'it', course: 2 },
-    needsConsent: false, inboxUnread: 0, console: true,
-  } }));
-}
 
 test('console: a café barista sees only their café panel, no admin sections', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
@@ -195,32 +179,3 @@ test('feeds: a moderator filters the pending queue, selects items and bulk-publi
   expect(bodies[1].filter).toEqual({ ids: [1, 3] });
 });
 
-test('console: on a laptop /admin shows one full menu, and the queue points AI feed items to bulk publishing', async ({ page, lang }) => {
-  const t = (kk: string, ru: string) => label(lang, kk, ru);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await signedIn(page, lang, 'student', ['moderator']);
-  await page.route('**/api/console/me', route => route.fulfill({ json: { ...none, moderator: true, moderation: { pending: 177, reports: 0 } } }));
-  await page.route('**/api/admin/**', route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/api/admin/queue') return route.fulfill({ json: { pendingByKind: { feed_item: 177 }, items: [{
-      id: 9, kind: 'feed_item', payload: { title_kk: 'Hurford Youth Fellows', source: 'Opportunity Desk' }, submitted_by: null, university: null,
-      status: 'pending', created_at: '2026-11-08T10:00:00Z', age_hours: 216, author: null, checklist: null,
-    }] } });
-    return route.fulfill({ status: 403, json: { error: { code: 'forbidden' } } });
-  });
-  await onboard(page, lang);
-  await page.goto('/admin/queue');
-  // the admin section list is the only list with labels; the app sidebar is down to icons (labels stay for screen readers)
-  await expect(page.locator('.adm-nav')).toBeVisible();
-  const sideW = await page.locator('.sidenav').evaluate(el => el.getBoundingClientRect().width);
-  expect(sideW).toBeLessThan(100);
-  await expect(page.locator('.side-toggle')).toBeHidden();
-  await expect(page.getByText(t('ЖИ жинады', 'Собрано ИИ') + ' · Opportunity Desk')).toBeVisible();
-  await expect(page.getByText(t('Автор аккаунтын өшірген', 'Автор удалил аккаунт'))).toHaveCount(0);
-  await page.locator('.adm-main').getByRole('button', { name: t('Бәрін жариялау', 'Опубликовать всё') }).click();
-  await expect(page).toHaveURL(/\/admin\/feeds$/);
-  await fits(page);
-  // leaving /admin gives the sidebar back its full width
-  await page.goto('/');
-  await expect.poll(() => page.locator('.sidenav').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(200);
-});

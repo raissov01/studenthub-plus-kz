@@ -344,6 +344,7 @@ export const EN: Record<string, string> = {
   "Автор аккаунтын өшірген": "Author deleted account",
   "ЖИ жинаған {0} мүмкіндік күтуде. Оларды сүзгімен бірден жариялауға болады.": "{0} AI-collected opportunities are waiting. You can publish them at once with a filter.",
   "ЖИ жинады": "Collected by AI",
+  "Жаппай жариялауға өту": "Go to bulk publishing",
   "Агрономия факультеті": "Faculty of Agronomy",
   "Агрономия факультетінің корпусы, 5 қабат. Кампустың оңтүстік-батысы": "Agronomy faculty building, 5 floors. Southwest campus",
   "Адам алдымен Telegram арқылы кіріп, келісім береді. Содан кейін оны осында университетке байлаңыз — тек рөл беру жеткіліксіз. Қызметкер тек жиынтық сандарды көреді.": "User first signs in via Telegram and consents. Then link them here to the university — role alone is not enough. Staff see only aggregated numbers.",

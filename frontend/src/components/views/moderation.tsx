@@ -60,7 +60,7 @@ function Queue() {
       {status === 'pending' && feedPending > 0 && (!kind || kind === 'feed_item') ? (
         <div className="card card-row">
           <span className="small row-main">{tt(`ЖИ жинаған ${feedPending} мүмкіндік күтуде. Оларды сүзгімен бірден жариялауға болады.`, `${feedPending} возможностей от ИИ ждут проверки. Их можно опубликовать разом по фильтру.`)}</span>
-          <button className="btn secondary" type="button" onClick={() => go('admin:feeds')}>{tt('Бәрін жариялау', 'Опубликовать всё')}</button>
+          <button className="btn secondary" type="button" onClick={() => go('admin:feeds')}>{tt('Жаппай жариялауға өту', 'Перейти к массовой публикации')}</button>
         </div>
       ) : null}
       <ErrorLine err={q.err} />
