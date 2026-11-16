@@ -38,7 +38,7 @@ export function AdminQueue() {
 }
 
 function Queue() {
-  const { tt } = useApp();
+  const { tt, go } = useApp();
   const [kind, setKind] = useState('');
   const [status, setStatus] = useState('pending');
   const [after, setAfter] = useState<number[]>([]);
@@ -47,6 +47,7 @@ function Queue() {
   const kinds = Object.keys(q.data?.pendingByKind ?? {});
   if (kind && !kinds.includes(kind)) kinds.push(kind);
   const pick = (f: () => void) => { setAfter([]); f(); };
+  const feedPending = q.data?.pendingByKind.feed_item ?? 0;
   return (
     <>
       <Seg items={[['pending', tt('Күтуде', 'Ожидают')], ['approved', tt('Бекітілген', 'Одобрено')], ['rejected', tt('Қайтарылған', 'Отклонено')]]} cur={status} onPick={v => pick(() => setStatus(v))} />
@@ -55,6 +56,13 @@ function Queue() {
         {kinds.map(k => <Chip key={k} pressed={kind === k} onClick={() => pick(() => setKind(k))}>{kindLabel(k, tt)}{q.data?.pendingByKind[k] ? ` · ${q.data.pendingByKind[k]}` : ''}</Chip>)}
       </div>
       <p className="tiny muted">{status === 'pending' ? tt('Ескісі бірінші.', 'Сначала старые.') : tt('Жаңасы бірінші.', 'Сначала новые.')}</p>
+      {/* AI feed items are decided in bulk on /admin/feeds (filters, «Бәрін жариялау»); this queue only takes them one by one */}
+      {status === 'pending' && feedPending > 0 && (!kind || kind === 'feed_item') ? (
+        <div className="card card-row">
+          <span className="small row-main">{tt(`ЖИ жинаған ${feedPending} мүмкіндік күтуде. Оларды сүзгімен бірден жариялауға болады.`, `${feedPending} возможностей от ИИ ждут проверки. Их можно опубликовать разом по фильтру.`)}</span>
+          <button className="btn secondary" type="button" onClick={() => go('admin:feeds')}>{tt('Бәрін жариялау', 'Опубликовать всё')}</button>
+        </div>
+      ) : null}
       <ErrorLine err={q.err} />
       {!q.data ? <Loading /> : q.data.items.length ? (
         <div className="list">{q.data.items.map(it => <QueueCard key={it.id} it={it} onDone={q.reload} />)}</div>
@@ -119,7 +127,9 @@ function QueueCard({ it, onDone }: { it: QueueItem; onDone: () => void }) {
       <div className="badges"><span className="badge b-sky">{kindLabel(it.kind, tt)}</span>
         {it.university ? <span className="badge b-line">{it.university}</span> : null}
         <span className="badge b-line num">{it.age_hours < 48 ? tt(`${Math.round(it.age_hours)} сағ бұрын`, `${Math.round(it.age_hours)} ч назад`) : tt(`${Math.round(it.age_hours / 24)} күн бұрын`, `${Math.round(it.age_hours / 24)} дн. назад`)}</span></div>
-      <span className="small">{a ? `${a.name || ''}${a.username ? ' @' + a.username : ''} · ${a.role}${a.university ? ' · ' + a.university : ''}` : tt('Автор аккаунтын өшірген', 'Автор удалил аккаунт')}</span>
+      <span className="small">{a ? `${a.name || ''}${a.username ? ' @' + a.username : ''} · ${a.role}${a.university ? ' · ' + a.university : ''}`
+        : it.kind === 'feed_item' ? tt('ЖИ жинады', 'Собрано ИИ') + (typeof it.payload.source === 'string' ? ` · ${it.payload.source}` : '')
+        : tt('Автор аккаунтын өшірген', 'Автор удалил аккаунт')}</span>
       <Payload it={it} />
       {ck ? (
         <div className="checklist">

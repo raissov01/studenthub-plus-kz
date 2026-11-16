@@ -30,7 +30,9 @@
 
 @media (min-width: 1024px) {
   :root { --side-w: 256px; --page-w: 920px; --page-pad: 32px; }
-  :root[data-side="mini"] { --side-w: 76px; }
+  :root[data-side="mini"], :root:has(.adm-nav) { --side-w: 76px; }
+  /* /admin has its own section list (views/admin-layout.tsx): the app sidebar shrinks to icons there so only one full menu shows; the toggle would do nothing */
+  :root:has(.adm-nav) .side-toggle { display: none; }
   /* screens that use the full width */
   :root:has(main[data-screen="home"]), :root:has(main[data-screen="search"]), :root:has(main[data-screen="opps"]),
   :root:has(main[data-screen="bonus"]), :root:has(main[data-screen="calendar"]), :root:has(main[data-screen="job"]),
@@ -100,17 +102,17 @@
   .side-sub { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; margin-left: 10px; border-left: 1px solid var(--line); }
   .side-sub .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
   .side-kbd { flex: none; font: inherit; font-size: var(--fs-cap); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; line-height: 20px; }
-  :root[data-side="mini"] .side-kbd { display: none; }
+  :root[data-side="mini"] .side-kbd, :root:has(.adm-nav) .side-kbd { display: none; }
   /* collapsed to icons: labels stay for screen readers */
-  :root[data-side="mini"] .side-in { padding-inline: 10px; align-items: stretch; }
-  :root[data-side="mini"] .side-head { flex-direction: column; padding-left: 0; gap: 4px; }
-  :root[data-side="mini"] .side-label {
+  :root[data-side="mini"] .side-in, :root:has(.adm-nav) .side-in { padding-inline: 10px; align-items: stretch; }
+  :root[data-side="mini"] .side-head, :root:has(.adm-nav) .side-head { flex-direction: column; padding-left: 0; gap: 4px; }
+  :root[data-side="mini"] .side-label, :root:has(.adm-nav) .side-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
-  :root[data-side="mini"] .side-item, :root[data-side="mini"] .side-me { justify-content: center; padding-inline: 0; }
-  :root[data-side="mini"] .side-title { height: 0; margin: 0; }
-  :root[data-side="mini"] .side-count { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; line-height: 16px; font-size: var(--fs-micro); padding: 0 4px; }
-  :root[data-side="mini"] .side-signin { padding-inline: 0; }
+  :root[data-side="mini"] .side-item, :root[data-side="mini"] .side-me, :root:has(.adm-nav) .side-item, :root:has(.adm-nav) .side-me { justify-content: center; padding-inline: 0; }
+  :root[data-side="mini"] .side-title, :root:has(.adm-nav) .side-title { height: 0; margin: 0; }
+  :root[data-side="mini"] .side-count, :root:has(.adm-nav) .side-count { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; line-height: 16px; font-size: var(--fs-micro); padding: 0 4px; }
+  :root[data-side="mini"] .side-signin, :root:has(.adm-nav) .side-signin { padding-inline: 0; }
 
   /* ----- header and page ----- */
   .tabbar { display: none; }

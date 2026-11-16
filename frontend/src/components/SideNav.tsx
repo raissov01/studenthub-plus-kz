@@ -33,7 +33,9 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
   const groups = useNavGroups();
   const ctx = useNavCtx();
   const acc = useAccount();
-  const [mini, setMini] = useSideMini();
+  const [saved, setMini] = useSideMini();
+  // /admin brings its own section list (views/admin-layout.tsx, desktop.css): the sidebar is icons-only there
+  const mini = saved || /^admin(:|$)/.test(v);
   // a group the student folded or unfolded keeps that; otherwise only the current tab's group is open
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
@@ -58,7 +60,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
     <div className="side-in">
       <div className="side-head">
         <span className="brand side-brand"><Logo /><span className="side-label">SIVA</span></span>
-        <button type="button" className="icon-btn side-toggle" onClick={() => setMini(!mini)} aria-pressed={mini}
+        <button type="button" className="icon-btn side-toggle" onClick={() => setMini(!saved)} aria-pressed={mini}
           aria-label={mini ? tt('Мәзірді ашу', 'Развернуть меню') : tt('Мәзірді жию', 'Свернуть меню')} title={mini ? tt('Мәзірді ашу', 'Развернуть меню') : tt('Мәзірді жию', 'Свернуть меню')}>
           <Icon n="menu" s={20} />
         </button>
