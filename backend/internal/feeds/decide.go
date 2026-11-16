@@ -73,7 +73,9 @@ func OppType(category string) string {
 		return "company"
 	case "grant", "scholarship", "hackathon", "startup", "competition":
 		return "grant"
-	case "summer":
+	case "olympiad":
+		return "grant"
+	case "summer", "camp", "summit", "research":
 		return "intl"
 	default: // conference, volunteer, course, other
 		return "intl"

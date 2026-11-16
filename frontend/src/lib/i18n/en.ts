@@ -4534,4 +4534,9 @@ export const EN: Record<string, string> = {
   "Жұмыс түрі (тек «Жұмыс» санаты)": "Job type (Job category only)",
   "Келісім бойынша": "Negotiable",
   "ауысымға": "per shift",
+  "Зерттеу": "Research",
+  "Лагерь": "Camp",
+  "Лагерь мен саммиттер": "Camps and summits",
+  "Саммит": "Summit",
+  "Саммит / форум": "Summit / forum",
 };

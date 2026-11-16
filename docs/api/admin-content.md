@@ -158,7 +158,7 @@
 | Өріс | Міндетті | Ереже | kk | ru |
 |---|---|---|---|---|
 | `type` | иә | `mobility` / `intl` / `company` / `grant` | Түрін таңдаңыз | Выберите тип |
-| `subtype` | жоқ | `exchange` / `workandtravel` / `scholarship` / `competition` (ішкі қойынды, `docs/CONTENT.md`) | мәні белгісіз | — |
+| `subtype` | жоқ | `exchange` / `workandtravel` / `scholarship` / `competition` / `camp` / `summit` / `research` (ішкі қойынды, `docs/CONTENT.md`) | мәні белгісіз | — |
 | `funded` | жоқ | bool | — | — |
 | `org.kk`, `org.ru` | жоқ | мәтін | — | — |
 | `req.course` | жоқ | бүтін сан 1–7 | Курс 1–7 аралығында | Курс от 1 до 7 |

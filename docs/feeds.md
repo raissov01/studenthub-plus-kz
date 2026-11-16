@@ -56,7 +56,10 @@ sources.yaml ─► feeds-collect (30 мин сайын) ─► feed_posts ─�
 | `summer` | opportunity, `intl`, `subtype: exchange` | Тағылымдама › Алмасу және саяхат |
 | `exchange` + тақырыпта Work & Travel | opportunity, `mobility`, `subtype: workandtravel` | Тағылымдама › Work & Travel |
 | `mobility`, `exchange` | opportunity, `mobility` | Тағылымдама › Академиялық ұтқырлық |
+| `research` | opportunity, `intl`, `subtype: research` | Тағылымдама › Зерттеу (академиялық қойындылар алда) |
 | `grant`, `scholarship` | opportunity, `grant` | Тағылымдама › Гранттар мен стипендиялар |
+| `camp`, `summit` | opportunity, `intl`, `subtype: camp / summit` | Тағылымдама › Лагерь мен саммиттер |
+| `olympiad` | `grant` + `subtype: competition` | Іс-шаралар › Байқаулар (`competition` сияқты) |
 | `hackathon`, `competition` | `grant` + `subtype: hackathon / competition` | Іс-шаралар › Хакатондар / Байқаулар |
 
 Түзету ережелері (тақырып бойынша): ойдан «стажёр» деген сатушы/курьер/кассир/оператор хабарландыруы — `job`;
@@ -64,7 +67,11 @@ sources.yaml ─► feeds-collect (30 мин сайын) ─► feed_posts ─�
 стажировка `summer` емес); `подработка / part-time / без опыта / жарты күн` — `job`; `летняя школа / жазғы мектеп /
 summer school|program|camp` — `summer`; Work and Travel — әрқашан `exchange`; `академическая мобильность /
 академиялық ұтқырлық / semester abroad / семестр` — `mobility`; `стипендия / scholarship / fellowship` бар
-`grant | other` — `scholarship`. `/admin/feeds` сүзгісінде барлық санат бар (қаз/орыс атаулары), сондықтан
+`grant | other` — `scholarship`; `олимпиада / olympiad` — әрқашан `olympiad` (олимпийские игры емес);
+`research program / fellowship / internship`, `научно-исследовательская программа`, REU — `research`
+(market / user / UX research емес); `youth / leadership / language / summer camp`, `лагерь` — `camp`
+(bootcamp, лагерьдегі вожатый вакансиясы, Camp America / Work and Travel емес); `summit / саммит /
+молодёжный форум / youth conference / Model UN` — `summit` (ғылыми конференция, симпозиум — `conference`). `/admin/feeds` сүзгісінде барлық санат бар (қаз/орыс атаулары), сондықтан
 модератор бөлім бойынша жаппай жариялай алады. Кезектегі жазбаны түзету терезесінде `job_subtype` таңдауға болады.
 
 Жарияланған жазба (`job` емес) `/api/content` ішінде кәдімгі мүмкіндік: `id: feed-<n>`, `source: "feed"`, түрі санаттан

@@ -105,18 +105,23 @@ var postTagRe = regexp.MustCompile(`(?i)<\s*/?\s*post\s*>`)
 
 const systemPrompt = `You read one post from a Telegram channel or website and extract an opportunity for university students in Kazakhstan
 (grants, scholarships, academic mobility, Erasmus+, exchange and international programs, internships, hackathons, startup
-programs and accelerators, competitions and olympiads, conferences, volunteering, free courses, summer schools and programs,
+programs and accelerators, competitions and olympiads, conferences, summits and Model UN, youth camps, student research programs,
+volunteering, free courses, summer schools and programs,
 Work & Travel, and jobs a student can take: part-time work (подработка, жарты күн, part-time), full-time entry-level or
 no-experience jobs (без опыта, тәжірибесіз), youth practice (молодёжная практика, жастар практикасы)).
 Categories (pick exactly one; each is a separate section of the site):
 - internship: a trainee / intern position at a company or organisation, paid or unpaid, incl. "summer internship", "стажировка", "тағылымдама".
 - job: an ordinary vacancy a student can take: part-time (подработка, жарты күн), entry-level / no experience, youth practice. A sales, courier, cashier, operator, promoter or barista ad titled "стажёр" or "trainee" is a job, not an internship.
-- summer: a summer / winter school, camp or short program for studying (летняя школа, жазғы мектеп, summer school). A paid summer internship is "internship", not "summer".
+- summer: a summer / winter school or short study program (летняя школа, жазғы мектеп, summer school). A paid summer internship is "internship", not "summer".
+- camp: a youth, leadership, language or science camp, often abroad (youth leadership camp, языковой лагерь, жастар лагері). A bootcamp (IT course) is "course"; a counsellor vacancy at a camp is "job"; Camp America / Work and Travel is "exchange".
+- summit: a summit, youth forum, youth conference or Model UN (саммит, молодёжный форум, MUN). A scientific / academic conference is "conference".
+- olympiad: an academic olympiad (олимпиада, олимпиада по математике, International Olympiad in Informatics); not the Olympic Games.
+- research: a student research program, research fellowship or research internship at a lab or university (summer research program, REU, научно-исследовательская программа). Market research, user research and UX research jobs are not research.
 - exchange: exchange and travel programs, incl. Work & Travel (seasonal work abroad for students), cultural exchange, youth exchange, study tours.
 - mobility: academic mobility: a semester or year at a partner university, Erasmus+ credit mobility, double-degree exchange.
 - scholarship: money for study: scholarships, fellowships, stipends, tuition waivers (a funded fellowship is a scholarship). grant: money for a project, research or startup, awarded to the applicant's own idea.
-- hackathon: a hackathon / -a-thon. competition: contest, olympiad, championship, case championship. startup: accelerator, incubator, pitch. conference: conference, forum, summit, meetup. volunteer. course: a training course, bootcamp, webinar. other: a real opportunity that fits nothing above.
-Counter-examples: "Менеджер по продажам (стажёр)" = job. "Summer Internship at Kaspi" = internship. "Erasmus+ семестр в Польше" = mobility. "Work and Travel USA 2027" = exchange. "DAAD fellowship, fully funded" = scholarship. "Жазғы мектеп: data science" = summer. "Подработка курьером для студентов" = job. "Case Cup 2026" = competition.
+- hackathon: a hackathon / -a-thon. competition: contest, championship, case championship (an olympiad is "olympiad"). startup: accelerator, incubator, pitch. conference: conference, forum, summit, meetup. volunteer. course: a training course, bootcamp, webinar. other: a real opportunity that fits nothing above.
+Counter-examples: "Менеджер по продажам (стажёр)" = job. "Summer Internship at Kaspi" = internship. "Erasmus+ семестр в Польше" = mobility. "Work and Travel USA 2027" = exchange. "DAAD fellowship, fully funded" = scholarship. "Жазғы мектеп: data science" = summer. "Подработка курьером для студентов" = job. "Case Cup 2026" = competition. "Youth Leadership Camp in Korea" = camp. "Model UN Almaty 2027" = summit. "Республиканская олимпиада по физике" = olympiad. "Summer research program at ETH Zurich" = research. "IT bootcamp" = course. "Научная конференция молодых учёных" = conference. "Market research intern" = internship.
 Rules:
 - Use ONLY what the post says. Never guess, never use outside knowledge, never invent dates, links, amounts or organizers.
 - A publication or creation date ("Создана: 16.11.2026", "Опубликовано", "Posted on") is NOT a deadline.

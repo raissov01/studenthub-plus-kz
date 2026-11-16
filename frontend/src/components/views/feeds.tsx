@@ -9,12 +9,15 @@ import { api, ApiError, useAccount } from '@/lib/account';
 import type { FeedMeta, LText, Opportunity } from '@/lib/types';
 
 export const FEED_CATS: Record<string, LText> = {
-  hackathon: { kk: 'Хакатон', ru: 'Хакатон' }, startup: { kk: 'Стартап', ru: 'Стартап' }, grant: { kk: 'Грант', ru: 'Грант' },
-  scholarship: { kk: 'Стипендия', ru: 'Стипендия' }, internship: { kk: 'Тағылымдама', ru: 'Стажировка' },
-  mobility: { kk: 'Академиялық ұтқырлық', ru: 'Академическая мобильность' }, exchange: { kk: 'Алмасу бағдарламасы', ru: 'Программа обмена' },
-  competition: { kk: 'Байқау', ru: 'Конкурс' }, conference: { kk: 'Конференция', ru: 'Конференция' }, volunteer: { kk: 'Еріктілік', ru: 'Волонтёрство' },
-  course: { kk: 'Курс', ru: 'Курс' }, job: { kk: 'Жұмыс', ru: 'Работа' }, summer: { kk: 'Жазғы мектеп / бағдарлама', ru: 'Летняя школа / программа' },
-  other: { kk: 'Басқа', ru: 'Другое' },
+  // in the order of the site's sections, so the admin filter reads like the site
+  job: { kk: 'Жұмыс', ru: 'Работа' }, internship: { kk: 'Тағылымдама', ru: 'Стажировка' },
+  research: { kk: 'Зерттеу', ru: 'Исследования' }, mobility: { kk: 'Академиялық ұтқырлық', ru: 'Академическая мобильность' },
+  scholarship: { kk: 'Стипендия', ru: 'Стипендия' }, grant: { kk: 'Грант', ru: 'Грант' },
+  exchange: { kk: 'Алмасу бағдарламасы', ru: 'Программа обмена' }, summer: { kk: 'Жазғы мектеп / бағдарлама', ru: 'Летняя школа / программа' },
+  camp: { kk: 'Лагерь', ru: 'Лагерь' }, summit: { kk: 'Саммит / форум', ru: 'Саммит / форум' },
+  hackathon: { kk: 'Хакатон', ru: 'Хакатон' }, competition: { kk: 'Байқау', ru: 'Конкурс' }, olympiad: { kk: 'Олимпиада', ru: 'Олимпиада' },
+  startup: { kk: 'Стартап', ru: 'Стартап' }, conference: { kk: 'Конференция', ru: 'Конференция' }, volunteer: { kk: 'Еріктілік', ru: 'Волонтёрство' },
+  course: { kk: 'Курс', ru: 'Курс' }, other: { kk: 'Басқа', ru: 'Другое' },
 };
 const JOB_SUB: Record<string, LText> = {
   parttime: { kk: 'Қосымша жұмыс', ru: 'Подработка' }, youthpractice: { kk: 'Жастар практикасы', ru: 'Молодёжная практика' },
