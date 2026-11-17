@@ -27,11 +27,13 @@ import { NotesScreen } from '@/components/views/notes';
 import { ReviewScreen } from '@/components/views/review';
 import { StudyFromFilesSheet } from '@/components/views/study-files';
 import { VerifySection } from '@/components/views/verify';
-import { hasAccount } from '@/components/views/common';
+import { hasAccount, useFeature } from '@/components/views/common';
 
 /** «Файлдан оқу»: the sheet that makes cards, a summary and a quiz from a file, offered from a tab of its own */
 function FilesTab() {
   const { tt, openSheet } = useApp();
+  const studyai = useFeature('studyai'), quiz = useFeature('quiz');
+  if (!studyai || !quiz) return null;
   return (
     <section className="section" id="studyFilesTab">
       <p className="muted small">{tt('Карточка, конспект, квиз файлдан', 'Карточки, конспект, квиз из файла')}</p>
@@ -69,7 +71,8 @@ function Body({ page, name }: { page: TabPage; name: string }) {
   const acc = useAccount();
   const sp = useSearchParams();
   const box = useRef<HTMLDivElement>(null);
-  const tabs = visiblePageTabs(page, { features: cfg.features, signedIn: hasAccount(acc) });
+  const env = { features: cfg.features, signedIn: hasAccount(acc) };
+  const tabs = visiblePageTabs(page, env);
   // The tab lives in state, updated at once on a click or key; useSearchParams catches up with history.replaceState
   // a little later. A URL change is adopted when it is the live URL (an outside navigation, «back»); a stale
   // in-between value is skipped (the same scheme as the section sub-tabs).
@@ -79,7 +82,7 @@ function Body({ page, name }: { page: TabPage; name: string }) {
     const live = new URLSearchParams(window.location.search).get('t');
     setSt(live === urlT ? { urlT, tab: urlT } : { ...st, urlT });
   }
-  const cur = pickPageTab(page, name, st.tab);
+  const cur = pickPageTab(page, name, st.tab, env);
   const pick = (id: string) => {
     if (id === cur) return;
     setSt(s => ({ ...s, tab: id }));

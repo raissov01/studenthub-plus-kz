@@ -284,7 +284,7 @@ test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notification
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
   await expect(page.locator('#mine-count')).toBeVisible();
-  await openMore(page); // «Күнтізбе» sits in the collapsed «Тағы» group
+  await openMore(page, { required: true }); // «Күнтізбе» sits in the collapsed «Тағы» group
   await hubRow(page, t('Күнтізбе', 'Календарь')).click();
   await expect(page).toHaveURL(/\/calendar$/);
   // a module inside a tab: back button, the tab still marked (aria-current="true", not "page")

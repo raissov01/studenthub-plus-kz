@@ -117,11 +117,15 @@ export async function openTab(page: Page, tab: TabId, opts: { more?: boolean } =
   await expect(page).toHaveURL(new RegExp(`/${tab === 'home' ? '' : tab}$`));
   if (opts.more !== false) await openMore(page);
 }
-/** unfold the hub page's collapsed «Тағы» group (the rarely used modules), when it has one */
-export async function openMore(page: Page) {
-  const b = page.locator('.hub .nav-more-btn[aria-expanded="false"]');
-  if (await b.count()) await b.first().click();
+/** unfold the hub page's collapsed «Тағы» group. The hub renders on the client once the config is in, so wait for it
+    first; `required`: the group must exist (a module is expected inside it), else it is only opened when there is one. */
+export async function openMore(page: Page, opts: { required?: boolean } = {}) {
+  await expect(page.locator('.hub .hub-sec').first()).toBeVisible();
+  const b = page.locator('.hub .nav-more-btn').first();
+  if (opts.required) await expect(b).toBeVisible();
+  if (await b.count() && (await b.getAttribute('aria-expanded')) === 'false') await b.click();
 }
+
 /** a module row on the current hub page, by its exact title */
 export function hubRow(page: Page, title: string) {
   return page.locator('.hub .row', { has: page.locator('.row-title', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });

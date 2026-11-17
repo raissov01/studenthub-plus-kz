@@ -10,6 +10,9 @@ import { openModule, useNavCtx, useSectionData } from '@/components/views/hub';
 export { useSectionData };
 import { HUBS, MORE_LABEL, hubMenu, moduleCount, type Hub, type NavModule } from '@/lib/nav';
 import { NavMore } from '@/components/NavMore';
+import { useIsCurrent } from '@/components/nav-current';
+import { usePathname } from 'next/navigation';
+import { viewOfPath } from '@/lib/routes';
 import type { IconName } from '@/lib/types';
 
 export const OPEN_MENU = 'studenthub:menu';
@@ -35,6 +38,7 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
   const { tt } = app;
   const groups = useNavGroups();
   const adminEntry = useConsoleEntry();
+  const isCur = useIsCurrent(viewOfPath(usePathname()) ?? 'home');
   const ctx = useNavCtx();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -75,7 +79,7 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
               <section key={hub.id} className="drawer-group">
                 <h2 className="drawer-title">{tt(...hub.label)}</h2>
                 {items.map(row)}
-                {more.length ? <NavMore id={`drawer-more-${hub.id}`} label={tt(...MORE_LABEL)} className="drawer-more">{more.map(row)}</NavMore> : null}
+                {more.length ? <NavMore id={`drawer-more-${hub.id}`} label={tt(...MORE_LABEL)} current={more.some(isCur)} className="drawer-more">{more.map(row)}</NavMore> : null}
               </section>
             );
           })}
