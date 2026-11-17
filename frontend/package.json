@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.4.3",
+    "next": "16.4.6",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "4.10.38",
     "qrcode-generator": "^2.0.4",
@@ -29,7 +29,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "tsx": "^4.19.2",
     "typescript": "5.9.3"
   }

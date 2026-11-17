@@ -32,7 +32,8 @@ test('each section opens from the «Мүмкіндіктер» tab with its own 
   const sections: [string, RegExp, string[]][] = [
     [t('Жұмыс', 'Работа'), /\/jobs$/, [t('Қосымша жұмыс', 'Подработка'), t('Жастар практикасы', 'Молодёжная практика')]],
     [t('Тағылымдама', 'Стажировки'), /\/internships$/, [t('Компаниядағы тағылымдама', 'Стажировки в компаниях'), t('Академиялық ұтқырлық', 'Академическая мобильность'),
-      'Work & Travel', t('Алмасу және саяхат', 'Обмены и поездки'), t('Гранттар мен стипендиялар', 'Гранты и стипендии')]],
+      t('Гранттар мен стипендиялар', 'Гранты и стипендии'), t('Алмасу және саяхат', 'Обмены и поездки'), 'Work & Travel']],
+    // «Зерттеу» and «Лагерь мен саммиттер» sit between them but are only offered when they hold something (none here)
     [t('Іс-шаралар', 'Мероприятия'), /\/events$/, [t('Барлығы', 'Все'), t('Байқаулар', 'Конкурсы'), t('Хакатондар', 'Хакатоны'), t('Конференциялар мен форумдар', 'Конференции и форумы')]],
     [t('Курстар', 'Курсы'), /\/courses$/, []],
     [t('Жеңілдіктер', 'Скидки'), /\/discounts$/, []], // «Тегін беремін» is behind FEATURE_MARKET (off here)
@@ -113,11 +114,13 @@ test('sub-tabs: items sort by subtype, arrow keys move, the tab is in the URL an
   await expect(page).toHaveURL(/\/internships\?t=mobility$/);
   await expect(page.getByRole('tab', { name: t('Академиялық ұтқырлық', 'Академическая мобильность'), exact: true })).toBeFocused();
   await page.keyboard.press('End');
-  await expect(selected(page)).toHaveText(t('Гранттар мен стипендиялар', 'Гранты и стипендии'));
+  await expect(selected(page)).toHaveText('Work & Travel');
   await expect(page.locator('[role=tab][tabindex="0"]')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
   await expect(page).toHaveURL(/\/internships$/);
   await page.keyboard.press('ArrowLeft');
+  await expect(page).toHaveURL(/\/internships\?t=wat$/);
+  await page.getByRole('tab', { name: t('Гранттар мен стипендиялар', 'Гранты и стипендии'), exact: true }).click();
   await expect(page).toHaveURL(/\/internships\?t=grants$/);
   // a competition is not a grant: it sits under «Іс-шаралар / Байқаулар»
   await expect(page.getByText(contestOpp.title[lang])).toHaveCount(0);
@@ -141,10 +144,10 @@ test('sub-tab keys pressed back to back land on the right tab', async ({ page, l
   await page.goto('/internships');
   await selected(page).focus();
   for (const k of ['ArrowRight', 'End', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'Home', 'ArrowLeft']) await page.keyboard.press(k);
-  // company -> mobility -> grants -> company -> grants -> exchange -> company -> grants
-  await expect(page).toHaveURL(/\/internships\?t=grants$/);
-  await expect(selected(page)).toHaveAttribute('id', 'st-intern-grants');
-  await expect(page.locator('#st-intern-grants')).toBeFocused();
+  // company -> mobility -> wat -> company -> wat -> exchange -> company -> wat
+  await expect(page).toHaveURL(/\/internships\?t=wat$/);
+  await expect(selected(page)).toHaveAttribute('id', 'st-intern-wat');
+  await expect(page.locator('#st-intern-wat')).toBeFocused();
 });
 
 test('«Жеңілдіктер» has «Тегін беремін» when the market is on', async ({ page, lang }) => {
