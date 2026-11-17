@@ -10,27 +10,20 @@ import { Logo } from '@/components/Logo';
 import { Icon } from '@/components/ui';
 import { useConsoleEntry, useNavGroups } from '@/components/NavDrawer';
 import { NavMore } from '@/components/NavMore';
+import { sameView, useIsCurrent } from '@/components/nav-current';
 import { openModule, useNavCtx } from '@/components/views/hub';
 import { useAccount } from '@/lib/account';
 import { useAdmNav, useSideMini } from '@/lib/desktop';
 import { parseView } from '@/lib/routes';
 import { initialOf } from '@/lib/format';
-import { sectionOfView } from '@/lib/sections';
-import { MODULES, MORE_LABEL, menuModule, moduleCount, type NavModule } from '@/lib/nav';
+import { MORE_LABEL, moduleCount, type NavModule } from '@/lib/nav';
 import type { IconName } from '@/lib/icons';
 
-/** the same destination: 'opps:jobs?t=youth' is the «Жұмыс» section */
-export function sameView(a: string, b: string): boolean {
-  const [an, ap] = parseView(a), [bn, bp] = parseView(b);
-  if (an !== bn) return false;
-  const as = sectionOfView(an, ap), bs = sectionOfView(bn, bp);
-  if (as || bs) return as === bs && (ap.split('?t=')[1] ?? '') === (bp.split('?t=')[1] ?? '');
-  return (ap || '') === (bp || '');
-}
+export { sameView };
 
 export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; tabRoot: string; unread: number; badge: string; onSignIn?: () => void }) {
   const app = useApp();
-  const { S, tt, go, ui } = app;
+  const { S, tt, go } = app;
   const groups = useNavGroups();
   const adminEntry = useConsoleEntry();
   const ctx = useNavCtx();
@@ -47,15 +40,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
   const initial = initialOf(name, tt('Студент', 'Студент'));
   const onNotif = here === 'notif';
   const onSearch = here === 'search';
-  const vq = v + (here === 'opps' && typeof window !== 'undefined' ? window.location.search : '');
-  // the one module item that matches this screen (the calendar on its tasks view is «Тапсырмалар»; a screen that
-  // lives inside another one's page, like the GPA calculator, lights up that page's item)
-  const is = (x: NavModule) => {
-    if (x.id === 'assignments') return here === 'calendar' && ui.calView === 'tasks';
-    if (x.id === 'calendar') return here === 'calendar' && ui.calView !== 'tasks';
-    return sameView(x.view, vq);
-  };
-  const isCur = (x: NavModule) => is(x) || MODULES.some(y => y.slot === 'sub' && !y.searchOnly && menuModule(y) === x && is(y));
+  const isCur = useIsCurrent(v);
   const item = (key: string, icon: IconName, label: string, current: boolean, onClick: () => void, extra?: ReactNode) => (
     <button key={key} type="button" className="side-item" aria-current={current ? 'page' : undefined} onClick={onClick} title={mini ? label : undefined}>
       <Icon n={icon} s={20} /><span className="side-label">{label}</span>{extra}

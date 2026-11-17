@@ -79,6 +79,9 @@ export const PAGES: TabPage[] = [
   },
 ];
 
+/** the page whose menu entry is this module (its id is the page's id) */
+export const pageOfModule = (id: string) => PAGES.find(p => p.id === id);
+
 /** the page a view name belongs to: its own address or the old address of one of its tabs ('gpa' -> grades) */
 export function pageOfView(name: string): TabPage | undefined {
   return PAGES.find(p => p.view === name) ?? PAGES.find(p => p.tabs.some(t => t.view === name));
@@ -92,11 +95,14 @@ export const tabOn = (t: PageTab, e: TabEnv) => (!t.flags || t.flags.every(f => 
 /** the tabs offered */
 export const visiblePageTabs = (p: TabPage, e: TabEnv) => p.tabs.filter(t => tabOn(t, e));
 
-/** the tab to show: the one the URL asks for (?t=), else the one of the old screen's name, else the first. A tab that
-    is switched off is still opened when asked for by its old address, so an old link behaves as before. */
-export function pickPageTab(p: TabPage, name: string, t: string | null | undefined): string {
-  if (t && p.tabs.some(x => x.id === t)) return t;
-  return p.tabs.find(x => x.view === name)?.id ?? p.tabs[0].id;
+/** the tab to show, among the offered ones: the one the URL asks for (?t=), else the one of the old screen's name,
+    else the first offered (the first of all when none is: the screen itself then shows what is switched off) */
+export function pickPageTab(p: TabPage, name: string, t: string | null | undefined, e: TabEnv): string {
+  const vis = visiblePageTabs(p, e);
+  if (t && vis.some(x => x.id === t)) return t;
+  const own = p.tabs.find(x => x.view === name);
+  if (own && vis.includes(own)) return own.id;
+  return (vis[0] ?? p.tabs[0]).id;
 }
 
 /** the view id that opens a page on a tab: the first tab is the plain address */

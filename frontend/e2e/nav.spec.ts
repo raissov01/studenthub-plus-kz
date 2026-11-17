@@ -88,7 +88,7 @@ test('every former menu destination and every orphan module is reachable: its hu
     // the hub row (a module inside another page: that page's row)
     const owner = menuModule(mod);
     await page.goto('/' + owner.hub);
-    await openMore(page);
+    await openMore(page, { required: owner.slot === 'more' });
     await expect(hubRow(page, L(owner.label)), `${v} in /${owner.hub}`).toHaveCount(1);
     // search finds it by name under «Бөлімдер»
     await page.goto('/search?q=' + encodeURIComponent(L(mod.label)));

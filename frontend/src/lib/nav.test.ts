@@ -83,6 +83,18 @@ test('every hub: at most six primary entries, academic help first, rarely used o
   assert.equal(hubMenu('campus-life', { ...ALL_OFF, features: { cafe: true } }).more[0].id, 'cafe');
 });
 
+test('a page with tabs is in the menu while any of its tabs is on: surveys without feedback', () => {
+  const only = (features: Record<string, boolean>): NavCtx => ({ ...ALL_OFF, features });
+  const ids = (c: NavCtx) => hubMenu('campus-life', c).primary.map(x => x.id);
+  assert.ok(ids(only({ surveys: true })).includes('feedback'));
+  assert.ok(ids(only({ feedback: true })).includes('feedback'));
+  assert.ok(!ids(only({})).includes('feedback'));
+  const fb = PAGES.find(p => p.id === 'feedback')!;
+  const env = (features: Record<string, boolean>) => ({ features, signedIn: false });
+  assert.equal(pickPageTab(fb, 'feedback', null, env({ surveys: true })), 'surveys', 'opens on the first tab that is on');
+  assert.equal(pickPageTab(fb, 'feedback', 'feedback', env({ surveys: true })), 'surveys', '?t= of a tab that is off is ignored');
+});
+
 test('merged pages: tab in the URL, every old address opens its tab, switched-off tabs are not offered', () => {
   const env = { features: ALL_ON.features, signedIn: true };
   const off = { features: {}, signedIn: false };
@@ -95,11 +107,14 @@ test('merged pages: tab in the URL, every old address opens its tab, switched-of
     ['privacy', 'settings', 'privacy'], ['mine', 'settings', 'mine'], ['edit', 'edit', 'edit']] as const) {
     const p = pageOfView(name);
     assert.equal(p?.id, page, name);
-    assert.equal(pickPageTab(p!, name, null), tab, name);
+    assert.equal(pickPageTab(p!, name, null, env), tab, name);
   }
   // ?t= wins; an unknown one falls back to the old address' tab
-  assert.equal(pickPageTab(tools, 'tools', 'cards'), 'cards');
-  assert.equal(pickPageTab(tools, 'review', 'nope'), 'review');
+  assert.equal(pickPageTab(tools, 'tools', 'cards', env), 'cards');
+  assert.equal(pickPageTab(tools, 'review', 'nope', env), 'review');
+  // a tab that is switched off is never picked: ?t=files without the study switches opens the first tab
+  assert.equal(pickPageTab(tools, 'tools', 'files', off), 'notes');
+  assert.equal(pickPageTab(tools, 'tools', 'files', env), 'files');
   assert.equal(pageTabView(tools, 'notes'), 'tools');
   assert.equal(pageTabView(tools, 'cards'), 'tools?t=cards');
   assert.ok((PLAIN as readonly string[]).includes('tools'));

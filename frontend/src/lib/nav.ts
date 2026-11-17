@@ -6,6 +6,7 @@
    no discounts) is hidden from the hubs and the sidebar but still found by search. Pure: no React. */
 import type { FeatureName } from '@/lib/config';
 import type { IconName } from '@/lib/icons';
+import { pageOfModule, visiblePageTabs } from '@/lib/pages';
 import { sectionCount, sectionShown, tabCount, visibleTabs, type SectionData, type SectionId } from '@/lib/sections';
 
 export type Pair = [string, string];
@@ -153,7 +154,9 @@ export const LEGACY_DESTINATIONS = [
 
 /** the module's switches are on and the viewer may use it (search: empty content does not hide it) */
 export function moduleOn(x: NavModule, c: NavCtx): boolean {
-  if (x.flags && !x.flags.every(f => c.features[f])) return false;
+  // the entry of a page with tabs is on while any of its tabs is (the tabs' switches are independent of each other)
+  const page = pageOfModule(x.id);
+  if (page ? !visiblePageTabs(page, { features: c.features, signedIn: !!c.signedIn }).length : x.flags && !x.flags.every(f => c.features[f])) return false;
   if (x.console && !c.console) return false;
   if (x.unless && c.features[x.unless]) return false;
   return true;
