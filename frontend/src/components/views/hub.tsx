@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { useApp, type App } from '@/components/app';
 import { Icon, Row, SectionHead } from '@/components/ui';
 import { NavMore } from '@/components/NavMore';
+import { FeedPreview } from '@/components/views/feed';
 import { useConfig } from '@/lib/config';
 import { useAccount } from '@/lib/account';
 import { hubById, hubMenu, MORE_LABEL, moduleCount, searchModules, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
@@ -86,6 +87,7 @@ function HubBody({ hub }: { hub: Exclude<HubId, 'home'> }) {
   );
   return (
     <>
+      {hub === 'opportunities' ? <FeedPreview /> : null}
       {primary.length ? group(primary, 'main') : null}
       {more.length ? (
         <section className="section hub-sec hub-more">

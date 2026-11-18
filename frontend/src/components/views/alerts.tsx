@@ -13,7 +13,7 @@ import { useAccount } from '@/lib/account';
 import { createSaved, deleteSaved, describe, listSaved, MAX_SAVED, patchSaved, sameSearch, savedResults, searchFromUi, type Matchable, type SavedSearch } from '@/lib/alerts';
 import { profileFill } from '@/lib/domain';
 import { isoLocal } from '@/lib/format';
-import { forYouAvailable, rankForYou, type ForYou } from '@/lib/foryou';
+import { forYouAvailable, rankForYou, type ForYou, type ForYouInput } from '@/lib/foryou';
 import type { Lang } from '@/lib/types';
 
 /* ---------- the student's saved searches, shared by every screen of the session ---------- */
@@ -114,17 +114,25 @@ function ForYouBar_() {
 /** today as YYYY-MM-DD on this device (Almaty for the students) */
 export const today = () => isoLocal(new Date());
 
-/** order a section's items by «Сізге сәйкес» when it is on (and allowed); otherwise keep the list's own order */
-export function useForYou<T extends Matchable>(list: T[]): (T & Partial<ForYou>)[] {
-  const { S, I, ui, content } = useApp();
-  const on = useFeature('alerts');
+/** the ranking input from this device (profile, saved items, saved searches); null while the profile is under half filled */
+export function useRankInput(): ForYouInput | null {
+  const { S, I, content } = useApp();
   const { items } = useSavedSearches();
-  if (!on || !ui.forYou || !forYouAvailable(profileFill(S, I))) return list;
+  if (!forYouAvailable(profileFill(S, I))) return null;
   const savedItems: Matchable[] = [
     ...content.opportunities.filter(o => S.saved[o.id]).map(item => ({ kind: 'opportunities', item }) as Matchable),
     ...content.jobs.filter(j => S.fav[j.id] || S.applied[j.id]).map(item => ({ kind: 'jobs', item }) as Matchable),
   ];
-  return rankForYou(list, { profile: S.profile, saved: { ...S.saved, ...S.fav }, savedItems, searches: items ?? [], today: today() });
+  return { profile: S.profile, saved: { ...S.saved, ...S.fav }, savedItems, searches: items ?? [], today: today() };
+}
+
+/** order a section's items by «Сізге сәйкес» when it is on (and allowed); otherwise keep the list's own order */
+export function useForYou<T extends Matchable>(list: T[]): (T & Partial<ForYou>)[] {
+  const { ui } = useApp();
+  const on = useFeature('alerts');
+  const x = useRankInput();
+  if (!on || !ui.forYou || !x) return list;
+  return rankForYou(list, x);
 }
 
 /* ---------- /alerts ---------- */

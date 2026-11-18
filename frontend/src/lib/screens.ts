@@ -16,6 +16,7 @@ const META: Record<string, Meta> = {
   home: { title: () => 'SIVA' },
   // the hubs of the five tabs (lib/nav.ts)
   opportunities: { title: (_, x) => t('Мүмкіндіктер', 'Возможности')(x) },
+  foryou: { title: (_, x) => t('Сен үшін', 'Для тебя')(x) },
   learn: { title: (_, x) => t('Оқу', 'Учёба')(x) },
   'campus-life': { title: (_, x) => t('Кампус', 'Кампус')(x) },
   search: { title: (_, x) => t('Іздеу', 'Поиск')(x) },

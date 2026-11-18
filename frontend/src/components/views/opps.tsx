@@ -13,7 +13,7 @@ import { diffDays } from '@/lib/format';
 import type { Job, Opportunity, Pair, Plan } from '@/lib/types';
 
 /** the «Сізге сәйкес» one-line reason under a ranked item (lib/foryou.ts) */
-function Why({ why }: { why?: Pair | null }) {
+export function Why({ why }: { why?: Pair | null }) {
   const { tt } = useApp();
   return why ? <span className="foryou-why tiny"><Icon n="target" s={13} /> {tt(...why)}</span> : null;
 }

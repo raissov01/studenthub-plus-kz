@@ -76,6 +76,7 @@ export const MODULES: NavModule[] = [
   // Within a hub the order is the menu order: the primary items first (academic help leads), then «Тағы» (slot 'more');
   // slot 'sub' modules live inside another page (tabs, lib/pages.ts) and are found by search only; 'console' sits apart.
   /* ---------- Мүмкіндіктер ---------- */
+  m({ id: 'foryou', view: 'foryou', icon: 'target', hub: 'opportunities', flags: ['feed'], label: ['Сен үшін', 'Для тебя'], desc: ['Академиялық бірінші, мерзімі жақындар жоғары', 'Сначала учёба, ближайшие сроки выше'], keys: 'feed лента для тебя сен үшін foryou' }),
   m({ id: 'grants', view: 'opps:intern?t=grants', icon: 'award', hub: 'opportunities', section: 'intern', tab: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'], desc: ['Оқу мен зерттеуге қаржы', 'Деньги на учёбу и исследования'], keys: 'grant стипендия scholarship грант' }),
   m({ id: 'internships', view: 'opps:intern', icon: 'globe', hub: 'opportunities', section: 'intern', label: ['Тағылымдама', 'Стажировки'], desc: ['Компаниялар, ұтқырлық, Work & Travel', 'Компании, мобильность, Work & Travel'], keys: 'internship стажер мобильность обмен exchange' }),
   m({ id: 'events', view: 'opps:events', icon: 'ticket', hub: 'opportunities', section: 'events', label: ['Іс-шаралар', 'Мероприятия'], desc: ['Байқаулар, конференциялар', 'Конкурсы, конференции'], keys: 'event ивент конкурс конференция форум' }),

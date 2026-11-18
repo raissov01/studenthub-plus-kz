@@ -47,6 +47,7 @@ import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
 import { DocQueue } from '@/components/views/docreq';
 import { DeanDash } from '@/components/views/deandash';
 import { HubScreen } from '@/components/views/hub';
+import { FeedScreen } from '@/components/views/feed';
 import { TabbedPage } from '@/components/views/tabbed';
 
 /** the /admin/* screens (inside AdminLayout) */
@@ -141,6 +142,7 @@ export function Screen({ v }: { v: string }) {
     case 'booth': return <BoothScreen />;
     case 'v': return <CardCheckScreen />;
     // the hubs of the tabs Мүмкіндіктер, Оқу, Кампус (lib/nav.ts)
+    case 'foryou': return <FeedScreen />;
     case 'opportunities': case 'learn': case 'campus-life': return <HubScreen key={name} hub={name} />;
     default: return <Home />;
   }

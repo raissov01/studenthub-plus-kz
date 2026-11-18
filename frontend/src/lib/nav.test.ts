@@ -68,9 +68,11 @@ test('every module is listed once: primary, «Тағы», inside another page (f
 
 test('every hub: at most six primary entries, academic help first, rarely used ones in «Тағы»', () => {
   const ids = (hub: Parameters<typeof hubMenu>[0], c: NavCtx = ALL_ON) => { const m = hubMenu(hub, c); return { primary: m.primary.map(x => x.id), more: m.more.map(x => x.id), console: m.console.map(x => x.id) }; };
-  for (const h of HUB_IDS.filter(h => h !== 'home')) assert.ok(ids(h).primary.length <= 6, `${h}: ${ids(h).primary.length} primary entries`);
+  // six primary entries; «Мүмкіндіктер» with FEATURE_FEED on has «Сен үшін» as a seventh, first one
+  for (const h of HUB_IDS.filter(h => h !== 'home')) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
+  assert.ok(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary.length <= 6);
   assert.deepEqual(ids('learn'), { primary: ['timetable', 'assignments', 'grades', 'tools', 'ai', 'group'], more: ['subjects', 'calendar', 'quiz', 'qa', 'roadmap'], console: [] });
-  assert.deepEqual(ids('opportunities'), { primary: ['grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
+  assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
   assert.deepEqual(ids('campus-life'), { primary: ['announcements', 'services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
   assert.deepEqual(ids('profile'), { primary: ['edit', 'portfolio', 'saved', 'notif', 'settings'], more: [], console: ['admin'] });
   // the console entry needs a console and never sits in the list of «Мен»
