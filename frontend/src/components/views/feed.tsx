@@ -14,7 +14,6 @@ import { CITIES } from '@/lib/data/static';
 import { typeLabel } from '@/lib/domain';
 import { evTitle } from '@/lib/events';
 import { feedItems, filterFeed, FEED_FILTERS, FEED_LABEL, isFeedFilter, URGENT_DAYS, type FeedFilter, type FeedItem } from '@/lib/feed';
-import { hideSeen } from '@/lib/foryou';
 import { pathOf } from '@/lib/routes';
 
 export const FEED_PAGE = 20;
@@ -24,9 +23,9 @@ export const FEED_PREVIEW = 5;
 function useFeed() {
   const { S, ui, content } = useApp();
   const rank = useRankInput();
-  const items = feedItems({ opportunities: content.opportunities, jobs: content.jobs, events: content.events ?? [], today: today(), rank });
-  // job and opportunity pages are marked seen by id; an event is never marked, so «hide seen» leaves events alone
-  return { items: hideSeen(items, S.seen, ui.hideSeen), ranked: !!rank, loading: content.source === 'loading' };
+  const items = feedItems({ opportunities: content.opportunities, jobs: content.jobs, events: content.events ?? [], today: today(), rank, seen: S.seen, hideSeen: ui.hideSeen });
+  // «hide seen» is applied inside feedItems, before the job quota; an event is never marked seen, so it stays
+  return { items, ranked: !!rank, loading: content.source === 'loading' };
 }
 
 function titleOf(x: FeedItem, app: ReturnType<typeof useApp>) {
@@ -83,16 +82,17 @@ function FeedBody() {
     setSt(live === urlF ? { urlF, f: urlF } : { ...st, urlF });
   }
   const f: FeedFilter = isFeedFilter(st.f) ? st.f : 'all';
-  const [shown, setShown] = useState(FEED_PAGE);
+  const [shown, setShown] = useState({ f, n: FEED_PAGE });
+  // a chip change that came from the URL («back») starts again at the first page too
+  if (shown.f !== f) setShown({ f, n: FEED_PAGE });
   const pick = (next: FeedFilter) => {
-    if (next === f) return;
+    if (next === st.f) return;
     setSt(s => ({ ...s, f: next }));
-    setShown(FEED_PAGE);
     try { window.history.replaceState(null, '', pathOf('foryou') + (next === 'all' ? '' : `?f=${next}`)); } catch { /* ignore */ }
   };
   if (loading) return <Loading />;
   const list = filterFeed(items, f);
-  const page = list.slice(0, shown);
+  const page = list.slice(0, shown.n);
   return (
     <div className="feed" id="feed">
       <div className="chips wrap" role="group" aria-label={tt('Сүзгі', 'Фильтр')}>
@@ -109,8 +109,8 @@ function FeedBody() {
         <>
           <p className="tiny muted" role="status">{tt(`Табылды: ${list.length}`, `Найдено: ${list.length}`)}</p>
           <div className="list" id="feedList">{page.map(x => <FeedCard key={x.key} x={x} />)}</div>
-          {list.length > shown ? (
-            <button className="btn ghost block" type="button" id="feedMore" onClick={() => setShown(n => n + FEED_PAGE)}>{tt('Тағы көрсету', 'Показать ещё')}</button>
+          {list.length > shown.n ? (
+            <button className="btn ghost block" type="button" id="feedMore" onClick={() => setShown(s => ({ ...s, n: s.n + FEED_PAGE }))}>{tt('Тағы көрсету', 'Показать ещё')}</button>
           ) : null}
         </>
       ) : (

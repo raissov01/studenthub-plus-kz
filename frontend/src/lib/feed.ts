@@ -4,7 +4,7 @@
    Vacancies are capped at JOB_SHARE of the list so «Работа» never drowns the study items. Pure: no React;
    tested in lib/feed.test.ts. The per-item match score is lib/foryou.ts scoreItem (profile filled), else 0. */
 import type { Matchable } from '@/lib/alerts';
-import { scoreItem, type ForYouInput, type Signal } from '@/lib/foryou';
+import { hideSeen, scoreItem, WEIGHTS, type ForYouInput, type Signal } from '@/lib/foryou';
 import { oppPlace } from '@/lib/sections';
 import type { ContentEvent, Job, Opportunity, Pair } from '@/lib/types';
 
@@ -58,6 +58,9 @@ export interface FeedInput {
   today: string;
   /** the profile, saved items and searches (lib/alerts.tsx useForYou); null: the profile is not filled enough, the match is 0 */
   rank: ForYouInput | null;
+  /** «Көрілгенді жасыру»: pages opened on this device (id -> time); applied before ranking and the job quota */
+  seen?: Record<string, number>;
+  hideSeen?: boolean;
 }
 
 const OPP_ACADEMIC_TYPES = ['grant', 'mobility', 'intl'];
@@ -104,10 +107,15 @@ function withJobQuota(sorted: FeedItem[]): FeedItem[] {
 /** the feed, best first: open opportunities, vacancies and upcoming events with their group and score */
 export function feedItems(x: FeedInput): FeedItem[] {
   const items: FeedItem[] = [];
-  const base = (m: Matchable) => (x.rank ? scoreItem(m, x.rank) : { score: 0, signals: [] as Signal[], reason: null });
+  // scoreItem already adds WEIGHTS.deadline for a close deadline; the feed's own URGENCY_BONUS replaces it, so it counts once
+  const base = (m: Matchable) => {
+    if (!x.rank) return { score: 0, signals: [] as Signal[], reason: null };
+    const b = scoreItem(m, x.rank);
+    return { ...b, score: b.score - (b.signals.includes('deadline') ? WEIGHTS.deadline : 0) };
+  };
   const urgent = (left: number) => (left >= 0 && left <= URGENT_DAYS ? URGENCY_BONUS : 0);
 
-  for (const o of x.opportunities) {
+  for (const o of hideSeen(x.opportunities, x.seen, !!x.hideSeen)) {
     const deadline = ymdOf(o.deadline);
     const left = deadline ? daysBetween(x.today, deadline) : Infinity;
     if (left < 0) continue;
@@ -118,7 +126,7 @@ export function feedItems(x: FeedInput): FeedItem[] {
       score: b.score + (group === 'academic' ? ACADEMIC_BONUS : 0) + urgent(left), signals: b.signals, reason: b.reason,
     });
   }
-  for (const j of x.jobs) {
+  for (const j of hideSeen(x.jobs, x.seen, !!x.hideSeen)) {
     const deadline = ymdOf(j.deadline);
     const left = deadline ? daysBetween(x.today, deadline) : Infinity;
     if (left < 0) continue;

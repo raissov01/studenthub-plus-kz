@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACADEMIC_BONUS, feedCounts, feedItems, filterFeed, JOB_SHARE, oppGroup, type FeedInput, type FeedItem } from './feed';
+import { ACADEMIC_BONUS, URGENCY_BONUS, feedCounts, feedItems, filterFeed, JOB_SHARE, oppGroup, type FeedInput, type FeedItem } from './feed';
 import type { ForYouInput } from './foryou';
 import { jobFull, jobPy, oppGrant, oppIntern } from './alerts.fixtures.test';
 import type { ContentEvent, Job, Opportunity } from './types';
@@ -111,4 +111,22 @@ test('an empty profile (rank null) still ranks: academic first, then the nearer 
 test('with a profile the reason of the match travels with the item', () => {
   const f = feedItems(input({ rank, opportunities: [opp('i1', { spec: ['it'] })] }));
   assert.deepEqual(f[0].reason, ['Факультетіңізге сай', 'Подходит вашему факультету']);
+});
+
+test('seen + quota: hiding seen items happens before the job quota, so jobs do not bunch up', () => {
+  const opps = Array.from({ length: 8 }, (_, i) => opp('o' + i, { deadline: null }));
+  const jobs = Array.from({ length: 3 }, (_, i) => job('j' + i, { deadline: null }));
+  const seen = Object.fromEntries(opps.slice(0, 5).map(o => [o.id, 1]));
+  const f = feedItems(input({ opportunities: opps, jobs, seen, hideSeen: true }));
+  assert.deepEqual(ids(f).filter(k => k.startsWith('opp:')), ['opp:o5', 'opp:o6', 'opp:o7']);
+  assert.equal(f.length, 6);
+  // 3 other items remain: the quota keeps jobs out of the first 3 places, the rest follows at the end
+  assert.deepEqual(f.slice(0, 3).map(x => x.group === 'jobs'), [false, false, false]);
+  assert.equal(feedItems(input({ opportunities: opps, jobs, seen, hideSeen: false })).length, 11);
+});
+
+test('a close deadline counts once with a profile: URGENCY_BONUS replaces the deadline signal', () => {
+  const near = feedItems(input({ rank, opportunities: [opp('n', { deadline: '2026-11-20', spec: ['all'], city: 'x', posted_at: '2020-01-01' })] }))[0];
+  const far = feedItems(input({ rank, opportunities: [opp('f', { deadline: '2026-12-30', spec: ['all'], city: 'x', posted_at: '2020-01-01' })] }))[0];
+  assert.equal(near.score - far.score, URGENCY_BONUS);
 });

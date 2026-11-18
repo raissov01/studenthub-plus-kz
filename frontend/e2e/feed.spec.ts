@@ -75,8 +75,10 @@ test('switched off (the default): no preview on the hub, /foryou is not found', 
   await openTab(page, 'opportunities', { more: false });
   await expect(page.locator('.hub .hub-sec').first()).toBeVisible();
   await expect(page.locator('#hubFeed')).toHaveCount(0);
+  await expect(page.locator('.hub .row-title').filter({ hasText: /^(Сен үшін|Для тебя)$/ })).toHaveCount(0);
   await page.goto('/foryou');
   await expect(page.locator('#feed')).toHaveCount(0);
+  await expect(page.getByText(label(lang, 'Мұндай бет жоқ.', 'Такой страницы нет.'))).toBeVisible();
 });
 
 test('more than 20 items: «Показать ещё» adds the next 20', async ({ page, lang }) => {
