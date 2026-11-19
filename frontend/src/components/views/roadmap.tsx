@@ -16,8 +16,8 @@ import { api, getAccount } from '@/lib/account';
 import { CONFIG } from '@/lib/config';
 import { awardText, pointsChanged, type PointsReply } from '@/lib/points';
 
-/** where an item's «link» leads in the app */
-const LINKS: Record<RoadmapLink, { view: string }> = {
+/** where an item's «link» leads in the app (also the guide pages of «Студенттік жол») */
+export const LINKS: Record<RoadmapLink, { view: string }> = {
   internships: { view: 'opps:intern' },
   mobility: { view: 'opps:intern?t=mobility' },
   grants: { view: 'opps:intern?t=grants' },
@@ -27,14 +27,17 @@ const LINKS: Record<RoadmapLink, { view: string }> = {
   resume: { view: 'resume' },
   ai: { view: 'ai' },
   interview: { view: 'interview' },
+  masters: { view: 'masters' },
+  gradIntern: { view: 'grad-internships' },
 };
 
-function openLink(app: App, link: RoadmapLink) {
+export function openLink(app: App, link: RoadmapLink) {
   const l = LINKS[link];
   app.go(l.view);
 }
 
-function markStep(app: App, item: string, index: number, done: boolean) {
+/** tick or untick one step (the plan, the guide pages of «Студенттік жол»); XP for a ticked step as before */
+export function markStep(app: App, item: string, index: number, done: boolean) {
   const now = new Date();
   const before = getState().roadmap;
   const next = done ? completeStep(before, item, index, now) : undoStep(before, item, index);

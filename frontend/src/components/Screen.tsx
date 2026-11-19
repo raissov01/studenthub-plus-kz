@@ -13,6 +13,8 @@ import { AdminAudit, AdminExports, AdminModeration, AdminRoles, AdminVoice } fro
 import { AdminShop } from '@/components/views/admin-shop';
 import { AdminLayout } from '@/components/views/admin-layout';
 import { Roadmap } from '@/components/views/roadmap';
+import { GuideView, Journey } from '@/components/views/journey';
+import { GradInternships, Masters } from '@/components/views/abroad';
 import { Ambassador, CertificateView } from '@/components/views/ambassador';
 import { Checkin, DbEventView, Organize } from '@/components/views/events';
 import { Market } from '@/components/views/market';
@@ -113,6 +115,9 @@ export function Screen({ v }: { v: string }) {
     case 'map': return <MapView tab={prm === 'near' ? 'near' : 'campus'} />;
     case 'pay': return <Pay />;
     case 'roadmap': return <Roadmap />;
+    case 'journey': return prm ? <GuideView key={prm} k={prm} /> : <Journey />;
+    case 'masters': return <Masters />;
+    case 'grad-internships': return <GradInternships />;
     case 'admin': return <AdminLayout view={v}>{adminScreen(prm)}</AdminLayout>;
     case 'ambassador': return prm === 'mentors' ? <AmbassadorMentors /> : <Ambassador prm={prm} />;
     case 'mentors': return <Mentors prm={prm} />;

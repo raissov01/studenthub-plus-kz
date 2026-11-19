@@ -1,9 +1,15 @@
 // «Даму жоспары»: the 24-item student life checklist. Each item has a few concrete,
 // doable steps; the plan shows only 1–3 of them per week. `link` names an app section
 // the item leads to (resolved to a route by the UI).
+//
+// «Студенттік жол» (features/journey) has a guide for each of these keys and a few more. The guide's steps are the
+// one list of steps: an item with a guide shows the guide's steps here too, so a step ticked on the journey page
+// and in the plan is the same step (RoadmapState.done is shared). Guides with new keys become plan items as well
+// (EXTRA_ITEMS): they can be ticked and chosen, the 24-item picker stays as it was.
+import { GUIDES } from '../journey/data/guides';
 
 export type L = { kk: string; ru: string };
-export type RoadmapLink = "internships" | "mobility" | "grants" | "courses" | "events" | "jobs" | "resume" | "ai" | "interview";
+export type RoadmapLink = "internships" | "mobility" | "grants" | "courses" | "events" | "jobs" | "resume" | "ai" | "interview" | "masters" | "gradIntern";
 export type RoadmapCategory = "study" | "money" | "growth" | "health" | "new" | "memories";
 export type RoadmapItem = { key: string; cat: RoadmapCategory; title: L; steps: L[]; link?: RoadmapLink };
 
@@ -18,7 +24,7 @@ export const CATEGORIES: Record<RoadmapCategory, L> = {
 
 const s = (kk: string, ru: string): L => ({ kk, ru });
 
-export const ITEMS: RoadmapItem[] = [
+const BASE: RoadmapItem[] = [
   { key: "work_travel", cat: "study", title: s("Work and Travel", "Work and Travel"), steps: [
     s("Бағдарлама шарттарын оқып шық: жас, курс, тіл деңгейі", "Прочитайте условия программы: возраст, курс, уровень языка"),
     s("Университеттің халықаралық бөлімінен ресми агенттердің тізімін сұра", "Спросите в международном отделе вуза список официальных агентств"),
@@ -122,4 +128,16 @@ export const ITEMS: RoadmapItem[] = [
   ] },
 ];
 
-export const ITEM_BY_KEY: Record<string, RoadmapItem> = Object.fromEntries(ITEMS.map((i) => [i.key, i]));
+const GUIDE_BY_KEY = new Map(GUIDES.map((g) => [g.key, g]));
+
+/** the 24 items of the picker; an item with a guide takes the guide's steps */
+export const ITEMS: RoadmapItem[] = BASE.map((i) => {
+  const g = GUIDE_BY_KEY.get(i.key);
+  return g && g.steps.length ? { ...i, steps: g.steps } : i;
+});
+
+/** guides with keys the 24 items do not have (volunteering, hackathons, masters_abroad …) */
+export const EXTRA_ITEMS: RoadmapItem[] = GUIDES.filter((g) => !BASE.some((i) => i.key === g.key) && g.steps.length)
+  .map((g) => ({ key: g.key, cat: g.cat, title: g.title, steps: g.steps, ...(g.link ? { link: g.link } : {}) }));
+
+export const ITEM_BY_KEY: Record<string, RoadmapItem> = Object.fromEntries([...ITEMS, ...EXTRA_ITEMS].map((i) => [i.key, i]));

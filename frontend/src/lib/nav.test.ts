@@ -34,7 +34,7 @@ test('five tabs in order; each is a root screen with a path of its own', () => {
 
 /** modules that live inside a page which is not a tab page: the map's own «Жақын маңда» switch, the sub-tabs of
     «Іс-шаралар», the rows of «Университет қызметтері» and the verification block of the «Мен» page */
-const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'verify'];
+const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'verify', 'roadmap'];
 
 test('every former menu destination and every orphan module is still reachable: in a hub (primary or «Тағы») or inside its page, and found by search', () => {
   for (const v of LEGACY_DESTINATIONS) {
@@ -68,11 +68,11 @@ test('every module is listed once: primary, «Тағы», inside another page (f
 
 test('every hub: at most six primary entries, academic help first, rarely used ones in «Тағы»', () => {
   const ids = (hub: Parameters<typeof hubMenu>[0], c: NavCtx = ALL_ON) => { const m = hubMenu(hub, c); return { primary: m.primary.map(x => x.id), more: m.more.map(x => x.id), console: m.console.map(x => x.id) }; };
-  // six primary entries; «Мүмкіндіктер» with FEATURE_FEED on has «Сен үшін» as a seventh, first one
-  for (const h of HUB_IDS.filter(h => h !== 'home')) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
+  // six primary entries; «Мүмкіндіктер» with FEATURE_FEED on has «Сен үшін» as a seventh, first one; «Оқу» has «Студенттік жол» as a seventh, last one
+  for (const h of HUB_IDS.filter(h => h !== 'home')) assert.ok(ids(h).primary.length <= (h === 'opportunities' || h === 'learn' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
   assert.deepEqual(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary, ['grants', 'internships', 'events', 'jobs', 'courses', 'applications']);
-  assert.deepEqual(ids('learn'), { primary: ['timetable', 'assignments', 'grades', 'tools', 'ai', 'group'], more: ['subjects', 'calendar', 'quiz', 'qa', 'roadmap'], console: [] });
-  assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
+  assert.deepEqual(ids('learn'), { primary: ['timetable', 'assignments', 'grades', 'tools', 'ai', 'group', 'journey'], more: ['subjects', 'calendar', 'quiz', 'qa'], console: [] });
+  assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'masters', 'gradintern', 'suggest'], console: [] });
   assert.deepEqual(ids('campus-life'), { primary: ['announcements', 'services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
   assert.deepEqual(ids('profile'), { primary: ['edit', 'portfolio', 'saved', 'notif', 'settings'], more: [], console: ['admin'] });
   // the console entry needs a console and never sits in the list of «Мен»
