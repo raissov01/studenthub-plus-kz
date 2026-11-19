@@ -180,11 +180,15 @@ Sheets парақтарына ортақ ережелер:
 
 | Баған | Міндетті | Сипаттама |
 |---|---|---|
-| `cat` | иә | `food`, `cinema`, `books`, `sport`, `clothes`, `lang`, `edu`, `cowork`, `print` |
+| `cat` | иә | `food`, `cinema`, `books`, `sport`, `clothes`, `lang`, `edu`, `cowork`, `print`, `dev`, `ai`, `cloud`, `design`, `digital`, `learn`, `music`, `transport`, `other` |
 | `pct` | иә | Жеңілдік мөлшері, мәтін ретінде (мысалы `−15%` немесе `1 500 ₸`) |
 | `name_kk`, `name_ru` | `name_kk` — иә | Орын атауы |
 | `what_kk`, `what_ru` | жоқ | Неге жеңілдік беріледі |
 | `cond_kk`, `cond_ru` | жоқ | Шарты |
+| `url` | жоқ | Тіркелу сілтемесі (`https://`) |
+| `steps_kk`, `steps_ru` | жоқ | «Қалай алу керек» қадамдары, `\|` арқылы |
+| `verify` | жоқ | `edu_email`, `sheerid`, `isic`, `student_id`, `university_license`, `other` |
+| `kz` | жоқ | `yes` (Қазақстанда расталған) немесе `unclear` |
 
 ## Бөлімдер мен ішкі қойындылар (қай жазба қайда шығады)
 

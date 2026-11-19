@@ -283,14 +283,18 @@ func (c *Collector) processOne(ctx context.Context, sp storedPost, rep *Report) 
 		r, err := Validate(res, sp.Post, now)
 		if errors.Is(err, ErrIrrelevant) {
 			rep.Irrelevant++
-			return setPost(ctx, tx, sp.ID, "irrelevant", res.Reason)
+			why := res.Reason
+			if errors.Is(err, ErrNotForKZ) {
+				why = err.Error() + " (" + res.Eligibility + "); ai: " + res.Reason
+			}
+			return setPost(ctx, tx, sp.ID, "irrelevant", why)
 		}
 		if err != nil {
 			rep.Failed++
 			return setPost(ctx, tx, sp.ID, "failed", "validation: "+err.Error())
 		}
 		hash := Simhash(sp.Text)
-		dup, why, err := Duplicate(ctx, tx, URLKey(r.ApplyURL), NormTitle(firstNonEmpty(r.TitleRU, r.TitleKK)), r.Deadline, hash, len(strings.Fields(sp.Text)))
+		dup, why, err := Duplicate(ctx, tx, URLKey(r.ApplyURL), r, hash, len(strings.Fields(sp.Text)))
 		if err != nil {
 			return err
 		}

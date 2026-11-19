@@ -57,6 +57,8 @@ export interface FeedMeta {
   event_date: string;
   online: boolean;
   eligibility: string;
+  /** who may apply, localized (preferred over `eligibility` when present) */
+  audience?: { kk?: string; ru?: string };
   funding: 'fully' | 'partly' | 'none' | 'unknown';
   country: string;
   /** an admin approved it; false = published automatically from a trusted source */
@@ -90,6 +92,11 @@ export interface Discount extends Provenance {
   name: LText;
   what: LText;
   cond: LText;
+  /** student perks: where to sign up, how to get it, how it is verified (DEAL_VERIFY), whether it is confirmed to work in Kazakhstan */
+  url?: string;
+  steps?: LText[];
+  verify?: 'edu_email' | 'sheerid' | 'isic' | 'student_id' | 'university_license' | 'other';
+  kz?: 'yes' | 'unclear';
 }
 /** a useful place an ambassador or student suggested and an admin approved (GET /api/content → places[]) */
 export interface CommunityPlace {

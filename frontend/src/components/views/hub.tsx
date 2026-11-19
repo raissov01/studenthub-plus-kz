@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import { useApp, type App } from '@/components/app';
 import { Icon, Row, SectionHead } from '@/components/ui';
 import { NavMore } from '@/components/NavMore';
-import { FeedPreview } from '@/components/views/feed';
+import { FeedPreview, useFeedPreviewShown } from '@/components/views/feed';
 import { useConfig } from '@/lib/config';
 import { useAccount } from '@/lib/account';
 import { hubById, hubMenu, MORE_LABEL, moduleCount, searchModules, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
@@ -74,7 +74,11 @@ function HubBody({ hub }: { hub: Exclude<HubId, 'home'> }) {
   const app = useApp();
   const { tt } = app;
   const ctx = useNavCtx();
-  const { primary, more } = hubMenu(hub, ctx);
+  const menu = hubMenu(hub, ctx);
+  const previewShown = useFeedPreviewShown(hub === 'opportunities');
+  // the «Сен үшін» preview above the list is that page's heading and «Барлығын көру»: no second row to the same page
+  const primary = hub === 'opportunities' && previewShown ? menu.primary.filter(x => x.id !== 'foryou') : menu.primary;
+  const more = menu.more;
   const h = hubById(hub)!;
   const row = (x: NavModule) => (
     <Row key={x.id} icon={x.icon} title={tt(...x.label)} sub={tt(...x.desc)} onClick={() => openModule(app, x)}

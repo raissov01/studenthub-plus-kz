@@ -12,7 +12,7 @@ export const parseView = (v: string): [string, string] => {
 export const PLAIN = [
   'quiz', 'search', 'notif', 'profile', 'services', 'materials', 'saved', 'mine', 'ai', 'chat', 'resume', 'interview',
   'exam', 'cards', 'study', 'match', 'edit', 'gpa', 'docs', 'admission', 'pay', 'portfolio', 'settings', 'map', 'bonus',
-  'roadmap', 'privacy', 'admin', 'market', 'mentors', 'ambassador', 'checkin', 'organize',
+  'roadmap', 'useful', 'privacy', 'admin', 'market', 'mentors', 'ambassador', 'checkin', 'organize',
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
   'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'grades', 'applications', 'group',

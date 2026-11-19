@@ -3,6 +3,7 @@
 import { allDecks } from '@/lib/domain';
 import type { I18n } from '@/lib/format';
 import { parseView } from '@/lib/routes';
+import { SECTIONS, sectionOfView } from '@/lib/sections';
 import type { UiState } from '@/lib/defaults';
 import type { AppState } from '@/lib/types';
 
@@ -63,6 +64,7 @@ const META: Record<string, Meta> = {
   pay: { title: (_, x) => t('Оқу ақысы', 'Оплата обучения')(x), tab: 'profile' },
   portfolio: { title: (_, x) => t('Портфолио', 'Портфолио')(x), tab: 'profile' },
   settings: { title: (_, x) => t('Баптаулар', 'Настройки')(x), tab: 'profile' },
+  useful: { title: (_, x) => t('Пайдалы материалдар', 'Полезные материалы')(x), tab: 'home' },
   roadmap: { title: (_, x) => t('Даму жоспары', 'План развития')(x), tab: 'home' },
   privacy: { title: (_, x) => t('Құпиялылық саясаты', 'Конфиденциальность')(x), tab: 'profile' },
   admin: {
@@ -148,4 +150,15 @@ export function screenMeta(v: string, x: Ctx): { name: string; title: string; ta
   const [name, prm] = parseView(v);
   const m = META[name] || META.home;
   return { name, title: m.title(prm, x), tab: m.tab ?? '' };
+}
+
+/** The header title of a section screen with a sub-tab in the URL (?t=): the tab's name («Гранттар мен стипендиялар»
+    on /internships?t=grants) instead of the section's. '' when the view is no section, the tab is unknown, or it is
+    the all-in-one tab of «Іс-шаралар», or «Жеңілдіктер» (its tabs are two modules under one title); the caller then keeps screenMeta's title. */
+export function sectionTabTitle(v: string, tab: string | null | undefined, x: Pick<Ctx, 'I'>): string {
+  const [name, prm] = parseView(v);
+  const id = sectionOfView(name, prm);
+  if (!id || id === 'deals' || !tab || tab === 'all') return '';
+  const t = SECTIONS[id].tabs.find(k => k.id === tab);
+  return t ? x.I.tt(...t.label) : '';
 }

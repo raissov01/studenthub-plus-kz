@@ -199,3 +199,81 @@ var (
 func ResultsPost(text string) bool {
 	return reResultsHead.MatchString(strings.ToLower(text)) && !reRegOpen.MatchString(strings.ToLower(text))
 }
+
+// ---------- near-duplicate titles ----------
+
+// titleNoise are the kind words and filler a title adds around the name of an opportunity: two
+// channels call the same event «KIMEP AI Challenge гранты» and «KIMEP AI Challenge 2026».
+var titleNoise = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`грант гранты гранта грантов гранттар гранттары гранттық grant grants
+		стипендия стипендии стипендий шәкіртақы шәкіртақысы scholarship scholarships fellowship fellowships
+		конкурс конкурса конкурсы байқау байқауы байқауына contest competition
+		программа программы бағдарлама бағдарламасы program programme
+		для на в во по и с к от из үшін және мен пен бен арналған the of for and in on at to a an
+		студентов студенттерге студенттер студенттерге студенттік students student
+		жылғы года год 2025 2026 2027 2028 2029 2030
+		онлайн online открыт открыта открыты ашық набор қабылдау registration open call new жаңа`) {
+		titleNoise[w] = true
+	}
+}
+
+// titleTokens are the distinctive words of a set of titles (kk, ru): normalized, kind words,
+// filler and bare numbers dropped.
+func titleTokens(titles ...string) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range titles {
+		for _, w := range strings.Fields(NormTitle(t)) {
+			if titleNoise[w] || isDigits(w) {
+				continue
+			}
+			out[w] = true
+		}
+	}
+	return out
+}
+
+func isDigits(s string) bool {
+	for _, r := range s {
+		if !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// SimilarTitles: two items with the same deadline are one opportunity when their distinctive
+// title words nearly coincide (at least two shared, one of them not the organizer's name, the
+// smaller set at least 80% inside the other) and their organizers do not contradict (one is empty, or they share a word).
+// «KIMEP AI Challenge гранты» / «KIMEP AI Challenge 2026» are one; «KIMEP AI Challenge» /
+// «KIMEP Business Challenge» or «Chevening» / «Fulbright» are not.
+func SimilarTitles(a, b []string, orgA, orgB string) bool {
+	ta, tb := titleTokens(a...), titleTokens(b...)
+	if len(ta) == 0 || len(tb) == 0 {
+		return false
+	}
+	oa, ob := titleTokens(orgA), titleTokens(orgB)
+	// the organizer's own name in both titles («Astana Hub грант» / «Astana Hub акселераторы») does
+	// not make them one: at least one shared word must be something else
+	shared, own := 0, false
+	for w := range ta {
+		if tb[w] {
+			shared++
+			own = own || (!oa[w] && !ob[w])
+		}
+	}
+	if shared < 2 || !own || float64(shared) < 0.8*float64(min(len(ta), len(tb))) {
+		return false
+	}
+	if len(oa) == 0 || len(ob) == 0 {
+		// no organizer to confirm it: three shared words, or the very same words
+		return shared >= 3 || (shared == len(ta) && shared == len(tb))
+	}
+	for w := range oa {
+		if ob[w] {
+			return true
+		}
+	}
+	return false
+}

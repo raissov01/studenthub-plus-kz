@@ -123,10 +123,12 @@ func addUsage(ctx context.Context, tx pgx.Tx, now time.Time, u Usage, failed boo
 // ---------- dedupe ----------
 
 // Duplicate finds an existing item for the same opportunity: the same apply link, the same
-// normalized title with the same deadline, or a near-identical post text (simhash). Items of
+// normalized title with the same deadline, a near-identical title and organizer with the same
+// deadline (SimilarTitles), or a near-identical post text (simhash). Items of
 // the last 120 days count; rejected ones too (a rejected post must not come back via another
-// channel).
-func Duplicate(ctx context.Context, tx pgx.Tx, urlKey, titleNorm, deadline string, simhash uint64, words int) (int64, string, error) {
+// channel), except for the fuzzy title match: a rejected item must not hide a new, different one.
+func Duplicate(ctx context.Context, tx pgx.Tx, urlKey string, r Result, simhash uint64, words int) (int64, string, error) {
+	titleNorm, deadline := NormTitle(firstNonEmpty(r.TitleRU, r.TitleKK)), r.Deadline
 	var id int64
 	if urlKey != "" {
 		err := tx.QueryRow(ctx, `select id from feed_items where canonical_url = $1 and created_at > now() - interval '120 days' order by id limit 1`, urlKey).Scan(&id)
@@ -142,6 +144,31 @@ func Duplicate(ctx context.Context, tx pgx.Tx, urlKey, titleNorm, deadline strin
 			return id, "same title and deadline", nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return 0, "", err
+		}
+	}
+	if deadline != "" {
+		rows, err := tx.Query(ctx, `select id, coalesce(data->>'title_kk', ''), coalesce(data->>'title_ru', ''), coalesce(data->>'organizer', '')
+			from feed_items where deadline = $1::date and status <> 'rejected' and created_at > now() - interval '120 days' order by id`, deadline)
+		if err != nil {
+			return 0, "", err
+		}
+		found := int64(0)
+		for rows.Next() {
+			var kk, ru, org string
+			if err := rows.Scan(&id, &kk, &ru, &org); err != nil {
+				rows.Close()
+				return 0, "", err
+			}
+			if found == 0 && SimilarTitles([]string{r.TitleKK, r.TitleRU}, []string{kk, ru}, r.Organizer, org) {
+				found = id
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return 0, "", err
+		}
+		if found != 0 {
+			return found, "similar title, same organizer and deadline", nil
 		}
 	}
 	if simhash == 0 || words < 12 {
@@ -198,6 +225,7 @@ func QueuePayload(itemID int64, s Source, r Result) map[string]any {
 		"feed_item_id": itemID, "source": s.Name, "trust": s.Trust, "category": r.Category,
 		"title_kk": r.TitleKK, "title_ru": r.TitleRU, "summary_kk": r.SummaryKK, "summary_ru": r.SummaryRU,
 		"organizer": r.Organizer, "deadline": r.Deadline, "event_date": r.EventDate, "eligibility": r.Eligibility,
+		"eligibility_kk": r.EligibilityKK, "eligibility_ru": r.EligibilityRU, "kz_eligible": r.KZEligible,
 		"funding": r.Funding, "online": r.Online, "city": r.City, "country": r.Country,
 		"apply_url": r.ApplyURL, "source_url": r.SourceURL, "confidence": r.Confidence, "ai_reason": r.Reason,
 		"ai_notes": r.Notes, "job_subtype": r.JobSubtype, "pay": r.Pay, "pay_per": r.PayPer,

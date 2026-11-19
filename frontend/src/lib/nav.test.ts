@@ -71,7 +71,7 @@ test('every hub: at most six primary entries, academic help first, rarely used o
   // six primary entries; «Мүмкіндіктер» with FEATURE_FEED on has «Сен үшін» as a seventh, first one
   for (const h of HUB_IDS.filter(h => h !== 'home')) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
   assert.deepEqual(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary, ['grants', 'internships', 'events', 'jobs', 'courses', 'applications']);
-  assert.deepEqual(ids('learn'), { primary: ['timetable', 'assignments', 'grades', 'tools', 'ai', 'group'], more: ['subjects', 'calendar', 'quiz', 'qa', 'roadmap'], console: [] });
+  assert.deepEqual(ids('learn'), { primary: ['timetable', 'assignments', 'grades', 'tools', 'ai', 'group'], more: ['subjects', 'calendar', 'quiz', 'qa', 'useful', 'roadmap'], console: [] });
   assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
   assert.deepEqual(ids('campus-life'), { primary: ['announcements', 'services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
   assert.deepEqual(ids('profile'), { primary: ['edit', 'portfolio', 'saved', 'notif', 'settings'], more: [], console: ['admin'] });

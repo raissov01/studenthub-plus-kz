@@ -11,7 +11,7 @@ export const isKind = (k: unknown): k is Kind => typeof k === 'string' && (KINDS
 export const OPP_TYPE_CODES = ['mobility', 'intl', 'company', 'grant'];
 export const JOB_PER = ['shift', 'month', 'hour'];
 export const EN_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-export const DEAL_CAT_CODES = ['food', 'cinema', 'books', 'sport', 'clothes', 'lang', 'edu', 'cowork', 'print'];
+export const DEAL_CAT_CODES = ['food', 'cinema', 'books', 'sport', 'clothes', 'lang', 'edu', 'cowork', 'print', 'dev', 'ai', 'cloud', 'design', 'digital', 'learn', 'music', 'transport', 'other'];
 export const CITY_CODES = ['astana', 'almaty', 'shymkent', 'karaganda', 'aktobe', 'taraz', 'turkistan', 'pavlodar', 'oskemen', 'semey',
   'kostanay', 'atyrau', 'aktau', 'oral', 'kyzylorda', 'petropavl', 'taldykorgan', 'kokshetau', 'other', 'remote'];
 export const SPEC_CODES = ['all', 'econ', 'acc', 'it', 'agro', 'vet', 'eng', 'energy'];
@@ -41,6 +41,8 @@ export interface Form {
   today: boolean; pay: string; per: string; hours: string; tags: string[]; skills: string[]; req: Bi[];
   // discounts
   cat: string; pct: string;
+  /** perk fields the form has no inputs for yet: kept as they are, so saving a perk does not drop them */
+  perk?: { url?: string; steps?: Bi[]; verify?: string; kz?: string };
 }
 
 export function emptyForm(kind: Kind): Form {
@@ -86,6 +88,8 @@ export function formOfItem(kind: Kind, status: string, noDeadline: boolean, reco
     });
   } else {
     Object.assign(f, { cat: s(record.cat), pct: s(record.pct), what: bi(record.what), cond: bi(record.cond) });
+    const perk = { url: s(record.url), steps: bis(record.steps), verify: s(record.verify), kz: s(record.kz) };
+    if (perk.url || perk.steps.length || perk.verify || perk.kz) f.perk = perk;
   }
   return f;
 }
@@ -131,6 +135,10 @@ export function bodyOf(f: Form, status = f.status): WriteBody {
     if (f.today) record.today = true;
   } else {
     record = { cat: f.cat, pct: t(f.pct), name: tb(f.title), what: tb(f.what), cond: tb(f.cond), ...common };
+    if (f.perk?.url) record.url = f.perk.url;
+    if (f.perk?.steps?.length) record.steps = tbList(f.perk.steps);
+    if (f.perk?.verify) record.verify = f.perk.verify;
+    if (f.perk?.kz) record.kz = f.perk.kz;
   }
   return { kind: f.kind, status, no_deadline: f.noDeadline, record };
 }
@@ -256,5 +264,5 @@ export function previewOf(f: Form): Opportunity | Job | Discount {
       spec, desc: lt(f.desc), req: tbList(f.req).map(lt),
     };
   }
-  return { ...prov, id: 'preview', cat: f.cat || 'food', pct: t(f.pct), name: lt(f.title), what: lt(f.what), cond: lt(f.cond) };
+  return { ...prov, id: 'preview', cat: f.cat || 'food', pct: t(f.pct), name: lt(f.title), what: lt(f.what), cond: lt(f.cond), ...f.perk, steps: f.perk?.steps?.map(lt) } as Discount;
 }

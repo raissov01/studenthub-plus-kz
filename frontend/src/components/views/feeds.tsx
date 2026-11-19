@@ -6,19 +6,10 @@ import { useApp } from '@/components/app';
 import { Chip, Icon, Row, Seg, SectionHead } from '@/components/ui';
 import { ErrorLine, ModeratorOnly, errText, Feature, Loading, ReasonSheet, useLoad, ymd } from '@/components/views/common';
 import { api, ApiError, useAccount } from '@/lib/account';
+import { FEED_CATS } from '@/lib/data/static';
 import type { FeedMeta, LText, Opportunity } from '@/lib/types';
 
-export const FEED_CATS: Record<string, LText> = {
-  // in the order of the site's sections, so the admin filter reads like the site
-  job: { kk: 'Жұмыс', ru: 'Работа' }, internship: { kk: 'Тағылымдама', ru: 'Стажировка' },
-  research: { kk: 'Зерттеу', ru: 'Исследования' }, mobility: { kk: 'Академиялық ұтқырлық', ru: 'Академическая мобильность' },
-  scholarship: { kk: 'Стипендия', ru: 'Стипендия' }, grant: { kk: 'Грант', ru: 'Грант' },
-  exchange: { kk: 'Алмасу бағдарламасы', ru: 'Программа обмена' }, summer: { kk: 'Жазғы мектеп / бағдарлама', ru: 'Летняя школа / программа' },
-  camp: { kk: 'Лагерь', ru: 'Лагерь' }, summit: { kk: 'Саммит / форум', ru: 'Саммит / форум' },
-  hackathon: { kk: 'Хакатон', ru: 'Хакатон' }, competition: { kk: 'Байқау', ru: 'Конкурс' }, olympiad: { kk: 'Олимпиада', ru: 'Олимпиада' },
-  startup: { kk: 'Стартап', ru: 'Стартап' }, conference: { kk: 'Конференция', ru: 'Конференция' }, volunteer: { kk: 'Еріктілік', ru: 'Волонтёрство' },
-  course: { kk: 'Курс', ru: 'Курс' }, other: { kk: 'Басқа', ru: 'Другое' },
-};
+export { FEED_CATS };
 const JOB_SUB: Record<string, LText> = {
   parttime: { kk: 'Қосымша жұмыс', ru: 'Подработка' }, youthpractice: { kk: 'Жастар практикасы', ru: 'Молодёжная практика' },
   fulltime: { kk: 'Тұрақты жұмыс', ru: 'Постоянная работа' },
@@ -43,7 +34,7 @@ export function FeedBadge({ o }: { o: Feedable }) {
 
 /** the source block of a feed opportunity: AI note, original post, application link and the facts the post states */
 export function FeedNote({ o }: { o: Feedable }) {
-  const { tt, L, I } = useApp();
+  const { tt, L, I, lang } = useApp();
   if (!isFeed(o)) return null;
   const f = o.feed;
   return (
@@ -55,7 +46,7 @@ export function FeedNote({ o }: { o: Feedable }) {
         <dt>{tt('Санаты', 'Категория')}</dt><dd>{L(FEED_CATS[f.category] ?? FEED_CATS.other)}</dd>
         {f.apply_url ? <><dt>{tt('Өтінім', 'Заявка')}</dt><dd><a href={f.apply_url} target="_blank" rel="noopener noreferrer">{hostOf(f.apply_url)}</a></dd></> : null}
         {f.event_date ? <><dt>{tt('Өтетін күні', 'Дата проведения')}</dt><dd>{I.fDate(new Date(f.event_date + 'T00:00:00'))}</dd></> : null}
-        {f.eligibility ? <><dt>{tt('Кімге', 'Для кого')}</dt><dd>{f.eligibility}</dd></> : null}
+        {(who => who ? <><dt>{tt('Кімге', 'Для кого')}</dt><dd>{who}</dd></> : null)((lang === 'ru' ? f.audience?.ru : lang === 'kk' ? f.audience?.kk : '') || f.eligibility)}
         {f.category === 'job' ? null : <><dt>{tt('Қаржыландыру', 'Финансирование')}</dt><dd>{L(FUNDING[f.funding] ?? FUNDING.unknown)}</dd></>}
         {f.online ? <><dt>{tt('Формат', 'Формат')}</dt><dd>{tt('Онлайн', 'Онлайн')}</dd></> : null}
         {f.extra_sources.length ? <><dt>{tt('Басқа дереккөздер', 'Другие источники')}</dt>
@@ -370,7 +361,8 @@ const EDIT_FIELDS: [string, LText, 'text' | 'area' | 'date' | 'cat' | 'jobsub'][
   ['category', { kk: 'Санаты', ru: 'Категория' }, 'cat'], ['organizer', { kk: 'Ұйымдастырушы', ru: 'Организатор' }, 'text'],
   ['deadline', { kk: 'Өтінім мерзімі', ru: 'Срок заявки' }, 'date'], ['event_date', { kk: 'Өтетін күні', ru: 'Дата проведения' }, 'date'],
   ['job_subtype', { kk: 'Жұмыс түрі (тек «Жұмыс» санаты)', ru: 'Тип работы (только категория «Работа»)' }, 'jobsub'],
-  ['eligibility', { kk: 'Кімге', ru: 'Для кого' }, 'text'], ['apply_url', { kk: 'Өтінім сілтемесі', ru: 'Ссылка на заявку' }, 'text'],
+  ['eligibility_kk', { kk: 'Кімге (қаз.)', ru: 'Для кого (каз.)' }, 'text'], ['eligibility_ru', { kk: 'Кімге (орыс.)', ru: 'Для кого (рус.)' }, 'text'],
+  ['eligibility', { kk: 'Кімге (түпнұсқа)', ru: 'Для кого (оригинал)' }, 'text'], ['apply_url', { kk: 'Өтінім сілтемесі', ru: 'Ссылка на заявку' }, 'text'],
 ];
 
 /** corrects a pending feed item before approval: PATCH /api/admin/queue/{id} (validated by the server, written to the audit log) */

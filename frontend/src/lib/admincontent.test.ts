@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bodyOf, check, emptyForm, formOfItem, previewOf, slotOf } from "./admincontent";
+import { bodyOf, DEAL_CAT_CODES, check, emptyForm, formOfItem, previewOf, slotOf } from "./admincontent";
 import { checkSug, emptySug, fieldOfCode, sugOfPayload, sugPayload } from "./suggest";
 
 const filledOpp = () => {
@@ -91,4 +91,19 @@ test("suggestion rules and payload", () => {
   assert.equal(fieldOfCode("invalid_submission"), "");
   const place = { ...emptySug(), cat: "print", name_kk: "Баспа", address: "Жеңіс 62" };
   assert.deepEqual(checkSug("place", place, "2026-10-28"), {});
+});
+
+test('a perk keeps its url, steps, verify and kz through the editor form', () => {
+  const rec = {
+    cat: 'dev', pct: 'Тегін', city: 'remote', name: { kk: 'A', ru: 'A' }, what: { kk: 'w', ru: 'w' }, cond: { kk: 'c', ru: 'c' },
+    url: 'https://example.org/p', steps: [{ kk: 'Бір', ru: 'Раз' }, { kk: 'Екі', ru: 'Два' }], verify: 'sheerid', kz: 'unclear',
+    source_url: 'https://example.org', deadline: null, contact: {},
+  };
+  const f = formOfItem('discounts', 'published', true, rec);
+  const out = bodyOf(f).record;
+  assert.equal(out.url, 'https://example.org/p');
+  assert.deepEqual(out.steps, rec.steps);
+  assert.equal(out.verify, 'sheerid');
+  assert.equal(out.kz, 'unclear');
+  assert.ok(DEAL_CAT_CODES.includes('dev') && DEAL_CAT_CODES.includes('transport'));
 });

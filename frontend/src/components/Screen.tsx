@@ -13,6 +13,10 @@ import { AdminAudit, AdminExports, AdminModeration, AdminRoles, AdminVoice } fro
 import { AdminShop } from '@/components/views/admin-shop';
 import { AdminLayout } from '@/components/views/admin-layout';
 import { Roadmap } from '@/components/views/roadmap';
+import dynamic from 'next/dynamic';
+import { ScreenLoading } from '@/components/ScreenLoading';
+// the materials list is ~180 KB of data: load it only when the screen is opened, not in every page's shared chunk
+const Useful = dynamic(() => import('@/components/views/useful').then(m => m.Useful), { ssr: false, loading: () => <ScreenLoading /> });
 import { Ambassador, CertificateView } from '@/components/views/ambassador';
 import { Checkin, DbEventView, Organize } from '@/components/views/events';
 import { Market } from '@/components/views/market';
@@ -113,6 +117,7 @@ export function Screen({ v }: { v: string }) {
     case 'map': return <MapView tab={prm === 'near' ? 'near' : 'campus'} />;
     case 'pay': return <Pay />;
     case 'roadmap': return <Roadmap />;
+    case 'useful': return <Useful />;
     case 'admin': return <AdminLayout view={v}>{adminScreen(prm)}</AdminLayout>;
     case 'ambassador': return prm === 'mentors' ? <AmbassadorMentors /> : <Ambassador prm={prm} />;
     case 'mentors': return <Mentors prm={prm} />;

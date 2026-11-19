@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACADEMIC_BONUS, URGENCY_BONUS, feedCounts, feedItems, filterFeed, JOB_SHARE, oppGroup, type FeedInput, type FeedItem } from './feed';
+import { ACADEMIC_BONUS, URGENCY_BONUS, feedCounts, feedItems, feedKind, filterFeed, JOB_SHARE, oppGroup, type FeedInput, type FeedItem } from './feed';
 import type { ForYouInput } from './foryou';
 import { jobFull, jobPy, oppGrant, oppIntern } from './alerts.fixtures.test';
 import type { ContentEvent, Job, Opportunity } from './types';
@@ -129,4 +129,18 @@ test('a close deadline counts once with a profile: URGENCY_BONUS replaces the de
   const near = feedItems(input({ rank, opportunities: [opp('n', { deadline: '2026-11-20', spec: ['all'], city: 'x', posted_at: '2020-01-01' })] }))[0];
   const far = feedItems(input({ rank, opportunities: [opp('f', { deadline: '2026-12-30', spec: ['all'], city: 'x', posted_at: '2020-01-01' })] }))[0];
   assert.equal(near.score - far.score, URGENCY_BONUS);
+});
+
+test('kind: subtype, then the feed category, then the type; vacancies are jobs; contest events are contests', () => {
+  const k = (o: Partial<Opportunity>) => feedKind({ kind: 'opp', opp: opp('k', o) });
+  assert.equal(k({ type: 'grant', subtype: 'competition' }), 'contest');
+  assert.equal(k({ type: 'grant', subtype: 'scholarship' }), 'scholarship');
+  assert.equal(k({ type: 'grant', subtype: undefined }), 'grant');
+  assert.equal(k({ type: 'company', subtype: undefined }), 'internship');
+  assert.equal(k({ type: 'intl', subtype: undefined }), 'mobility');
+  assert.equal(k({ type: 'grant', subtype: undefined, feed: { category: 'olympiad' } as Opportunity['feed'] }), 'contest');
+  assert.equal(k({ type: 'grant', subtype: undefined, feed: { category: 'scholarship' } as Opportunity['feed'] }), 'scholarship');
+  assert.equal(feedKind({ kind: 'job' }), 'job');
+  assert.equal(feedKind({ kind: 'event', event: ev(1, '2026-12-01T06:00:00Z', { cat: 'hackathon' }) }), 'contest');
+  assert.equal(feedKind({ kind: 'event', event: ev(2, '2026-12-01T06:00:00Z', { cat: 'conf' }) }), 'event');
 });

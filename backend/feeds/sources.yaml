@@ -204,6 +204,17 @@ sources:
     enabled: false
     note: General KZ vacancy firehose (38.6K subs), mostly experienced roles; needs the prefilter (keep relevant off), queue only. checked 2026-11-17, last post 2026-11-16.
 
+  - id: tg-nucleus
+    kind: tg_public
+    handle: nucleus_borziyon
+    name: NUcleus
+    lang: ru
+    category: course
+    scope: KZ
+    trust: low
+    enabled: true
+    note: Free prep materials and guides for KZ students (IELTS/SAT/NUET, free courses, DAAD and other scholarships, CV tools); also ads and giveaways, so keep the prefilter on (relevant off) and queue only. Requested by the owner. checked 2026-11-19, last post 2026-11-19.
+
   # ---------- Telegram, international ----------
   - id: tg-studygrants
     kind: tg_public

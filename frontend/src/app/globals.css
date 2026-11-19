@@ -451,6 +451,7 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .plan-day.done .row-title { text-decoration: line-through; color: var(--muted); }
 
 /* deals */
+.deal-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .deal-pct { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); color: var(--primary); font-variant-numeric: tabular-nums; }
 .deals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .deals .card { gap: 6px; padding: 14px; }
@@ -2322,7 +2323,9 @@ a.card { display: flex; flex-direction: column; }
 .drawer-console { border-top: 1px solid var(--line); }
 .tabbed-bar { margin-bottom: 12px; }
 .hub-sec .group .row-sub { white-space: normal; }
-.hub-search { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); width: 100%; }
+/* the blocks of a hub page (the feed preview, the list, «Тағы», the search row) sit one 16px step apart */
+.hub:not(.hub-me) { display: flex; flex-direction: column; gap: 16px; }
+.hub-search { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); width: 100%; }
 .pts-guest .pts-guest-cta { color: var(--primary); font-weight: 600; justify-content: flex-end; flex: 2 1 0; }
 .setup { display: flex; flex-direction: column; gap: 12px; }
 .setup-head { display: flex; align-items: center; gap: 14px; }

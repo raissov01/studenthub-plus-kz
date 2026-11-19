@@ -171,3 +171,56 @@ func TestValidateRecordSubtype(t *testing.T) {
 		t.Fatal("unknown job subtype accepted")
 	}
 }
+
+// A student perk: the extra deal fields (url, steps, verify, kz) and the new categories pass, and come back as given.
+func TestValidateRecordStudentPerk(t *testing.T) {
+	perk := func() map[string]any {
+		return map[string]any{
+			"cat": "dev", "pct": "Тегін", "city": "remote",
+			"name": map[string]any{"kk": "GitHub Student Pack", "ru": "GitHub Student Pack"},
+			"what": map[string]any{"kk": "Pro", "ru": "Pro"}, "cond": map[string]any{"kk": "Студент", "ru": "Студент"},
+			"steps": []any{map[string]any{"kk": "Тіркел", "ru": "Зарегистрируйся"}, map[string]any{"kk": "Растау", "ru": "Подтверждение"}},
+			"url":   "https://education.github.com/pack", "verify": "edu_email", "kz": "unclear",
+			"source_url": "https://education.github.com/pack", "contact": map[string]any{"phone": "", "email": "", "site": ""},
+			"deadline": nil, "verified_at": "2026-11-19", "verified_by": "admin",
+		}
+	}
+	rec, fe := ValidateRecord("discounts", perk(), true)
+	if fe != nil {
+		t.Fatal(fe)
+	}
+	d := rec.(*Discount)
+	if d.Cat != "dev" || d.City != "remote" || d.URL != "https://education.github.com/pack" || d.Verify != "edu_email" || d.KZ != "unclear" ||
+		len(d.Steps) != 2 || d.Steps[1].RU != "Подтверждение" {
+		t.Fatalf("perk fields lost: %+v", d)
+	}
+	for _, c := range []string{"dev", "ai", "cloud", "design", "digital", "learn", "music", "transport", "other"} {
+		p := perk()
+		p["cat"] = c
+		if _, fe := ValidateRecord("discounts", p, true); fe != nil {
+			t.Fatalf("cat %s: %v", c, fe)
+		}
+	}
+	for field, val := range map[string]any{"verify": "magic", "kz": "maybe", "url": "http://insecure.example", "cat": "nope"} {
+		p := perk()
+		p[field] = val
+		if _, fe := ValidateRecord("discounts", p, true); fe == nil || fe.Field != field {
+			t.Fatalf("%s=%v: want a %s error, got %v", field, val, field, fe)
+		}
+	}
+	// a plain deal without the new fields stays unchanged (nothing extra in the JSON)
+	p := perk()
+	for _, k := range []string{"steps", "url", "verify", "kz"} {
+		delete(p, k)
+	}
+	rec, fe = ValidateRecord("discounts", p, true)
+	if fe != nil {
+		t.Fatal(fe)
+	}
+	b, _ := json.Marshal(rec)
+	for _, k := range []string{`"url"`, `"steps"`, `"verify"`, `"kz"`} {
+		if strings.Contains(string(b), k) {
+			t.Fatalf("%s should be omitted: %s", k, b)
+		}
+	}
+}

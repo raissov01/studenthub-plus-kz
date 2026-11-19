@@ -8,10 +8,16 @@ import { api, ApiError, useAccount } from '@/lib/account';
 import { Icon, Qr, Row } from '@/components/ui';
 import { LiveCardQr, useLiveCard } from '@/components/views/verify';
 import { reportHref } from '@/lib/config';
-import { COURSES, DEAL_CATS, SKILLS, SPECS } from '@/lib/data/static';
+import { CITIES, COURSES, DEAL_CATS, DEAL_VERIFY, SKILLS, SPECS } from '@/lib/data/static';
 import { studentCode } from '@/lib/domain';
 import { parseYmd, plural } from '@/lib/format';
 import type { Discount, Provenance } from '@/lib/types';
+
+/** a perk of an online service (city 'remote'): no QR for the till; a deal with a signup link in a real city keeps its QR */
+export const isOnlineDeal = (d: Pick<Discount, 'city'>) => d.city === 'remote';
+/** where a deal is valid: «Онлайн» for a remote one, else the city's name; '' when unknown */
+export const dealPlace = (d: Pick<Discount, 'city'>, L: (x: { kk: string; ru: string }) => string, tt: (kk: string, ru: string) => string) =>
+  isOnlineDeal(d) ? tt('Онлайн', 'Онлайн') : CITIES[d.city] ? L(CITIES[d.city]) : '';
 
 export function DealSheet({ id }: { id: string }) {
   const { content } = useApp();
@@ -26,19 +32,33 @@ export function DealBody({ d }: { d: Discount }) {
   const verified = useStudentVerified();
   const code = `${d.id.toUpperCase()}-${studentCode(S.profile)}`;
   const live = useLiveCard();
+  const online = isOnlineDeal(d);
+  const place = online ? dealPlace(d, L, tt) : '';
   return (
     <>
-      <span className="badge b-line" style={{ alignSelf: 'flex-start' }}>{L(DEAL_CATS[d.cat])}</span>
+      <span className="badges" style={{ alignSelf: 'flex-start' }}>
+        <span className="badge b-line">{L(DEAL_CATS[d.cat])}</span>
+        {place ? <span className="badge b-line">{place}</span> : null}
+      </span>
       <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}><h2>{L(d.name)}</h2><span className="deal-pct">{d.pct}</span></div>
       <p>{L(d.what)}</p>
-      {live ? <LiveCardQr discount={d.id} /> : <>
+      {online ? null : live ? <LiveCardQr discount={d.id} /> : <>
         <Qr text={'STUDENTHUB-DEAL|' + code} />
         <p style={{ textAlign: 'center' }}><span className="code">{code}</span></p>
       </>}
       <div className="group"><Row icon="check" tone="ok" title={tt('Шарттары', 'Условия')} sub={L(d.cond)} chev={false} /></div>
+      {d.steps?.length ? (
+        <section className="section" aria-label={tt('Қалай алу керек', 'Как получить')}>
+          <h3>{tt('Қалай алу керек', 'Как получить')}</h3>
+          <ol className="deal-steps">{d.steps.map((x, i) => <li key={i}>{L(x)}</li>)}</ol>
+        </section>
+      ) : null}
+      {d.verify ? <p className="small"><span className="muted">{tt('Растау тәсілі: ', 'Как подтверждается: ')}</span>{L(DEAL_VERIFY[d.verify] ?? DEAL_VERIFY.other)}</p> : null}
+      {d.kz === 'unclear' ? <p className="tiny muted" id="dealKzNote">{tt('Қазақстанда жұмыс істейтіні ресми расталмаған — тексеріп көр.', 'Работа в Казахстане официально не подтверждена — проверь сам.')}</p> : null}
+      {d.url ? <a className="btn" href={d.url} target="_blank" rel="noopener noreferrer"><Icon n="ext" s={18} /> {tt('Алу', 'Получить')}</a> : null}
       <DealCheck id={d.id} />
-      <p className="tiny muted">{tt('Кассада QR-кодты немесе студенттік мәртебеңізді көрсетіңіз.', 'Покажите QR-код или студенческий статус на кассе.')}</p>
-      {verified ? null : <p className="tiny muted">{tt('Цифрлық студенттік әзірге расталмаған: серіктес студенттік билетті сұрауы мүмкін.', 'Цифровой студенческий пока не подтверждён: партнёр может попросить студенческий билет.')}</p>}
+      {online ? null : <p className="tiny muted">{tt('Кассада QR-кодты немесе студенттік мәртебеңізді көрсетіңіз.', 'Покажите QR-код или студенческий статус на кассе.')}</p>}
+      {verified || online ? null : <p className="tiny muted">{tt('Цифрлық студенттік әзірге расталмаған: серіктес студенттік билетті сұрауы мүмкін.', 'Цифровой студенческий пока не подтверждён: партнёр может попросить студенческий билет.')}</p>}
     </>
   );
 }

@@ -46,14 +46,17 @@ func init() {
 
 // FeedMeta is the extra block of a feed record: where it came from and what the AI read.
 type FeedMeta struct {
-	Category     string       `json:"category"`
-	SourceID     string       `json:"source_id"`
-	SourceName   string       `json:"source_name"`
-	OriginalURL  string       `json:"original_url"`
-	ApplyURL     string       `json:"apply_url"`
-	EventDate    string       `json:"event_date"`
-	Online       bool         `json:"online"`
-	Eligibility  string       `json:"eligibility"`
+	Category    string `json:"category"`
+	SourceID    string `json:"source_id"`
+	SourceName  string `json:"source_name"`
+	OriginalURL string `json:"original_url"`
+	ApplyURL    string `json:"apply_url"`
+	EventDate   string `json:"event_date"`
+	Online      bool   `json:"online"`
+	Eligibility string `json:"eligibility"` // as the post states it (often English)
+	// Audience is the eligibility per language («Кімге» / «Для кого»); items stored before the
+	// translated fields existed fall back to Eligibility in both
+	Audience     content.Bi   `json:"audience"`
 	Funding      string       `json:"funding"`
 	Country      string       `json:"country"`
 	Reviewed     bool         `json:"reviewed"` // an admin approved it (false: published automatically)
@@ -98,10 +101,11 @@ func Record(id int64, r Result, sourceID, sourceName string, publishedAt time.Ti
 		}
 		return s
 	}
+	audience := content.Bi{KK: ru(r.EligibilityKK, r.Eligibility), RU: ru(r.EligibilityRU, r.Eligibility)}
 	meta := func(summary content.Bi) FeedMeta {
 		return FeedMeta{
 			Category: r.Category, SourceID: sourceID, SourceName: sourceName, OriginalURL: r.SourceURL, ApplyURL: r.ApplyURL,
-			EventDate: r.EventDate, Online: r.Online, Eligibility: r.Eligibility, Funding: r.Funding, Country: r.Country,
+			EventDate: r.EventDate, Online: r.Online, Eligibility: r.Eligibility, Audience: audience, Funding: r.Funding, Country: r.Country,
 			Reviewed: !auto, Note: AINote, ExtraSources: extras, Summary: summary, Confidence: r.Confidence,
 		}
 	}
@@ -119,8 +123,8 @@ func Record(id int64, r Result, sourceID, sourceName string, publishedAt time.Ti
 			per = "month"
 		}
 		req := []content.Bi{}
-		if r.Eligibility != "" {
-			req = append(req, content.Bi{KK: r.Eligibility, RU: r.Eligibility})
+		if audience.KK != "" {
+			req = append(req, audience)
 		}
 		j := &content.Job{
 			ID:        IDPrefix + strconv.FormatInt(id, 10),
@@ -252,7 +256,7 @@ func itemID(p json.RawMessage) (int64, error) {
 
 // editable fields of the queue payload, copied into the item on approval
 var editable = []string{"category", "title_kk", "title_ru", "summary_kk", "summary_ru", "organizer", "deadline",
-	"event_date", "eligibility", "funding", "apply_url", "job_subtype"}
+	"event_date", "eligibility", "eligibility_kk", "eligibility_ru", "funding", "apply_url", "job_subtype"}
 
 func approve(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
 	id, err := itemID(s.Payload)
@@ -314,7 +318,7 @@ func edit(old, in map[string]any, today string) (map[string]any, error) {
 	for k, v := range old {
 		next[k] = v
 	}
-	limits := map[string]int{"title_kk": 160, "title_ru": 160, "summary_kk": 700, "summary_ru": 700, "organizer": 160, "eligibility": 400}
+	limits := map[string]int{"title_kk": 160, "title_ru": 160, "summary_kk": 700, "summary_ru": 700, "organizer": 160, "eligibility": 400, "eligibility_kk": 400, "eligibility_ru": 400}
 	for _, k := range editable {
 		v, ok := in[k]
 		if !ok {

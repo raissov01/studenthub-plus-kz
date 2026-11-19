@@ -2,6 +2,8 @@
    official links, general guidance on documents and admission in Kazakhstan, the national letter-grade scale and
    interview tips. Nothing here is a sample record: listings (jobs, events, discounts…) come only from the API. */
 import type { Course, DocItem, LText, Pair } from '@/lib/types';
+import { COURSES_NUCLEUS } from '@/lib/data/courses-nucleus';
+import { COURSES_SWR } from '@/lib/data/courses-swr';
 
 export const SPECS: Record<string, LText> = {
   econ:   { kk: 'Экономика', ru: 'Экономика', en: 'Economics' },
@@ -71,16 +73,28 @@ export const EVENT_CATS: Record<string, LText> = {
 export const DEAL_CATS: Record<string, LText> = {
   food: { kk: 'Тамақ', ru: 'Еда' }, cinema: { kk: 'Кино', ru: 'Кино' }, books: { kk: 'Кітап', ru: 'Книги' },
   sport: { kk: 'Спорт', ru: 'Спорт' }, clothes: { kk: 'Киім', ru: 'Одежда' }, lang: { kk: 'Тіл', ru: 'Языки' },
-  edu: { kk: 'Білім', ru: 'Обучение' }, cowork: { kk: 'Коворкинг', ru: 'Коворкинг' }, print: { kk: 'Басып шығару', ru: 'Печать' }
+  edu: { kk: 'Білім', ru: 'Обучение' }, cowork: { kk: 'Коворкинг', ru: 'Коворкинг' }, print: { kk: 'Басып шығару', ru: 'Печать' },
+  // student perks (online services)
+  dev: { kk: 'Әзірлеу', ru: 'Разработка' }, ai: { kk: 'ЖИ құралдары', ru: 'ИИ-инструменты' }, cloud: { kk: 'Бұлт', ru: 'Облако' },
+  design: { kk: 'Дизайн', ru: 'Дизайн' }, digital: { kk: 'Цифрлық сервистер', ru: 'Цифровые сервисы' }, learn: { kk: 'Онлайн оқу', ru: 'Онлайн-обучение' },
+  music: { kk: 'Музыка', ru: 'Музыка' }, transport: { kk: 'Көлік', ru: 'Транспорт' }, other: { kk: 'Басқа', ru: 'Другое' }
 };
 
-/* Free courses with a free certificate, linked to their official pages. certCost: free | paid | badge (free badge) */
-export const COURSES: Course[] = [
+/** how a student perk is verified (Discount.verify) */
+export const DEAL_VERIFY: Record<string, LText> = {
+  edu_email: { kk: 'Университет поштасы', ru: 'Вузовская почта' }, sheerid: { kk: 'SheerID арқылы растау', ru: 'Проверка через SheerID' },
+  isic: { kk: 'ISIC картасы', ru: 'Карта ISIC' }, student_id: { kk: 'Студенттік билет', ru: 'Студенческий билет' },
+  university_license: { kk: 'Университет лицензиясы арқылы', ru: 'Через лицензию вуза' }, other: { kk: 'Басқа тәсіл', ru: 'Другой способ' }
+};
+
+/* Free courses linked to their official pages (own list + lib/data/courses-nucleus + courses-swr). The course itself is free;
+   cert: free (free certificate) | paid (certificate for a fee) | badge (free badge or statement of participation). */
+export const COURSES: Course[] = ([
   { id: 'c8', title: { kk: 'CS50: программалауға кіріспе', ru: 'CS50: введение в программирование' }, platform: 'Harvard (CS50)',
     url: 'https://cs50.harvard.edu/x/', weeks: 10, cert: 'free', spec: ['it', 'all'], skills: ['python'] },
   { id: 'c9', title: { kk: 'Жасанды интеллект негіздері', ru: 'Основы искусственного интеллекта' }, platform: 'Elements of AI',
     url: 'https://www.elementsofai.com', weeks: 6, cert: 'free', spec: ['all'], skills: ['data'] }
-];
+] as Course[]).concat(COURSES_NUCLEUS, COURSES_SWR).filter((c, i, all) => all.findIndex(x => x.url === c.url) === i);
 
 export const DOCS: DocItem[] = [
   { id: 'study', title: { kk: 'Оқу орнынан анықтама', ru: 'Справка с места учёбы' },
@@ -170,3 +184,17 @@ export const ADMISSION: Record<string, { title: LText; items: { h: LText; t: LTe
 
 export const JOB_TAGS: Record<string, Pair> = { noexp: ['Тәжірибесіз', 'Без опыта'], daily: ['Күнделікті төлем', 'Оплата в тот же день'], remote: ['Қашықтан', 'Удалённо'], near: ['Университетке жақын', 'Рядом с вузом'], evening: ['Кешке, сабақтан кейін', 'Вечером, после пар'] };
 export const OPP_TYPES: Record<string, Pair> = { mobility: ['Академиялық ұтқырлық', 'Академическая мобильность'], intl: ['Халықаралық бағдарлама', 'Международная программа'], company: ['Компаниядағы тағылымдама', 'Стажировка в компании'], grant: ['Грант / байқау', 'Грант / конкурс'] };
+
+/** the finer category an AI-structured feed item carries (Opportunity.feed.category) */
+export const FEED_CATS: Record<string, LText> = {
+  // in the order of the site's sections, so the admin filter reads like the site
+  job: { kk: 'Жұмыс', ru: 'Работа' }, internship: { kk: 'Тағылымдама', ru: 'Стажировка' },
+  research: { kk: 'Зерттеу', ru: 'Исследования' }, mobility: { kk: 'Академиялық ұтқырлық', ru: 'Академическая мобильность' },
+  scholarship: { kk: 'Стипендия', ru: 'Стипендия' }, grant: { kk: 'Грант', ru: 'Грант' },
+  exchange: { kk: 'Алмасу бағдарламасы', ru: 'Программа обмена' }, summer: { kk: 'Жазғы мектеп / бағдарлама', ru: 'Летняя школа / программа' },
+  camp: { kk: 'Лагерь', ru: 'Лагерь' }, summit: { kk: 'Саммит / форум', ru: 'Саммит / форум' },
+  hackathon: { kk: 'Хакатон', ru: 'Хакатон' }, competition: { kk: 'Байқау', ru: 'Конкурс' }, olympiad: { kk: 'Олимпиада', ru: 'Олимпиада' },
+  startup: { kk: 'Стартап', ru: 'Стартап' }, conference: { kk: 'Конференция', ru: 'Конференция' }, volunteer: { kk: 'Еріктілік', ru: 'Волонтёрство' },
+  course: { kk: 'Курс', ru: 'Курс' }, other: { kk: 'Басқа', ru: 'Другое' },
+};
+

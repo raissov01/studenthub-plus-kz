@@ -25,8 +25,12 @@ var (
 	OppTypes = []string{"mobility", "intl", "company", "grant"}
 	JobPer   = []string{"shift", "month", "hour"}
 	EnLevels = []string{"A1", "A2", "B1", "B2", "C1", "C2"}
-	DealCats = []string{"food", "cinema", "books", "sport", "clothes", "lang", "edu", "cowork", "print"}
-	Cities   = []string{"astana", "almaty", "shymkent", "karaganda", "aktobe", "taraz", "turkistan", "pavlodar",
+	DealCats = []string{"food", "cinema", "books", "sport", "clothes", "lang", "edu", "cowork", "print",
+		"dev", "ai", "cloud", "design", "digital", "learn", "music", "transport", "other"}
+	// How a student perk is verified, and whether it is confirmed to work in Kazakhstan (Discount.Verify / Discount.KZ).
+	DealVerify = []string{"edu_email", "sheerid", "isic", "student_id", "university_license", "other"}
+	DealKZ     = []string{"yes", "unclear"}
+	Cities     = []string{"astana", "almaty", "shymkent", "karaganda", "aktobe", "taraz", "turkistan", "pavlodar",
 		"oskemen", "semey", "kostanay", "atyrau", "aktau", "oral", "kyzylorda", "petropavl", "taldykorgan",
 		"kokshetau", "other", "remote"}
 )
@@ -49,7 +53,7 @@ var Columns = map[string][]string{
 	"jobs": append([]string{"id", "status", "subtype", "today", "title_kk", "title_ru", "org_kk", "org_ru", "city", "pay", "per", "hours",
 		"sched_kk", "sched_ru", "tags", "skills", "spec", "desc_kk", "desc_ru", "req_kk", "req_ru"}, commonTail...),
 	"discounts": append([]string{"id", "status", "cat", "pct", "name_kk", "name_ru", "what_kk", "what_ru", "cond_kk", "cond_ru",
-		"city"}, commonTail...),
+		"city", "url", "steps_kk", "steps_ru", "verify", "kz"}, commonTail...),
 }
 
 // ---------- records (JSON shape of data/*.json) ----------
@@ -137,6 +141,11 @@ type Discount struct {
 	IsDemo     bool    `json:"is_demo"`
 	Deadline   *string `json:"deadline"`
 	City       string  `json:"city"`
+	// student perks: where to sign up, how to get it, how it is verified, whether it works in Kazakhstan
+	URL    string `json:"url,omitempty"`
+	Steps  []Bi   `json:"steps,omitempty"`
+	Verify string `json:"verify,omitempty"` // DealVerify
+	KZ     string `json:"kz,omitempty"`     // DealKZ
 }
 
 func deadlineOf(p *string) any {
@@ -256,6 +265,10 @@ func RecordToRow(kind string, r map[string]any) ([]string, error) {
 		bi("name", r["name"])
 		bi("what", r["what"])
 		bi("cond", r["cond"])
+		base["url"] = or(r["url"])
+		biList("steps", r["steps"])
+		base["verify"] = or(r["verify"])
+		base["kz"] = or(r["kz"])
 	}
 	if listErr != nil {
 		return nil, listErr
@@ -618,6 +631,10 @@ var builders = map[string]func(Item) Record{
 		r := &Discount{ID: id, Cat: cat, Pct: pct, Name: name}
 		r.What = bi(row, "what", false)
 		r.Cond = bi(row, "cond", false)
+		r.URL = httpsURL(row, "url", false)
+		r.Steps = biList(row, "steps")
+		r.Verify = oneOf(row, "verify", DealVerify, false)
+		r.KZ = oneOf(row, "kz", DealKZ, false)
 		r.SourceURL, r.PostedAt, r.VerifiedAt, r.VerifiedBy = c.sourceURL, c.postedAt, c.verifiedAt, c.verifiedBy
 		r.Contact, r.IsDemo, r.Deadline, r.City = c.contact, c.isDemo, c.deadline, city
 		return r

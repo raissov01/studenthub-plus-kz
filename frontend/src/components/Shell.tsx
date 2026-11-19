@@ -1,8 +1,8 @@
 'use client';
 /* Page frame: sticky header (back / title / search / bell), the screen, the five-tab bar, the bottom sheet and the toast.
    Screens render only after hydration: they depend on the device's data, date and clock, which the server cannot know. */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SheetScope, useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
 import { Boot } from '@/components/Boot';
@@ -23,9 +23,17 @@ import { CHECKIN_KEY } from '@/lib/events';
 import { ROOTS, viewOfLegacyHash, viewOfPath } from '@/lib/routes';
 import { HUBS, moduleTab, tabOfView } from '@/lib/nav';
 import { useGuestXp } from '@/components/views/guestxp';
-import { screenMeta } from '@/lib/screens';
+import { screenMeta, sectionTabTitle } from '@/lib/screens';
 import { getState, useHydrated } from '@/lib/store';
 import { useTelegram } from '@/lib/telegram';
+
+/** the header title: the screen's, or the active sub-tab's on a section (useSearchParams needs its own Suspense) */
+function SectionTabTitle({ v, base, onTitle }: { v: string; base: string; onTitle: (t: string) => void }) {
+  const { I } = useApp();
+  const t = sectionTabTitle(v, useSearchParams().get('t'), { I }) || base;
+  useEffect(() => { onTitle(t === base ? '' : t); return () => onTitle(''); }, [t, base, onTitle]);
+  return <>{t}</>;
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const app = useApp();
@@ -36,6 +44,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const v = viewOfPath(pathname) ?? 'home';
   const meta = screenMeta(v, { I, S, ui });
   const name = meta.name;
+  // a section opened on a sub-tab (/internships?t=grants) is titled by the tab; set by <SectionTabTitle> below
+  const [tabTitle, setTabTitle] = useState('');
+  const title = tabTitle || meta.title;
   // the five tabs (lib/nav.ts) have no back button; everything else has one
   const root = ROOTS.includes(name);
 
@@ -79,13 +90,13 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [S.lang, S.theme, tg.app]);
   useEffect(() => {
     // the prerendered <title> is Kazakh and Next may put it back after hydration (streamed metadata): keep ours
-    const want = name === 'home' ? 'SIVA' : `${meta.title} — SIVA`;
+    const want = name === 'home' ? 'SIVA' : `${title} — SIVA`;
     const apply = () => { if (document.title !== want) document.title = want; };
     apply();
     const watch = new MutationObserver(apply);
     watch.observe(document.head, { subtree: true, childList: true, characterData: true });
     return () => watch.disconnect();
-  }, [name, meta.title]);
+  }, [name, title]);
 
   // the header title is the page's <h1>, unless the screen has its own (a job, an event, a club…): one h1 per page
   const [pageH1, setPageH1] = useState(false);
@@ -191,7 +202,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Title className="top-title" id="title">
                 {name === 'home'
                   ? desktop && hydrated ? tt('Басты бет', 'Главная') : <span className="brand"><Logo />SIVA</span>
-                  : meta.title}
+                  : <Suspense fallback={meta.title}><SectionTabTitle v={v} base={meta.title} onTitle={setTabTitle} /></Suspense>}
               </Title>
             );
           })()}

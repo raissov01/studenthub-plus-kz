@@ -37,7 +37,8 @@ func IsWorkAndTravel(titles ...string) bool {
 	return reWorkTravel.MatchString(strings.ToLower(strings.Join(titles, " \n ")))
 }
 
-// moneyCategories keep their category for the weak contest words («Грант конкурсы»).
+// moneyCategories keep their category for the weak contest words («Грант конкурсы») when the
+// title names the money or the study (reMoneyRound); a startup keeps it always.
 var moneyCategories = []string{"grant", "scholarship", "startup"}
 
 // Classify returns the category the item should have: "hackathon" when a title names a
@@ -65,11 +66,19 @@ func Classify(category string, titles ...string) string {
 	if reStrongContest.MatchString(t) {
 		return "competition"
 	}
-	if !slices.Contains(moneyCategories, category) && reWeakContest.MatchString(t) {
-		return "competition"
+	if reWeakContest.MatchString(t) {
+		// «конкурс» on a grant / scholarship is its application round only when the title names the
+		// money or the study: «Фотобайқау», «Generation Regen Challenge» filed as a grant are contests
+		if !slices.Contains(moneyCategories, category) || (category != "startup" && !reMoneyRound.MatchString(t)) {
+			return "competition"
+		}
 	}
 	return category
 }
+
+// reMoneyRound: words that make «конкурс / challenge» the application round of a grant or a
+// scholarship (money, study, a degree, a university), not a contest.
+var reMoneyRound = regexp.MustCompile(reMoney.String() + `|fellowship|bursary|funding|fund([^\p{L}]|$)|финансир|қаржыланд|обучени|(^|[^\p{L}])оқу([^\p{L}]|$)|оқуға|оқуын|study|tuition|магистратур|докторантур|phd`)
 
 // OppSubtype is the /api/content subtype of a feed category: hackathons and competitions go to
 // «Іс-шаралар» (lib/sections.ts oppPlace), everything else keeps the place of its type.

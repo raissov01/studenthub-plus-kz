@@ -4,6 +4,7 @@
    Vacancies are capped at JOB_SHARE of the list so «Работа» never drowns the study items. Pure: no React;
    tested in lib/feed.test.ts. The per-item match score is lib/foryou.ts scoreItem (profile filled), else 0. */
 import type { Matchable } from '@/lib/alerts';
+import type { IconName } from '@/lib/icons';
 import { hideSeen, scoreItem, WEIGHTS, type ForYouInput, type Signal } from '@/lib/foryou';
 import { oppPlace } from '@/lib/sections';
 import type { ContentEvent, Job, Opportunity, Pair } from '@/lib/types';
@@ -22,6 +23,43 @@ export const FEED_LABEL: Record<FeedFilter, Pair> = {
   events: ['Іс-шаралар', 'Мероприятия'],
   jobs: ['Жұмыс', 'Работа'],
 };
+
+/** What an item is, finer than its group (an «academic» item can be a scholarship, a photo contest or an exchange) */
+export type FeedKind = 'scholarship' | 'grant' | 'contest' | 'mobility' | 'internship' | 'research' | 'job' | 'event';
+export const KIND_LABEL: Record<FeedKind, Pair> = {
+  scholarship: ['Грант / стипендия', 'Грант / стипендия'],
+  // a grant-type record with no subtype or category: could be a scholarship or a contest, so it stays neutral
+  grant: ['Грант / байқау', 'Грант / конкурс'],
+  contest: ['Байқау', 'Конкурс'],
+  mobility: ['Ұтқырлық', 'Мобильность'],
+  internship: ['Тағылымдама', 'Стажировка'],
+  research: ['Зерттеу', 'Исследования'],
+  job: ['Жұмыс', 'Работа'],
+  event: ['Іс-шара', 'Мероприятие'],
+};
+export const KIND_ICON: Record<FeedKind, IconName> = {
+  scholarship: 'award', grant: 'award', contest: 'trophy', mobility: 'globe', internship: 'building', research: 'book', job: 'briefcase', event: 'ticket',
+};
+const SUBTYPE_KIND: Record<string, FeedKind> = {
+  scholarship: 'scholarship', competition: 'contest', hackathon: 'contest', exchange: 'mobility', workandtravel: 'internship',
+  camp: 'event', summit: 'event', research: 'research',
+};
+/** Opportunity.feed.category (AI-structured items; FEED_CATS) */
+const CATEGORY_KIND: Record<string, FeedKind> = {
+  scholarship: 'scholarship', grant: 'scholarship', competition: 'contest', olympiad: 'contest', hackathon: 'contest', startup: 'contest',
+  mobility: 'mobility', exchange: 'mobility', summer: 'mobility', internship: 'internship', research: 'research', job: 'job',
+  camp: 'event', summit: 'event', conference: 'event', volunteer: 'event',
+};
+const TYPE_KIND: Record<string, FeedKind> = { grant: 'grant', mobility: 'mobility', intl: 'mobility', company: 'internship' };
+
+/** The kind of a feed item: an opportunity by its subtype, else the category of a feed item, else its type;
+    a vacancy is a job; an event is a contest (cat contest, hackathon) or an event. */
+export function feedKind(x: Pick<FeedItem, 'kind' | 'opp' | 'event'>): FeedKind {
+  if (x.kind === 'job') return 'job';
+  if (x.kind === 'event') return x.event && (x.event.cat === 'contest' || x.event.cat === 'hackathon') ? 'contest' : 'event';
+  const o = x.opp;
+  return (o?.subtype && SUBTYPE_KIND[o.subtype]) || (o?.feed && CATEGORY_KIND[o.feed.category]) || (o && TYPE_KIND[o.type]) || 'internship';
+}
 
 /** added to an academic item: larger than any realistic gap between two non-academic items, so study leads */
 export const ACADEMIC_BONUS = 60;

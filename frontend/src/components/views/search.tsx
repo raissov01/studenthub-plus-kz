@@ -19,7 +19,7 @@ import { ForYouBar, SaveSearchBar, useForYou } from '@/components/views/alerts';
 import { hideSeen } from '@/lib/foryou';
 import { StudentCardHero } from '@/components/views/profile';
 import { NotifyToggle, type Cat as NotifyCat } from '@/components/views/notify';
-import { CourseSheet, DealSheet } from '@/components/views/sheets';
+import { CourseSheet, DealSheet, isOnlineDeal } from '@/components/views/sheets';
 import { useAccount } from '@/lib/account';
 import { useDesktop } from '@/lib/desktop';
 import { DeskPage } from '@/components/desk';
@@ -316,7 +316,10 @@ export function DealCard({ d }: { d: Discount }) {
   return (
     <div className="fav-card">
       <button className="card" type="button" onClick={() => openSheet(<DealSheet id={d.id} />)}>
-        <span className="badges" style={{ alignSelf: 'flex-start' }}><span className="badge b-line">{L(DEAL_CATS[d.cat])}</span></span>
+        <span className="badges" style={{ alignSelf: 'flex-start' }}>
+          <span className="badge b-line">{L(DEAL_CATS[d.cat])}</span>
+          {isOnlineDeal(d) ? <span className="badge b-line">{tt('Онлайн', 'Онлайн')}</span> : null}
+        </span>
         <span className="deal-pct">{d.pct}</span>
         <span className="row-title">{L(d.name)}</span>
         <span className="row-sub">{L(d.what)}</span>

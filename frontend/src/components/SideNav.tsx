@@ -97,10 +97,13 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
         {adminEntry ? <div className="side-group side-console">{row(adminEntry)}</div> : null}
       </nav>
       <div className="side-foot">
-        <button type="button" className="side-me" onClick={() => go('profile')} title={mini ? name : undefined}>
-          <span className="side-avatar" aria-hidden="true">{initial}</span>
-          <span className="side-label side-me-txt"><b>{name}</b><span>{S.profile.course ? tt(`${S.profile.course}-курс`, `${S.profile.course} курс`) : tt('Профиль', 'Профиль')}</span></span>
-        </button>
+        {/* signed out: only the sign-in entry (there is no profile block to show yet) */}
+        {onSignIn ? null : (
+          <button type="button" className="side-me" onClick={() => go('profile')} title={mini ? name : undefined}>
+            <span className="side-avatar" aria-hidden="true">{initial}</span>
+            <span className="side-label side-me-txt"><b>{name}</b><span>{S.profile.course ? tt(`${S.profile.course}-курс`, `${S.profile.course} курс`) : tt('Профиль', 'Профиль')}</span></span>
+          </button>
+        )}
         {onSignIn ? <button type="button" className="btn ghost side-signin" onClick={onSignIn} title={mini ? tt('Кіру', 'Вход') : undefined}><Icon n="user" s={18} /><span className="side-label">{tt('Кіру', 'Вход')}</span></button> : null}
       </div>
     </div>

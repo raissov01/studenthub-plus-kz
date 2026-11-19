@@ -1,5 +1,5 @@
 /* Domain logic ported from the legacy app: matching, qualification, plans, résumé, notifications, search. */
-import { COURSES, CITIES, DEAL_CATS, LEVELS, OPP_TYPES, SKILLS, SPECS } from '@/lib/data/static';
+import { COURSES, CITIES, DEAL_CATS, FEED_CATS, LEVELS, OPP_TYPES, SKILLS, SPECS } from '@/lib/data/static';
 import { DAY, T0, dOff, daysToYmd, diffDays, money, type I18n } from '@/lib/format';
 import type { AppState, Content, Deck, IconName, Job, LText, Opportunity, Plan, PlanItem, Profile } from '@/lib/types';
 
@@ -34,11 +34,20 @@ export function jobApplyText(j: Job, I: I18n): string {
   if (j.contact.site) return I.tt('Сайт арқылы: ', 'На сайте: ') + j.contact.site;
   return I.tt('Өтінім әдісі көрсетілмеген', 'Способ отклика не указан');
 }
-/** what an opportunity is, for its badge: a hackathon or a contest by its subtype (they sit under «Іс-шаралар»), else its type */
-export const typeLabel = (o: { type: string; subtype?: string }, I: I18n) =>
-  o.subtype === 'hackathon' ? I.tt('Хакатон', 'Хакатон') : o.subtype === 'competition' ? I.tt('Байқау', 'Конкурс')
-    : o.subtype === 'camp' ? I.tt('Лагерь', 'Лагерь') : o.subtype === 'summit' ? I.tt('Саммит', 'Саммит')
-    : o.subtype === 'research' ? I.tt('Зерттеу', 'Исследования') : I.tp(OPP_TYPES[o.type]);
+/** what an opportunity is, for its badge: a hackathon, contest or scholarship by its subtype (they sit under «Іс-шаралар»
+    and «Гранттар мен стипендиялар»), else the finer category of a feed item (Стипендия, Грант, Байқау…), else its type */
+export function typeLabel(o: { type: string; subtype?: string; feed?: { category: string } }, I: I18n): string {
+  switch (o.subtype) {
+    case 'hackathon': return I.tt('Хакатон', 'Хакатон');
+    case 'competition': return I.tt('Байқау', 'Конкурс');
+    case 'scholarship': return I.tt('Стипендия', 'Стипендия');
+    case 'camp': return I.tt('Лагерь', 'Лагерь');
+    case 'summit': return I.tt('Саммит', 'Саммит');
+    case 'research': return I.tt('Зерттеу', 'Исследования');
+  }
+  const cat = o.feed && o.feed.category !== 'other' && o.feed.category !== 'job' ? FEED_CATS[o.feed.category] : undefined;
+  return cat ? I.L(cat) : I.tp(OPP_TYPES[o.type]);
+}
 /** search category: grants/contests and academic mobility are their own groups, the rest are internships */
 export const oppKind = (o: Opportunity) => (o.type === 'grant' ? 'grant' : o.type === 'mobility' ? 'mobility' : 'intern');
 export const OPP_KINDS = ['intern', 'grant', 'mobility'];

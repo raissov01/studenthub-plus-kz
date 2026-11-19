@@ -17,25 +17,31 @@ import (
 
 // Result is the AI's structured answer, flat, every field required (see aiSchema).
 type Result struct {
-	IsRelevant  bool    `json:"is_relevant"`
-	Category    string  `json:"category"`
-	TitleKK     string  `json:"title_kk"`
-	TitleRU     string  `json:"title_ru"`
-	SummaryKK   string  `json:"summary_kk"`
-	SummaryRU   string  `json:"summary_ru"`
-	Organizer   string  `json:"organizer"`
-	Country     string  `json:"country"`
-	City        string  `json:"city"`
-	Online      bool    `json:"online"`
-	Deadline    string  `json:"deadline"`
-	EventDate   string  `json:"event_date"`
-	Eligibility string  `json:"eligibility"`
-	Funding     string  `json:"funding"`
-	ApplyURL    string  `json:"apply_url"`
-	SourceURL   string  `json:"source_url"`
-	Language    string  `json:"language"`
-	Confidence  float64 `json:"confidence"`
-	Reason      string  `json:"reason"`
+	IsRelevant  bool   `json:"is_relevant"`
+	Category    string `json:"category"`
+	TitleKK     string `json:"title_kk"`
+	TitleRU     string `json:"title_ru"`
+	SummaryKK   string `json:"summary_kk"`
+	SummaryRU   string `json:"summary_ru"`
+	Organizer   string `json:"organizer"`
+	Country     string `json:"country"`
+	City        string `json:"city"`
+	Online      bool   `json:"online"`
+	Deadline    string `json:"deadline"`
+	EventDate   string `json:"event_date"`
+	Eligibility string `json:"eligibility"`
+	// who can apply, translated: the «Кімге / Для кого» line of each language (Eligibility is the
+	// wording of the post, kept for the Kazakhstan check)
+	EligibilityKK string `json:"eligibility_kk"`
+	EligibilityRU string `json:"eligibility_ru"`
+	// KZEligible: can a student from Kazakhstan apply, by the post's own words (yes | no | unknown)
+	KZEligible string  `json:"kz_eligible"`
+	Funding    string  `json:"funding"`
+	ApplyURL   string  `json:"apply_url"`
+	SourceURL  string  `json:"source_url"`
+	Language   string  `json:"language"`
+	Confidence float64 `json:"confidence"`
+	Reason     string  `json:"reason"`
 	// job only (category "job"): JobSubtypes value, salary in tenge as the post states it (0 = not stated)
 	// and its period (shift | month | hour); empty / 0 for every other category
 	JobSubtype string  `json:"job_subtype"`
@@ -54,6 +60,9 @@ var Fundings = []string{"fully", "partly", "none", "unknown"}
 
 // ErrIrrelevant: the model said the post is not an opportunity.
 var ErrIrrelevant = errors.New("not relevant")
+
+// ErrNotForKZ: the eligibility leaves Kazakhstan out (Commonwealth-only, Africa-only, US citizens …).
+var ErrNotForKZ = fmt.Errorf("%w: eligibility excludes Kazakhstan", ErrIrrelevant)
 
 // GuessedCap is the highest confidence an item keeps after a field had to be dropped.
 const GuessedCap = 0.6
@@ -89,6 +98,43 @@ func Validate(r Result, p Post, now time.Time) (Result, error) {
 	r.SummaryKK, r.SummaryRU = clip(r.SummaryKK, 700), clip(r.SummaryRU, 700)
 	r.Organizer, r.Country, r.City = clip(r.Organizer, 160), clip(r.Country, 60), clip(r.City, 60)
 	r.Eligibility, r.Reason, r.Language = clip(r.Eligibility, 400), clip(r.Reason, 300), clip(r.Language, 10)
+	r.EligibilityKK, r.EligibilityRU = clip(r.EligibilityKK, 400), clip(r.EligibilityRU, 400)
+	r.Organizer = NormOrganizer(r.Organizer)
+	// Kazakhstan left out: by the model's word or by the eligibility text itself
+	if r.KZEligible = strings.ToLower(strings.TrimSpace(r.KZEligible)); !slices.Contains(KZEligibility, r.KZEligible) {
+		r.KZEligible = "unknown"
+	}
+	// the eligibility text confirms it: not relevant; the model's word alone: moderation decides
+	if ExcludesKZ(r.Eligibility, r.EligibilityRU, r.EligibilityKK) {
+		r.KZEligible = "no"
+		return r, ErrNotForKZ
+	}
+	kzCap := false
+	if r.KZEligible == "no" {
+		note("kz_eligible=no by the model (%s): for the moderator", r.Reason)
+		kzCap = true
+	}
+	// «Қазақстандық студенттер де қатыса алады» only when the post says so
+	if !reKZBacking.MatchString(strings.ToLower(p.Text + " " + r.Eligibility)) {
+		for _, f := range []struct {
+			name string
+			v    *string
+		}{{"summary_kk", &r.SummaryKK}, {"summary_ru", &r.SummaryRU}} {
+			before := *f.v
+			var cut bool
+			if *f.v, cut = dropKZClaims(*f.v); cut {
+				if *f.v == before { // the whole summary is the claim: keep it, the moderator decides
+					note("%s: claim that Kazakhstani students can apply is not in the post: kept for the moderator", f.name)
+					kzCap = true
+				} else {
+					note("%s: claim that Kazakhstani students can apply is not in the post: dropped", f.name)
+				}
+				if r.KZEligible == "yes" {
+					r.KZEligible = "unknown"
+				}
+			}
+		}
+	}
 	if !slices.Contains(Fundings, r.Funding) {
 		r.Funding = "unknown"
 	}
@@ -159,7 +205,7 @@ func Validate(r Result, p Post, now time.Time) (Result, error) {
 	} else {
 		r.JobSubtype, r.Pay, r.PayPer = "", 0, ""
 	}
-	if dropped && r.Confidence > GuessedCap {
+	if (dropped || kzCap) && r.Confidence > GuessedCap {
 		r.Confidence = GuessedCap
 	}
 	return r, nil

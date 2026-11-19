@@ -58,14 +58,14 @@ test('sidebar: the five tabs as collapsible groups that never overflow, active s
   await expect(page).toHaveURL(/\/calendar$/);
   await expect(side.getByRole('button', { name: 'Күнтізбе', exact: true })).toHaveAttribute('aria-current', 'page');
 
-  // every group open at once: the column scrolls, the profile block stays reachable
+  // every group open at once: the column scrolls, the sign-in entry (signed out: the only block in the footer) stays reachable
   for (const name of ['Мүмкіндіктер', 'Кампус', 'Мен']) {
     const b = side.getByRole('button', { name: `${name}: ашу` });
     if (await b.count()) await b.click();
   }
   await page.setViewportSize({ width: 1280, height: 600 });
-  await side.locator('.side-me').scrollIntoViewIfNeeded();
-  await expect(side.locator('.side-me')).toBeInViewport();
+  await side.locator('.side-signin').scrollIntoViewIfNeeded();
+  await expect(side.locator('.side-signin')).toBeInViewport();
   await fits(page);
   await page.setViewportSize({ width: 1280, height: 800 });
 

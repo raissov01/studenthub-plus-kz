@@ -129,7 +129,7 @@ func TestJobEditApproveKeepsSubtype(t *testing.T) {
 	// the backfill leaves moderator-approved published items alone (links stay stable)
 	before := q1[string](t, `select category from feed_items where id = $1`, a)
 	exec(t, `update feed_items set data = data || '{"title_kk":"Work and Travel USA","title_ru":"Work and Travel USA"}'::jsonb where id = $1`, a)
-	if err := db.Tx(ctxb(), func(tx pgx.Tx) error { _, err := Reclassify(ctxb(), tx, admin); return err }); err != nil {
+	if err := db.Tx(ctxb(), func(tx pgx.Tx) error { _, err := Reclassify(ctxb(), tx, admin, false); return err }); err != nil {
 		t.Fatal(err)
 	}
 	if after := q1[string](t, `select category from feed_items where id = $1`, a); after != before {

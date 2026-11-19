@@ -38,6 +38,8 @@ type ReclassifyResult struct {
 	Checked int            `json:"checked"`
 	Changed int            `json:"changed"`
 	To      map[string]int `json:"to"` // new category -> how many items moved there
+	// Reviewed: moderator-approved published items were included (?reviewed=1)
+	Reviewed bool `json:"reviewed"`
 }
 
 // Reclassify is the one-off backfill of Classify over the items stored before it existed:
@@ -45,11 +47,16 @@ type ReclassifyResult struct {
 // a vacancy, an internship or a scholarship get that category
 // (and a pending item's queue payload too, so approving it does not bring the old one back).
 // Items a moderator categorised by hand are skipped. Running it again changes nothing.
-func Reclassify(ctx context.Context, tx pgx.Tx, actor int64) (ReclassifyResult, error) {
-	res := ReclassifyResult{To: map[string]int{}}
+//
+// By default a published item a moderator approved (auto = false) is left alone too: before
+// category_by existed (2026-11-14) a category changed in the queue left no mark. reviewed=true
+// takes those items in as well (in prod nearly every item was bulk-approved, so without it the
+// backfill reaches almost nothing); items marked category_by = moderator stay skipped either way.
+func Reclassify(ctx context.Context, tx pgx.Tx, actor int64, reviewed bool) (ReclassifyResult, error) {
+	res := ReclassifyResult{To: map[string]int{}, Reviewed: reviewed}
 	rows, err := tx.Query(ctx, `select id, status, category, coalesce(data->>'title_kk', ''), coalesce(data->>'title_ru', ''), submission_id
-		from feed_items where status in ('pending', 'published') and (status = 'pending' or auto) and coalesce(data->>'category_by', '') <> $1
-		order by id for update`, CategoryByModerator)
+		from feed_items where status in ('pending', 'published') and (status = 'pending' or auto or $2) and coalesce(data->>'category_by', '') <> $1
+		order by id for update`, CategoryByModerator, reviewed)
 	if err != nil {
 		return res, err
 	}
@@ -126,12 +133,13 @@ func setCategory(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 }
 
-// reclassify: POST /api/admin/feeds/reclassify (admin): the keyword backfill, see Reclassify.
+// reclassify: POST /api/admin/feeds/reclassify[?reviewed=1] (admin): the keyword backfill, see Reclassify.
 func reclassify(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var res ReclassifyResult
+	reviewed := r.URL.Query().Get("reviewed") == "1"
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
 		var err error
-		res, err = Reclassify(r.Context(), tx, u.ID)
+		res, err = Reclassify(r.Context(), tx, u.ID, reviewed)
 		return err
 	})
 	if err != nil {

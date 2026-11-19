@@ -187,9 +187,13 @@
 
 | Өріс | Міндетті | Ереже | kk | ru |
 |---|---|---|---|---|
-| `cat` | иә | `food, cinema, books, sport, clothes, lang, edu, cowork, print` | Санатын таңдаңыз | Выберите категорию |
+| `cat` | иә | `food, cinema, books, sport, clothes, lang, edu, cowork, print, dev, ai, cloud, design, digital, learn, music, transport, other` | Санатын таңдаңыз | Выберите категорию |
 | `pct` | иә | мәтін (`−15%`, `1 500 ₸`) | Жеңілдік мөлшерін жазыңыз | Укажите размер скидки |
 | `what.kk/ru`, `cond.kk/ru` | жоқ | мәтін | — | — |
+| `url` | жоқ | `https://` сілтеме | — | — |
+| `steps[].kk/ru` | жоқ | қадамдар тізімі | — | — |
+| `verify` | жоқ | `edu_email, sheerid, isic, student_id, university_license, other` | — | — |
+| `kz` | жоқ | `yes` / `unclear` | — | — |
 
 - [ ] Өріс өзгергенде фронттағы ережемен тексеру; «Сақтау» алдында `POST /api/admin/content/validate`;
       `invalid_record` келсе `path` бойынша өрісті белгілеп, `message`-ті астына шығару.

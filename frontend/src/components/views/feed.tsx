@@ -13,17 +13,17 @@ import { Why } from '@/components/views/opps';
 import { CITIES } from '@/lib/data/static';
 import { typeLabel } from '@/lib/domain';
 import { evTitle } from '@/lib/events';
-import { feedItems, filterFeed, FEED_FILTERS, FEED_LABEL, isFeedFilter, URGENT_DAYS, type FeedFilter, type FeedItem } from '@/lib/feed';
+import { feedItems, filterFeed, FEED_FILTERS, FEED_LABEL, feedKind, isFeedFilter, KIND_ICON, KIND_LABEL, URGENT_DAYS, type FeedFilter, type FeedItem } from '@/lib/feed';
 import { pathOf } from '@/lib/routes';
 
 export const FEED_PAGE = 20;
 export const FEED_PREVIEW = 5;
 
 /** the feed of this device, with «Көрілгенді жасыру» applied */
-function useFeed() {
+function useFeed(enabled = true) {
   const { S, ui, content } = useApp();
   const rank = useRankInput();
-  const items = feedItems({ opportunities: content.opportunities, jobs: content.jobs, events: content.events ?? [], today: today(), rank, seen: S.seen, hideSeen: ui.hideSeen });
+  const items = !enabled ? [] : feedItems({ opportunities: content.opportunities, jobs: content.jobs, events: content.events ?? [], today: today(), rank, seen: S.seen, hideSeen: ui.hideSeen });
   // «hide seen» is applied inside feedItems, before the job quota; an event is never marked seen, so it stays
   return { items, ranked: !!rank, loading: content.source === 'loading' };
 }
@@ -48,12 +48,15 @@ function FeedCard({ x }: { x: FeedItem }) {
   const app = useApp();
   const { tt, I } = app;
   const org = orgOf(x, app);
+  const kind = feedKind(x);
+  // the kind says what it is; a contest or event adds its own type (Стартап, Олимпиада, Хакатон) when that says more
+  const type = x.opp && (kind === 'contest' || kind === 'event') ? typeLabel(x.opp, I) : '';
   return (
     <div className="fav-card">
       <ViewLink className="card" to={x.go}>
         <div className="badges">
-          <span className="badge b-sky">{tt(...FEED_LABEL[x.group])}</span>
-          {x.opp ? <span className="badge b-line">{typeLabel(x.opp, I)}</span> : null}
+          <span className="badge b-sky"><Icon n={KIND_ICON[kind]} s={12} /> {tt(...KIND_LABEL[kind])}</span>
+          {type && type !== tt(...KIND_LABEL[kind]) ? <span className="badge b-line">{type}</span> : null}
         </div>
         <h3>{titleOf(x, app)}</h3>
         {org ? <span className="row-sub">{org}</span> : null}
@@ -129,6 +132,14 @@ export function FeedScreen() {
   return <Feature name="feed"><Suspense fallback={null}><FeedBody /></Suspense></Feature>;
 }
 
+/** the preview above the Мүмкіндіктер hub is on screen (FEATURE_FEED, and the feed holds something): the hub list then
+    leaves out its own «Сен үшін» row, which would open the same page */
+export function useFeedPreviewShown(enabled: boolean): boolean {
+  const on = useFeature('feed');
+  const { items } = useFeed(enabled && on);
+  return on && items.length > 0;
+}
+
 /** the top of the feed above the Мүмкіндіктер hub (only with FEATURE_FEED) */
 export function FeedPreview() {
   const on = useFeature('feed');
@@ -147,8 +158,8 @@ function FeedPreview_() {
         more={<button className="link-btn" type="button" onClick={() => go('foryou')}>{tt('Барлығын көру', 'Смотреть все')}</button>} />
       <div className="group">
         {top.map(x => (
-          <Row key={x.key} icon={x.group === 'jobs' ? 'briefcase' : x.group === 'events' ? 'ticket' : x.group === 'academic' ? 'cap' : 'globe'}
-            title={titleOf(x, app)} sub={`${tt(...FEED_LABEL[x.group])} · ${leftText(x, app)}`} go={x.go} />
+          <Row key={x.key} icon={KIND_ICON[feedKind(x)]}
+            title={titleOf(x, app)} sub={`${tt(...KIND_LABEL[feedKind(x)])} · ${leftText(x, app)}`} go={x.go} />
         ))}
       </div>
     </section>
