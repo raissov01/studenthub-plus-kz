@@ -2356,3 +2356,41 @@ a.card { display: flex; flex-direction: column; }
 .saved-note { margin: 0 0 8px; }
 /* the group page's «semester start unknown» note is a sentence, not a chip: it wraps at 360/390 px */
 #groupParity .badge { white-space: normal; max-width: 100%; border-radius: 10px; }
+
+/* «Студенттік жол» (views/journey.tsx): a vertical line through the stages, the student's stage marked in the primary
+   colour; «Шетелде магистратура» (views/abroad.tsx): cards, the month strip. Flat: solid fills and 1px lines only. */
+.journey, .journey-guide, .masters, #gradIntern { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.jr-line { display: flex; flex-direction: column; gap: 12px; border-left: 1px solid var(--line-strong); margin-left: 9px; padding-left: 14px; }
+.jr-stage { position: relative; gap: 8px; }
+.jr-head { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; min-height: 56px; font: inherit; cursor: pointer; }
+.jr-current .jr-head { border-color: var(--primary); background: var(--primary-soft); }
+.jr-dot { position: absolute; left: -20px; top: 22px; width: 11px; height: 11px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line-strong); }
+.jr-current .jr-dot { background: var(--primary); border-color: var(--primary); }
+.jr-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); }
+.jr-head .chev svg { transition: transform .15s; }
+.jr-head .chev .jr-chev-open { transform: rotate(90deg); }
+.jr-body { display: flex; flex-direction: column; gap: 10px; }
+.jr-tip { background: var(--surface-2); }
+.jr-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.jr-actions .btn { flex: 1 1 auto; }
+.jr-filters { align-items: end; }
+.jr-card h3 { overflow-wrap: anywhere; }
+.jr-card .badge, .jr-verdict .badge { white-space: normal; max-width: 100%; }
+.jr-uni { text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+.jr-ext { align-self: flex-start; }
+.jr-verdict .row-main { gap: 4px; align-items: flex-start; }
+.jr-chance-link { align-self: flex-start; }
+.jr-estimate { display: flex; gap: 8px; align-items: flex-start; }
+.jr-estimate svg { flex: none; margin-top: 2px; }
+.jr-steps ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.jr-steps summary { list-style: none; cursor: pointer; }
+.jr-steps summary::-webkit-details-marker { display: none; }
+.jr-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.jr-month { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; padding: 6px 2px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.jr-month b { min-height: 1.4em; color: var(--danger); }
+.jr-month.jr-now { border-color: var(--primary); }
+.jr-month[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+@media (min-width: 900px) { .jr-months { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
+.jr-cat { display: flex; flex-direction: column; gap: 6px; }

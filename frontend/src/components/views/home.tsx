@@ -1,5 +1,6 @@
 'use client';
 /* Shell screens: home, notifications, saved, the search result row, and the two hubs reached from home tiles. */
+import { StageBlock } from '@/components/views/journey';
 import { useEffect, useRef } from 'react';
 import { trackDaily } from '@/features/analytics/track';
 import { useApp } from '@/components/app';
@@ -154,6 +155,7 @@ export function Home() {
         </section>
       ) : null}
 
+      <StageBlock />
       <UpcomingDeadlines />
       <HomeReviewDue />
 

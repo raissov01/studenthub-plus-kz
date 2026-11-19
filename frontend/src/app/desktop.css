@@ -419,3 +419,8 @@
   .hq-act { padding: 10px 2px; }
   .hq-label { font-size: 11px; }
 }
+
+/* «Шетелде магистратура» and «Шетелде тағылымдама» (views/abroad.tsx): cards in two columns on a laptop */
+@media (min-width: 1024px) {
+  #mScholarships > .list, #uniList, #gradIntern > .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+}

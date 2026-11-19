@@ -5,10 +5,13 @@
 // active weeks does not break the streak; paused weeks (exam session) are skipped entirely.
 
 import { ITEM_BY_KEY } from "./items";
+import { LEGACY_STEPS_V1 } from "./legacy-steps";
 import { tr } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
 
 export type RoadmapState = {
+  /** stored format: absent = 1 (steps of the old 24-item list), 2 = the «Студенттік жол» guides' steps */
+  v?: number;
   chosen: string[];                      // 3–5 item keys the student picked
   done: Record<string, number[]>;        // item key -> indexes of finished steps
   activeWeeks: string[];                 // ISO week keys with at least one finished step
@@ -20,7 +23,28 @@ export const MIN_CHOSEN = 3;
 export const MAX_CHOSEN = 5;
 export const MAX_WEEKLY_STEPS = 3;
 
-export const emptyRoadmap = (): RoadmapState => ({ chosen: [], done: {}, activeWeeks: [], pausedWeeks: [] });
+export const ROADMAP_V = 2;
+
+export const emptyRoadmap = (): RoadmapState => ({ v: ROADMAP_V, chosen: [], done: {}, activeWeeks: [], pausedWeeks: [] });
+
+/** old step index -> new step index of one item, by the step's Kazakh text; null where the text is gone */
+export function stepMap(oldSteps: readonly string[], newSteps: readonly string[]): (number | null)[] {
+  return oldSteps.map((s) => { const i = newSteps.indexOf(s); return i < 0 ? null : i; });
+}
+
+/** v1 -> v2: a step ticked under the old list keeps its tick only where the same step is in the new list (at its new
+    index); a step that is gone is dropped, never moved onto another step. Keys without an old list stay as they are. */
+export function migrateDone(done: Record<string, number[]>): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const [key, idx] of Object.entries(done)) {
+    const old = LEGACY_STEPS_V1[key], now = ITEM_BY_KEY[key];
+    if (!old || !now) { out[key] = idx; continue; }
+    const map = stepMap(old, now.steps.map((s) => s.kk));
+    const next = [...new Set(idx.map((i) => map[i]).filter((i): i is number => i != null))].sort((a, b) => a - b);
+    if (next.length) out[key] = next;
+  }
+  return out;
+}
 
 const ALMATY_OFFSET_MS = 5 * 3600 * 1000;
 

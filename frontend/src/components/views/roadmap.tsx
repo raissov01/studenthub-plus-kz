@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useApp, type App } from '@/components/app';
 import { Chip, Icon, SectionHead } from '@/components/ui';
 import { track } from '@/features/analytics/track';
-import { CATEGORIES, ITEMS, ITEM_BY_KEY, type RoadmapCategory, type RoadmapLink } from '@/features/roadmap/items';
+import { CATEGORIES, EXTRA_ITEMS, ITEMS, ITEM_BY_KEY, type RoadmapCategory, type RoadmapLink } from '@/features/roadmap/items';
 import {
   completeStep, isItemDone, isPaused, MAX_CHOSEN, MIN_CHOSEN, pause, progress, resume, statusLine, streak, toggleChosen,
   undoStep, weeklySteps, type RoadmapState,
@@ -16,8 +16,8 @@ import { api, getAccount } from '@/lib/account';
 import { CONFIG } from '@/lib/config';
 import { awardText, pointsChanged, type PointsReply } from '@/lib/points';
 
-/** where an item's «link» leads in the app */
-const LINKS: Record<RoadmapLink, { view: string }> = {
+/** where an item's «link» leads in the app (also the guide pages of «Студенттік жол») */
+export const LINKS: Record<RoadmapLink, { view: string }> = {
   internships: { view: 'opps:intern' },
   mobility: { view: 'opps:intern?t=mobility' },
   grants: { view: 'opps:intern?t=grants' },
@@ -27,14 +27,17 @@ const LINKS: Record<RoadmapLink, { view: string }> = {
   resume: { view: 'resume' },
   ai: { view: 'ai' },
   interview: { view: 'interview' },
+  masters: { view: 'masters' },
+  gradIntern: { view: 'grad-internships' },
 };
 
-function openLink(app: App, link: RoadmapLink) {
+export function openLink(app: App, link: RoadmapLink) {
   const l = LINKS[link];
   app.go(l.view);
 }
 
-function markStep(app: App, item: string, index: number, done: boolean) {
+/** tick or untick one step (the plan, the guide pages of «Студенттік жол»); XP for a ticked step as before */
+export function markStep(app: App, item: string, index: number, done: boolean) {
   const now = new Date();
   const before = getState().roadmap;
   const next = done ? completeStep(before, item, index, now) : undoStep(before, item, index);
@@ -123,6 +126,7 @@ function Picker({ onDone }: { onDone: () => void }) {
   const { S, tt, L, update, toast } = useApp();
   const chosen = S.roadmap.chosen;
   const cats = Object.keys(CATEGORIES) as RoadmapCategory[];
+  const extra = EXTRA_ITEMS.filter(i => chosen.includes(i.key));
   return (
     <>
       <section className="section">
@@ -131,9 +135,9 @@ function Picker({ onDone }: { onDone: () => void }) {
           `Выберите из ${ITEMS.length} пунктов студенческой жизни важные для вас: ${MIN_CHOSEN}–${MAX_CHOSEN}. Каждую неделю покажем только 1–3 конкретных шага.`)}</p>
         <p className="tiny muted num" aria-live="polite">{tt(`Таңдалды: ${chosen.length} / ${MAX_CHOSEN}`, `Выбрано: ${chosen.length} / ${MAX_CHOSEN}`)}</p>
       </section>
-      {cats.map(c => (
+      {cats.map((c, ci) => (
         <section key={c} className="section">
-          <h2>{L(CATEGORIES[c])}</h2>
+          <h2 {...(ci === 0 ? { id: 'rmPickHead', tabIndex: -1 } : {})}>{L(CATEGORIES[c])}</h2>
           <div className="chips wrap">
             {ITEMS.filter(i => i.cat === c).map(i => (
               <Chip key={i.key} pressed={chosen.includes(i.key)} onClick={() => {
@@ -144,6 +148,21 @@ function Picker({ onDone }: { onDone: () => void }) {
           </div>
         </section>
       ))}
+      {/* items added from a «Студенттік жол» guide that the 24 do not have: shown here so they can be removed too */}
+      {extra.length ? (
+        <section className="section" id="rmExtra">
+          <h2>{tt('Студенттік жолдан', 'Из студенческого пути')}</h2>
+          <div className="chips wrap">
+            {extra.map(i => (
+              <Chip key={i.key} pressed onClick={() => {
+                const last = extra.length === 1; // the section unmounts with its last chip: keep keyboard focus in the picker
+                update(s => { s.roadmap = toggleChosen(s.roadmap, i.key); });
+                if (last) requestAnimationFrame(() => document.getElementById('rmPickHead')?.focus());
+              }}><Icon n="check" s={15} />{L(i.title)}</Chip>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <div className="sticky-cta">
         <button className="btn block" type="button" disabled={chosen.length < MIN_CHOSEN} onClick={onDone}>
           {chosen.length < MIN_CHOSEN ? tt(`Тағы ${MIN_CHOSEN - chosen.length} пункт таңда`, `Выберите ещё ${MIN_CHOSEN - chosen.length}`) : tt('Жоспарды сақтау', 'Сохранить план')}

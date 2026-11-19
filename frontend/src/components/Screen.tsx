@@ -14,6 +14,7 @@ import { AdminShop } from '@/components/views/admin-shop';
 import { AdminLayout } from '@/components/views/admin-layout';
 import { Roadmap } from '@/components/views/roadmap';
 import dynamic from 'next/dynamic';
+import { Journey } from '@/components/views/journey';
 import { ScreenLoading } from '@/components/ScreenLoading';
 // the materials list is ~180 KB of data: load it only when the screen is opened, not in every page's shared chunk
 const Useful = dynamic(() => import('@/components/views/useful').then(m => m.Useful), { ssr: false, loading: () => <ScreenLoading /> });
@@ -53,6 +54,11 @@ import { DeanDash } from '@/components/views/deandash';
 import { HubScreen } from '@/components/views/hub';
 import { FeedScreen } from '@/components/views/feed';
 import { TabbedPage } from '@/components/views/tabbed';
+
+/* loaded on their own: the guide texts, the scholarships and the internships stay out of the shared bundle */
+const GuideView = dynamic(() => import('@/components/views/journey-guide').then(m => m.GuideView), { loading: () => <ScreenLoading /> });
+const Masters = dynamic(() => import('@/components/views/abroad').then(m => m.Masters), { loading: () => <ScreenLoading /> });
+const GradInternships = dynamic(() => import('@/components/views/abroad').then(m => m.GradInternships), { loading: () => <ScreenLoading /> });
 
 /** the /admin/* screens (inside AdminLayout) */
 function adminScreen(prm: string) {
@@ -118,6 +124,9 @@ export function Screen({ v }: { v: string }) {
     case 'pay': return <Pay />;
     case 'roadmap': return <Roadmap />;
     case 'useful': return <Useful />;
+    case 'journey': return prm ? <GuideView key={prm} k={prm} /> : <Journey />;
+    case 'masters': return <Masters />;
+    case 'grad-internships': return <GradInternships />;
     case 'admin': return <AdminLayout view={v}>{adminScreen(prm)}</AdminLayout>;
     case 'ambassador': return prm === 'mentors' ? <AmbassadorMentors /> : <Ambassador prm={prm} />;
     case 'mentors': return <Mentors prm={prm} />;

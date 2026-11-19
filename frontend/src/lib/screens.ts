@@ -1,6 +1,7 @@
 /* Header title and owning tab of every screen (the legacy view's {title, tab}). Pure, so the server can use it
    for <title> and the client for the header. */
 import { allDecks } from '@/lib/domain';
+import { GUIDE_BY_KEY } from '@/features/journey/logic';
 import type { I18n } from '@/lib/format';
 import { parseView } from '@/lib/routes';
 import { SECTIONS, sectionOfView } from '@/lib/sections';
@@ -66,6 +67,9 @@ const META: Record<string, Meta> = {
   settings: { title: (_, x) => t('Баптаулар', 'Настройки')(x), tab: 'profile' },
   useful: { title: (_, x) => t('Пайдалы материалдар', 'Полезные материалы')(x), tab: 'home' },
   roadmap: { title: (_, x) => t('Даму жоспары', 'План развития')(x), tab: 'home' },
+  journey: { title: (key, x) => { const g = GUIDE_BY_KEY[key]; return g ? x.I.L(g.title) : t('Студенттік жол', 'Студенческий путь')(x); } },
+  masters: { title: (_, x) => t('Шетелде магистратура', 'Магистратура за рубежом')(x) },
+  'grad-internships': { title: (_, x) => t('Шетелде тағылымдама', 'Стажировки за рубежом')(x) },
   privacy: { title: (_, x) => t('Құпиялылық саясаты', 'Конфиденциальность')(x), tab: 'profile' },
   admin: {
     title: (prm, x) => ({

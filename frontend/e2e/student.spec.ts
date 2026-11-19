@@ -58,7 +58,8 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await page.locator('.rm-step input[type=checkbox]').first().click();
     expect(Object.values((await deviceState(page)).roadmap.done).flat()).toHaveLength(1);
     await page.reload();
-    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '11');
+    // one step of the first three items (their steps come from the «Студенттік жол» guides)
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(Math.round(100 / ITEMS.slice(0, 3).reduce((n, i) => n + i.steps.length, 0))));
     await fits(page);
   });
   await test.step('5. AI quick question receives mocked /api/chat answer', async () => {

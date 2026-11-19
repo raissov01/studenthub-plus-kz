@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Screen } from '@/components/Screen';
 import { DOCS } from '@/lib/data/static';
+import { GUIDE_CORE as GUIDES } from '@/features/journey/data/guide-core';
 import { i18n } from '@/lib/format';
 import { staticSlugs, viewOfPath } from '@/lib/routes';
 import { screenMeta } from '@/lib/screens';
@@ -11,7 +12,7 @@ import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, pageMeta } from '@/lib/seo';
 import { defaults, UI_INIT } from '@/lib/defaults';
 
 export function generateStaticParams() {
-  return [...staticSlugs().map(slug => ({ slug })), ...DOCS.map(d => ({ slug: ['doc', d.id] }))];
+  return [...staticSlugs().map(slug => ({ slug })), ...DOCS.map(d => ({ slug: ['doc', d.id] })), ...GUIDES.map(g => ({ slug: ['journey', g.key] }))];
 }
 
 export const dynamicParams = false;

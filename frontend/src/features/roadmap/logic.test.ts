@@ -69,3 +69,30 @@ test("progress counts only chosen items and texts never blame", () => {
     }
   }
 });
+
+test("stored v1 ticks move to the guides' steps by text; a step that is gone is dropped, never moved", async () => {
+  const { migrateDone, stepMap, ROADMAP_V } = await import("./logic");
+  const { cleanRoadmap } = await import("@/lib/store");
+  assert.deepEqual(stepMap(["a", "b", "c"], ["c", "x", "a"]), [2, null, 0]);
+  const m = migrateDone({ military: [0, 1], internship: [0, 1, 2], sport: [0, 1], photos: [0], volunteering: [1] });
+  assert.equal(m.military, undefined, "military: both old steps were rewritten");
+  assert.deepEqual(m.internship, [0], "internship: only the first old step is still there");
+  assert.deepEqual(m.sport, [0, 1], "unchanged steps keep their ticks");
+  assert.deepEqual(m.photos, [0]);
+  assert.deepEqual(m.volunteering, [1], "a key without an old list stays");
+  // the store: absent v = 1 -> migrated once and stamped; v2 is left alone
+  const v1 = cleanRoadmap({ chosen: ["internship"], done: { internship: [0, 1, 2] }, activeWeeks: ["2026-W44"], pausedWeeks: [] });
+  assert.deepEqual([v1.v, v1.done, v1.activeWeeks], [ROADMAP_V, { internship: [0] }, ["2026-W44"]]);
+  const v2 = cleanRoadmap({ v: 2, chosen: [], done: { internship: [0, 1, 2] }, activeWeeks: [], pausedWeeks: [] });
+  assert.deepEqual(v2.done, { internship: [0, 1, 2] });
+  assert.equal(cleanRoadmap(undefined).v, ROADMAP_V);
+});
+
+test("an already-stamped migration is not repeated when the blob lost its v (old cached bundle)", async () => {
+  const { ROADMAP_V } = await import("./logic");
+  const { cleanRoadmap } = await import("@/lib/store");
+  const blob = { chosen: ["internship"], done: { internship: [0, 1, 2] }, activeWeeks: [], pausedWeeks: [] }; // no v
+  assert.deepEqual(cleanRoadmap(blob, ROADMAP_V).done, { internship: [0, 1, 2] }, "stamp says v2: ticks are kept");
+  assert.deepEqual(cleanRoadmap(blob, 1).done, { internship: [0] }, "stamp says v1 and no v: migrated once");
+  assert.deepEqual(cleanRoadmap({ ...blob, v: 1 }, ROADMAP_V).done, { internship: [0, 1, 2] }, "v1 blob but stamp v2: not migrated again");
+});

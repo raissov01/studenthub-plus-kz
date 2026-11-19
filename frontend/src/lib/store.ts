@@ -2,7 +2,7 @@
    users keep their data; a one-time move from the old "studygo.v1" key runs before the first read.
    A second, in-memory store keeps transient UI state (filters, search text, chat draft) for the session. */
 import { useSyncExternalStore } from 'react';
-import { emptyRoadmap, type RoadmapState } from '@/features/roadmap/logic';
+import { emptyRoadmap, migrateDone, ROADMAP_V, type RoadmapState } from '@/features/roadmap/logic';
 import { cleanDeadlines, cleanPins } from '@/lib/calendar';
 import type { AppState } from '@/lib/types';
 import { defaults, dropDemo, UI_INIT, type UiState } from '@/lib/defaults';
@@ -19,6 +19,15 @@ export { defaults, type UiState };
 
 export const KEY = 'studenthub.v1';
 export const OLD_KEYS = ['studygo.v1'];
+/** roadmap migration stamp, kept outside the state blob: an old cached bundle's cleanRoadmap can rewrite the blob
+    without `v`, and that must not trigger a second migration */
+export const ROADMAP_STAMP_KEY = 'studenthub.roadmapV';
+function readStamp(): number {
+  try { const n = Number(window.localStorage.getItem(ROADMAP_STAMP_KEY)); return Number.isInteger(n) && n > 0 ? n : 1; } catch { return 1; }
+}
+function writeStamp() {
+  try { window.localStorage.setItem(ROADMAP_STAMP_KEY, String(ROADMAP_V)); } catch { /* storage unavailable */ }
+}
 
 /** one-time move from the app's old storage name; the old copy is removed only after the new one is written */
 export function migrateStorage() {
@@ -48,7 +57,8 @@ function load(): AppState {
   let s: Partial<AppState> & { ai?: unknown } | null = null;
   try { const raw = lsGet(); if (raw) s = JSON.parse(raw); } catch { s = null; }
   if (!s || typeof s !== 'object') return d;
-  const merged = Object.assign(d, s, { profile: Object.assign(d.profile, s.profile || {}), roadmap: cleanRoadmap(s.roadmap), deadlines: cleanDeadlines(s.deadlines, timetableGuess(s.timetable)), calendarPins: cleanPins(s.calendarPins), scores: cleanScores(s.scores), applications: cleanApplications(s.applications, s.applied) }) as AppState & { ai?: unknown };
+  const merged = Object.assign(d, s, { profile: Object.assign(d.profile, s.profile || {}), roadmap: cleanRoadmap(s.roadmap, readStamp()), deadlines: cleanDeadlines(s.deadlines, timetableGuess(s.timetable)), calendarPins: cleanPins(s.calendarPins), scores: cleanScores(s.scores), applications: cleanApplications(s.applications, s.applied) }) as AppState & { ai?: unknown };
+  writeStamp();
   delete merged.ai; // old client-side API key setting, no longer used
   return dropDemo(merged);
 }
@@ -61,8 +71,9 @@ function timetableGuess(tt: unknown): (title: string) => string {
   return title => guessSubject(title, subjects);
 }
 
-/** stored roadmap (absent in data saved before the feature) -> a valid RoadmapState */
-function cleanRoadmap(r: unknown): RoadmapState {
+/** stored roadmap (absent in data saved before the feature) -> a valid RoadmapState; v1 step ticks are moved to the
+    guides' step list (features/roadmap/logic.ts migrateDone) */
+export function cleanRoadmap(r: unknown, stamp = 1): RoadmapState {
   const e = emptyRoadmap();
   if (!r || typeof r !== 'object') return e;
   const x = r as Partial<RoadmapState>;
@@ -72,7 +83,7 @@ function cleanRoadmap(r: unknown): RoadmapState {
     for (const [k, v] of Object.entries(x.done)) if (Array.isArray(v)) done[k] = v.filter((n): n is number => Number.isInteger(n));
   }
   return {
-    chosen: strs(x.chosen), done, activeWeeks: strs(x.activeWeeks), pausedWeeks: strs(x.pausedWeeks),
+    v: ROADMAP_V, chosen: strs(x.chosen), done: (typeof x.v === 'number' ? x.v : 1) < ROADMAP_V && stamp < ROADMAP_V ? migrateDone(done) : done, activeWeeks: strs(x.activeWeeks), pausedWeeks: strs(x.pausedWeeks),
     ...(typeof x.pausedUntil === 'string' ? { pausedUntil: x.pausedUntil } : {}),
   };
 }
