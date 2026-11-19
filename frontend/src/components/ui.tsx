@@ -56,9 +56,9 @@ export function Chip({ pressed, onClick, children }: { pressed?: boolean; onClic
   return <button className="chip" type="button" aria-pressed={!!pressed} onClick={onClick}>{children}</button>;
 }
 
-export function Seg({ items, cur, onPick }: { items: [string, ReactNode][]; cur: string; onPick: (k: string) => void }) {
+export function Seg({ items, cur, onPick, className }: { items: [string, ReactNode][]; cur: string; onPick: (k: string) => void; className?: string }) {
   return (
-    <div className="seg" role="tablist">
+    <div className={className ? `seg ${className}` : 'seg'} role="tablist">
       {/* legacy markup: the stylesheet keys the selected segment on aria-pressed */}
       {/* eslint-disable-next-line jsx-a11y/role-supports-aria-props */}
       {items.map(([k, l]) => <button key={k} type="button" role="tab" aria-pressed={k === cur} onClick={() => onPick(k)}>{l}</button>)}

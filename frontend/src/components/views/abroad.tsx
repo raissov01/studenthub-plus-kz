@@ -110,7 +110,7 @@ function ScholarshipCard({ s, a }: { s: Scholarship; a: Applicant | null }) {
         {a ? <VerdictBadge v={assessScholarship(s, a)} /> : null}
       </div>
       <h3>{s.name}</h3>
-      <dl className="kv">
+      <dl className="kv kv-plain">
         <div className="kv-row"><dt>{tt('Не береді', 'Что покрывает')}</dt><dd>{L(s.covers)}</dd></div>
         {req.length || r.note ? <div className="kv-row"><dt>{tt('Талаптар', 'Требования')}</dt><dd>{[...req, r.note ? L(r.note) : ''].filter(Boolean).join(' · ')}</dd></div> : null}
         {s.fields?.length ? <div className="kv-row"><dt>{tt('Бағыттар', 'Направления')}</dt><dd>{s.fields.map(f => (FIELD_LABEL[f] ? L(FIELD_LABEL[f]) : f)).join(', ')}</dd></div> : null}
@@ -191,11 +191,11 @@ function UniversitySheet({ u, a, db }: { u: University; a: Applicant | null; db:
     <div id="uniSheet">
       <h2>{u.name}</h2>
       {a ? <div className="badges"><VerdictBadge v={assessUniversity(u, a)} /></div> : null}
-      <dl className="kv">{rows.filter(r => r[1]).map(([k, v]) => <div className="kv-row" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <dl className="kv kv-plain">{rows.filter(r => r[1]).map(([k, v]) => <div className="kv-row" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {dl && (dl.early || dl.main || dl.note) ? (
         <section className="section">
           <h3>{tt('Мерзімдер (жыл сайын)', 'Сроки (ежегодно)')}</h3>
-          <dl className="kv">
+          <dl className="kv kv-plain">
             {dl.early ? <div className="kv-row"><dt>{tt('Ерте кезең', 'Ранний этап')}</dt><dd>{ddmm(dl.early, I)}</dd></div> : null}
             {dl.main ? <div className="kv-row"><dt>{tt('Негізгі кезең', 'Основной этап')}</dt><dd>{ddmm(dl.main, I)}</dd></div> : null}
           </dl>
@@ -386,7 +386,7 @@ export function Masters() {
   return (
     <div className="masters" id="masters">
       <p className="small">{tt('Шетелдік магистратураға стипендиялар мен университеттер: талаптар, мерзімдер, ресми сілтемелер.', 'Стипендии и университеты для магистратуры за рубежом: требования, сроки, официальные ссылки.')}</p>
-      <Seg items={[['sch', tt('Стипендиялар', 'Стипендии')], ['uni', tt('Университеттер', 'Университеты')], ['chance', tt('Шансым', 'Шансы')], ['dates', tt('Мерзімдер', 'Сроки')]]} cur={tab} onPick={setTab} />
+      <Seg items={[['sch', tt('Стипендиялар', 'Стипендии')], ['uni', tt('Университеттер', 'Университеты')], ['chance', tt('Шансым', 'Шансы')], ['dates', tt('Мерзімдер', 'Сроки')]]} cur={tab} onPick={setTab} className="seg-grid" />
       {tab === 'chance' ? null : (
         <button className="link-btn jr-chance-link" type="button" onClick={() => setTab('chance')}>{shown ? tt('Деректерімді өзгерту', 'Изменить мои данные') : tt('Шансымды бағала', 'Оценить мои шансы')}</button>
       )}
@@ -407,7 +407,7 @@ function GradCard({ g }: { g: GradInternship }) {
         <span className="badge b-sky num">{tt(`${months} ай`, `${months} мес.`)}</span>
       </div>
       <h3>{g.name}</h3>
-      <dl className="kv">
+      <dl className="kv kv-plain">
         <div className="kv-row"><dt>{tt('Кімге', 'Кому')}</dt><dd>{L(g.who)}</dd></div>
         <div className="kv-row"><dt>{tt('Қашан', 'Когда')}</dt><dd>{L(g.when)}</dd></div>
         {g.paid ? <div className="kv-row"><dt>{tt('Төлем', 'Оплата')}</dt><dd>{L(g.paid)}</dd></div> : null}

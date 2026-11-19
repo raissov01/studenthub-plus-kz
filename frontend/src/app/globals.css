@@ -2394,3 +2394,10 @@ a.card { display: flex; flex-direction: column; }
 .jr-month[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
 @media (min-width: 900px) { .jr-months { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
 .jr-cat { display: flex; flex-direction: column; gap: 6px; }
+
+/* segmented tabs that must stay fully readable: 2x2 on phones, one row from 600px */
+.seg.seg-grid { display: grid; grid-template-columns: 1fr 1fr; }
+.seg.seg-grid button { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+@media (min-width: 600px) { .seg.seg-grid { display: flex; } }
+/* key/value lists with normal-weight values (labels stay muted) */
+.kv.kv-plain dd { font-weight: 400; color: var(--text); }

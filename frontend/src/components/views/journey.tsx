@@ -11,6 +11,7 @@ import { today } from '@/components/views/alerts';
 import { GUIDE_CORE as GUIDES, STAGE_INTRO, type GuideCore as Guide } from '@/features/journey/data/guide-core';
 import type { GuideCat, Stage } from '@/features/journey/data/guides';
 import { guideProgress, guidesOf, nearestDeadline, nextGuides, stageOfCourse, stageProgress, STAGES } from '@/features/journey/logic';
+import { guideIcon } from '@/features/journey/icons';
 import { CATEGORIES } from '@/features/roadmap/items';
 import { evTitle } from '@/lib/events';
 import { feedItems, FEED_LABEL, type FeedItem } from '@/lib/feed';
@@ -44,7 +45,7 @@ function GuideRow({ g, cat = true }: { g: Guide; cat?: boolean }) {
   const { S, tt, L } = app;
   const p = guideProgress(S.roadmap, g);
   const sub = `${cat ? L(CATEGORIES[g.cat]) + ' · ' : ''}${p.state === 'done' ? tt('Орындалды', 'Выполнено') : tt(`${p.done}/${p.total} қадам`, `${p.done}/${p.total} шаг.`)}`;
-  return <Row go={'journey:' + g.key} icon={p.state === 'done' ? 'check' : 'target'} tone={p.state === 'done' ? 'ok' : ''} title={L(g.title)} sub={sub} />;
+  return <Row go={'journey:' + g.key} icon={p.state === 'done' ? 'check' : guideIcon(g.key)} tone={p.state === 'done' ? 'ok' : ''} title={L(g.title)} sub={sub} />;
 }
 
 function StageSection({ stage, current, open, onToggle }: { stage: Stage; current: boolean; open: boolean; onToggle: () => void }) {
