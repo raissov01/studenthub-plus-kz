@@ -2,7 +2,7 @@
    users keep their data; a one-time move from the old "studygo.v1" key runs before the first read.
    A second, in-memory store keeps transient UI state (filters, search text, chat draft) for the session. */
 import { useSyncExternalStore } from 'react';
-import { emptyRoadmap, type RoadmapState } from '@/features/roadmap/logic';
+import { emptyRoadmap, migrateDone, ROADMAP_V, type RoadmapState } from '@/features/roadmap/logic';
 import { cleanDeadlines, cleanPins } from '@/lib/calendar';
 import type { AppState } from '@/lib/types';
 import { defaults, dropDemo, UI_INIT, type UiState } from '@/lib/defaults';
@@ -61,8 +61,9 @@ function timetableGuess(tt: unknown): (title: string) => string {
   return title => guessSubject(title, subjects);
 }
 
-/** stored roadmap (absent in data saved before the feature) -> a valid RoadmapState */
-function cleanRoadmap(r: unknown): RoadmapState {
+/** stored roadmap (absent in data saved before the feature) -> a valid RoadmapState; v1 step ticks are moved to the
+    guides' step list (features/roadmap/logic.ts migrateDone) */
+export function cleanRoadmap(r: unknown): RoadmapState {
   const e = emptyRoadmap();
   if (!r || typeof r !== 'object') return e;
   const x = r as Partial<RoadmapState>;
@@ -72,7 +73,7 @@ function cleanRoadmap(r: unknown): RoadmapState {
     for (const [k, v] of Object.entries(x.done)) if (Array.isArray(v)) done[k] = v.filter((n): n is number => Number.isInteger(n));
   }
   return {
-    chosen: strs(x.chosen), done, activeWeeks: strs(x.activeWeeks), pausedWeeks: strs(x.pausedWeeks),
+    v: ROADMAP_V, chosen: strs(x.chosen), done: (typeof x.v === 'number' ? x.v : 1) < ROADMAP_V ? migrateDone(done) : done, activeWeeks: strs(x.activeWeeks), pausedWeeks: strs(x.pausedWeeks),
     ...(typeof x.pausedUntil === 'string' ? { pausedUntil: x.pausedUntil } : {}),
   };
 }

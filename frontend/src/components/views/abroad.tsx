@@ -13,7 +13,7 @@ import type { L as LT } from '@/features/journey/data/guides';
 import { SCHOLARSHIPS, type Scholarship } from '@/features/journey/data/scholarships';
 import type { L as UL, ScholarshipProgram, University } from '@/features/journey/data/universities';
 import {
-  assessScholarship, assessUniversity, filterScholarships, filterUniversities, monthStrip, scholarshipCountries, scholarshipFields,
+  assessScholarship, assessUniversity, filterScholarships, nextClosingMonth, filterUniversities, monthStrip, scholarshipCountries, scholarshipFields,
   toGpa4, uniNextDeadline, upcomingDeadlines, type Applicant, type Gap, type GpaScale, type UniFilter, type Verdict,
 } from '@/features/journey/logic';
 import { parseYmd } from '@/lib/format';
@@ -90,7 +90,7 @@ const MONTHS: [string, string][] = [['Қаңтар', 'Январь'], ['Ақпа
 const monthName = (m: number, tt: TT) => tt(...MONTHS[m - 1]);
 
 const Ext = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a className="btn ghost jr-ext" href={href} target="_blank" rel="noopener"><Icon n="ext" s={16} /> {children}</a>
+  <a className="btn ghost jr-ext" href={href} target="_blank" rel="noopener noreferrer"><Icon n="ext" s={16} /> {children}</a>
 );
 
 /* ---------- scholarships ---------- */
@@ -330,7 +330,8 @@ function Deadlines({ db }: { db: UniDb | null }) {
   const cur = new Date().getMonth() + 1;
   const [m, setM] = useState(cur);
   const sel = strip[m - 1];
-  const up = upcomingDeadlines(SCHOLARSHIPS, db?.UNIVERSITIES ?? [], today(), 60);
+  // master's only: this is the master's page
+  const up = upcomingDeadlines(SCHOLARSHIPS.filter(s => s.level.includes('master')), (db?.UNIVERSITIES ?? []).filter(u => u.levels.includes('master')), today(), 60);
   return (
     <div id="mDeadlines">
       <div className="jr-months" role="group" aria-label={tt('Айлар', 'Месяцы')}>
@@ -346,7 +347,11 @@ function Deadlines({ db }: { db: UniDb | null }) {
         {sel.closing.length || sel.open.length ? (
           <div className="group">
             {sel.closing.map(s => <Row key={'c' + s.id} icon="clock" tone="bad" title={s.name} sub={tt('Мерзімі осы айда', 'Дедлайн в этом месяце')} href={s.url} />)}
-            {sel.open.map(s => <Row key={'o' + s.id} icon="edit" title={s.name} sub={tt('Дайындал: мерзімі 1–2 айдан кейін', 'Готовьтесь: дедлайн через 1–2 месяца')} href={s.url} />)}
+            {sel.open.map(s => {
+              const close = nextClosingMonth(s.deadline.months, m);
+              return <Row key={'o' + s.id} icon="edit" title={s.name} href={s.url}
+                sub={close ? tt(`Өтінім қабылданып жатыр, мерзімі: ${monthName(close, tt)}`, `Идёт приём заявок, срок: ${monthName(close, tt)}`) : tt('Өтінім жыл бойы қабылданады', 'Заявки принимаются круглый год')} />;
+            })}
           </div>
         ) : <p className="note">{tt('Бұл айда стипендия мерзімі жоқ.', 'В этом месяце дедлайнов стипендий нет.')}</p>}
       </section>

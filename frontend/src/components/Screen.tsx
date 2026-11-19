@@ -13,8 +13,9 @@ import { AdminAudit, AdminExports, AdminModeration, AdminRoles, AdminVoice } fro
 import { AdminShop } from '@/components/views/admin-shop';
 import { AdminLayout } from '@/components/views/admin-layout';
 import { Roadmap } from '@/components/views/roadmap';
-import { GuideView, Journey } from '@/components/views/journey';
-import { GradInternships, Masters } from '@/components/views/abroad';
+import dynamic from 'next/dynamic';
+import { Journey } from '@/components/views/journey';
+import { ScreenLoading } from '@/components/ScreenLoading';
 import { Ambassador, CertificateView } from '@/components/views/ambassador';
 import { Checkin, DbEventView, Organize } from '@/components/views/events';
 import { Market } from '@/components/views/market';
@@ -51,6 +52,11 @@ import { DeanDash } from '@/components/views/deandash';
 import { HubScreen } from '@/components/views/hub';
 import { FeedScreen } from '@/components/views/feed';
 import { TabbedPage } from '@/components/views/tabbed';
+
+/* loaded on their own: the guide texts, the scholarships and the internships stay out of the shared bundle */
+const GuideView = dynamic(() => import('@/components/views/journey-guide').then(m => m.GuideView), { loading: () => <ScreenLoading /> });
+const Masters = dynamic(() => import('@/components/views/abroad').then(m => m.Masters), { loading: () => <ScreenLoading /> });
+const GradInternships = dynamic(() => import('@/components/views/abroad').then(m => m.GradInternships), { loading: () => <ScreenLoading /> });
 
 /** the /admin/* screens (inside AdminLayout) */
 function adminScreen(prm: string) {

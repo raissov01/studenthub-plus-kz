@@ -5,16 +5,17 @@
 import { GRADES } from '@/lib/data/static';
 import type { FeedItem } from '@/lib/feed';
 import type { RoadmapState } from '../roadmap/logic';
-import { GUIDES, type FeedHook, type Guide, type Stage } from './data/guides';
+import { GUIDE_CORE as GUIDES, type GuideCore as Guide } from './data/guide-core';
+import type { FeedHook, Stage } from './data/guides';
 import type { Scholarship } from './data/scholarships';
 import type { University } from './data/universities';
 
 export const STAGES: Stage[] = ['y1', 'y2', 'y3', 'y4', 'grad'];
 export const GUIDE_BY_KEY: Record<string, Guide> = Object.fromEntries(GUIDES.map((g) => [g.key, g]));
 
-/** the profile's course (1–4) -> its stage; anything else (not set yet) -> null */
+/** the profile's course -> its stage: 1–3 -> y1–y3, 4 and above (5–6-year programmes) -> y4; not set -> null */
 export function stageOfCourse(course: number | null | undefined): Stage | null {
-  return course && course >= 1 && course <= 4 ? STAGES[course - 1] : null;
+  return course && course >= 1 ? STAGES[Math.min(Math.floor(course), 4) - 1] : null;
 }
 
 export const guidesOf = (stage: Stage, list: Guide[] = GUIDES) => list.filter((g) => g.stages.includes(stage));
@@ -199,6 +200,14 @@ export const scholarshipFields = (list: Scholarship[]) => [...new Set(list.flatM
 /** `deadline.months` are the months applications are usually taken. A month is the last one of its window when the
     next month is not in the list (a window may wrap over New Year); all 12 months = no closing month. */
 export const closingMonths = (months: number[]) => (months.length >= 12 ? [] : months.filter((m) => !months.includes(m % 12 + 1)));
+
+/** the month (1–12) a window that is open in `from` closes in: `from` itself or the next closing month after it;
+    null when applications are taken all year */
+export function nextClosingMonth(months: number[], from: number): number | null {
+  const closing = closingMonths(months);
+  for (let k = 0; k < 12; k++) { const m = (from - 1 + k) % 12 + 1; if (closing.includes(m)) return m; }
+  return null;
+}
 
 /** The yearly strip: for each month (1–12) the scholarships whose application window is open in it, split into
     those whose window closes that month (closing) and the rest (open). */

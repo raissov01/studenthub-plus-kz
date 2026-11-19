@@ -8,10 +8,12 @@ import { GUIDES, STAGE_INTRO, type Guide } from './data/guides';
 import type { Scholarship } from './data/scholarships';
 import { SCHOLARSHIPS } from './data/scholarships';
 import { GRAD_INTERNSHIPS } from './data/grad-internships';
-import { COUNTRIES, UNIVERSITIES, type University } from './data/universities';
+import { COUNTRIES, SHEET_PROGRAMS, UNIVERSITIES, type University } from './data/universities';
+import { GUIDE_CORE, STAGE_INTRO as CORE_INTRO } from './data/guide-core';
+import { coreOf } from '../../../tools/journey-core';
 import {
   assessScholarship, assessUniversity, feedMatches, filterScholarships, filterUniversities, gpa4From100, guideProgress, hookScore,
-  closingMonths, monthStrip, nearestDeadline, nextGuides, nextOccurrence, scholarshipNextDeadline, stageOfCourse, stageProgress, STAGES, toGpa4,
+  closingMonths, monthStrip, nearestDeadline, nextClosingMonth, nextGuides, nextOccurrence, scholarshipNextDeadline, stageOfCourse, stageProgress, STAGES, toGpa4,
   upcomingDeadlines, type Applicant,
 } from './logic';
 
@@ -43,6 +45,25 @@ test('data: every guide has kk/ru text, steps, known stages; keys are unique; ev
   for (const u of UNIVERSITIES) assert.ok(u.levels.length && COUNTRIES[u.country], u.id);
 });
 
+test('data: every link is https; the university texts carry their own English; the light guide file matches guides.ts', () => {
+  const urls = [
+    ...GUIDES.flatMap((g) => (g.sources ?? []).map((s) => s.url)),
+    ...SCHOLARSHIPS.flatMap((s) => [s.url, ...s.sources.map((x) => x.url)]),
+    ...GRAD_INTERNSHIPS.flatMap((g) => [g.url, ...g.sources.map((x) => x.url)]),
+    ...UNIVERSITIES.flatMap((u) => Object.values(u.links)),
+    ...SHEET_PROGRAMS.flatMap((p) => (p.url ? [p.url] : [])),
+  ];
+  assert.deepEqual(urls.filter((u) => !/^https:\/\/\S+$/.test(u ?? '')), []);
+  const texts = [
+    ...UNIVERSITIES.flatMap((u) => [u.tuitionNote, u.aid, u.masterReq, u.bachelorReq, u.essay, u.deadlines?.note]),
+    ...SHEET_PROGRAMS.flatMap((p) => [p.summary, p.deadline]), ...Object.values(COUNTRIES),
+  ].filter((x): x is { kk: string; ru: string; en?: string } => !!x);
+  assert.deepEqual(texts.filter((x) => !x.en || /[ӘәҒғҚқҢңӨөҰұҮүҺһІі]/.test(x.en)).map((x) => x.kk), []);
+  // tools/journey-core.ts regenerates guide-core.ts after guides.ts changes
+  assert.deepEqual(GUIDE_CORE, GUIDES.map(coreOf));
+  assert.deepEqual(CORE_INTRO, STAGE_INTRO);
+});
+
 test('roadmap keeps its 24 picker items; every guide is a plan item with the guide\'s steps', () => {
   assert.equal(ITEMS.length, 24);
   for (const g of GUIDES) assert.deepEqual(ITEM_BY_KEY[g.key]?.steps, g.steps, g.key);
@@ -52,7 +73,8 @@ test('course -> stage', () => {
   assert.equal(stageOfCourse(1), 'y1');
   assert.equal(stageOfCourse(4), 'y4');
   assert.equal(stageOfCourse(0), null);
-  assert.equal(stageOfCourse(5), null);
+  assert.equal(stageOfCourse(5), 'y4', '5–6-year programmes stay in the last study stage');
+  assert.equal(stageOfCourse(6), 'y4');
 });
 
 test('progress comes from the shared plan state; next guides: started first, finished left out', () => {
@@ -157,6 +179,10 @@ test('scholarship filters and the month strip', () => {
   assert.deepEqual(closingMonths([10, 11]), [11]);
   assert.deepEqual(closingMonths([12, 1]), [1]);
   assert.deepEqual(closingMonths([3, 4, 9]), [4, 9]);
+  assert.equal(nextClosingMonth([3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 4), 12);
+  assert.equal(nextClosingMonth([12, 1], 12), 1);
+  assert.equal(nextClosingMonth([3, 4, 9], 9), 9);
+  assert.equal(nextClosingMonth([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 5), null);
   const strip = monthStrip(w);
   assert.equal(strip.length, 12);
   assert.deepEqual([strip[9].open.map((s) => s.id), strip[9].closing.map((s) => s.id)], [['a', 'all'], []]);

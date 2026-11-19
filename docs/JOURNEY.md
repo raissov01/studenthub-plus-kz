@@ -20,7 +20,16 @@
 
 - `frontend/src/features/journey/data/` — `guides.ts` (33 гайд, `STAGE_INTRO`), `scholarships.ts`, `grad-internships.ts`
   (зерттеліп, ресми көздерден тексерілген), `universities.ts` (иесінің кестелерінен, ~560 ЖОО). Университеттер каталогы
-  ~350 KB, сондықтан тек `/masters` ашылғанда бөлек chunk болып жүктеледі (`import()`).
+  ~350 KB, сондықтан тек `/masters` ашылғанда бөлек chunk болып жүктеледі (`import()`). Оның мәтіндерінде өз `en`-і
+  бар (`npx tsx tools/universities-en.ts`), сондықтан олар `en.ts` сөздігіне кірмейді. Сілтемелер тек https (тест).
+- Ортақ бандл: гайдтың жеңіл бөлігі (кілт, санат, кезең, атау, қадам, hook) — `data/guide-core.ts`, оны
+  `npx tsx tools/journey-core.ts` `guides.ts`-тен жасайды (тест сәйкестігін тексереді). Ұзын мәтіндер тек гайд бетінде
+  (`views/journey-guide.tsx`), `/masters` пен `/grad-internships` — `next/dynamic` арқылы бөлек.
+  `/` бірінші жүктемесі: 666.3 KB gzip (25fe92d) → 679.0 KB.
+- `guides.ts`-ті жаңартқанда: `npx tsx tools/journey-core.ts`, сосын `node tools/i18n-translate.mjs`.
+- Ескі прогресс: `RoadmapState.v` (жоқ = 1). v1 белгілері қадам мәтіні бойынша жаңа тізімге көшеді
+  (`features/roadmap/legacy-steps.ts` — 25fe92d қадамдарының қатырылған көшірмесі, `migrateDone`); мәтіні жоқ қадам
+  түсіп қалады, басқа қадамға ауыспайды.
 - `frontend/src/features/journey/logic.ts` — таза функциялар, `logic.test.ts` тесттері: курс → кезең, гайд прогресі,
   ағынмен сәйкестік, GPA шкаласы (100 балл → 4.0 ұлттық әріп кестесімен), шанс бағасы, ай жолағы, мерзімдер.
 - Прогресс — «Даму жоспарының» күйі (`S.roadmap.done`), құрылғыда. Гайды бар 24 пункттің қадамдары енді гайдтың

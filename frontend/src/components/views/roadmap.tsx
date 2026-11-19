@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useApp, type App } from '@/components/app';
 import { Chip, Icon, SectionHead } from '@/components/ui';
 import { track } from '@/features/analytics/track';
-import { CATEGORIES, ITEMS, ITEM_BY_KEY, type RoadmapCategory, type RoadmapLink } from '@/features/roadmap/items';
+import { CATEGORIES, EXTRA_ITEMS, ITEMS, ITEM_BY_KEY, type RoadmapCategory, type RoadmapLink } from '@/features/roadmap/items';
 import {
   completeStep, isItemDone, isPaused, MAX_CHOSEN, MIN_CHOSEN, pause, progress, resume, statusLine, streak, toggleChosen,
   undoStep, weeklySteps, type RoadmapState,
@@ -126,6 +126,7 @@ function Picker({ onDone }: { onDone: () => void }) {
   const { S, tt, L, update, toast } = useApp();
   const chosen = S.roadmap.chosen;
   const cats = Object.keys(CATEGORIES) as RoadmapCategory[];
+  const extra = EXTRA_ITEMS.filter(i => chosen.includes(i.key));
   return (
     <>
       <section className="section">
@@ -147,6 +148,17 @@ function Picker({ onDone }: { onDone: () => void }) {
           </div>
         </section>
       ))}
+      {/* items added from a «Студенттік жол» guide that the 24 do not have: shown here so they can be removed too */}
+      {extra.length ? (
+        <section className="section" id="rmExtra">
+          <h2>{tt('Студенттік жолдан', 'Из студенческого пути')}</h2>
+          <div className="chips wrap">
+            {extra.map(i => (
+              <Chip key={i.key} pressed onClick={() => update(s => { s.roadmap = toggleChosen(s.roadmap, i.key); })}><Icon n="check" s={15} />{L(i.title)}</Chip>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <div className="sticky-cta">
         <button className="btn block" type="button" disabled={chosen.length < MIN_CHOSEN} onClick={onDone}>
           {chosen.length < MIN_CHOSEN ? tt(`Тағы ${MIN_CHOSEN - chosen.length} пункт таңда`, `Выберите ещё ${MIN_CHOSEN - chosen.length}`) : tt('Жоспарды сақтау', 'Сохранить план')}

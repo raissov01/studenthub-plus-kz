@@ -6,7 +6,7 @@
 // one list of steps: an item with a guide shows the guide's steps here too, so a step ticked on the journey page
 // and in the plan is the same step (RoadmapState.done is shared). Guides with new keys become plan items as well
 // (EXTRA_ITEMS): they can be ticked and chosen, the 24-item picker stays as it was.
-import { GUIDES } from '../journey/data/guides';
+import { GUIDE_CORE as GUIDES } from '../journey/data/guide-core';
 
 export type L = { kk: string; ru: string };
 export type RoadmapLink = "internships" | "mobility" | "grants" | "courses" | "events" | "jobs" | "resume" | "ai" | "interview" | "masters" | "gradIntern";

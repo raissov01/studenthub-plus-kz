@@ -80,6 +80,44 @@ test('«Студенттік жол» is a primary entry of the «Оқу» hub; 
   await expect(page).toHaveURL(/\/roadmap$/);
 });
 
+test('a guide the 24-item picker lacks: added from its page, shown as a chip in the picker, removable from both', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const g = GUIDES.find(x => x.key === 'volunteering')!;
+  await onboard(page, lang);
+  await page.goto('/journey/volunteering');
+  const plan = page.locator('#guidePlan');
+  await plan.getByRole('button', { name: t('Даму жоспарына қосу', 'Добавить в план развития') }).click();
+  expect((await deviceState(page)).roadmap.chosen).toEqual(['volunteering']);
+  await plan.getByRole('button', { name: t('Жоспардан алып тастау', 'Убрать из плана') }).click();
+  expect((await deviceState(page)).roadmap.chosen).toEqual([]);
+  await plan.getByRole('button', { name: t('Даму жоспарына қосу', 'Добавить в план развития') }).click();
+  // the plan's picker lists it apart, pressed; a tap removes it
+  await page.goto('/roadmap');
+  const chip = page.locator('#rmExtra').getByRole('button', { name: g.title[lang] });
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await chip.click();
+  await expect(page.locator('#rmExtra')).toHaveCount(0);
+  expect((await deviceState(page)).roadmap.chosen).toEqual([]);
+  await fits(page);
+});
+
+test('stored v1 plan ticks are moved to the guides\' steps once, by step text', async ({ page, lang }) => {
+  await onboard(page, lang);
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('studenthub.v1') || '{}');
+    s.roadmap = { chosen: ['internship', 'military', 'sport'], done: { internship: [0, 1, 2], military: [0, 1], sport: [0] }, activeWeeks: [], pausedWeeks: [] };
+    localStorage.setItem('studenthub.v1', JSON.stringify(s));
+  });
+  await page.goto('/journey/internship');
+  await expect(page.locator('#guideSteps input[type=checkbox]').first()).toBeChecked();
+  await expect(page.locator('#guideSteps input:checked')).toHaveCount(1);
+  // persisted with the new version on the next save
+  await page.locator('#guideSteps input[type=checkbox]').nth(1).check();
+  const r = (await deviceState(page)).roadmap;
+  expect(r.v).toBe(2);
+  expect(r.done).toEqual({ internship: [0, 1], sport: [0] });
+});
+
 test('switched off: no home block, the journey itself stays', async ({ page, lang }) => {
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, journey: false } } }));
   await onboard(page, lang);

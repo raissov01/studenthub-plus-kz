@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Screen } from '@/components/Screen';
 import { DOCS } from '@/lib/data/static';
-import { GUIDES } from '@/features/journey/data/guides';
+import { GUIDE_CORE as GUIDES } from '@/features/journey/data/guide-core';
 import { i18n } from '@/lib/format';
 import { staticSlugs, viewOfPath } from '@/lib/routes';
 import { screenMeta } from '@/lib/screens';
