@@ -105,7 +105,9 @@ if [[ "$MODE" == compose ]] && { old_api_running || old_pg_unmanaged; }; then
 fi
 
 # ---------- containers ----------
-dc() { docker compose -f docker-compose.yml "$@"; }
+# a server-local docker-compose.override.yml (e.g. the KZ VPS joins api/web to the shared "edge" network of the
+# fermamarket Caddy) must be applied on every deploy, or recreated containers drop off that network (502)
+dc() { if [[ -f docker-compose.override.yml ]]; then docker compose -f docker-compose.yml -f docker-compose.override.yml "$@"; else docker compose -f docker-compose.yml "$@"; fi; }
 
 wait_healthy() { # wait_healthy <container> [tries]
   local c="$1" n="${2:-60}" s

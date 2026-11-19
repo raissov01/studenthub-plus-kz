@@ -18,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VPS="${VPS:-root@85.137.91.47}"
+VPS="${VPS:-root@92.38.49.236}"  # 2026-11-19: prod moved to the KZ VPS (fermamarket server)
 APP_ROOT="${APP_ROOT:-/opt/studenthub}"
 SITE_URL="${SITE_URL:-https://studenthub.studywithraissov.com}"
 PLATFORM="${PLATFORM:-linux/amd64}"
