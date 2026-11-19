@@ -132,6 +132,10 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/content/{id}` | admin, moderator (admin_grants) | no | yes | — |
 | GET | `/api/admin/dashboard` | admin; counts only | no | no (no input) | — |
 | GET | `/api/admin/employers` | admin | no | yes | b2b |
+| GET | `/api/admin/exam/forms` | admin (role + RLS app_is_site_admin) | no | yes | examsim |
+| GET | `/api/admin/exam/forms/{id}` | admin (RLS); includes keys | no | yes | examsim |
+| GET | `/api/admin/exam/forms/{id}/items` | admin (RLS); key-check queue with keys | no | yes | examsim |
+| GET | `/api/admin/exam/imports/{id}` | admin (RLS) | no | yes | examsim |
 | GET | `/api/admin/export/{file}` | admin; CSV with BOM, formula cells neutralised, feedback without text/author; every export audited | no | yes | — |
 | GET | `/api/admin/feedback/recipients` | admin | no | yes | feedback |
 | GET | `/api/admin/feeds` | admin, moderator (admin_grants) | no | no (no input) | feeds |
@@ -196,6 +200,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cron/ambassador` | cron (CRON_SECRET) | no | yes | ambassador |
 | GET | `/api/cron/b2b` | cron (CRON_SECRET) | no | yes | b2b |
 | GET | `/api/cron/events` | cron (CRON_SECRET) | no | yes | events |
+| GET | `/api/cron/exam` | cron (CRON_SECRET) | no | yes | examsim |
 | GET | `/api/cron/fairs` | cron (CRON_SECRET) | no | yes | fairs |
 | GET | `/api/cron/feedback` | cron (CRON_SECRET) | no | yes | feedback |
 | GET | `/api/cron/market` | cron (CRON_SECRET) | no | yes | market |
@@ -223,6 +228,14 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/events/{id}/ics` | anonymous | no | yes | events |
 | GET | `/api/events/{id}/my-booths` | signed-in (own scans) | no | yes | fairs |
 | GET | `/api/events/{id}/regs` | ambassador, university_staff (own university; university_staff: counters only, 1–4 as "< 5", empty regs), admin; student (approved mentor, own mentoring event) | no | yes | events |
+| GET | `/api/exam/attempts` | signed-in; own attempts only | no | yes | examsim |
+| GET | `/api/exam/attempts/{id}` | attempt owner; runs lazy expiry; content of the active run only (RLS), no keys | no | yes | examsim |
+| GET | `/api/exam/attempts/{id}/result` | attempt owner or admin; finished attempts only (403 not_finished) | no | yes | examsim |
+| GET | `/api/exam/attempts/{id}/review` | attempt owner or admin; keys only after the attempt is finished | no | yes | examsim |
+| GET | `/api/exam/attempts/{id}/review/items/{itemId}` | attempt owner or admin; finished attempt; item of this attempt only | no | yes | examsim |
+| GET | `/api/exam/catalog` | public; published forms of live exams; own badges when signed in | no | yes | examsim |
+| GET | `/api/exam/forms/{id}` | public for published forms of live exams, admin for drafts; own attempts when signed in | no | yes | examsim |
+| GET | `/api/exam/runs/{runId}/content` | attempt owner; started run only; no keys | no | yes | examsim |
 | GET | `/api/feedback/mine` | signed-in (own signed tickets) | no | no (no input) | feedback |
 | GET | `/api/feedback/photos/{name}` | university_staff (assigned recipient), admin | no | yes | feedback |
 | GET | `/api/feedback/recipients` | signed-in (own university's active recipients) | no | no (no input) | feedback |
@@ -310,12 +323,15 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/wellbeing/contacts` | anonymous | no | yes | wellbeing |
 | PATCH | `/api/admin/ambassadors/{id}` | admin | yes | yes | ambassador |
 | PATCH | `/api/admin/clubs/{id}` | admin | yes | yes | clubs |
+| PATCH | `/api/admin/exam/items/{id}` | admin (RLS); draft forms only (frozen trigger); optimistic updated_at; audited | yes | yes | examsim |
+| PATCH | `/api/admin/exams/{code}` | admin (RLS); is_live / tools | yes | yes | examsim |
 | PATCH | `/api/admin/feedback/recipients/{id}` | admin | yes | yes | feedback |
 | PATCH | `/api/admin/queue/{id}` | admin, moderator (admin_grants; role-granting kinds admin only) | yes | yes | — |
 | PATCH | `/api/clubs/{id}` | club admin of this club (RLS, page fields only), admin | yes | yes | clubs |
 | PATCH | `/api/employer/jobs/{id}` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | PATCH | `/api/employer/me` | signed-in | yes | yes | b2b |
 | PATCH | `/api/events/{id}` | ambassador, university_staff (own university), admin; student (approved mentor, own mentoring event) | yes | yes | events |
+| PATCH | `/api/exam/attempts/{id}/settings` | attempt owner, active tab session | yes | yes | examsim |
 | PATCH | `/api/groups/{id}` | group starosta (RLS) | yes | yes | groups |
 | PATCH | `/api/groups/{id}/entries/{entryId}` | group starosta (RLS; members notified) | yes | yes | groups |
 | PATCH | `/api/market/items/{id}` | signed-in | yes | yes | market |
@@ -345,6 +361,13 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/content/{id}/unhide` | admin, moderator (admin_grants) | yes | yes | — |
 | POST | `/api/admin/employers/{id}/restore` | admin | yes | yes | b2b |
 | POST | `/api/admin/employers/{id}/suspend` | admin | yes | yes | b2b |
+| POST | `/api/admin/exam/forms/{id}/archive` | admin (RLS) | yes | yes | examsim |
+| POST | `/api/admin/exam/forms/{id}/publish` | admin (RLS); DB trigger refuses unless every item is key-checked | yes | yes | examsim |
+| POST | `/api/admin/exam/forms/{id}/validate` | admin (RLS); read-only dry run | yes | yes | examsim |
+| POST | `/api/admin/exam/imports` | admin (RLS); bundle ≤ 64 MB, strict JSON, validated before any write; items start unchecked | yes | yes | examsim |
+| POST | `/api/admin/exam/items/{id}/errata` | admin; published items only; audited; rescore job | yes | yes | examsim |
+| POST | `/api/admin/exam/items/{id}/flag` | admin (RLS); audited | yes | yes | examsim |
+| POST | `/api/admin/exam/items/{id}/key-check` | admin (RLS); draft forms only; audited (exam_item_reviews) | yes | yes | examsim |
 | POST | `/api/admin/feedback/recipients` | admin | yes | yes | feedback |
 | POST | `/api/admin/feeds/items/bulk` | admin, moderator (admin_grants); the single approve/reject path per item, max 500, expired skipped, one audit row | yes (+ 20/user/10 min) | yes | feeds |
 | POST | `/api/admin/feeds/items/{id}/category` | admin, moderator (admin_grants) | yes | yes | feeds |
@@ -451,6 +474,13 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/events/{id}/finish` | ambassador, university_staff (own university), admin; student (approved mentor, own mentoring event) | yes | yes | events |
 | POST | `/api/events/{id}/register` | signed-in | yes | yes | events |
 | POST | `/api/events/{id}/teams` | ambassador, university_staff (own university), admin; student (approved mentor, own mentoring event) | yes | yes | events |
+| POST | `/api/exam/attempts/{id}/abandon` | attempt owner, active tab session | yes | yes | examsim |
+| POST | `/api/exam/attempts/{id}/finish` | attempt owner, active tab session; idempotent | yes | yes | examsim |
+| POST | `/api/exam/attempts/{id}/sync` | attempt owner, active tab session; writes under RLS before writable_until; idempotent by seq | yes (+ 120/user/min) | yes | examsim |
+| POST | `/api/exam/attempts/{id}/takeover` | attempt owner; open attempt; logged event | yes | yes | examsim |
+| POST | `/api/exam/forms/{id}/attempts` | signed-in (consented); published form of a live exam; one open attempt per form | yes (+ 10/user/day) | yes | examsim |
+| POST | `/api/exam/runs/{runId}/start` | attempt owner, active tab session; earlier runs done, break over; idempotent; content without keys | yes | yes | examsim |
+| POST | `/api/exam/runs/{runId}/submit` | attempt owner, active tab session; idempotent; no correctness in the response | yes | yes | examsim |
 | POST | `/api/feedback/lookup` | anonymous (ticket token is the credential) | yes | yes | feedback |
 | POST | `/api/feedback/tickets` | student, ambassador (consented); 5/day per account; threats need ack and are held | yes | yes | feedback |
 | POST | `/api/feedback/tickets/{id}/messages` | anonymous (ticket token) or signed author | yes | yes | feedback |

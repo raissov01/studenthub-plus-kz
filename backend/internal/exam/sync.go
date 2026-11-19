@@ -1,0 +1,390 @@
+package exam
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"sort"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+)
+
+// Op is one client action from the offline outbox.
+type Op struct {
+	Seq       int64           `json:"seq"`
+	RunID     int64           `json:"run_id"`
+	Type      string          `json:"type"`
+	Payload   json.RawMessage `json:"payload"`
+	ElapsedMS int64           `json:"elapsed_ms"`
+	ClientAt  *time.Time      `json:"client_at"`
+}
+
+type syncIn struct {
+	SessionID string `json:"session_id"`
+	Ops       []Op   `json:"ops"`
+}
+
+type rejected struct {
+	Seq  int64  `json:"seq"`
+	Code string `json:"code"`
+}
+
+// MaxOps caps one sync batch; ElapsedSlackMS is how far past the module duration an op's own clock may be.
+const (
+	MaxOps         = 100
+	ElapsedSlackMS = 2000
+	MaxEvents      = 2000
+)
+
+// clientEvents are the event kinds a client may log (takeover/late_sync_rejected/time_up are server-made).
+var clientEvents = []string{"focus_lost", "focus_back", "reload", "offline", "online", "audio_error", "audio_stall",
+	"paste", "upload_failed"}
+
+type itemInfo struct {
+	moduleID int64
+	typ      string
+	data     ItemData
+}
+
+// syncOps: POST /api/exam/attempts/{id}/sync — applies a batch of ops in seq order. Ops with seq ≤ last_seq are
+// skipped (idempotent replay). Response writes run as app_user under RLS (app_exam_run_writable: the database
+// enforces the clock); everything else is checked here first so a refused op is reported, not raised.
+func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		fail(w, r, "attempt_not_found", http.StatusNotFound)
+		return
+	}
+	var in syncIn
+	if err := httpx.Decode(r, &in, 512<<10); err != nil {
+		bad(w, r)
+		return
+	}
+	if len(in.Ops) > MaxOps {
+		fail(w, r, "too_many_ops", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if ok, _ := ratelimit.Allow(r.Context(), "exam:sync:"+strconv.FormatInt(u.ID, 10), config.Int("EXAM_SYNC_PER_MIN", 120), time.Minute); !ok {
+		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
+		return
+	}
+	sort.SliceStable(in.Ops, func(i, j int) bool { return in.Ops[i].Seq < in.Ops[j].Seq })
+	var out map[string]any
+	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
+		ctx := r.Context()
+		a, err := ownAttempt(ctx, tx, id, u.ID, true)
+		if err != nil {
+			return err
+		}
+		if err := expireDue(ctx, tx, a); err != nil {
+			return err
+		}
+		if err := checkWriter(a, sessionOf(r, in.SessionID)); err != nil {
+			return err
+		}
+		runs, err := runsOf(ctx, tx, a.ID)
+		if err != nil {
+			return err
+		}
+		byID := map[int64]*runRow{}
+		var modules []int64
+		for _, x := range runs {
+			byID[x.ID] = x
+			if x.Status == "active" {
+				modules = append(modules, x.ModuleID)
+			}
+		}
+		items, err := itemsOf(ctx, tx, modules)
+		if err != nil {
+			return err
+		}
+		var events int
+		if err := tx.QueryRow(ctx, "select count(*) from exam_events where attempt_id = $1", a.ID).Scan(&events); err != nil {
+			return err
+		}
+		rej := []rejected{}
+		type lateEv struct {
+			run  int64
+			data []byte
+		}
+		var late []lateEv
+		var accepted []Op
+		maxSeq := a.LastSeq
+		now := time.Now()
+		for _, op := range in.Ops {
+			if op.Seq <= a.LastSeq || op.Seq <= 0 {
+				continue // already applied (replay) or junk
+			}
+			if op.Seq > maxSeq {
+				maxSeq = op.Seq
+			}
+			if op.Type == "event" {
+				accepted = append(accepted, op)
+				continue
+			}
+			x := byID[op.RunID]
+			if x == nil {
+				rej = append(rej, rejected{op.Seq, "run_not_active"})
+				continue
+			}
+			if x.Status != "active" {
+				code := "run_not_active"
+				if x.Status == "expired" {
+					code = "offline_grace_over"
+				}
+				rej = append(rej, rejected{op.Seq, code})
+				continue
+			}
+			if x.WritableUntil != nil && now.After(*x.WritableUntil) {
+				rej = append(rej, rejected{op.Seq, "offline_grace_over"})
+				continue
+			}
+			if x.DurationSec != nil && op.ElapsedMS > int64(*x.DurationSec)*1000+ElapsedSlackMS {
+				rej = append(rej, rejected{op.Seq, "deadline_passed"})
+				d, _ := json.Marshal(map[string]any{"seq": op.Seq, "type": op.Type, "elapsed_ms": op.ElapsedMS})
+				late = append(late, lateEv{x.ID, d})
+				continue
+			}
+			if code := validateOp(op, x, items); code != "" {
+				rej = append(rej, rejected{op.Seq, code})
+				continue
+			}
+			accepted = append(accepted, op)
+		}
+		// student phase: response writes under RLS, one savepoint per op
+		if _, err := tx.Exec(ctx, "select set_config('app.user_id', $1, true), set_config('role', 'app_user', true)",
+			strconv.FormatInt(u.ID, 10)); err != nil {
+			return err
+		}
+		var evOps []Op
+		for _, op := range accepted {
+			if op.Type == "event" {
+				evOps = append(evOps, op)
+				continue
+			}
+			x := byID[op.RunID]
+			n, err := applyOp(ctx, tx, a.ID, x, op)
+			if err != nil || n == 0 {
+				// RLS refused (clock passed between the check and the write) or a stale seq: nothing changed
+				if err != nil {
+					rej = append(rej, rejected{op.Seq, "run_not_active"})
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, "reset role"); err != nil {
+			return err
+		}
+		for _, op := range evOps {
+			var ev struct {
+				Kind string          `json:"kind"`
+				Data json.RawMessage `json:"data"`
+			}
+			if json.Unmarshal(op.Payload, &ev) != nil || !slices.Contains(clientEvents, ev.Kind) || len(ev.Data) > 2048 {
+				rej = append(rej, rejected{op.Seq, "bad_op"})
+				continue
+			}
+			if events >= MaxEvents {
+				continue
+			}
+			data := []byte(ev.Data)
+			if len(data) == 0 || string(data) == "null" {
+				data = []byte("{}")
+			}
+			var runID *int64
+			if byID[op.RunID] != nil {
+				runID = &op.RunID
+			}
+			if _, err := tx.Exec(ctx, `insert into exam_events (attempt_id, run_id, kind, data, client_at)
+				values ($1, $2, $3, $4, $5)`, a.ID, runID, ev.Kind, string(data), op.ClientAt); err != nil {
+				return err
+			}
+			events++
+		}
+		for _, l := range late {
+			if events >= MaxEvents {
+				break
+			}
+			if _, err := tx.Exec(ctx, `insert into exam_events (attempt_id, run_id, kind, data) values ($1, $2, 'late_sync_rejected', $3)`,
+				a.ID, l.run, string(l.data)); err != nil {
+				return err
+			}
+			events++
+		}
+		if _, err := tx.Exec(ctx, "update exam_attempts set last_seq = greatest(last_seq, $2), session_seen_at = now() where id = $1",
+			a.ID, maxSeq); err != nil {
+			return err
+		}
+		sort.Slice(rej, func(i, j int) bool { return rej[i].Seq < rej[j].Seq })
+		type runState struct {
+			ID         int64      `json:"id"`
+			Status     string     `json:"status"`
+			DeadlineAt *time.Time `json:"deadline_at"`
+		}
+		rs := make([]runState, 0, len(runs))
+		for _, x := range runs {
+			rs = append(rs, runState{x.ID, x.Status, x.DeadlineAt})
+		}
+		out = map[string]any{"applied_seq": maxSeq, "rejected": rej, "runs": rs}
+		return nil
+	})
+	if err != nil {
+		respond(w, r, "sync", err)
+		return
+	}
+	out["server_now"] = serverNow()
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func itemsOf(ctx context.Context, tx pgx.Tx, modules []int64) (map[int64]itemInfo, error) {
+	out := map[int64]itemInfo{}
+	if len(modules) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, "select id, module_id, type, data from exam_items where module_id = any($1)", modules)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var it itemInfo
+		var data []byte
+		if err := rows.Scan(&id, &it.moduleID, &it.typ, &data); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(data, &it.data)
+		out[id] = it
+	}
+	return out, rows.Err()
+}
+
+type itemOp struct {
+	ItemID int64           `json:"item_id"`
+	Value  json.RawMessage `json:"value"`
+	On     bool            `json:"on"`
+	IDs    []string        `json:"ids"`
+	MS     int             `json:"ms"`
+}
+
+// validateOp checks an item op's shape against the item; "" = fine.
+func validateOp(op Op, x *runRow, items map[int64]itemInfo) string {
+	var p itemOp
+	if len(op.Payload) == 0 || json.Unmarshal(op.Payload, &p) != nil {
+		return "bad_op"
+	}
+	it, ok := items[p.ItemID]
+	if !ok || it.moduleID != x.ModuleID {
+		return "bad_item"
+	}
+	ids := make([]string, len(it.data.Options))
+	for i, o := range it.data.Options {
+		ids[i] = o.ID
+	}
+	switch op.Type {
+	case "answer":
+		if len(p.Value) > 25<<10 {
+			return "too_large"
+		}
+		if len(p.Value) == 0 || string(p.Value) == "null" {
+			return ""
+		}
+		switch it.typ {
+		case "mcq":
+			var s string
+			if json.Unmarshal(p.Value, &s) != nil || !slices.Contains(ids, s) {
+				return "bad_value"
+			}
+		case "mcq_multi":
+			var sel []string
+			if json.Unmarshal(p.Value, &sel) != nil || len(sel) > len(ids) {
+				return "bad_value"
+			}
+			for _, s := range sel {
+				if !slices.Contains(ids, s) {
+					return "bad_value"
+				}
+			}
+		case "essay":
+			var e struct {
+				Text  string `json:"text"`
+				Words int    `json:"words"`
+			}
+			if json.Unmarshal(p.Value, &e) != nil || utf8.RuneCountInString(e.Text) > 20000 {
+				return "bad_value"
+			}
+		default:
+			var s string
+			if json.Unmarshal(p.Value, &s) != nil || utf8.RuneCountInString(s) > 200 {
+				return "bad_value"
+			}
+		}
+	case "mark":
+	case "eliminate":
+		if len(p.IDs) > 10 {
+			return "bad_value"
+		}
+		for _, s := range p.IDs {
+			if !slices.Contains(ids, s) {
+				return "bad_value"
+			}
+		}
+	case "time":
+		if p.MS < 0 || p.MS > 4*3600*1000 {
+			return "bad_value"
+		}
+	default:
+		return "unsupported_op"
+	}
+	return ""
+}
+
+// applyOp upserts one response column inside a savepoint as app_user. Returns rows affected (0 = stale seq).
+func applyOp(ctx context.Context, tx pgx.Tx, attemptID int64, x *runRow, op Op) (int64, error) {
+	var p itemOp
+	_ = json.Unmarshal(op.Payload, &p)
+	var q string
+	var arg any
+	switch op.Type {
+	case "answer":
+		q = "value = excluded.value"
+		if len(p.Value) == 0 || string(p.Value) == "null" {
+			arg = nil
+		} else {
+			arg = string(p.Value)
+		}
+	case "mark":
+		q, arg = "marked = excluded.marked", p.On
+	case "eliminate":
+		ids := p.IDs
+		if ids == nil {
+			ids = []string{}
+		}
+		slices.Sort(ids)
+		q, arg = "eliminated = excluded.eliminated", slices.Compact(ids)
+	case "time":
+		q, arg = "time_spent_ms = least(exam_responses.time_spent_ms + excluded.time_spent_ms, 86400000)", p.MS
+	}
+	cols := map[string]string{"answer": "value", "mark": "marked", "eliminate": "eliminated", "time": "time_spent_ms"}[op.Type]
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := sp.Exec(ctx, `insert into exam_responses (attempt_id, item_id, run_id, module_id, `+cols+`, client_seq)
+		values ($1, $2, $3, $4, $5, $6)
+		on conflict (attempt_id, item_id) do update set `+q+`, client_seq = excluded.client_seq
+		where exam_responses.client_seq < excluded.client_seq`, attemptID, p.ItemID, x.ID, x.ModuleID, arg, op.Seq)
+	if err != nil {
+		_ = sp.Rollback(ctx)
+		return 0, err
+	}
+	return tag.RowsAffected(), sp.Commit(ctx)
+}
