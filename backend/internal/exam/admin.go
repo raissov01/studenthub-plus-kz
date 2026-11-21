@@ -371,8 +371,9 @@ func jsonEqual(a, b []byte) bool {
 	return string(ja) == string(jb)
 }
 
-type noteIn struct {
-	Note string `json:"note"`
+type keyCheckIn struct {
+	Note      string     `json:"note"`
+	UpdatedAt *time.Time `json:"updated_at"` // the item's updated_at as the reviewer saw it (required)
 }
 
 // keyCheck: POST /api/admin/exam/items/{id}/key-check — a human confirms the key: approved, flags cleared, audited.
@@ -382,24 +383,27 @@ func keyCheck(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "item_not_found", http.StatusNotFound)
 		return
 	}
-	var in noteIn
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in, 8<<10); err != nil || len([]rune(in.Note)) > 1000 {
-			bad(w, r)
-			return
-		}
+	var in keyCheckIn
+	if err := httpx.Decode(r, &in, 8<<10); err != nil || len([]rune(in.Note)) > 1000 || in.UpdatedAt == nil {
+		bad(w, r)
+		return
 	}
 	var item *AdminItem
 	err := db.WithUser(r.Context(), u.ID, func(tx pgx.Tx) error {
 		var key json.RawMessage
 		var flags []string
-		err := tx.QueryRow(r.Context(), `select k.key, i.qa_flags from exam_items i join exam_item_keys k on k.item_id = i.id
-			where i.id = $1`, id).Scan(&key, &flags)
+		var updated time.Time
+		err := tx.QueryRow(r.Context(), `select k.key, i.qa_flags, i.updated_at from exam_items i join exam_item_keys k on k.item_id = i.id
+			where i.id = $1 for update of i`, id).Scan(&key, &flags, &updated)
 		if isNoRows(err) {
 			return apiErr("item_not_found", http.StatusNotFound)
 		}
 		if err != nil {
 			return err
+		}
+		// the reviewer approves the version they saw: an edit in between (another tab, another admin) → 409
+		if !updated.Equal(*in.UpdatedAt) {
+			return apiErr("version_conflict", http.StatusConflict)
 		}
 		if _, err := tx.Exec(r.Context(), `update exam_items set review_status = 'approved', qa_flags = '{}', key_checked_by = $2,
 			key_checked_at = now() where id = $1`, id, u.ID); err != nil {

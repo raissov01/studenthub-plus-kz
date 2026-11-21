@@ -12,10 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
 // Op is one client action from the offline outbox.
@@ -42,6 +40,7 @@ type rejected struct {
 const (
 	MaxOps         = 100
 	ElapsedSlackMS = 2000
+	ContactSlackMS = 2000 // network/clock slack for "made after the last contact"
 	MaxEvents      = 2000
 )
 
@@ -55,8 +54,10 @@ type itemInfo struct {
 	data     ItemData
 }
 
-// syncOps: POST /api/exam/attempts/{id}/sync — applies a batch of ops in seq order. Ops with seq ≤ last_seq are
-// skipped (idempotent replay). Response writes run as app_user under RLS (app_exam_run_writable: the database
+// syncOps: POST /api/exam/attempts/{id}/sync — applies a batch of ops in seq order. Idempotency is per item and
+// field group (value / mark / eliminate / time): an op whose seq is not newer than the last one applied to the same
+// field is reported as rejected "stale" (a replay or a reordered delivery), never silently dropped; events use the
+// attempt's last_seq. last_seq itself only serves the submit flush check. Response writes run as app_user under RLS (app_exam_run_writable: the database
 // enforces the clock); everything else is checked here first so a refused op is reported, not raised.
 func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	id, ok := pathID(r, "id")
@@ -73,12 +74,9 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "too_many_ops", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if ok, _ := ratelimit.Allow(r.Context(), "exam:sync:"+strconv.FormatInt(u.ID, 10), config.Int("EXAM_SYNC_PER_MIN", 120), time.Minute); !ok {
-		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
-		return
-	}
 	sort.SliceStable(in.Ops, func(i, j int) bool { return in.Ops[i].Seq < in.Ops[j].Seq })
 	var out map[string]any
+	var serverAt time.Time
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
 		ctx := r.Context()
 		a, err := ownAttempt(ctx, tx, id, u.ID, true)
@@ -111,23 +109,37 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if err := tx.QueryRow(ctx, "select count(*) from exam_events where attempt_id = $1", a.ID).Scan(&events); err != nil {
 			return err
 		}
+		now, err := dbNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		serverAt = now
 		rej := []rejected{}
 		type lateEv struct {
 			run  int64
+			kind string
 			data []byte
 		}
 		var late []lateEv
 		var accepted []Op
 		maxSeq := a.LastSeq
-		now := time.Now()
+		newElapsed := map[int64]int64{} // per run: highest elapsed_ms of a new (seq > last_seq) accepted op
+		for _, x := range runs {
+			newElapsed[x.ID] = x.LastElapsedMS
+		}
 		for _, op := range in.Ops {
-			if op.Seq <= a.LastSeq || op.Seq <= 0 {
-				continue // already applied (replay) or junk
+			if op.Seq <= 0 {
+				rej = append(rej, rejected{op.Seq, "bad_op"})
+				continue
 			}
 			if op.Seq > maxSeq {
 				maxSeq = op.Seq
 			}
 			if op.Type == "event" {
+				if op.Seq <= a.LastSeq {
+					rej = append(rej, rejected{op.Seq, "stale"}) // events are replay-safe by the attempt counter
+					continue
+				}
 				accepted = append(accepted, op)
 				continue
 			}
@@ -148,15 +160,42 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				rej = append(rej, rejected{op.Seq, "offline_grace_over"})
 				continue
 			}
-			if x.DurationSec != nil && op.ElapsedMS > int64(*x.DurationSec)*1000+ElapsedSlackMS {
+			// elapsed_ms is required: ms since run.started_at on the server-offset clock (see docs/exam-sim.md)
+			if op.ElapsedMS <= 0 {
+				rej = append(rej, rejected{op.Seq, "bad_elapsed"})
+				continue
+			}
+			fresh := op.Seq > a.LastSeq
+			if fresh && op.ElapsedMS < newElapsed[x.ID] {
+				rej = append(rej, rejected{op.Seq, "bad_elapsed"}) // a newer op cannot be older than an applied one
+				continue
+			}
+			afterDeadline := x.DeadlineAt != nil && now.After(*x.DeadlineAt)
+			tooLate := x.DurationSec != nil && op.ElapsedMS > int64(*x.DurationSec)*1000+ElapsedSlackMS
+			if afterDeadline && !tooLate && x.LastContactAt != nil && x.StartedAt != nil {
+				// an op made before the last contact would have been flushed then: only offline work after it counts
+				contact := x.LastContactAt.Sub(*x.StartedAt).Milliseconds()
+				if op.ElapsedMS < contact-ContactSlackMS {
+					tooLate = true
+				}
+			}
+			if tooLate {
 				rej = append(rej, rejected{op.Seq, "deadline_passed"})
 				d, _ := json.Marshal(map[string]any{"seq": op.Seq, "type": op.Type, "elapsed_ms": op.ElapsedMS})
-				late = append(late, lateEv{x.ID, d})
+				late = append(late, lateEv{x.ID, "late_sync_rejected", d})
 				continue
 			}
 			if code := validateOp(op, x, items); code != "" {
 				rej = append(rej, rejected{op.Seq, code})
 				continue
+			}
+			if fresh {
+				newElapsed[x.ID] = op.ElapsedMS
+			}
+			if afterDeadline {
+				d, _ := json.Marshal(map[string]any{"seq": op.Seq, "type": op.Type, "elapsed_ms": op.ElapsedMS,
+					"late_ms": now.Sub(*x.DeadlineAt).Milliseconds()})
+				late = append(late, lateEv{x.ID, "late_sync_accepted", d})
 			}
 			accepted = append(accepted, op)
 		}
@@ -171,13 +210,12 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				evOps = append(evOps, op)
 				continue
 			}
-			x := byID[op.RunID]
-			n, err := applyOp(ctx, tx, a.ID, x, op)
-			if err != nil || n == 0 {
-				// RLS refused (clock passed between the check and the write) or a stale seq: nothing changed
-				if err != nil {
-					rej = append(rej, rejected{op.Seq, "run_not_active"})
-				}
+			n, err := applyOp(ctx, tx, a.ID, byID[op.RunID], op)
+			switch {
+			case err != nil: // RLS refused: the clock passed between the check and the write
+				rej = append(rej, rejected{op.Seq, "run_not_active"})
+			case n == 0: // the same field of this item already holds a newer op
+				rej = append(rej, rejected{op.Seq, "stale"})
 			}
 		}
 		if _, err := tx.Exec(ctx, "reset role"); err != nil {
@@ -210,14 +248,24 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			events++
 		}
 		for _, l := range late {
-			if events >= MaxEvents {
-				break
+			if events >= MaxEvents && l.kind == "late_sync_rejected" {
+				continue // the accepted-late trail is kept even past the cap: the result flags it
 			}
-			if _, err := tx.Exec(ctx, `insert into exam_events (attempt_id, run_id, kind, data) values ($1, $2, 'late_sync_rejected', $3)`,
-				a.ID, l.run, string(l.data)); err != nil {
+			if _, err := tx.Exec(ctx, `insert into exam_events (attempt_id, run_id, kind, data) values ($1, $2, $3, $4)`,
+				a.ID, l.run, l.kind, string(l.data)); err != nil {
 				return err
 			}
 			events++
+		}
+		// this sync is a contact: every active run remembers it (and the newest elapsed_ms accepted)
+		for _, x := range runs {
+			if x.Status != "active" {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `update exam_module_runs set last_contact_at = now(),
+				last_elapsed_ms = greatest(last_elapsed_ms, $2) where id = $1`, x.ID, newElapsed[x.ID]); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, "update exam_attempts set last_seq = greatest(last_seq, $2), session_seen_at = now() where id = $1",
 			a.ID, maxSeq); err != nil {
@@ -240,7 +288,7 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		respond(w, r, "sync", err)
 		return
 	}
-	out["server_now"] = serverNow()
+	out["server_now"] = fmtNow(serverAt)
 	httpx.JSON(w, http.StatusOK, out)
 }
 
@@ -347,41 +395,42 @@ func validateOp(op Op, x *runRow, items map[int64]itemInfo) string {
 	return ""
 }
 
-// applyOp upserts one response column inside a savepoint as app_user. Returns rows affected (0 = stale seq).
+// applyOp upserts one response field inside a savepoint as app_user. Returns rows affected (0 = stale for that field).
 func applyOp(ctx context.Context, tx pgx.Tx, attemptID int64, x *runRow, op Op) (int64, error) {
 	var p itemOp
 	_ = json.Unmarshal(op.Payload, &p)
-	var q string
+	var col, set, seqCol string
 	var arg any
 	switch op.Type {
 	case "answer":
-		q = "value = excluded.value"
+		col, seqCol, set = "value", "value_seq", "value = excluded.value"
 		if len(p.Value) == 0 || string(p.Value) == "null" {
 			arg = nil
 		} else {
 			arg = string(p.Value)
 		}
 	case "mark":
-		q, arg = "marked = excluded.marked", p.On
+		col, seqCol, set, arg = "marked", "mark_seq", "marked = excluded.marked", p.On
 	case "eliminate":
 		ids := p.IDs
 		if ids == nil {
 			ids = []string{}
 		}
 		slices.Sort(ids)
-		q, arg = "eliminated = excluded.eliminated", slices.Compact(ids)
+		col, seqCol, set, arg = "eliminated", "elim_seq", "eliminated = excluded.eliminated", slices.Compact(ids)
 	case "time":
-		q, arg = "time_spent_ms = least(exam_responses.time_spent_ms + excluded.time_spent_ms, 86400000)", p.MS
+		col, seqCol, set, arg = "time_spent_ms", "time_seq",
+			"time_spent_ms = least(exam_responses.time_spent_ms + excluded.time_spent_ms, 86400000)", p.MS
 	}
-	cols := map[string]string{"answer": "value", "mark": "marked", "eliminate": "eliminated", "time": "time_spent_ms"}[op.Type]
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
-	tag, err := sp.Exec(ctx, `insert into exam_responses (attempt_id, item_id, run_id, module_id, `+cols+`, client_seq)
-		values ($1, $2, $3, $4, $5, $6)
-		on conflict (attempt_id, item_id) do update set `+q+`, client_seq = excluded.client_seq
-		where exam_responses.client_seq < excluded.client_seq`, attemptID, p.ItemID, x.ID, x.ModuleID, arg, op.Seq)
+	tag, err := sp.Exec(ctx, `insert into exam_responses (attempt_id, item_id, run_id, module_id, `+col+`, `+seqCol+`, client_seq)
+		values ($1, $2, $3, $4, $5, $6, $6)
+		on conflict (attempt_id, item_id) do update set `+set+`, `+seqCol+` = excluded.`+seqCol+`,
+			client_seq = greatest(exam_responses.client_seq, excluded.client_seq)
+		where exam_responses.`+seqCol+` < excluded.`+seqCol, attemptID, p.ItemID, x.ID, x.ModuleID, arg, op.Seq)
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		return 0, err

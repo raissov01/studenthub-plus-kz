@@ -67,7 +67,10 @@ func TestSecurityDocumentMatchesRouter(t *testing.T) {
 func TestEveryMutationHasWriteGuard(t *testing.T) {
 	allFeatures(t)
 	t.Setenv("RATE_WRITE_PER_MIN", "0")
-	exceptions := map[string]bool{"POST /api/telegram": true, "POST /api/cafe/kaspi/webhook": true}
+	// exam runner writes use exam.runnerWrite: the same Origin guard, but a per-user budget instead of the shared
+	// per-IP one (a class behind one NAT); internal/exam TestRunnerWriteGuard covers origin, block and budget
+	exceptions := map[string]bool{"POST /api/telegram": true, "POST /api/cafe/kaspi/webhook": true,
+		"POST /api/exam/runs/{runId}/start": true, "POST /api/exam/attempts/{id}/sync": true, "POST /api/exam/runs/{runId}/submit": true}
 	seen := map[string]bool{}
 	for i, route := range Inventory() {
 		method, _, explicit := strings.Cut(route.Pattern, " ")

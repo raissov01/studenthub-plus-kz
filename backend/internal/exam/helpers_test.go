@@ -270,3 +270,13 @@ func submitT(t *testing.T, uid, runID int64, session string, lastSeq int64) map[
 	}
 	return decode[map[string]any](t, w)
 }
+
+// keyCheckT approves an item with its current updated_at (key-check is optimistic).
+func keyCheckT(t *testing.T, admin, itemID int64) {
+	t.Helper()
+	upd := scalar[time.Time](t, "select updated_at from exam_items where id = $1", itemID)
+	if w := do(t, "POST", fmt.Sprintf("/api/admin/exam/items/%d/key-check", itemID), admin, "", map[string]any{"note": "ok vs p.2",
+		"updated_at": upd}); w.Code != 200 {
+		t.Fatalf("key-check: %d %s", w.Code, w.Body)
+	}
+}

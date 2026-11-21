@@ -302,6 +302,11 @@ create table exam_module_runs (
   -- Listening: first play and last confirmed position (heartbeat), so a reload resumes, never replays
   audio_started_at timestamptz,
   audio_pos_ms   int not null default 0,
+  -- late-sync guard: server time of the last sync that reached this run and the highest elapsed_ms accepted.
+  -- After the deadline an offline op is accepted only if it was made after the last contact (else it would have
+  -- been flushed then) and within duration + 2 s of its own clock.
+  last_contact_at timestamptz,
+  last_elapsed_ms int not null default 0,
   raw_correct    numeric(6, 1),                       -- filled at submit (routing input)
   route          text check (route in ('easier', 'harder')),  -- stage 2 only: why this variant
   unique (attempt_id, position),
@@ -323,7 +328,12 @@ create table exam_responses (
   marked        boolean not null default false,
   eliminated    text[] not null default '{}',         -- struck option ids
   time_spent_ms int not null default 0 check (time_spent_ms >= 0),
-  client_seq    bigint not null default 0,            -- stale ops (lower seq) are ignored
+  client_seq    bigint not null default 0,            -- highest op seq applied to this row (any field)
+  -- per field group: an op older than the last one applied to the same field is refused as "stale"
+  value_seq     bigint not null default 0,
+  mark_seq      bigint not null default 0,
+  elim_seq      bigint not null default 0,
+  time_seq      bigint not null default 0,
   -- grading (server, at submit; re-run on key errata)
   credit        numeric(4, 1),
   is_correct    boolean,
@@ -409,7 +419,7 @@ create table exam_events (
   run_id     bigint references exam_module_runs(id) on delete cascade,
   kind       text not null check (kind in ('focus_lost', 'focus_back', 'reload', 'offline', 'online', 'takeover',
                                            'audio_error', 'audio_stall', 'paste', 'time_up', 'upload_failed',
-                                           'late_sync_rejected')),
+                                           'late_sync_rejected', 'late_sync_accepted')),
   data       jsonb not null default '{}',
   client_at  timestamptz,
   at         timestamptz not null default now()
@@ -427,6 +437,7 @@ create table exam_jobs (
   tries        smallint not null default 0,
   run_after    timestamptz not null default now(),
   locked_until timestamptz,
+  generation   int not null default 0,                -- bumped by every enqueue: an older run never marks it done
   last_error   text,
   created_at   timestamptz not null default now(),
   unique (kind, ref_id)                               -- enqueue is idempotent
@@ -467,10 +478,18 @@ begin
      and (to_jsonb(new) - 'key_checked_by' - 'updated_at') = (to_jsonb(old) - 'key_checked_by' - 'updated_at') then
     return new;
   end if;
-  select status into st from exam_forms
-   where id = case when tg_op = 'DELETE' then old.form_id else new.form_id end;
-  if st in ('published', 'archived') then
-    raise exception 'exam_form_frozen' using errcode = 'P0001';
+  -- both sides of an UPDATE (a row moved between forms) and FOR SHARE, so a concurrent publish waits for us
+  if tg_op in ('UPDATE', 'DELETE') then
+    select status into st from exam_forms where id = old.form_id for share;
+    if st in ('published', 'archived') then
+      raise exception 'exam_form_frozen' using errcode = 'P0001';
+    end if;
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') then
+    select status into st from exam_forms where id = new.form_id for share;
+    if st in ('published', 'archived') then
+      raise exception 'exam_form_frozen' using errcode = 'P0001';
+    end if;
   end if;
   if tg_op = 'DELETE' then return old; end if;
   return new;
@@ -616,7 +635,10 @@ create policy exam_scale_tables_admin on exam_scale_tables for all to app_user
   using (app_is_site_admin()) with check (app_is_site_admin());
 
 -- attempts / runs / scores / recordings: own rows readable; written by the server (db.Tx); admins read for review
-grant select on exam_attempts, exam_module_runs, exam_scores, exam_recordings, exam_ai_usage to app_user;
+-- exam_module_runs.raw_correct (set at each run submit) stays server-only until the attempt is scored: column grant
+grant select on exam_attempts, exam_scores, exam_recordings, exam_ai_usage to app_user;
+grant select (id, attempt_id, module_id, section_id, position, status, started_at, deadline_at, writable_until,
+  submitted_at, audio_started_at, audio_pos_ms, route, last_contact_at, last_elapsed_ms) on exam_module_runs to app_user;
 create policy exam_attempts_self on exam_attempts for select to app_user
   using (user_id = app_user_id() or app_is_site_admin());
 create policy exam_module_runs_self on exam_module_runs for select to app_user
@@ -628,9 +650,12 @@ create policy exam_recordings_self on exam_recordings for select to app_user
 create policy exam_ai_usage_self on exam_ai_usage for select to app_user using (user_id = app_user_id());
 
 -- responses: the student writes only into an active run before writable_until (the DB enforces the clock)
--- column-level UPDATE grant: grading columns (credit, is_correct, graded_at) stay server-only
-grant select, insert on exam_responses to app_user;
-grant update (value, marked, eliminated, time_spent_ms, client_seq) on exam_responses to app_user;
+-- column-level grants: grading columns (credit, is_correct, graded_at) are neither readable nor writable by app_user
+grant insert on exam_responses to app_user;
+grant select (attempt_id, item_id, run_id, module_id, value, marked, eliminated, time_spent_ms, client_seq,
+  value_seq, mark_seq, elim_seq, time_seq, updated_at) on exam_responses to app_user;
+grant update (value, marked, eliminated, time_spent_ms, client_seq, value_seq, mark_seq, elim_seq, time_seq)
+  on exam_responses to app_user;
 create policy exam_responses_read on exam_responses for select to app_user
   using (exists (select 1 from exam_attempts a where a.id = attempt_id));
 create policy exam_responses_insert on exam_responses for insert to app_user
@@ -653,7 +678,19 @@ grant select, insert on exam_events to app_user;
 create policy exam_events_read on exam_events for select to app_user
   using (exists (select 1 from exam_attempts a where a.id = attempt_id));
 create policy exam_events_insert on exam_events for insert to app_user
-  with check (app_exam_attempt_open(attempt_id));
+  with check (app_exam_attempt_open(attempt_id)
+              and (run_id is null or exists (select 1 from exam_module_runs r
+                                             where r.id = run_id and r.attempt_id = exam_events.attempt_id)));
+
+-- the student's own grading after the attempt is finished (data export); nothing while it is in progress
+create function app_exam_finished_credits(p_attempt bigint)
+returns table (item_id bigint, credit numeric, is_correct boolean)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select x.item_id, x.credit, x.is_correct from exam_responses x join exam_attempts a on a.id = x.attempt_id
+  where a.id = p_attempt and a.user_id = app_user_id() and a.status <> 'in_progress'
+$$;
+revoke all on function app_exam_finished_credits(bigint) from public;
+grant execute on function app_exam_finished_credits(bigint) to app_user;
 
 -- exam_jobs: no app_user policy = server only.
 

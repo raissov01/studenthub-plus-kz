@@ -106,16 +106,14 @@ func TestImportValidationKeyCheckAndPublishGate(t *testing.T) {
 		t.Fatalf("edit: %d %s", w.Code, w.Body)
 	}
 	for _, it := range tree.Items[:len(tree.Items)-1] {
-		if w := do(t, "POST", fmt.Sprintf("/api/admin/exam/items/%d/key-check", it.ID), admin, "", map[string]any{"note": "ok vs p.2"}); w.Code != 200 {
-			t.Fatalf("key-check: %d %s", w.Code, w.Body)
-		}
+		keyCheckT(t, admin, it.ID)
 	}
 	if c := publish(); c == nil || *c != "form_unreviewed" {
 		t.Fatalf("publish with one unchecked: %v", c)
 	}
 	last := tree.Items[len(tree.Items)-1]
 	do(t, "POST", fmt.Sprintf("/api/admin/exam/items/%d/flag", last.ID), admin, "", map[string]any{"flag": "needs_figure", "on": true})
-	do(t, "POST", fmt.Sprintf("/api/admin/exam/items/%d/key-check", last.ID), admin, "", nil)
+	keyCheckT(t, admin, last.ID)
 	if n := scalar[int](t, "select cardinality(qa_flags) from exam_items where id = $1", last.ID); n != 0 {
 		t.Fatalf("key-check kept flags: %d", n)
 	}
@@ -124,7 +122,7 @@ func TestImportValidationKeyCheckAndPublishGate(t *testing.T) {
 	if c := publish(); c == nil || *c != "form_unreviewed" {
 		t.Fatalf("publish with a flagged item: %v", c)
 	}
-	do(t, "POST", fmt.Sprintf("/api/admin/exam/items/%d/key-check", last.ID), admin, "", nil)
+	keyCheckT(t, admin, last.ID)
 	w = do(t, "POST", fmt.Sprintf("/api/admin/exam/forms/%d/validate", imp.FormID), admin, "", nil)
 	if !strings.Contains(w.Body.String(), "question_count") || strings.Contains(w.Body.String(), "unapproved") {
 		t.Fatalf("validate: %s", w.Body)

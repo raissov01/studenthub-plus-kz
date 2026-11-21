@@ -476,11 +476,11 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/events/{id}/teams` | ambassador, university_staff (own university), admin; student (approved mentor, own mentoring event) | yes | yes | events |
 | POST | `/api/exam/attempts/{id}/abandon` | attempt owner, active tab session | yes | yes | examsim |
 | POST | `/api/exam/attempts/{id}/finish` | attempt owner, active tab session; idempotent | yes | yes | examsim |
-| POST | `/api/exam/attempts/{id}/sync` | attempt owner, active tab session; writes under RLS before writable_until; idempotent by seq | yes (+ 120/user/min) | yes | examsim |
+| POST | `/api/exam/attempts/{id}/sync` | attempt owner, active tab session; writes under RLS before writable_until; idempotent by seq | own per-user 120/min (exam.runnerWrite, no IP bucket) | yes | examsim |
 | POST | `/api/exam/attempts/{id}/takeover` | attempt owner; open attempt; logged event | yes | yes | examsim |
 | POST | `/api/exam/forms/{id}/attempts` | signed-in (consented); published form of a live exam; one open attempt per form | yes (+ 10/user/day) | yes | examsim |
-| POST | `/api/exam/runs/{runId}/start` | attempt owner, active tab session; earlier runs done, break over; idempotent; content without keys | yes | yes | examsim |
-| POST | `/api/exam/runs/{runId}/submit` | attempt owner, active tab session; idempotent; no correctness in the response | yes | yes | examsim |
+| POST | `/api/exam/runs/{runId}/start` | attempt owner, active tab session; earlier runs done, break over; idempotent; content without keys | own per-user 120/min (exam.runnerWrite, no IP bucket) | yes | examsim |
+| POST | `/api/exam/runs/{runId}/submit` | attempt owner, active tab session; idempotent; no correctness in the response | own per-user 120/min (exam.runnerWrite, no IP bucket) | yes | examsim |
 | POST | `/api/feedback/lookup` | anonymous (ticket token is the credential) | yes | yes | feedback |
 | POST | `/api/feedback/tickets` | student, ambassador (consented); 5/day per account; threats need ack and are held | yes | yes | feedback |
 | POST | `/api/feedback/tickets/{id}/messages` | anonymous (ticket token) or signed author | yes | yes | feedback |

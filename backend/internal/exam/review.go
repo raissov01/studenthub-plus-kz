@@ -15,7 +15,9 @@ import (
 const Disclaimer = "estimate_unofficial"
 
 // finishedAttempt loads an attempt for the result/review routes: the owner (or a site admin) and only once the
-// attempt is finished; keys never leave the server before that (403 not_finished).
+// attempt is finished; keys never leave the server before that (403 not_finished). The row is locked FOR UPDATE
+// even on these GETs because expireDue may finalise the attempt first (lazy auto-submit), and it must not race the
+// cron or a submit doing the same.
 func finishedAttempt(ctx context.Context, tx pgx.Tx, id int64, u *auth.User) (*attemptRow, error) {
 	a, err := lockAttempt(ctx, tx, id, true)
 	if isNoRows(err) || (err == nil && a.UserID != u.ID && u.Role != "admin") {
@@ -91,9 +93,16 @@ func result(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		// answers accepted after a deadline (offline grace) are flagged on the result, never silently counted
+		var lateAccepted int
+		if err := tx.QueryRow(r.Context(), "select count(*) from exam_events where attempt_id = $1 and kind = 'late_sync_accepted'",
+			a.ID).Scan(&lateAccepted); err != nil {
+			return err
+		}
 		out = map[string]any{
 			"attempt": map[string]any{"id": a.ID, "form_id": a.FormID, "form_title": a.FormTitle, "mode": a.Mode,
-				"status": a.Status, "started_at": a.StartedAt, "finished_at": a.FinishedAt},
+				"status": a.Status, "started_at": a.StartedAt, "finished_at": a.FinishedAt,
+				"late_sync_accepted": lateAccepted},
 			"exam": a.ExamCode, "scoring_kind": a.ScoringKind, "scores": scores, "overall": overall,
 			"pending": pending, "disclaimer": Disclaimer,
 		}
@@ -143,7 +152,7 @@ func review(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			join exam_items i on i.module_id = r.module_id
 			join exam_item_keys k on k.item_id = i.id
 			left join exam_responses x on x.attempt_id = r.attempt_id and x.item_id = i.id
-			where r.attempt_id = $1 and ($2 = '' or s.kind = $2) and ($3 = '' or i.domain = $3)
+			where r.attempt_id = $1 and r.started_at is not null and ($2 = '' or s.kind = $2) and ($3 = '' or i.domain = $3)
 			order by r.position, i.position`, a.ID, section, domain)
 		if err != nil {
 			return err
@@ -231,7 +240,7 @@ func reviewItem(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			join exam_items i on i.module_id = r.module_id
 			join exam_groups g on g.id = i.group_id
 			join exam_item_keys k on k.item_id = i.id
-			where r.attempt_id = $1 and i.id = $2`, a.ID, itemID).Scan(&it.ID, &it.GroupID, &it.Position, &it.Number,
+			where r.attempt_id = $1 and r.started_at is not null and i.id = $2`, a.ID, itemID).Scan(&it.ID, &it.GroupID, &it.Position, &it.Number,
 			&it.NumberSpan, &it.Type, &it.Stem, &data, &it.StimulusID, &it.Points, &key, &expl, &groupInstr, &section)
 		if isNoRows(err) {
 			return apiErr("item_not_found", http.StatusNotFound)

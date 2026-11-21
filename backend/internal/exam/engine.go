@@ -106,11 +106,13 @@ type runRow struct {
 	WritableUntil *time.Time `json:"writable_until"`
 	SubmittedAt   *time.Time `json:"submitted_at"`
 	AttemptID     int64      `json:"-"`
+	LastContactAt *time.Time `json:"-"`
+	LastElapsedMS int64      `json:"-"`
 }
 
 const runCols = `r.id, r.position, r.module_id, r.section_id, s.kind, s.title, s.position, s.break_after_sec, m.stage, m.variant,
 	r.status, m.duration_sec, m.review_sec, m.question_count, r.started_at, r.deadline_at, r.writable_until, r.submitted_at,
-	r.attempt_id`
+	r.attempt_id, r.last_contact_at, r.last_elapsed_ms`
 
 const runFrom = ` from exam_module_runs r join exam_modules m on m.id = r.module_id join exam_sections s on s.id = r.section_id `
 
@@ -118,7 +120,7 @@ func scanRun(row pgx.Row) (*runRow, error) {
 	var x runRow
 	err := row.Scan(&x.ID, &x.Position, &x.ModuleID, &x.SectionID, &x.SectionKind, &x.SectionTitle, &x.SectionPos,
 		&x.BreakAfterSec, &x.Stage, &x.Variant, &x.Status, &x.DurationSec, &x.ReviewSec, &x.Questions, &x.StartedAt,
-		&x.DeadlineAt, &x.WritableUntil, &x.SubmittedAt, &x.AttemptID)
+		&x.DeadlineAt, &x.WritableUntil, &x.SubmittedAt, &x.AttemptID, &x.LastContactAt, &x.LastElapsedMS)
 	return &x, err
 }
 
@@ -150,48 +152,54 @@ func terminal(status string) bool {
 // expireDue is the lazy auto-submit: active runs past writable_until become 'expired' and are graded; when nothing
 // is left to sit, the attempt is finalised. The caller holds the attempt row lock.
 func expireDue(ctx context.Context, tx pgx.Tx, a *attemptRow) error {
+	_, err := expireDueN(ctx, tx, a)
+	return err
+}
+
+// expireDueN is expireDue that also reports how many runs it expired (the cron counts runs, not attempts).
+func expireDueN(ctx context.Context, tx pgx.Tx, a *attemptRow) (int, error) {
 	if a.Status != "in_progress" {
-		return nil
+		return 0, nil
 	}
 	rows, err := tx.Query(ctx, `update exam_module_runs set status = 'expired', submitted_at = coalesce(deadline_at, now())
 		where attempt_id = $1 and status = 'active' and writable_until < now() returning id`, a.ID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var expired []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return err
+			return 0, err
 		}
 		expired = append(expired, id)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	for _, id := range expired {
 		if _, err := gradeRun(ctx, tx, a.ID, id); err != nil {
-			return err
+			return 0, err
 		}
 		if _, err := tx.Exec(ctx, `insert into exam_events (attempt_id, run_id, kind, data) values ($1, $2, 'time_up', '{"by":"server"}')`,
 			a.ID, id); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if len(expired) == 0 {
-		return nil
+		return 0, nil
 	}
 	var open bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from exam_module_runs where attempt_id = $1 and status in ('pending', 'active'))`,
 		a.ID).Scan(&open); err != nil {
-		return err
+		return 0, err
 	}
 	if !open {
-		return finalize(ctx, tx, a, "scored")
+		return len(expired), finalize(ctx, tx, a, "scored")
 	}
-	return nil
+	return len(expired), nil
 }
 
 // finalize closes an attempt: pending runs → skipped, an active run is graded and submitted, scores are computed.

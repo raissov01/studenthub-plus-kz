@@ -134,8 +134,9 @@ func TestDeadlineGraceAndLateOps(t *testing.T) {
 	i1, i2, i3 := c.Content.Items[0].ID, c.Content.Items[1].ID, c.Content.Items[2].ID
 
 	// the deadline passed 5 minutes ago, but the offline grace (15 min) is still open: queued answers made in time land
+	// the tab went offline 70 s into the module (last contact), the deadline passed 5 minutes ago
 	exec(t, `update exam_module_runs set started_at = now() - interval '390 seconds', deadline_at = now() - interval '300 seconds',
-		writable_until = now() + interval '600 seconds' where id = $1`, run)
+		writable_until = now() + interval '600 seconds', last_contact_at = now() - interval '320 seconds' where id = $1`, run)
 	r := syncT(t, uid, p.AttemptID, s, answerOp(1, run, i1, "A", 80_000), answerOp(2, run, i2, "B", 95_000))
 	if r.AppliedSeq != 2 || len(r.Rejected) != 1 || r.Rejected[0].Seq != 2 || r.Rejected[0].Code != "deadline_passed" {
 		t.Fatalf("grace sync: %+v", r)

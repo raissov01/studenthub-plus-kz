@@ -10,6 +10,23 @@ Status: slices 0 and 1 of the backend, the **shared engine** for linear, module-
 section). The frontend runner, SAT adaptivity, IELTS audio/writing/speaking and the scale tables come in later
 slices. NUET is out of scope (owner decision, 2026-11-21).
 
+## API changes after review
+
+Changes after the first review of the engine (frontend: `agent-examsim-fe` should follow these):
+
+| what | before | now |
+| --- | --- | --- |
+| sync `ops[].elapsed_ms` | optional | **required, > 0**: ms since `run.started_at` measured on the server-offset clock (`Date.now() + offset − started_at`), not `performance.now()` of the tab, so it keeps growing across a reload or a takeover. It must not decrease with `seq` within a run. Missing, 0, negative or decreasing → `rejected {code:"bad_elapsed"}` |
+| sync replay / reordering | `seq ≤ last_seq` skipped silently | idempotency is per item and field (answer / mark / eliminate / time). A reordered op (seq 3 after 5, another item or another field) is applied. An op not newer than the last one on the same field → `rejected {code:"stale"}` (the client deletes it like an applied one). Events: `seq ≤ last_seq` → `stale` |
+| sync after the deadline | accepted up to `writable_until` if `elapsed_ms ≤ duration + 2 s` | in addition it must have been made **after the last contact** (`elapsed_ms ≥ last_contact − started_at − 2 s`; every sync is a contact). Send the whole outbox in one batch on reconnect. Accepted late ops log `late_sync_accepted` |
+| `GET …/result` | — | `attempt.late_sync_accepted`: number of ops accepted after a deadline (additive field) |
+| runner rate limit | `auth.Write` (30/min per IP and per user) | start / sync / submit: per user only, `EXAM_SYNC_PER_MIN` (120/min); 429 `rate_limited` with `Retry-After` |
+| `POST /api/admin/exam/items/{id}/key-check` | body optional `{note}` | body **required** `{updated_at, note?}`: the item's `updated_at` as shown; changed meanwhile → `409 version_conflict` |
+| bundle `key` | unknown fields ignored | strict: an unknown key field → `bad_key_shape` |
+| passages / templates | stored as given | sanitised at import (allow-list `p h3 em strong ul ol li table thead tbody tr td th sup sub br img[data-asset]`, td/th colspan/rowspan); `p, h3, li, td, th` of passages get `data-p="1…"` |
+| review / review item | every item of the plan | only items of modules whose run started (an abandoned attempt never opens the rest) |
+| `GET /api/cron/exam` | `expired` = attempts | `expired` = runs; new `errors` (attempts that failed; the sweep goes on) |
+
 ## Switches
 
 | env | default | what |
@@ -19,7 +36,7 @@ slices. NUET is out of scope (owner decision, 2026-11-21).
 | `FEATURE_EXAMSIM_SPEAKING` | off | Speaking recordings (slice 4, not wired yet) |
 | `exams.is_live` | false | per-exam rollout inside the flag: `PATCH /api/admin/exams/{code}` `{is_live}` |
 | `EXAM_ATTEMPTS_PER_DAY` | 10 | attempt starts per student per 24 h |
-| `EXAM_SYNC_PER_MIN` | 120 | sync calls per student per minute (on top of `RATE_WRITE_PER_MIN`) |
+| `EXAM_SYNC_PER_MIN` | 120 | start + sync + submit calls per student per minute (no per-IP bucket: a class behind one NAT) |
 | `CRON_SECRET` | | Bearer for `GET /api/cron/exam` |
 | `DESMOS_API_KEY` | | later (SAT slice): the owner holds a Desmos licence; dev uses the demo key until the prod key exists |
 
@@ -30,17 +47,21 @@ slices. NUET is out of scope (owner decision, 2026-11-21).
   (`form.config.offline_grace_sec`, default **900 s**). A second start returns the same deadline. A run cannot
   start while an earlier one is pending/active (`409 run_locked`) or during a break (`409 break_running`).
 - **Offline grace.** Ops queued offline are accepted until `writable_until` if their own clock says they were made
-  in time: `elapsed_ms ≤ duration_ms + 2000`, otherwise `deadline_passed` + a `late_sync_rejected` event. After
-  `writable_until` → `offline_grace_over`. The database enforces the clock too: RLS `app_exam_run_writable` makes a
-  late `app_user` UPDATE affect 0 rows.
+  in time (`0 < elapsed_ms ≤ duration_ms + 2000`) and, once the deadline has passed, after the run's last contact
+  (`exam_module_runs.last_contact_at`, set at start and by every sync): an op older than that would have been
+  flushed then. Otherwise `deadline_passed` + a `late_sync_rejected` event; an accepted late op logs
+  `late_sync_accepted` and is counted on the result. After `writable_until` → `offline_grace_over`. The database
+  enforces the clock too: RLS `app_exam_run_writable` makes a late `app_user` UPDATE affect 0 rows.
 - **Auto-submit.** Every attempt-scoped request first runs `expireDue` (active runs past `writable_until` →
   `expired`, graded, `time_up` event); when nothing is left to sit the attempt is finalised. `GET /api/cron/exam`
   does the same for attempts nobody opens, runs jobs (`rescore_item`, `finalize_attempt`) and closes attempts idle
   for 7 days as `abandoned` (partial score kept).
-- **Sync** (`POST /api/exam/attempts/{id}/sync`, ≤ 100 ops): applied in `seq` order, `seq ≤ attempts.last_seq` is
-  skipped (idempotent replay), stale seqs never overwrite newer values; each refused op is reported as
-  `{seq, code}` and the batch continues. Op types now: `answer`, `mark`, `eliminate`, `time`, `event`
-  (`ann_*` → slice 2, `audio_*` → slice 3). Response writes run as `app_user` under RLS, one savepoint per op.
+- **Sync** (`POST /api/exam/attempts/{id}/sync`, ≤ 100 ops): applied in `seq` order; idempotency is per item and
+  field (`value_seq`, `mark_seq`, `elim_seq`, `time_seq` on `exam_responses`), so a replay or an older op on the
+  same field is `rejected {code:"stale"}` and a reordered op on another field still lands. Each refused op is
+  reported as `{seq, code}` and the batch continues. `attempts.last_seq` serves the submit flush check and event
+  replays. Op types now: `answer`, `mark`, `eliminate`, `time`, `event` (`ann_*` → slice 2, `audio_*` → slice 3).
+  Response writes run as `app_user` under RLS, one savepoint per op.
 - **Single tab.** Every write carries `X-Exam-Session: <uuid>`; a different one → `409 session_taken`;
   `POST …/takeover {session_id}` moves the writer (logged event), the old tab then gets 409s.
 - **Resume.** `GET /api/exam/attempts/{id}` returns plan, run states and deadlines, the active run's content,
@@ -49,7 +70,10 @@ slices. NUET is out of scope (owner decision, 2026-11-21).
   the run and returns `next` (`module` / `section_intro` / `break` / `finished`). Idempotent. Correctness stays
   server-side until the attempt is finished.
 - **No key leakage.** Students never read `exam_item_keys` (RLS: admins only); items/stimuli/groups are readable
-  only for a module whose run has started; player JSON goes through the `ItemView`/`ItemData` allow-lists.
+  only for a module whose run has started; player JSON goes through the `ItemView`/`ItemData` allow-lists. The
+  grading columns are column-granted away from `app_user` (`exam_responses.credit/is_correct/graded_at`,
+  `exam_module_runs.raw_correct`); the data export gets credit through `app_exam_finished_credits()`, which returns
+  rows only for the owner's finished attempts. Review shows only modules that were started.
   `result`, `review` and `review/items/{id}` answer `403 not_finished` while the attempt is in progress.
 - **Scoring.** Per section: raw over every run of the plan (skipped = 0), raw_max, domain breakdown, and `scaled`
   from `exam_scale_tables` (`exam`, `section_kind`, route `-`, `attempts.scale_version`) when a row exists.
@@ -70,8 +94,8 @@ slices. NUET is out of scope (owner decision, 2026-11-21).
    path of slice 3 and are refused for now (`assets_unsupported`); so are adaptive sections (`adaptive_unsupported`,
    slice 2).
 3. Key-check queue: `GET /api/admin/exam/forms/{id}/items?status=&flag=`; fix with `PATCH /api/admin/exam/items/{id}`
-   (optimistic `updated_at`; a changed stem/data/key goes back to draft); `POST …/key-check` (approved, flags
-   cleared, audited); `POST …/flag {flag, on}`.
+   (optimistic `updated_at`; a changed stem/data/key goes back to draft); `POST …/key-check {updated_at}` (approved,
+   flags cleared, audited; a stale `updated_at` → `409 version_conflict`); `POST …/flag {flag, on}`.
 4. `POST /api/admin/exam/forms/{id}/validate` (dry run: question counts vs spec, untimed modules, unapproved items),
    then `POST …/publish`. **The database refuses to publish while any item is not approved** (trigger
    `exam_publish_guard`, `409 form_unreviewed`). Published content is frozen (`409 form_frozen`); a wrong key
@@ -124,3 +148,8 @@ graders, start idempotency and `run_locked`, deadline/grace/late ops and the RLS
 finalisation, sync replay/ordering/per-op rejection, flush check and idempotent submit, session takeover and
 resume, key leakage before finish, RLS isolation between students and column grants, import/key-check/publish
 gate/frozen content, scale lookup, review filters, errata rescore, flag off → 404.
+
+Review probes (`review_fixes_test.go`): P1 late-sync cheat and `late_sync_accepted`, P2 per-user runner budget behind one
+IP (+ origin, block), P3 per-field idempotency and `stale`, P4 hidden grading columns and export credit, P5 review of
+unstarted modules; HTML sanitising, key-check version conflict, frozen guard on both form ids, job generation,
+cron continuing past a failing attempt, event run ownership.

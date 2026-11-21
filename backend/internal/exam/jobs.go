@@ -18,8 +18,10 @@ import (
 
 // enqueue adds (or re-arms) a job; unique on (kind, ref_id).
 func enqueue(ctx context.Context, tx pgx.Tx, kind string, ref int64) error {
+	// re-arming bumps generation, so a run that claimed the previous generation cannot mark this one done
 	_, err := tx.Exec(ctx, `insert into exam_jobs (kind, ref_id) values ($1, $2)
-		on conflict (kind, ref_id) do update set status = 'queued', tries = 0, run_after = now(), locked_until = null, last_error = null`,
+		on conflict (kind, ref_id) do update set status = 'queued', tries = 0, run_after = now(), locked_until = null,
+			last_error = null, generation = exam_jobs.generation + 1`,
 		kind, ref)
 	return err
 }
@@ -31,6 +33,7 @@ type CronStats struct {
 	Jobs      int `json:"jobs"`
 	JobErrors int `json:"job_errors"`
 	Abandoned int `json:"abandoned"`
+	Errors    int `json:"errors"` // attempts that failed this sweep (logged; the next sweep retries them)
 }
 
 // IdleAbandon is how long an untouched in-progress attempt waits before it is closed with a partial score.
@@ -65,23 +68,28 @@ func RunCron(ctx context.Context) (CronStats, error) {
 		if time.Now().After(deadline) {
 			break
 		}
+		var n int
+		var finalized bool
 		err := db.Tx(ctx, func(tx pgx.Tx) error {
 			a, err := lockAttempt(ctx, tx, id, true)
 			if err != nil {
 				return err
 			}
 			before := a.Status
-			if err := expireDue(ctx, tx, a); err != nil {
+			if n, err = expireDueN(ctx, tx, a); err != nil {
 				return err
 			}
-			st.Expired++
-			if before == "in_progress" && a.Status != "in_progress" {
-				st.Finalized++
-			}
+			finalized = before == "in_progress" && a.Status != "in_progress"
 			return nil
 		})
-		if err != nil {
-			return st, fmt.Errorf("expire %d: %w", id, err)
+		if err != nil { // one broken attempt must not stop the sweep
+			st.Errors++
+			log.Printf("exam: cron: expire attempt %d: %v", id, err)
+			continue
+		}
+		st.Expired += n
+		if finalized {
+			st.Finalized++
 		}
 	}
 	// jobs: claim one at a time with skip locked (rescore_item, finalize_attempt in slice 1)
@@ -99,8 +107,8 @@ func RunCron(ctx context.Context) (CronStats, error) {
 	// idle attempts: abandoned with a partial score
 	var idle []int64
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id from exam_attempts where status = 'in_progress' and session_seen_at < $1 limit 200`,
-			time.Now().Add(-IdleAbandon))
+		rows, err := tx.Query(ctx, `select id from exam_attempts where status = 'in_progress'
+			and session_seen_at < now() - make_interval(secs => $1) limit 200`, IdleAbandon.Seconds())
 		if err != nil {
 			return err
 		}
@@ -118,6 +126,10 @@ func RunCron(ctx context.Context) (CronStats, error) {
 		return st, err
 	}
 	for _, id := range idle {
+		if time.Now().After(deadline) {
+			break
+		}
+		abandoned := false
 		err := db.Tx(ctx, func(tx pgx.Tx) error {
 			a, err := lockAttempt(ctx, tx, id, true)
 			if err != nil || a.Status != "in_progress" {
@@ -129,44 +141,75 @@ func RunCron(ctx context.Context) (CronStats, error) {
 			if a.Status != "in_progress" {
 				return nil
 			}
-			st.Abandoned++
+			abandoned = true
 			return finalize(ctx, tx, a, "abandoned")
 		})
 		if err != nil {
-			return st, fmt.Errorf("abandon %d: %w", id, err)
+			st.Errors++
+			log.Printf("exam: cron: abandon attempt %d: %v", id, err)
+			continue
+		}
+		if abandoned {
+			st.Abandoned++
 		}
 	}
 	return st, nil
 }
 
-// runOneJob claims and runs one due job. done=false when the queue is empty.
-func runOneJob(ctx context.Context) (bool, error) {
-	var id, ref int64
-	var kind string
-	var tries int
+// claimedJob is one claimed exam_jobs row and the generation it was claimed at.
+type claimedJob struct {
+	id, ref    int64
+	kind       string
+	tries, gen int
+}
+
+// claimJob claims one due job with skip locked; ok=false when the queue is empty.
+func claimJob(ctx context.Context) (claimedJob, bool, error) {
+	var j claimedJob
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `select id, kind, ref_id, tries from exam_jobs
+		err := tx.QueryRow(ctx, `select id, kind, ref_id, tries, generation from exam_jobs
 			where status in ('queued', 'running') and run_after <= now() and (locked_until is null or locked_until < now())
-			order by run_after, id limit 1 for update skip locked`).Scan(&id, &kind, &ref, &tries)
+			order by run_after, id limit 1 for update skip locked`).Scan(&j.id, &j.kind, &j.ref, &j.tries, &j.gen)
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `update exam_jobs set status = 'running', tries = tries + 1, locked_until = now() + interval '2 minutes'
-			where id = $1`, id)
+			where id = $1`, j.id)
 		return err
 	})
 	if isNoRows(err) {
-		return false, nil
+		return j, false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	jobErr := db.Tx(ctx, func(tx pgx.Tx) error {
-		switch kind {
+	return j, err == nil, err
+}
+
+// finishJob records a run's outcome only if nobody re-armed the job meanwhile (same generation); otherwise the
+// newer request stays queued and runs again with the newest key.
+func finishJob(ctx context.Context, j claimedJob, jobErr error) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		if jobErr == nil {
+			_, err := tx.Exec(ctx, `update exam_jobs set status = 'done', locked_until = null, last_error = null
+				where id = $1 and generation = $2`, j.id, j.gen)
+			return err
+		}
+		status := "queued"
+		if j.tries+1 >= 3 {
+			status = "failed"
+		}
+		_, err := tx.Exec(ctx, `update exam_jobs set status = $2, locked_until = null, last_error = $3,
+			run_after = now() + make_interval(mins => power(2, $4)::int) where id = $1 and generation = $5`,
+			j.id, status, clip(jobErr.Error(), 500), j.tries+1, j.gen)
+		return err
+	})
+}
+
+func runJob(ctx context.Context, j claimedJob) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		switch j.kind {
 		case "rescore_item":
-			return rescoreItem(ctx, tx, ref)
+			return rescoreItem(ctx, tx, j.ref)
 		case "finalize_attempt":
-			a, err := lockAttempt(ctx, tx, ref, true)
+			a, err := lockAttempt(ctx, tx, j.ref, true)
 			if err != nil {
 				return err
 			}
@@ -175,22 +218,18 @@ func runOneJob(ctx context.Context) (bool, error) {
 			}
 			return finalize(ctx, tx, a, "scored")
 		}
-		return fmt.Errorf("job kind %s is not handled yet", kind)
+		return fmt.Errorf("job kind %s is not handled yet", j.kind)
 	})
-	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		if jobErr == nil {
-			_, err := tx.Exec(ctx, "update exam_jobs set status = 'done', locked_until = null, last_error = null where id = $1", id)
-			return err
-		}
-		status := "queued"
-		if tries+1 >= 3 {
-			status = "failed"
-		}
-		_, err := tx.Exec(ctx, `update exam_jobs set status = $2, locked_until = null, last_error = $3,
-			run_after = now() + make_interval(mins => power(2, $4)::int) where id = $1`, id, status, clip(jobErr.Error(), 500), tries+1)
-		return err
-	})
-	if err != nil {
+}
+
+// runOneJob claims and runs one due job. done=false when the queue is empty.
+func runOneJob(ctx context.Context) (bool, error) {
+	j, ok, err := claimJob(ctx)
+	if err != nil || !ok {
+		return false, err
+	}
+	jobErr := runJob(ctx, j)
+	if err := finishJob(ctx, j, jobErr); err != nil {
 		return true, err
 	}
 	return true, jobErr

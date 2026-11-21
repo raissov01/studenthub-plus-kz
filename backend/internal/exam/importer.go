@@ -104,7 +104,7 @@ func Import(ctx context.Context, tx pgx.Tx, b *Bundle, actor *int64) (int64, Imp
 			for _, sm := range m.Stimuli {
 				var id int64
 				if err := tx.QueryRow(ctx, `insert into exam_stimuli (form_id, module_id, kind, title, body_html)
-					values ($1, $2, $3, $4, $5) returning id`, formID, modID, sm.Kind, sm.Title, sm.BodyHTML).Scan(&id); err != nil {
+					values ($1, $2, $3, $4, $5) returning id`, formID, modID, sm.Kind, sm.Title, SanitizeHTML(sm.BodyHTML, true)).Scan(&id); err != nil {
 					return 0, st, err
 				}
 				stims[sm.Ref] = id
@@ -124,7 +124,7 @@ func Import(ctx context.Context, tx pgx.Tx, b *Bundle, actor *int64) (int64, Imp
 				if err := tx.QueryRow(ctx, `insert into exam_groups (module_id, form_id, position, part_no, stimulus_id,
 						layout, instructions, template_html, shared_options, options_reuse)
 					values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-					modID, formID, gi+1, part, stim, g.Layout, g.Instructions, g.TemplateHTML, string(shared), g.OptionsReuse).Scan(&groupID); err != nil {
+					modID, formID, gi+1, part, stim, g.Layout, g.Instructions, SanitizeHTML(g.TemplateHTML, false), string(shared), g.OptionsReuse).Scan(&groupID); err != nil {
 					return 0, st, err
 				}
 				for _, it := range g.Items {

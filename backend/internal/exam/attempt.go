@@ -62,10 +62,6 @@ func createAttempt(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		bad(w, r)
 		return
 	}
-	if ok, _ := ratelimit.Allow(r.Context(), "exam:att:"+strconv.FormatInt(u.ID, 10), config.Int("EXAM_ATTEMPTS_PER_DAY", 10), 24*time.Hour); !ok {
-		fail(w, r, "too_many_attempts", http.StatusTooManyRequests)
-		return
-	}
 	var attemptID int64
 	var plan []planRun
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
@@ -107,6 +103,10 @@ func createAttempt(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		if len(picked) == 0 || (in.Mode == "section" && len(picked) != len(in.SectionIDs)) {
 			return apiErr("bad_request", http.StatusBadRequest)
+		}
+		// the daily budget counts only starts that would succeed (form valid, no open attempt)
+		if ok, _ := ratelimit.Allow(r.Context(), "exam:att:"+strconv.FormatInt(u.ID, 10), config.Int("EXAM_ATTEMPTS_PER_DAY", 10), 24*time.Hour); !ok {
+			return apiErr("too_many_attempts", http.StatusTooManyRequests)
 		}
 		err = tx.QueryRow(r.Context(), `insert into exam_attempts (user_id, form_id, exam_id, mode, active_session, scale_version)
 			values ($1, $2, $3, $4, $5::uuid, 1) returning id`, u.ID, formID, examID, in.Mode, session).Scan(&attemptID)
@@ -208,7 +208,12 @@ func attemptState(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	var out map[string]any
 	var current *runRow
+	var serverAt time.Time
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
+		var err error
+		if serverAt, err = dbNow(r.Context(), tx); err != nil {
+			return err
+		}
 		a, err := ownAttempt(r.Context(), tx, id, u.ID, true)
 		if err != nil {
 			return err
@@ -234,7 +239,7 @@ func attemptState(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		out["current"] = map[string]any{"run": current, "content": c}
 	}
-	out["server_now"] = serverNow()
+	out["server_now"] = fmtNow(serverAt)
 	httpx.JSON(w, http.StatusOK, out)
 }
 

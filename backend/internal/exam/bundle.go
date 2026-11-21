@@ -249,7 +249,7 @@ func ValidateBundle(b *Bundle) []BundleError {
 				if !slices.Contains([]string{"passage", "writing_prompt", "speaking_prompt", "figure"}, st.Kind) {
 					add(tp+".kind", "bad_kind") // audio stimuli need assets (slice 3)
 				}
-				if utf8.RuneCountInString(st.BodyHTML) > 60000 {
+				if utf8.RuneCountInString(SanitizeHTML(st.BodyHTML, true)) > 60000 {
 					add(tp+".body_html", "too_long")
 				}
 				if st.Asset != "" {
@@ -271,7 +271,7 @@ func ValidateBundle(b *Bundle) []BundleError {
 				if utf8.RuneCountInString(g.Instructions) > 2000 {
 					add(gp+".instructions", "too_long")
 				}
-				if utf8.RuneCountInString(g.TemplateHTML) > 20000 {
+				if utf8.RuneCountInString(SanitizeHTML(g.TemplateHTML, false)) > 20000 {
 					add(gp+".template_html", "too_long")
 				}
 				errs = append(errs, validateOptions(gp+".shared_options", g.SharedOptions)...)
@@ -360,7 +360,9 @@ func validateItem(ip string, it BundleItem, g BundleGroup) []BundleError {
 	}
 	errs = append(errs, validateOptions(ip+".data.options", data.Options)...)
 	var key Key
-	if len(it.Key) == 0 || json.Unmarshal(it.Key, &key) != nil {
+	kdec := json.NewDecoder(strings.NewReader(string(it.Key)))
+	kdec.DisallowUnknownFields() // a misspelt key field ("anwser") must not import as an empty key
+	if len(it.Key) == 0 || kdec.Decode(&key) != nil {
 		add(ip+".key", "bad_key_shape")
 		return errs
 	}

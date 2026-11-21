@@ -41,7 +41,12 @@ func startRun(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	var run *runRow
+	var serverAt time.Time
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
+		var err error
+		if serverAt, err = dbNow(r.Context(), tx); err != nil {
+			return err
+		}
 		a, x, err := runForUser(r.Context(), tx, runID, u.ID)
 		if err != nil {
 			return err
@@ -65,11 +70,11 @@ func startRun(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if earlier {
 			return apiErr("run_locked", http.StatusConflict)
 		}
-		if a.BreakEndsAt != nil && a.BreakEndsAt.After(time.Now()) {
+		if a.BreakEndsAt != nil && a.BreakEndsAt.After(serverAt) {
 			return &apiError{code: "break_running", status: http.StatusConflict, extra: map[string]any{"break_ends_at": a.BreakEndsAt}}
 		}
 		// the clock starts now: content is served in this response
-		if _, err := tx.Exec(r.Context(), `update exam_module_runs r set status = 'active', started_at = now(),
+		if _, err := tx.Exec(r.Context(), `update exam_module_runs r set status = 'active', started_at = now(), last_contact_at = now(),
 				deadline_at = now() + make_interval(secs => m.duration_sec),
 				writable_until = now() + make_interval(secs => m.duration_sec + $2)
 			from exam_modules m where m.id = r.module_id and r.id = $1`, x.ID, a.Grace); err != nil {
@@ -90,7 +95,7 @@ func startRun(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		internal(w, r, "start content", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"run": run, "content": c, "server_now": serverNow()})
+	httpx.JSON(w, http.StatusOK, map[string]any{"run": run, "content": c, "server_now": fmtNow(serverAt)})
 }
 
 // runContent: GET /api/exam/runs/{runId}/content — the started module's content again (reload).
@@ -101,7 +106,12 @@ func runContent(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	var run *runRow
+	var serverAt time.Time
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
+		var err error
+		if serverAt, err = dbNow(r.Context(), tx); err != nil {
+			return err
+		}
 		_, x, err := runForUser(r.Context(), tx, runID, u.ID)
 		if err != nil {
 			return err
@@ -121,7 +131,7 @@ func runContent(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		internal(w, r, "run content", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"run": run, "content": c, "server_now": serverNow()})
+	httpx.JSON(w, http.StatusOK, map[string]any{"run": run, "content": c, "server_now": fmtNow(serverAt)})
 }
 
 type submitIn struct {
@@ -143,7 +153,12 @@ func submitRun(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	var out map[string]any
+	var serverAt time.Time
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
+		var err error
+		if serverAt, err = dbNow(r.Context(), tx); err != nil {
+			return err
+		}
 		a, x, err := runForUser(r.Context(), tx, runID, u.ID)
 		if err != nil {
 			return err
@@ -200,7 +215,7 @@ func submitRun(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		respond(w, r, "submit run", err)
 		return
 	}
-	out["server_now"] = serverNow()
+	out["server_now"] = fmtNow(serverAt)
 	httpx.JSON(w, http.StatusOK, out)
 }
 
@@ -220,10 +235,12 @@ func nextStep(ctx context.Context, tx pgx.Tx, a *attemptRow, x *runRow) (map[str
 		return nil, err
 	}
 	var breakEnds *time.Time
-	if err := tx.QueryRow(ctx, "select break_ends_at from exam_attempts where id = $1", a.ID).Scan(&breakEnds); err != nil {
+	var inBreak bool
+	if err := tx.QueryRow(ctx, "select break_ends_at, coalesce(break_ends_at > now(), false) from exam_attempts where id = $1",
+		a.ID).Scan(&breakEnds, &inBreak); err != nil {
 		return nil, err
 	}
-	if breakEnds != nil && breakEnds.After(time.Now()) {
+	if inBreak {
 		return map[string]any{"kind": "break", "run_id": nextID, "break_ends_at": breakEnds}, nil
 	}
 	if nextSection != x.SectionID {

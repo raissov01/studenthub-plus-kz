@@ -23,9 +23,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
 // Feature switches: FEATURE_EXAMSIM (everything), FEATURE_EXAMSIM_AI (W/S AI scoring, slice 3),
@@ -45,7 +47,9 @@ func init() {
 			coalesce((select jsonb_agg(jsonb_build_object('section', s.section_kind, 'raw', s.raw, 'raw_max', s.raw_max,
 				'scaled', s.scaled) order by s.id) from exam_scores s where s.attempt_id = a.id), '[]') as scores,
 			coalesce((select jsonb_agg(jsonb_build_object('item_id', r.item_id, 'value', r.value, 'marked', r.marked,
-				'credit', r.credit) order by r.item_id) from exam_responses r where r.attempt_id = a.id), '[]') as responses
+				'credit', c.credit) order by r.item_id) from exam_responses r
+				left join app_exam_finished_credits(a.id) c on c.item_id = r.item_id
+				where r.attempt_id = a.id), '[]') as responses
 			from exam_attempts a where a.user_id = app_user_id() order by a.id`)
 	})
 }
@@ -67,10 +71,10 @@ func Routes(mux httpx.Router) {
 	h("PATCH /api/exam/attempts/{id}/settings", w(settings))
 	h("POST /api/exam/attempts/{id}/abandon", w(abandon))
 	// F02–F09 running modules
-	h("POST /api/exam/runs/{runId}/start", w(startRun))
+	h("POST /api/exam/runs/{runId}/start", runnerWrite(startRun))
 	h("GET /api/exam/runs/{runId}/content", auth.Need(runContent))
-	h("POST /api/exam/attempts/{id}/sync", w(syncOps))
-	h("POST /api/exam/runs/{runId}/submit", w(submitRun))
+	h("POST /api/exam/attempts/{id}/sync", runnerWrite(syncOps))
+	h("POST /api/exam/runs/{runId}/submit", runnerWrite(submitRun))
 	// F13 results and review
 	h("POST /api/exam/attempts/{id}/finish", w(finish))
 	h("GET /api/exam/attempts/{id}/result", auth.Need(result))
@@ -92,6 +96,31 @@ func Routes(mux httpx.Router) {
 	h("PATCH /api/admin/exams/{code}", adminW(patchExam))
 	// jobs
 	h("GET /api/cron/exam", cron)
+}
+
+// runnerWrite guards the high-frequency runner writes (start, sync, submit) without auth.Write's per-IP bucket, so a
+// class behind one NAT is not throttled: allowed Origin (CSRF), signed in, not blocked, then a per-user budget
+// exam:sync:u:<id> of EXAM_SYNC_PER_MIN (default 120) per minute.
+func runnerWrite(fn auth.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !auth.OriginAllowed(r) {
+			httpx.Error(w, r, http.StatusForbidden, "bad_origin", auth.MsgOrigin)
+			return
+		}
+		auth.Need(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
+			if u.Blocked {
+				httpx.Error(w, r, http.StatusForbidden, "account_restricted", auth.MsgBlocked)
+				return
+			}
+			ok, retry := ratelimit.Allow(r.Context(), "exam:sync:u:"+strconv.FormatInt(u.ID, 10), config.Int("EXAM_SYNC_PER_MIN", 120), time.Minute)
+			if !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+				httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
+				return
+			}
+			fn(w, r, u)
+		})(w, r)
+	}
 }
 
 var msgs = map[string]httpx.Msg{
@@ -206,8 +235,18 @@ func respond(w http.ResponseWriter, r *http.Request, what string, err error) {
 	internal(w, r, what, err)
 }
 
-// serverNow is the timestamp every attempt-scoped response carries (RFC3339 with ms, UTC).
-func serverNow() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+// serverNow is the timestamp every attempt-scoped response carries (RFC3339 with ms, UTC). Handlers that run a
+// transaction pass the database clock (dbNow), the same one deadlines and RLS use.
+func serverNow() string { return fmtNow(time.Now()) }
+
+func fmtNow(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+
+// dbNow reads now() (transaction start, as RLS and the deadline updates see it).
+func dbNow(ctx context.Context, tx pgx.Tx) (time.Time, error) {
+	var t time.Time
+	err := tx.QueryRow(ctx, "select now()").Scan(&t)
+	return t, err
+}
 
 // formConfig is exam_forms.config.
 type formConfig struct {
