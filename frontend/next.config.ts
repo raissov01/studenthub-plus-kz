@@ -23,11 +23,13 @@ const csp = [
   "base-uri 'self'",
   "object-src 'none'",
   "form-action 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https://telegram.org https://oauth.telegram.org",
-  `connect-src 'self' ${siteWs}${devWs} https://fonts.googleapis.com https://fonts.gstatic.com`,
+  // www.desmos.com: the Desmos graphing calculator of the SAT Math exam simulator (components/sim/desmos.tsx); the
+  // script is requested only when a student opens the calculator in a SAT Math module
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org https://www.desmos.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.desmos.com",
+  "font-src 'self' https://fonts.gstatic.com https://www.desmos.com",
+  "img-src 'self' data: blob: https://telegram.org https://oauth.telegram.org https://www.desmos.com",
+  `connect-src 'self' ${siteWs}${devWs} https://fonts.googleapis.com https://fonts.gstatic.com https://www.desmos.com`,
   // blob: = the in-app certificate viewer (a PDF the student picked or downloaded with the session, typed application/pdf)
   "frame-src https://telegram.org https://oauth.telegram.org blob:",
   "worker-src 'self' blob:",

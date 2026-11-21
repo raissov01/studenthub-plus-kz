@@ -80,6 +80,8 @@ export interface Config {
     feed?: boolean;
     /** «Сенің кезеңің»: the current stage of «Студенттік жол» on the home screen (FEATURE_JOURNEY, on by default) */
     journey?: boolean;
+    /** «Емтихан симуляторлары»: timed SAT / IELTS Academic practice mocks at /sim (FEATURE_EXAMSIM, off by default; docs/exam-sim.md) */
+    examsim?: boolean;
   };
 }
 
@@ -91,7 +93,7 @@ export const CONFIG: Config = {
   googleLogin: false,
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, examsim: false },
 };
 
 export type FeatureName = keyof Config['features'];
