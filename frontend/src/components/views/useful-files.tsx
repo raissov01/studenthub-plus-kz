@@ -1,10 +1,10 @@
 'use client';
 /* «Файлдар кітапханасы»: the files attached to the posts of the owner's Telegram channel (lib/data/files-swr), grouped by exam
-   or topic. Nothing is hosted here: «Telegram-да ашу» opens the post, the file downloads from there. */
+   or topic. «Жүктеу» downloads from our server when the file is hosted (path set), «Telegram-да ашу» opens the post (fallback). */
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Icon, SectionHead } from '@/components/ui';
-import { FILES, FILE_GROUPS, telegramUrl, type FileGroup, type FileItem } from '@/lib/data/files-swr';
+import { FILES, FILE_GROUPS, fileUrl, telegramUrl, type FileGroup, type FileItem } from '@/lib/data/files-swr';
 import { matches } from '@/lib/search';
 
 const SHOWN = 5;
@@ -23,9 +23,14 @@ function FileCard({ f }: { f: FileItem }) {
         {f.files.length > 1 ? <span className="badge b-line">{tt(`${f.files.length} файл`, `Файлов: ${f.files.length}`)}</span> : null}
       </div>
       <h3>{f.title}</h3>
-      {f.files.length > 1 ? (
+      {f.files.length > 1 || f.files[0]?.path ? (
         <ul className="small muted">
-          {names.map(n => <li key={n}>{n}</li>)}
+          {names.map(e => (
+            <li key={e.name}>
+              {e.name}
+              {fileUrl(e) ? <> · <a href={fileUrl(e)} download>{tt('Жүктеу', 'Скачать')}{e.size ? ` (${e.size})` : ''}</a></> : null}
+            </li>
+          ))}
         </ul>
       ) : null}
       {f.files.length > SHOWN ? (
@@ -43,11 +48,11 @@ export function FilesLibrary() {
   const [group, setGroup] = useState<FileGroup | 'all'>('all');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const list = FILES.filter(f => (group === 'all' || f.group === group) && matches(q, f.title, f.files.join(' '), f.period, L(FILE_GROUPS[f.group])));
+  const list = FILES.filter(f => (group === 'all' || f.group === group) && matches(q, f.title, f.files.map(e => e.name).join(' '), f.period, L(FILE_GROUPS[f.group])));
   const groups = (Object.keys(FILE_GROUPS) as FileGroup[]).filter(k => FILES.some(f => f.group === k));
   return (
     <>
-      <p className="small muted">{tt('Арна жазбаларына тіркелген файлдар: IELTS, SAT, NUET және басқа дайындық материалдары. Файл Telegram-дағы постан жүктеледі, біз оны сақтамаймыз.', 'Файлы, прикреплённые к постам канала: материалы для IELTS, SAT, NUET и другой подготовки. Файл скачивается из поста в Telegram, мы его не храним.')}</p>
+      <p className="small muted">{tt('Арна жазбаларына тіркелген файлдар: IELTS, SAT, NUET және басқа дайындық материалдары. Көбін тікелей осы сайттан жүктеуге болады, қалғаны Telegram-дағы постан ашылады.', 'Файлы, прикреплённые к постам канала: материалы для IELTS, SAT, NUET и другой подготовки. Многие можно скачать прямо с сайта, остальные открываются в посте в Telegram.')}</p>
       <div className="search-bar" role="search">
         <div className="search"><Icon n="search" s={18} />
           <input className="input" type="search" enterKeyHint="search" autoComplete="off" value={q} onChange={e => { setQ(e.target.value); setLimit(PAGE); }}

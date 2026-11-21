@@ -4,7 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MATERIALS } from './materials';
 import { COURSES } from './static';
-import { FILES, FILE_GROUPS, telegramUrl } from './files-swr';
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { FILES, FILE_GROUPS, fileUrl, telegramUrl } from './files-swr';
 
 const TRACKING = /[?&](mc_cid|mc_eid|si|gclid|gbraid|gad_source|gad_campaignid|fbclid|igsh|srsltid|utm_[a-z]+)=|#google_vignette/i;
 const SHORTENERS = /^https:\/\/(lnkd\.in|bit\.ly|clck\.ru|goo\.gl|t\.co|imp\.i\d+\.net)\//;
@@ -49,9 +52,30 @@ test('files library: every card links to a post of the owner\'s channel, no ЕН
     assert.match(telegramUrl(f), /^https:\/\/t\.me\/studywithme_r\/\d+$/, f.id);
     assert.ok(f.group in FILE_GROUPS, `${f.id}: unknown group ${f.group}`);
     assert.ok(f.files.length > 0, f.id);
-    for (const n of f.files) {
+    for (const { name: n } of f.files) {
       assert.ok(!/(^|[^а-яa-z])ент($|[^а-яa-z])|ұбт|унт/i.test(n), `${f.id}: ЕНТ file ${n}`);
       assert.ok(!/z-?lib|pdfdrive|@\w+|\.(pdf|docx?|zip|rar|epub)$/i.test(n), `${f.id}: unclean name ${n}`);
     }
+  }
+});
+
+const MEDIA_DIR = join(homedir(), 'my-new_project/backend/telegram-media');
+
+test('files library: hosted paths are relative /files/swr/ URLs, URL-encoded, prefixed with the post id and present locally', () => {
+  const hosted = FILES.flatMap(f => f.files.filter(e => e.path).map(e => ({ f, e })));
+  assert.ok(hosted.length > 200, `only ${hosted.length} hosted files`);
+  const local = existsSync(MEDIA_DIR) ? new Set(readdirSync(MEDIA_DIR)) : null; // the generation-time listing; skipped on machines without the media
+  const seen = new Set<string>();
+  for (const { f, e } of hosted) {
+    const u = fileUrl(e)!;
+    assert.ok(u.startsWith('/files/swr/'), `${f.id}: not a /files/swr/ path: ${u}`);
+    assert.ok(!/[/\\]|^\.|\s/.test(e.path!), `${f.id}: raw separator or space in ${e.path}`);
+    const decoded = decodeURIComponent(e.path!);
+    assert.equal(encodeURIComponent(decoded), e.path, `${f.id}: not URL-encoded: ${e.path}`);
+    assert.ok(decoded.startsWith(`${f.id.slice(1)}_`), `${f.id}: file name does not start with the post id: ${decoded}`);
+    assert.ok(!seen.has(e.path!), `${f.id}: path used twice: ${e.path}`);
+    seen.add(e.path!);
+    assert.match(e.size ?? '', /^\d+(\.\d)? (KB|MB)$/, `${f.id}: size`);
+    if (local) assert.ok(local.has(decoded), `${f.id}: ${decoded} is not in the local telegram-media listing`);
   }
 });
