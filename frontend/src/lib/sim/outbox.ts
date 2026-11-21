@@ -69,10 +69,9 @@ export class Outbox {
     return all.sort((a, b) => a.seq - b.seq).slice(0, limit);
   }
 
-  /** the next sync request: up to `size` ops after coalescing, and whether more of the outbox follows */
-  async batch(size: number): Promise<{ ops: Op[]; more: boolean }> {
-    const all = coalesceTime(await this.pending());
-    return { ops: all.slice(0, size), more: all.length > size };
+  /** the next sync request: coalesced ops, at most `size` of them and `maxBytes` serialized, and whether more follows */
+  async batch(size: number, maxBytes = Number.MAX_SAFE_INTEGER): Promise<{ ops: Op[]; more: boolean }> {
+    return takeBatch(coalesce(await this.pending()), size, maxBytes);
   }
 
   async count(): Promise<number> { return (await this.store.ops(this.attemptId)).length; }
@@ -84,9 +83,34 @@ export class Outbox {
   }
 }
 
-/** «time» ops of one item and run are merged into one (summed ms) carrying the latest seq and elapsed_ms of the
-    group; every other op is kept as is. The merged op's seq is the group's highest, so an ack of applied_seq still
-    drops every op it stands for. */
+/** before sending: «answer» ops of one item keep only the latest value; «time» ops of one item are merged (summed ms)
+    into the latest one. The op kept is the group's highest seq, so an ack of applied_seq still drops every op it
+    stands for. Other ops (mark, eliminate, event) go as they are. */
+export function coalesce(ops: Op[]): Op[] {
+  const sorted = [...ops].sort((a, b) => a.seq - b.seq);
+  const lastAnswer = new Map<string, number>();
+  for (const op of sorted) if (op.type === 'answer') lastAnswer.set(`${op.run_id}:${(op.payload as { item_id?: number }).item_id}`, op.seq);
+  return coalesceTime(sorted.filter(op => op.type !== 'answer' || lastAnswer.get(`${op.run_id}:${(op.payload as { item_id?: number }).item_id}`) === op.seq));
+}
+
+/** the first ops in seq order that fit `maxOps` and `maxBytes` (JSON size of the ops array); never fewer than one op,
+    so a single oversized op still goes and the server decides */
+export function takeBatch(ops: Op[], maxOps: number, maxBytes: number): { ops: Op[]; more: boolean } {
+  const out: Op[] = [];
+  let bytes = 2; // []
+  for (const op of ops) {
+    if (out.length >= Math.max(1, maxOps)) break;
+    const size = new TextEncoder().encode(JSON.stringify(op)).length + (out.length ? 1 : 0);
+    if (out.length > 0 && bytes + size > maxBytes) break;
+    out.push(op);
+    bytes += size;
+  }
+  return { ops: out, more: ops.length > out.length };
+}
+
+/** after a 413 body_too_large: the next request carries half as many ops (at least one) */
+export const halveBatch = (sent: number) => Math.max(1, Math.floor(sent / 2));
+
 export function coalesceTime(ops: Op[]): Op[] {
   const sorted = [...ops].sort((a, b) => a.seq - b.seq);
   const groups = new Map<string, Op[]>();

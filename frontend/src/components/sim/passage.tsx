@@ -38,7 +38,7 @@ export function SplitPane({ passage, questions, qCount }: { passage: ReactNode; 
         </div>
       </div>
       <div className="xr-panes" ref={box}>
-        <section className="xr-pane p" hidden={pane !== 'p'} style={{ flexBasis: `${pct}%` }} aria-label={tt('Мәтін', 'Текст')}>{passage}</section>
+        <section className={'xr-pane p' + (pane !== 'p' ? ' off' : '')} style={{ flexBasis: `${pct}%` }} aria-label={tt('Мәтін', 'Текст')}>{passage}</section>
         <button
           type="button" className="xr-divider" role="separator" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}
           aria-label={tt('Бөліктер шекарасы: ←/→ жылжытады', 'Граница панелей: ←/→ сдвигают')}
@@ -49,7 +49,7 @@ export function SplitPane({ passage, questions, qCount }: { passage: ReactNode; 
             else if (e.key === 'Home' || e.key === 'Enter') { e.preventDefault(); setPct(50); }
           }}
         >⋮</button>
-        <section className="xr-pane q" hidden={pane !== 'q'} aria-label={tt('Сұрақтар', 'Вопросы')}>{questions}</section>
+        <section className={'xr-pane q' + (pane !== 'q' ? ' off' : '')} aria-label={tt('Сұрақтар', 'Вопросы')}>{questions}</section>
       </div>
     </div>
   );

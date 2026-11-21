@@ -1,19 +1,22 @@
 'use client';
 /* Shared bits of the exam simulator pages: the feature gate, the account gate, glyphs (own SVG, no product logos),
    inline math and the «unofficial, made by students» disclaimer every catalogue and score screen carries. */
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Empty } from '@/components/ui';
 import { NotFound } from '@/components/views/common';
 import { SignInSheet, ConsentSheet } from '@/components/views/account';
-import { useAccount } from '@/lib/account';
-import { useConfig, useConfigReady } from '@/lib/config';
+import { loadMe, useAccount } from '@/lib/account';
+import { loadConfig, useConfig, useConfigReady } from '@/lib/config';
 import { mathParts, scripts } from '@/lib/sim/html';
 import type { SectionKind } from '@/lib/exam-api';
 
 export function SimGate({ children }: { children: ReactNode }) {
   const config = useConfig(), ready = useConfigReady();
   const { tt } = useApp();
+  // the test runner has no app shell (AppRoot isBare), so nothing else boots the switches and the account there;
+  // both loads run once per page and are no-ops when the shell already did them
+  useEffect(() => { void loadConfig(); void loadMe(); }, []);
   if (!ready) return <p role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
   if (!config.features.examsim) return <NotFound />;
   return <>{children}</>;

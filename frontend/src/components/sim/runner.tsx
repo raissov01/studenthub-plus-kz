@@ -10,9 +10,9 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
 import { useAccount } from '@/lib/account';
-import { ApiError, examApi, SYNC_BATCH, type AnswerValue, type AttemptState, type Content, type Group, type Item, type NextStep, type OpType, type Run, type SubmitResp } from '@/lib/exam-api';
+import { ApiError, examApi, SYNC_BATCH, SYNC_MAX_BYTES, type AnswerValue, type AttemptState, type Content, type Group, type Item, type NextStep, type OpType, type Run, type SubmitResp } from '@/lib/exam-api';
 import { canHideTimer, clockOffset, crossedThreshold, elapsedMs, formatClock, isWarning, remainingMs } from '@/lib/sim/clock';
-import { browserStore, Outbox } from '@/lib/sim/outbox';
+import { browserStore, halveBatch, Outbox } from '@/lib/sim/outbox';
 import { applyOp, cells as cellsOf, counts as countsOf, mergeResponses, respOf, startIndex, type Responses } from '@/lib/sim/runner';
 import { saveIndex, savedIndex, tabSession, watchTakeover } from '@/lib/sim/session';
 import { DEFAULT_DISPLAY, fromApi, saveDisplay, savedDisplay, toApi, type Display } from '@/lib/sim/settings';
@@ -205,9 +205,13 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
     if (flushing.current) return flushing.current;
     const p = (async () => {
       let sent = false;
+      // after a 413 body_too_large this request's ops are halved until one goes through
+      let limit = batchSize.current;
       try {
         for (;;) {
-          const { ops, more } = await outbox.batch(batchSize.current);
+          const b = await outbox.batch(limit, SYNC_MAX_BYTES);
+          const { ops } = b;
+          const more = b.more;
           if (!ops.length) {
             setQueued(0);
             if (sent) setNet(n => (n === 'syncing' || n === 'offline' ? 'synced' : n));
@@ -220,10 +224,12 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
           try {
             r = await examApi.sync(attemptId, session, ops, more, langRef.current);
           } catch (e) {
-            if (isApi(e, 'too_many_ops') && batchSize.current > 100) { batchSize.current = 100; continue; }
+            if (isApi(e, 'too_many_ops') && batchSize.current > 100) { batchSize.current = limit = 100; continue; }
+            if (isApi(e, 'body_too_large') && ops.length > 1) { limit = halveBatch(ops.length); continue; }
             throw e;
           }
           offset.current = clockOffset(r.server_now, t0, Date.now());
+          limit = batchSize.current;
           await outbox.ack(r.applied_seq);
           sent = true;
           setQueued(await outbox.count());
@@ -380,10 +386,12 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
     } finally { setBusy(false); }
   }, [attemptId, session, store, outbox, enterModule, lock, load]);
 
-  const proceed = useCallback(async (n: NextStep) => {
+  /** after a submit: the next module starts at once; a new section shows its intro card first, unless the student
+      pressed the time-up modal's «… бөлімін бастау» (direct) */
+  const proceed = useCallback(async (n: NextStep, direct = false) => {
     setTimeUp(null);
     if (n.kind === 'finished') { toResult(); return; }
-    if (n.kind === 'module') { await startRun(n.run_id); return; }
+    if (n.kind === 'module' || (direct && n.kind === 'section_intro')) { await startRun(n.run_id); return; }
     setPhase({ k: 'loading' });
     await load();
   }, [startRun, load, toResult]);
@@ -446,7 +454,7 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
   // «… 10 секундтан кейін өзі басталады»
   useEffect(() => {
     if (timeUp?.kind !== 'saved') return;
-    if (timeUp.seconds <= 0) { if (autoNext.current) void proceed(autoNext.current); return; }
+    if (timeUp.seconds <= 0) { if (autoNext.current) void proceed(autoNext.current, true); return; }
     const t = setTimeout(() => setTimeUp(s => (s?.kind === 'saved' ? { ...s, seconds: s.seconds - 1 } : s)), 1000);
     return () => clearTimeout(t);
   }, [timeUp, proceed]);
@@ -532,9 +540,11 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
   const warn = isWarning(remaining, exam);
   const last = index === items.length - 1;
 
-  const markBtn = item ? (
-    <button type="button" className="xr-mark" aria-pressed={marked} onClick={() => toggleMark(item)}>
-      <G n="flag" s={18} />{marked ? tt('Белгіленді', 'Отмечен') : tt('Қарауға белгілеу', 'Отметить для проверки')}
+  // in the footer on a desktop, next to the question number on a phone (design S11 / S12 390); CSS shows one of the two
+  const markBtn = (where: 'foot' | 'bar') => item ? (
+    <button type="button" className={'xr-mark ' + where} aria-pressed={marked} onClick={() => toggleMark(item)}
+      aria-label={marked ? tt('Белгіленді', 'Отмечен') : tt('Қарауға белгілеу', 'Отметить для проверки')}>
+      <G n="flag" s={18} /><span className="t" aria-hidden="true">{marked ? tt('Белгіленді', 'Отмечен') : tt('Қарауға белгілеу', 'Отметить для проверки')}</span>
     </button>
   ) : null;
 
@@ -547,6 +557,7 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
           <div className="xr-qbar">
             <span className="xr-num tn" aria-hidden="true">{it.number}</span>
             {rp.marked ? <span className="xr-tag flag"><G n="flag" s={12} />{tt('Белгіленді', 'Отмечен')}</span> : null}
+            {cur ? markBtn('bar') : null}
             <span className="grow" />
             {sat && (it.type === 'mcq') ? (
               <button type="button" className="xr-abc" aria-pressed={elim} onClick={() => setElim(v => !v)}>
@@ -616,7 +627,7 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
       </div>
       <footer className="xr-foot">
         <span className="who">{acc.user?.name}</span>
-        {view === 'q' && !split ? markBtn : null}
+        {view === 'q' && !split ? markBtn('foot') : null}
         {view === 'q' && split && item ? (
           <label className="xr-mark" style={{ cursor: 'pointer' }}>
             <input type="checkbox" checked={marked} onChange={() => toggleMark(item)} />{tt('Қарауға', 'На проверку')}
@@ -649,7 +660,7 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
       {tool === 'settings' ? <SettingsSheet value={display} onChange={changeDisplay} onClose={() => setTool('')} /> : null}
       {tool === 'ref' ? <ReferenceSheet onClose={() => setTool('')} /> : null}
       {confirm ? <ConfirmSubmit unanswered={counts.unanswered} onNo={() => setConfirm(false)} onYes={() => void manualSubmit()} /> : null}
-      {timeUp ? <TimeUpModal s={timeUp} onNext={() => { if (autoNext.current) void proceed(autoNext.current); }} onRetry={() => { timeUpRef.current = false; runTimeUp.current(); }} /> : null}
+      {timeUp ? <TimeUpModal s={timeUp} onNext={() => { if (autoNext.current) void proceed(autoNext.current, true); }} onRetry={() => { timeUpRef.current = false; runTimeUp.current(); }} /> : null}
     </>,
   );
 }

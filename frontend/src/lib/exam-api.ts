@@ -155,6 +155,8 @@ export interface ReviewItemResp {
 
 /** ops per sync request (the server's MaxOps); a longer outbox goes as consecutive requests marked `more` */
 export const SYNC_BATCH = 500;
+/** serialized size of one sync request's ops; a 413 body_too_large halves the batch and resends */
+export const SYNC_MAX_BYTES = 800_000;
 
 const root = '/api/exam';
 const sess = (session: string) => ({ [SESSION_HEADER]: session });

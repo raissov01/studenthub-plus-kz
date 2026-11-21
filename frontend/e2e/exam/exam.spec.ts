@@ -201,6 +201,9 @@ test('single tab: a second tab is locked until it takes over, then the first one
   await shot(second, 'tab-lock', project);
   await second.getByRole('button', { name: 'Осы жерде жалғастыру' }).click();
   await expect(second.getByRole('timer', { name: 'Қалған уақыт' })).toBeVisible();
+  // the new tab opens at the first unanswered question; Q1 keeps the answer made in the first tab
+  await expect(second.getByText('Сұрақ 2 / 5').first()).toBeVisible();
+  await second.getByRole('button', { name: 'Артқа' }).click();
   await expect(second.getByRole('radio').nth(0)).toHaveAttribute('aria-checked', 'true');
   // the first tab locks (BroadcastChannel at once; a write would get 409 session_taken anyway)
   await expect(first.getByRole('heading', { name: 'Тест басқа қойындыда жалғасуда' })).toBeVisible();
@@ -227,6 +230,9 @@ test('IELTS Reading: split pane with the passage, TRUE/FALSE/NOT GIVEN and a gap
   }
   await page.getByRole('radio', { name: 'TRUE' }).first().click();
   await expect(page.getByRole('radio', { name: 'TRUE' }).first()).toHaveAttribute('aria-checked', 'true');
-  await page.getByLabel('Қарауға', { exact: true }).check();
+  // (the keyboard: at 390 px the dev-only Next.js badge sits over the footer's left corner)
+  await page.getByLabel('Қарауға', { exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByLabel('Қарауға', { exact: true })).toBeChecked();
   await shot(page, 'ielts-reading', project);
 });

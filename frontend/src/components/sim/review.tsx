@@ -107,7 +107,7 @@ function Detail({ d, onBack }: { d: ReviewItemResp; onBack: () => void }) {
       </div>
       {d.stimulus?.body_html ? <div className="sim-meta" lang="en" dangerouslySetInnerHTML={{ __html: cleanHtml(d.stimulus.body_html) }} /> : null}
       {d.instructions ? <p className="sim-meta" lang="en">{d.instructions}</p> : null}
-      <p lang="en" style={{ fontWeight: 500 }}><MathText text={d.item.stem} /></p>
+      <p lang="en" className="sim-stem"><MathText text={d.item.stem} /></p>
       {options.length ? (
         <ul className="sim-list" lang="en">
           {options.map(o => {

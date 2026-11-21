@@ -273,7 +273,7 @@
 .xr-split-seg { flex: none; display: flex; justify-content: center; padding: 8px 16px; border-bottom: 1px solid var(--x-border); background: var(--x-chrome); position: sticky; top: 0; z-index: 1; }
 .xr-panes { flex: 1; min-height: 0; display: flex; }
 .xr-pane { flex: 1; min-width: 0; overflow: auto; padding: 20px 16px 32px; }
-.xr-pane[hidden] { display: none; }
+.xr-pane.off { display: none; }
 .xr-divider { display: none; flex: none; width: 12px; background: var(--x-surface); border: 0; border-left: 1px solid var(--x-border); border-right: 1px solid var(--x-border); cursor: col-resize; padding: 0; color: var(--x-muted); }
 .xr-passage { font-size: var(--x-fs-body); line-height: var(--x-lh-passage); max-width: 680px; }
 .xr-passage h3 { font-family: "Geologica", sans-serif; font-size: var(--x-fs-h2); margin: 0 0 12px; }
@@ -320,14 +320,14 @@
 /* split panes side by side from 1024 px; at «Өте үлкен» below 1280 they stay stacked (design.md §3) */
 @media (min-width: 1024px) {
   .xr:not([data-exam-text="xl"]) .xr-split-seg { display: none; }
-  .xr:not([data-exam-text="xl"]) .xr-pane[hidden] { display: block; }
+  .xr:not([data-exam-text="xl"]) .xr-pane.off { display: block; }
   .xr:not([data-exam-text="xl"]) .xr-divider { display: block; }
   .xr:not([data-exam-text="xl"]) .xr-pane { flex: none; padding: 32px 40px; }
   .xr:not([data-exam-text="xl"]) .xr-pane.q { flex: 1; }
 }
 @media (min-width: 1280px) {
   .xr[data-exam-text="xl"] .xr-split-seg { display: none; }
-  .xr[data-exam-text="xl"] .xr-pane[hidden] { display: block; }
+  .xr[data-exam-text="xl"] .xr-pane.off { display: block; }
   .xr[data-exam-text="xl"] .xr-divider { display: block; }
   .xr[data-exam-text="xl"] .xr-pane { flex: none; padding: 32px 40px; }
   .xr[data-exam-text="xl"] .xr-pane.q { flex: 1; }
@@ -428,3 +428,18 @@
   .sim-rv:not(.open) .sim-rv-main { display: none; }
 }
 @media (min-width: 1024px) { .sim-rv-back { display: none !important; } }
+/* the app's main rules (max-width, margins) must not reach the runner's full-screen states */
+.xr main.xr-center { width: 100%; max-width: none; margin: 0; }
+/* phone footer: flag as an icon (its name stays in aria-label), a compact question pill, both arrows visible */
+@media (max-width: 1023px) {
+  .xr-foot { gap: 6px; padding: 0 8px; }
+  .xr-mark.foot { display: none; }
+  .xr-qbar .xr-mark.bar .t { display: none; }
+  .xr-qbar .xr-mark.bar { min-width: 44px; min-height: 40px; justify-content: center; padding: 0 10px; border-color: var(--x-border-input); }
+  .xr-foot .xr-navpill { flex: 0 1 auto; white-space: nowrap; padding: 0 12px; }
+  .xr-foot .xr-btn { padding: 0 12px; }
+}
+.xr-legend { grid-template-columns: 1fr; }
+@media (min-width: 1024px) { .xr-mark.bar { display: none; } }
+.simp .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sim-stem { white-space: pre-wrap; font-weight: 500; }
