@@ -302,9 +302,11 @@ create table exam_module_runs (
   -- Listening: first play and last confirmed position (heartbeat), so a reload resumes, never replays
   audio_started_at timestamptz,
   audio_pos_ms   int not null default 0,
-  -- late-sync guard: server time of the last sync that reached this run and the highest elapsed_ms accepted.
-  -- After the deadline an offline op is accepted only if it was made after the last contact (else it would have
-  -- been flushed then) and within duration + 2 s of its own clock.
+  -- late-sync guard. last_contact_at is the flush floor: now() after a sync that delivered the whole outbox (a
+  -- partial batch, an empty one or one without ops of this run); started_at + the batch's newest elapsed_ms after a
+  -- full / more:true batch, so the rest of one reconnect still lands. After the deadline an offline op is accepted
+  -- only if elapsed_ms ≥ floor − started_at − 5 s (else it would have been flushed) and ≤ duration + 2 s.
+  -- last_elapsed_ms: the highest elapsed_ms accepted (an op may lag it by up to 2 s of jitter).
   last_contact_at timestamptz,
   last_elapsed_ms int not null default 0,
   raw_correct    numeric(6, 1),                       -- filled at submit (routing input)
@@ -651,7 +653,8 @@ create policy exam_ai_usage_self on exam_ai_usage for select to app_user using (
 
 -- responses: the student writes only into an active run before writable_until (the DB enforces the clock)
 -- column-level grants: grading columns (credit, is_correct, graded_at) are neither readable nor writable by app_user
-grant insert on exam_responses to app_user;
+grant insert (attempt_id, item_id, run_id, module_id, value, marked, eliminated, time_spent_ms, client_seq,
+  value_seq, mark_seq, elim_seq, time_seq) on exam_responses to app_user;
 grant select (attempt_id, item_id, run_id, module_id, value, marked, eliminated, time_spent_ms, client_seq,
   value_seq, mark_seq, elim_seq, time_seq, updated_at) on exam_responses to app_user;
 grant update (value, marked, eliminated, time_spent_ms, client_seq, value_seq, mark_seq, elim_seq, time_seq)

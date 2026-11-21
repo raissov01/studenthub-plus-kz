@@ -2,6 +2,7 @@ package exam
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -416,5 +417,237 @@ func TestEventRunOwnership(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("event with a foreign run_id accepted")
+	}
+}
+
+// Re-review of 7656a07.
+
+func syncMore(t *testing.T, uid, attemptID int64, session string, more bool, ops ...map[string]any) syncResp {
+	t.Helper()
+	w := do(t, "POST", fmt.Sprintf("/api/exam/attempts/%d/sync", attemptID), uid, session, map[string]any{"ops": ops, "more": more})
+	if w.Code != 200 {
+		t.Fatalf("sync: %d %s", w.Code, w.Body)
+	}
+	return decode[syncResp](t, w)
+}
+
+// lateRun starts a run of an n-item form, then moves it so the deadline passed 100 s ago (grace open) and the last
+// contact was 20 s into the module.
+func lateRun(t *testing.T, n int) (int64, plan, string, []ItemView) {
+	formID := publishedForm(t, n)
+	uid := newUser(t, "student")
+	s := uuid()
+	p := startAttempt(t, uid, formID, s)
+	c := startRunT(t, uid, p.Plan[0].RunID, s)
+	exec(t, `update exam_module_runs set started_at = now() - interval '190 seconds', deadline_at = now() - interval '100 seconds',
+		writable_until = now() + interval '800 seconds', last_contact_at = now() - interval '170 seconds' where id = $1`, p.Plan[0].RunID)
+	return uid, p, s, c.Content.Items
+}
+
+func splitOps(run int64, items []ItemView) (b1, b2 []map[string]any) {
+	for i, it := range items {
+		op := answerOp(int64(i+1), run, it.ID, "A", int64(30_000+i*10_000))
+		if i < len(items)/2 {
+			b1 = append(b1, op)
+		} else {
+			b2 = append(b2, op)
+		}
+	}
+	return
+}
+
+// R1: one reconnect flush split into two batches (more:true) after the deadline: both land.
+func TestR1ReconnectInTwoBatches(t *testing.T) {
+	uid, p, s, items := lateRun(t, 6)
+	run := p.Plan[0].RunID
+	b1, b2 := splitOps(run, items)
+	if r := syncMore(t, uid, p.AttemptID, s, true, b1...); len(r.Rejected) != 0 {
+		t.Fatalf("batch 1: %+v", r)
+	}
+	if r := syncMore(t, uid, p.AttemptID, s, false, b2...); len(r.Rejected) != 0 {
+		t.Fatalf("batch 2: %+v", r)
+	}
+	if n := scalar[int](t, "select count(*) from exam_responses where attempt_id = $1 and value is not null", p.AttemptID); n != 6 {
+		t.Fatalf("answers: %d", n)
+	}
+	// the last (partial) batch closed the flush: a stray older op afterwards is refused, and reported
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(7, run, items[0].ID, "B", 80_500)); len(r.Rejected) != 1 || r.Rejected[0].Code != "deadline_passed" {
+		t.Fatalf("after the flush: %+v", r)
+	}
+}
+
+// R1: two syncs fired at once are serialised by the attempt lock; every op is either applied or reported, none is
+// lost silently and nothing fails. (The client protocol is one sync at a time; this is the safety net.)
+func TestR1ConcurrentSyncsNeverDropSilently(t *testing.T) {
+	uid, p, s, items := lateRun(t, 6)
+	run := p.Plan[0].RunID
+	b1, b2 := splitOps(run, items)
+	type res struct {
+		code int
+		r    syncResp
+	}
+	out := make(chan res, 2)
+	for k, b := range [][]map[string]any{b1, b2} {
+		go func(more bool, b []map[string]any) {
+			w := do(t, "POST", fmt.Sprintf("/api/exam/attempts/%d/sync", p.AttemptID), uid, s, map[string]any{"ops": b, "more": more})
+			var r syncResp
+			_ = json.Unmarshal(w.Body.Bytes(), &r)
+			out <- res{w.Code, r}
+		}(k == 0, b)
+	}
+	rejected := 0
+	for k := 0; k < 2; k++ {
+		x := <-out
+		if x.code != 200 {
+			t.Fatalf("concurrent sync: %d", x.code)
+		}
+		rejected += len(x.r.Rejected)
+	}
+	applied := scalar[int](t, "select count(*) from exam_responses where attempt_id = $1 and value is not null", p.AttemptID)
+	if applied+rejected != 6 || applied < 3 {
+		t.Fatalf("applied %d + rejected %d != 6", applied, rejected)
+	}
+}
+
+// R2: 100–500 ms of clock jitter between consecutive ops is not a reason to drop an answer.
+func TestR2ElapsedJitter(t *testing.T) {
+	formID := publishedForm(t, 5)
+	uid := newUser(t, "student")
+	s := uuid()
+	p := startAttempt(t, uid, formID, s)
+	run := p.Plan[0].RunID
+	c := startRunT(t, uid, run, s)
+	el := []int64{10_000, 9_900, 10_200, 9_700, 10_100} // jitter 100–500 ms backwards
+	var ops []map[string]any
+	for i, it := range c.Content.Items {
+		ops = append(ops, answerOp(int64(i+1), run, it.ID, "A", el[i]))
+	}
+	if r := syncT(t, uid, p.AttemptID, s, ops...); len(r.Rejected) != 0 {
+		t.Fatalf("jitter: %+v", r)
+	}
+	// a real jump backwards (beyond the slack) is still refused
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(6, run, c.Content.Items[0].ID, "B", 4_000)); len(r.Rejected) != 1 || r.Rejected[0].Code != "bad_elapsed" {
+		t.Fatalf("large backwards jump: %+v", r)
+	}
+}
+
+// R3: retrying an op that was already applied, after the deadline, reports stale (not deadline_passed).
+func TestR3RetryAfterDeadlineIsStale(t *testing.T) {
+	formID := publishedForm(t, 3)
+	uid := newUser(t, "student")
+	s := uuid()
+	p := startAttempt(t, uid, formID, s)
+	run := p.Plan[0].RunID
+	c := startRunT(t, uid, run, s)
+	op := answerOp(1, run, c.Content.Items[0].ID, "C", 20_000)
+	syncT(t, uid, p.AttemptID, s, op)
+	exec(t, `update exam_module_runs set started_at = now() - interval '190 seconds', deadline_at = now() - interval '100 seconds',
+		writable_until = now() + interval '800 seconds', last_contact_at = now() - interval '100 seconds' where id = $1`, run)
+	if r := syncT(t, uid, p.AttemptID, s, op); len(r.Rejected) != 1 || r.Rejected[0].Code != "stale" {
+		t.Fatalf("retry after the deadline: %+v", r)
+	}
+	if n := scalar[int](t, "select count(*) from exam_events where attempt_id = $1 and kind = 'late_sync_rejected'", p.AttemptID); n != 0 {
+		t.Fatalf("retry logged as late: %d", n)
+	}
+}
+
+// R5: app_user cannot insert grading columns either.
+func TestR5NoInsertOfGradingColumns(t *testing.T) {
+	formID := publishedForm(t, 3)
+	uid := newUser(t, "student")
+	s := uuid()
+	p := startAttempt(t, uid, formID, s)
+	c := startRunT(t, uid, p.Plan[0].RunID, s)
+	mod := scalar[int64](t, "select module_id from exam_module_runs where id = $1", p.Plan[0].RunID)
+	for col, val := range map[string]string{"credit": "1", "is_correct": "true", "graded_at": "now()"} {
+		err := db.WithUser(ctxb(), uid, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctxb(), `insert into exam_responses (attempt_id, item_id, run_id, module_id, value, `+col+`)
+				values ($1, $2, $3, $4, '"A"', `+val+`)`, p.AttemptID, c.Content.Items[0].ID, p.Plan[0].RunID, mod)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Fatalf("insert of %s: %v", col, err)
+		}
+	}
+	// the allowed columns still work (the sync path)
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(1, p.Plan[0].RunID, c.Content.Items[0].ID, "A", 1000)); len(r.Rejected) != 0 {
+		t.Fatalf("sync after the grant change: %+v", r)
+	}
+}
+
+// Re-review of 6c95b6b.
+
+// R6: a body over MaxSyncBytes is a 413 body_too_large (the client splits), not a generic 400.
+func TestR6SyncBodyTooLarge(t *testing.T) {
+	formID := publishedForm(t, 3)
+	uid := newUser(t, "student")
+	s := uuid()
+	p := startAttempt(t, uid, formID, s)
+	c := startRunT(t, uid, p.Plan[0].RunID, s)
+	essay := strings.Repeat("word ", 3000) // ~15 KB, like an IELTS essay autosave
+	var ops []map[string]any
+	for i := 0; i < 64; i++ {
+		ops = append(ops, answerOp(int64(i+1), p.Plan[0].RunID, c.Content.Items[0].ID, essay, int64(1000+i)))
+	}
+	w := do(t, "POST", fmt.Sprintf("/api/exam/attempts/%d/sync", p.AttemptID), uid, s, map[string]any{"ops": ops})
+	if w.Code != 413 || errCode(w) != "body_too_large" {
+		t.Fatalf("large body: %d %s", w.Code, w.Body)
+	}
+}
+
+// R7: an empty or events-only batch with more:true is an ordinary contact (floor = now), so `more` cannot keep an
+// old floor for later offline ops.
+func TestR7EmptyMoreBatchIsContact(t *testing.T) {
+	uid, p, s, items := lateRun(t, 3)
+	run := p.Plan[0].RunID
+	floorIsNow := func() bool {
+		return scalar[bool](t, "select last_contact_at > now() - interval '3 seconds' from exam_module_runs where id = $1", run)
+	}
+	syncMore(t, uid, p.AttemptID, s, true)
+	if !floorIsNow() {
+		t.Fatal("empty more:true batch left the floor in the past")
+	}
+	// an op stamped before that contact is now refused
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(1, run, items[0].ID, "A", 40_000)); len(r.Rejected) != 1 || r.Rejected[0].Code != "deadline_passed" {
+		t.Fatalf("after the empty more batch: %+v", r)
+	}
+	exec(t, "update exam_module_runs set last_contact_at = now() - interval '170 seconds' where id = $1", run)
+	ev := map[string]any{"seq": 2, "run_id": run, "type": "event", "payload": map[string]any{"kind": "online"}, "elapsed_ms": 1}
+	syncMore(t, uid, p.AttemptID, s, true, ev)
+	if !floorIsNow() {
+		t.Fatal("events-only more:true batch left the floor in the past")
+	}
+}
+
+// R7: a batch of exactly MaxOps ops without more:true still counts as full: the floor moves only to its newest op.
+func TestR7FullBatchWithoutMoreIsPartialFloor(t *testing.T) {
+	uid, p, s, items := lateRun(t, MaxOps/4)
+	run := p.Plan[0].RunID
+	var ops []map[string]any
+	seq := int64(0)
+	add := func(typ string, payload map[string]any) {
+		seq++
+		ops = append(ops, map[string]any{"seq": seq, "run_id": run, "type": typ, "payload": payload, "elapsed_ms": 30_000 + seq*100})
+	}
+	for _, it := range items {
+		add("answer", map[string]any{"item_id": it.ID, "value": "A"})
+		add("mark", map[string]any{"item_id": it.ID, "on": true})
+		add("eliminate", map[string]any{"item_id": it.ID, "ids": []string{"B"}})
+		add("time", map[string]any{"item_id": it.ID, "ms": 100})
+	}
+	if len(ops) != MaxOps {
+		t.Fatalf("built %d ops", len(ops))
+	}
+	if r := syncMore(t, uid, p.AttemptID, s, false, ops...); len(r.Rejected) != 0 {
+		t.Fatalf("full batch: %d rejected, first %+v", len(r.Rejected), r.Rejected[0])
+	}
+	// started 190 s ago, newest op at 80 s → floor at started_at + 80 s, not now
+	if !scalar[bool](t, `select last_contact_at between started_at + interval '79 seconds' and started_at + interval '81 seconds'
+		from exam_module_runs where id = $1`, run) {
+		t.Fatal("a full batch without more closed the flush")
+	}
+	// so the next batch of the same reconnect (newer offline work) still lands
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(seq+1, run, items[0].ID, "C", 85_000)); len(r.Rejected) != 0 {
+		t.Fatalf("rest of the reconnect: %+v", r)
 	}
 }
