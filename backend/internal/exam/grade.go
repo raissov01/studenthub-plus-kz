@@ -155,12 +155,6 @@ func gradeRun(ctx context.Context, tx pgx.Tx, attemptID, runID int64) (float64, 
 	return raw, nil
 }
 
-// NUET thresholds shown as "NU admission minimums" (estimate).
-const (
-	NuetSectionMin = 50
-	NuetTotalMin   = 120
-)
-
 // computeScores writes the auto exam_scores rows of an attempt: one per section (raw over every run of the plan,
 // skipped ones count as 0) plus 'overall'. Re-run safely (errata rescore).
 func computeScores(ctx context.Context, tx pgx.Tx, a *attemptRow) error {
@@ -214,7 +208,7 @@ func computeScores(ctx context.Context, tx pgx.Tx, a *attemptRow) error {
 		return err
 	}
 	var totalScaled, totalRaw, totalMax float64
-	allScaled, meets := len(secs) > 0, true
+	allScaled := len(secs) > 0
 	for _, s := range secs {
 		var scaled, lo, hi *float64
 		err := tx.QueryRow(ctx, `select scaled::float8, scaled_low::float8, scaled_high::float8 from exam_scale_tables
@@ -227,9 +221,6 @@ func computeScores(ctx context.Context, tx pgx.Tx, a *attemptRow) error {
 			allScaled = false
 		} else {
 			totalScaled += *scaled
-			if a.ScoringKind == "nuet_120" && *scaled < NuetSectionMin {
-				meets = false
-			}
 		}
 		totalRaw += s.raw
 		totalMax += s.max
@@ -244,16 +235,12 @@ func computeScores(ctx context.Context, tx pgx.Tx, a *attemptRow) error {
 			return err
 		}
 	}
+	// overall: SAT total = sum of the section scores (400–1600) once every section has a scale row; the IELTS overall
+	// band (mean of skills with IELTS rounding) arrives with slice 3, until then it stays null (raw/max only)
 	var overall *float64
 	criteria := map[string]any{}
-	if allScaled {
+	if allScaled && a.ScoringKind == "scaled_1600" {
 		overall = &totalScaled
-	}
-	if a.ScoringKind == "nuet_120" {
-		criteria["thresholds"] = map[string]int{"section": NuetSectionMin, "total": NuetTotalMin}
-		criteria["meets_minimums"] = allScaled && meets && totalScaled >= NuetTotalMin
-	} else {
-		overall = nil // band / 1600 overall: slices 2 and 3
 	}
 	crit, _ := json.Marshal(criteria)
 	_, err = tx.Exec(ctx, `insert into exam_scores (attempt_id, section_kind, source, status, raw, raw_max, scaled, criteria, scale_version)

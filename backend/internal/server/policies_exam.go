@@ -4,8 +4,8 @@ package server
 // Keys never reach a student before the attempt is finished; module content only after its run started (RLS
 // app_exam_module_open); response writes run under RLS app_exam_run_writable (deadline + offline grace).
 var examPolicies = map[string]RoutePolicy{
-	"GET /api/exam/catalog":                             {"public; published forms of live exams; own badges when signed in", "no", "yes", "examsim"},
-	"GET /api/exam/forms/{id}":                          {"public for published forms of live exams, admin for drafts; own attempts when signed in", "no", "yes", "examsim"},
+	"GET /api/exam/catalog":                             {"anonymous (own badges when signed in); published forms of live exams", "no", "yes", "examsim"},
+	"GET /api/exam/forms/{id}":                          {"anonymous (own attempts when signed in); published forms of live exams, admin for drafts", "no", "yes", "examsim"},
 	"POST /api/exam/forms/{id}/attempts":                {"signed-in (consented); published form of a live exam; one open attempt per form", "yes (+ 10/user/day)", "yes", "examsim"},
 	"GET /api/exam/attempts":                            {"signed-in; own attempts only", "no", "yes", "examsim"},
 	"GET /api/exam/attempts/{id}":                       {"attempt owner; runs lazy expiry; content of the active run only (RLS), no keys", "no", "yes", "examsim"},

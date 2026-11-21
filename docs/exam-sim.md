@@ -1,0 +1,126 @@
+# Exam simulators (FEATURE_EXAMSIM)
+
+Timed practice mocks of **Digital SAT** and **IELTS Academic**, built from a content bank that admins import as
+`exam-bundle/1` JSON and publish only after a human key check. Code: `backend/internal/exam`, migration
+`backend/migrations/20261120000100_exam_sim.sql`. Design (stack, schema, routes, slices):
+`~/replica-studenthub/sim/{architecture,schema,api,build-order}.md`. **The Go code wins** where this page and the
+design differ.
+
+Status: slices 0 and 1 of the backend, the **shared engine** for linear, module-based forms (one timed module per
+section). The frontend runner, SAT adaptivity, IELTS audio/writing/speaking and the scale tables come in later
+slices. NUET is out of scope (owner decision, 2026-11-21).
+
+## Switches
+
+| env | default | what |
+| --- | --- | --- |
+| `FEATURE_EXAMSIM` | off | everything below; off → every route answers 404 like an unknown one |
+| `FEATURE_EXAMSIM_AI` | off | Writing/Speaking AI scoring (slice 3, not wired yet) |
+| `FEATURE_EXAMSIM_SPEAKING` | off | Speaking recordings (slice 4, not wired yet) |
+| `exams.is_live` | false | per-exam rollout inside the flag: `PATCH /api/admin/exams/{code}` `{is_live}` |
+| `EXAM_ATTEMPTS_PER_DAY` | 10 | attempt starts per student per 24 h |
+| `EXAM_SYNC_PER_MIN` | 120 | sync calls per student per minute (on top of `RATE_WRITE_PER_MIN`) |
+| `CRON_SECRET` | | Bearer for `GET /api/cron/exam` |
+| `DESMOS_API_KEY` | | later (SAT slice): the owner holds a Desmos licence; dev uses the demo key until the prod key exists |
+
+## Engine rules (what the tests pin down)
+
+- **Time authority is the server.** `POST /api/exam/runs/{runId}/start` serves the module content and starts the
+  clock in the same call: `deadline_at = started_at + duration_sec`, `writable_until = deadline_at + grace`
+  (`form.config.offline_grace_sec`, default **900 s**). A second start returns the same deadline. A run cannot
+  start while an earlier one is pending/active (`409 run_locked`) or during a break (`409 break_running`).
+- **Offline grace.** Ops queued offline are accepted until `writable_until` if their own clock says they were made
+  in time: `elapsed_ms ≤ duration_ms + 2000`, otherwise `deadline_passed` + a `late_sync_rejected` event. After
+  `writable_until` → `offline_grace_over`. The database enforces the clock too: RLS `app_exam_run_writable` makes a
+  late `app_user` UPDATE affect 0 rows.
+- **Auto-submit.** Every attempt-scoped request first runs `expireDue` (active runs past `writable_until` →
+  `expired`, graded, `time_up` event); when nothing is left to sit the attempt is finalised. `GET /api/cron/exam`
+  does the same for attempts nobody opens, runs jobs (`rescore_item`, `finalize_attempt`) and closes attempts idle
+  for 7 days as `abandoned` (partial score kept).
+- **Sync** (`POST /api/exam/attempts/{id}/sync`, ≤ 100 ops): applied in `seq` order, `seq ≤ attempts.last_seq` is
+  skipped (idempotent replay), stale seqs never overwrite newer values; each refused op is reported as
+  `{seq, code}` and the batch continues. Op types now: `answer`, `mark`, `eliminate`, `time`, `event`
+  (`ann_*` → slice 2, `audio_*` → slice 3). Response writes run as `app_user` under RLS, one savepoint per op.
+- **Single tab.** Every write carries `X-Exam-Session: <uuid>`; a different one → `409 session_taken`;
+  `POST …/takeover {session_id}` moves the writer (logged event), the old tab then gets 409s.
+- **Resume.** `GET /api/exam/attempts/{id}` returns plan, run states and deadlines, the active run's content,
+  responses (value, marked, eliminated), settings, `last_seq`, `session_ok` and `server_now`.
+- **Submit** checks the flush (`last_seq` sent by the client ≤ server `last_seq`, else `409 sync_pending`), grades
+  the run and returns `next` (`module` / `section_intro` / `break` / `finished`). Idempotent. Correctness stays
+  server-side until the attempt is finished.
+- **No key leakage.** Students never read `exam_item_keys` (RLS: admins only); items/stimuli/groups are readable
+  only for a module whose run has started; player JSON goes through the `ItemView`/`ItemData` allow-lists.
+  `result`, `review` and `review/items/{id}` answer `403 not_finished` while the attempt is in progress.
+- **Scoring.** Per section: raw over every run of the plan (skipped = 0), raw_max, domain breakdown, and `scaled`
+  from `exam_scale_tables` (`exam`, `section_kind`, route `-`, `attempts.scale_version`) when a row exists.
+  Overall: SAT = sum of the section scores once both are scaled; IELTS overall band → slice 3. No scale rows are
+  seeded yet (SAT curves: slice 2, IELTS L/R tables: slice 3); until then results show raw/max. Every score row
+  is labelled an estimate (`disclaimer: "estimate_unofficial"`).
+
+## Content import and the key-check gate
+
+1. Build a bundle (JSON, `exam-bundle/1`, format = `backend/internal/exam/bundle.go`): form (slug, title, kind,
+   source `siva_original|licensed|mynew_port`, **`rights_note` required for every form**), sections → modules →
+   groups → items with `key`, `explanation {en,kk,ru}`, `domain`, `difficulty`, `source_ref`, optional
+   `qa_flags` + `qa_reasons {flag: reason}`.
+2. `POST /api/admin/exam/imports` (JSON body or multipart `file`, ≤ 64 MB): strict decode (unknown fields fail),
+   the whole bundle is validated first (`422 bad_bundle {errors:[{path, code}]}`), then one transaction creates a
+   **draft** form. Items start `draft`, or `flagged` with an `exam_item_reviews` row holding the reasons.
+   `key_checked` in a bundle is ignored: nothing imported counts as checked. Assets (audio, figures) need the zip
+   path of slice 3 and are refused for now (`assets_unsupported`); so are adaptive sections (`adaptive_unsupported`,
+   slice 2).
+3. Key-check queue: `GET /api/admin/exam/forms/{id}/items?status=&flag=`; fix with `PATCH /api/admin/exam/items/{id}`
+   (optimistic `updated_at`; a changed stem/data/key goes back to draft); `POST …/key-check` (approved, flags
+   cleared, audited); `POST …/flag {flag, on}`.
+4. `POST /api/admin/exam/forms/{id}/validate` (dry run: question counts vs spec, untimed modules, unapproved items),
+   then `POST …/publish`. **The database refuses to publish while any item is not approved** (trigger
+   `exam_publish_guard`, `409 form_unreviewed`). Published content is frozen (`409 form_frozen`); a wrong key
+   after publish goes through `POST /api/admin/exam/items/{id}/errata`, which re-grades past attempts via the cron.
+
+Content rules: no official test content in fixtures or seeds. Licensed books need a `rights_note` that names the
+licence. The June-2024 SAT screenshots may be imported later **without keys** (owner decision); the importer
+currently has no rule against them.
+
+## Routes done (vs api.md)
+
+Student: `catalog`, `forms/{id}`, `forms/{id}/attempts`, `attempts` (history), `attempts/{id}`, `takeover`,
+`settings`, `abandon`, `runs/{id}/start`, `runs/{id}/content`, `sync`, `runs/{id}/submit`, `finish`, `result`,
+`review`, `review/items/{id}`. Admin: `forms`, `imports` POST/GET, `forms/{id}`, `forms/{id}/items`, `items/{id}`
+PATCH, `key-check`, `flag`, `validate`, `publish`, `archive`, `errata`, `PATCH /api/admin/exams/{code}`.
+Cron: `GET /api/cron/exam`.
+
+Later slices: `assets/*`, `sound-check`, `recordings`, `break/skip`, `feedback/{section}`, `teacher-review`,
+`report.pdf`, `progress`, `ai-usage`, admin `assets`, `stimuli` PATCH, `ai-explain`, `new-version`, `scales`,
+`reviews`, `attempts/{id}/scores/{section}`, `attempts/{id}/events`.
+
+JSON field names follow `api.md` (snake_case); errors use the repo's `{"error":{"code","message"}}` shape, extra
+fields (`attempt_id`, `errors`, `last_seq`) sit next to `error`.
+
+## Operations (not applied — do this when the feature ships)
+
+- **Proxy body limits.** Prod is behind Caddy (`/opt/caddy-sites/studenthub.caddy`, default `/api` body 1 MB).
+  These paths need bigger limits:
+
+  | path | limit |
+  | --- | --- |
+  | `POST /api/admin/exam/imports` | 64 MB |
+  | `POST /api/admin/exam/assets` (slice 3) | 64 MB |
+  | `POST /api/exam/attempts/*/recordings` (slice 4) | 9 MB |
+
+  Caddy sketch: `@examimport path /api/admin/exam/imports /api/admin/exam/assets` +
+  `request_body @examimport { max_size 64MB }`, and the same with `9MB` for
+  `path_regexp ^/api/exam/attempts/[0-9]+/recordings$`. The sync route stays under 1 MB (512 KB cap in Go).
+- **Cron.** Every 2 minutes: `curl -fsS -m 60 -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/exam`
+  (a `studenthub-exam.{service,timer}` pair like `studenthub-tasks`, `OnCalendar=*:0/2`, `Persistent=true`).
+  Not added to `docker/systemd/` yet so nothing is installed before the flag is on.
+- **Backups.** Exam audio/recordings (later slices) live under `$UPLOAD_DIR/exam*`, outside pg_dump.
+
+## Tests
+
+`cd backend && TEST_DATABASE_URL=postgres://postgres:dev@127.0.0.1:<port>/studenthub go test ./internal/exam/`
+(fixture: an original SAT-style linear form, 2 modules × n MCQ, 90-second modules, explanations tagged `LEAK-…`
+so the leak test can grep every content/state/submit response). Covered: bundle validation and strict parsing,
+graders, start idempotency and `run_locked`, deadline/grace/late ops and the RLS clock, lazy expiry and cron
+finalisation, sync replay/ordering/per-op rejection, flush check and idempotent submit, session takeover and
+resume, key leakage before finish, RLS isolation between students and column grants, import/key-check/publish
+gate/frozen content, scale lookup, review filters, errata rescore, flag off → 404.

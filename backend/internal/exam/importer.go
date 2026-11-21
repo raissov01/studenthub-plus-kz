@@ -285,9 +285,6 @@ func importBundle(w http.ResponseWriter, r *http.Request, u *auth.User) {
 }
 
 func sourceKind(b *Bundle) string {
-	if b.Form.Source == "mynew_port" && b.Exam == "nuet" {
-		return "mynew_nuet"
-	}
 	if b.Form.Source == "mynew_port" {
 		return "mynew_ielts"
 	}

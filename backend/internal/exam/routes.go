@@ -1,6 +1,7 @@
-// Package exam is the exam simulator (FEATURE_EXAMSIM): full timed mocks of NUET, Digital SAT and IELTS Academic
+// Package exam is the exam simulator (FEATURE_EXAMSIM): full timed mocks of Digital SAT and IELTS Academic
 // built from a content bank that admins import as exam-bundle/1 JSON and publish only after a human key check.
-// Design: docs/exam-sim.md (and replica-studenthub/sim/*). Slice 1 = the shared engine plus linear NUET forms.
+// Design: docs/exam-sim.md (and replica-studenthub/sim/*). Slice 1 = the shared engine for linear
+// module-based forms (one timed module per section); SAT adaptivity and IELTS audio/writing/speaking build on it.
 //
 // Time authority is the server: a module run's clock starts when its content is served (POST /runs/{id}/start),
 // deadline_at = started_at + duration, writable_until = deadline_at + offline grace. Every attempt-scoped request

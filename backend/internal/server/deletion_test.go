@@ -291,6 +291,23 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into doc_request_events(request_id,status,actor_id) values ($1,'requested',$2)`, dr, uid)
 		dr2 := id(`insert into doc_requests(user_id,university,doc_type,title_kk,title_ru,status,handler_id) values ($1,'LAUNCH','study','Анықтама','Справка','in_progress',$2) returning id`, other, uid)
 		exec(`insert into doc_request_events(request_id,status,actor_id) values ($1,'in_progress',$2)`, dr2, uid)
+		// exam simulators: a form the user imported and key-checked (published, so content is frozen), own attempt
+		// with an annotation, a teacher score given on someone else's attempt, import batch, review row, asset, AI usage
+		ef := id(`insert into exam_forms(exam_id,slug,title,source,rights_note,created_by) select id,'del-fixture','Fixture','siva_original','own',$1 from exams where code='sat' returning id`, uid)
+		es := id(`insert into exam_sections(form_id,position,kind,title) values ($1,1,'math','Math') returning id`, ef)
+		em := id(`insert into exam_modules(section_id,form_id,duration_sec) values ($1,$2,600) returning id`, es, ef)
+		eg := id(`insert into exam_groups(module_id,form_id,position,layout) values ($1,$2,1,'single') returning id`, em, ef)
+		ei := id(`insert into exam_items(form_id,module_id,group_id,position,number,type,review_status,key_checked_by,key_checked_at) values ($1,$2,$3,1,1,'mcq','approved',$4,now()) returning id`, ef, em, eg, uid)
+		exec(`insert into exam_item_keys(item_id,form_id,key) values ($1,$2,'{"answer":"A"}')`, ei, ef)
+		exec(`update exam_forms set status='published' where id=$1`, ef)
+		exec(`insert into exam_item_reviews(item_id,actor_id,action) values ($1,$2,'key_ok')`, ei, uid)
+		exec(`insert into exam_import_batches(exam_id,form_id,source_kind,created_by) select exam_id,$1,'bundle_json',$2 from exam_forms where id=$1`, ef, uid)
+		exec(`insert into exam_assets(sha256,kind,mime,bytes,created_by) values (repeat('a',64),'image','image/png',10,$1)`, uid)
+		ea := id(`insert into exam_attempts(user_id,form_id,exam_id,mode,active_session) select $1,id,exam_id,'full',gen_random_uuid() from exam_forms where id=$2 returning id`, uid, ef)
+		exec(`insert into exam_annotations(attempt_id,user_id,client_id,item_id,kind,anchor) values ($1,$2,gen_random_uuid(),$3,'highlight','{}')`, ea, uid, ei)
+		oa := id(`insert into exam_attempts(user_id,form_id,exam_id,mode,active_session) select $1,id,exam_id,'full',gen_random_uuid() from exam_forms where id=$2 returning id`, other, ef)
+		exec(`insert into exam_scores(attempt_id,section_kind,source,reviewer_id) values ($1,'math','teacher',$2)`, oa, uid)
+		exec(`insert into exam_ai_usage(user_id,day,units) values ($1,current_date,1)`, uid)
 		return nil
 	})
 	if err != nil {

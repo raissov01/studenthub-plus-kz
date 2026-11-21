@@ -141,7 +141,6 @@ var (
 )
 
 var sectionKinds = map[string][]string{
-	"nuet":           {"nuet_math", "nuet_ctps"},
 	"sat":            {"rw", "math"},
 	"ielts_academic": {"listening", "reading", "writing", "speaking"},
 }

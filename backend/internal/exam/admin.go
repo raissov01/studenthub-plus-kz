@@ -491,7 +491,8 @@ func flagItem(w http.ResponseWriter, r *http.Request, u *auth.User) {
 }
 
 // moduleSpec is the expected question count per module of a linear section (validate warns otherwise).
-var moduleSpec = map[string]int{"nuet_math": 30, "nuet_ctps": 30, "listening": 40, "reading": 40}
+// (SAT: per stage module, RW 27 / Math 22; IELTS: per section)
+var moduleSpec = map[string]int{"rw": 27, "math": 22, "listening": 40, "reading": 40}
 
 type problem struct {
 	Code   string `json:"code"`

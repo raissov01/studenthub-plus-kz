@@ -1,7 +1,6 @@
 package exam
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -17,7 +16,7 @@ func TestStartDeadlineIdempotentAndLocked(t *testing.T) {
 	uid := newUser(t, "student")
 	s := uuid()
 	p := startAttempt(t, uid, formID, s)
-	if len(p.Plan) != 2 || p.Plan[0].SectionKind != "nuet_math" || p.Plan[1].SectionKind != "nuet_ctps" {
+	if len(p.Plan) != 2 || p.Plan[0].SectionKind != "rw" || p.Plan[1].SectionKind != "math" {
 		t.Fatalf("plan: %+v", p.Plan)
 	}
 	// second open attempt on the same form → 409 with the id
@@ -411,10 +410,13 @@ func TestRLSIsolation(t *testing.T) {
 	}
 }
 
-// TestNUETFullFlow: 13/30 Math + 17/30 CTPS → 52 + 68 = 120, meets the minimums; review opens after finish;
-// errata changes a past score through the rescore job.
-func TestNUETFullFlowScaleReviewErrata(t *testing.T) {
+// TestLinearFullFlow: a two-module linear SAT-style form scored with a test scale table (200 + 20 × raw):
+// 13/30 RW + 17/30 Math → 460 + 540 = 1000; review opens after finish; errata changes a past score via the job.
+func TestLinearFullFlowScaleReviewErrata(t *testing.T) {
 	formID := publishedForm(t, 30)
+	exec(t, `insert into exam_scale_tables (exam_id, section_kind, route, version, raw, scaled, source)
+		select e.id, k, '-', 1, r, 200 + 20 * r, 'test curve' from exams e, unnest(array['rw', 'math']) k, generate_series(0, 30) r
+		where e.code = 'sat' on conflict do nothing`)
 	uid := newUser(t, "student")
 	s := uuid()
 	p := startAttempt(t, uid, formID, s)
@@ -451,17 +453,12 @@ func TestNUETFullFlowScaleReviewErrata(t *testing.T) {
 		Overall scoreView   `json:"overall"`
 		Disc    string      `json:"disclaimer"`
 	}](t, w)
-	if len(res.Scores) != 2 || *res.Scores[0].Scaled != 52 || *res.Scores[1].Scaled != 68 || *res.Overall.Scaled != 120 ||
+	if len(res.Scores) != 2 || *res.Scores[0].Scaled != 460 || *res.Scores[1].Scaled != 540 || *res.Overall.Scaled != 1000 ||
 		*res.Scores[0].RawMax != 30 || !res.Overall.Estimate || res.Disc != Disclaimer {
 		t.Fatalf("result: %s", w.Body)
 	}
-	var crit map[string]any
-	_ = json.Unmarshal(res.Overall.Criteria, &crit)
-	if crit["meets_minimums"] != true {
-		t.Fatalf("minimums: %s", res.Overall.Criteria)
-	}
 	// review table: keys visible now, filter wrong / skipped
-	w = do(t, "GET", fmt.Sprintf("/api/exam/attempts/%d/review?filter=wrong&section=nuet_math", p.AttemptID), uid, "", nil)
+	w = do(t, "GET", fmt.Sprintf("/api/exam/attempts/%d/review?filter=wrong&section=rw", p.AttemptID), uid, "", nil)
 	rows := decode[struct {
 		Rows []reviewRow `json:"rows"`
 	}](t, w).Rows
@@ -475,10 +472,10 @@ func TestNUETFullFlowScaleReviewErrata(t *testing.T) {
 		t.Fatalf("skipped: %d", n)
 	}
 	w = do(t, "GET", fmt.Sprintf("/api/exam/attempts/%d/review/items/%d?lang=kk", p.AttemptID, c1.Content.Items[0].ID), uid, "", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "LEAK-kk-nuet_math-0") || !strings.Contains(w.Body.String(), "LEAK-en-nuet_math-0") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "LEAK-kk-rw-0") || !strings.Contains(w.Body.String(), "LEAK-en-rw-0") {
 		t.Fatalf("review item: %d %s", w.Code, w.Body)
 	}
-	// errata: item 14 of Math (answered with fixtureKey(14)) now has that letter as its key → +1 raw, 56 scaled
+	// errata: item 14 of RW (answered with fixtureKey(14)) now has that letter as its key → +1 raw, 480 scaled
 	admin := newUser(t, "admin")
 	target := c1.Content.Items[13].ID
 	w = do(t, "POST", fmt.Sprintf("/api/admin/exam/items/%d/errata", target), admin, "", map[string]any{
@@ -487,15 +484,15 @@ func TestNUETFullFlowScaleReviewErrata(t *testing.T) {
 		t.Fatalf("errata: %d %s", w.Code, w.Body)
 	}
 	doCron(t)
-	if got := scalar[float64](t, "select scaled::float8 from exam_scores where attempt_id = $1 and section_kind = 'nuet_math'", p.AttemptID); got != 56 {
+	if got := scalar[float64](t, "select scaled::float8 from exam_scores where attempt_id = $1 and section_kind = 'rw'", p.AttemptID); got != 480 {
 		t.Fatalf("after errata: %v", got)
 	}
-	if got := scalar[float64](t, "select scaled::float8 from exam_scores where attempt_id = $1 and section_kind = 'overall'", p.AttemptID); got != 124 {
+	if got := scalar[float64](t, "select scaled::float8 from exam_scores where attempt_id = $1 and section_kind = 'overall'", p.AttemptID); got != 1020 {
 		t.Fatalf("overall after errata: %v", got)
 	}
 	// history lists the attempt with its headline score
 	w = do(t, "GET", "/api/exam/attempts", uid, "", nil)
-	if !strings.Contains(w.Body.String(), `"headline_score":124`) {
+	if !strings.Contains(w.Body.String(), `"headline_score":1020`) {
 		t.Fatalf("history: %s", w.Body)
 	}
 }
@@ -503,7 +500,7 @@ func TestNUETFullFlowScaleReviewErrata(t *testing.T) {
 func TestFeatureOffAndCatalog(t *testing.T) {
 	formID := publishedForm(t, 3)
 	uid := newUser(t, "student")
-	w := do(t, "GET", "/api/exam/catalog?exam=nuet", uid, "", nil)
+	w := do(t, "GET", "/api/exam/catalog?exam=sat", uid, "", nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"id":%d`, formID)) {
 		t.Fatalf("catalog: %d %s", w.Code, w.Body)
 	}

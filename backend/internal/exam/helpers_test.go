@@ -144,13 +144,14 @@ var letters = []string{"A", "B", "C", "D", "E"}
 // fixtureKey is the key of item i (0-based) in a fixture section.
 func fixtureKey(i int) string { return letters[(i*3+1)%5] }
 
-// fixture builds a NUET bundle with n MCQ items per section and 90-second modules. Every explanation carries a
+// fixture builds an ORIGINAL SAT-style linear bundle (sections rw + math, one module each, no adaptivity) with n
+// MCQ items per section and 90-second modules. No official content. Every explanation carries a
 // marker (LEAK-…) so a test can grep responses for it.
 func fixture(slug string, n int) *Bundle {
 	d := 90
-	b := &Bundle{Format: BundleFormat, Exam: "nuet",
+	b := &Bundle{Format: BundleFormat, Exam: "sat",
 		Form: BundleForm{Slug: slug, Title: "Fixture " + slug, Kind: "full", Source: "siva_original", RightsNote: "test fixture, own items"}}
-	for si, kind := range []string{"nuet_math", "nuet_ctps"} {
+	for si, kind := range []string{"rw", "math"} {
 		g := BundleGroup{Layout: "single"}
 		for i := 0; i < n; i++ {
 			opts := make([]Option, 5)
@@ -170,7 +171,7 @@ func fixture(slug string, n int) *Bundle {
 	return b
 }
 
-// publishedForm imports a fixture as the owner, approves every key, publishes it and makes NUET live.
+// publishedForm imports a fixture as the owner, approves every key, publishes it and makes SAT live.
 func publishedForm(t *testing.T, n int) int64 {
 	t.Helper()
 	testdb.Need(t)
@@ -188,7 +189,7 @@ func publishedForm(t *testing.T, n int) int64 {
 		if _, err := tx.Exec(ctxb(), `update exam_forms set status = 'published' where id = $1`, formID); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctxb(), `update exams set is_live = true where code = 'nuet'`)
+		_, err = tx.Exec(ctxb(), `update exams set is_live = true where code = 'sat'`)
 		return err
 	})
 	if err != nil {

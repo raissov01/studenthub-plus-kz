@@ -62,7 +62,7 @@ func TestValidateBundleRejects(t *testing.T) {
 			t.Errorf("%s: want %s %s, got %v", c.name, c.path, c.code, errs)
 		}
 	}
-	if _, err := ParseBundle([]byte(`{"format":"exam-bundle/1","exam":"nuet","form":{"slug":"x1","titel":"typo"}}`)); err == nil {
+	if _, err := ParseBundle([]byte(`{"format":"exam-bundle/1","exam":"sat","form":{"slug":"x1","titel":"typo"}}`)); err == nil {
 		t.Fatal("unknown field accepted")
 	}
 }

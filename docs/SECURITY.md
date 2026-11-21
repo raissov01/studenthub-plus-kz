@@ -233,8 +233,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/exam/attempts/{id}/result` | attempt owner or admin; finished attempts only (403 not_finished) | no | yes | examsim |
 | GET | `/api/exam/attempts/{id}/review` | attempt owner or admin; keys only after the attempt is finished | no | yes | examsim |
 | GET | `/api/exam/attempts/{id}/review/items/{itemId}` | attempt owner or admin; finished attempt; item of this attempt only | no | yes | examsim |
-| GET | `/api/exam/catalog` | public; published forms of live exams; own badges when signed in | no | yes | examsim |
-| GET | `/api/exam/forms/{id}` | public for published forms of live exams, admin for drafts; own attempts when signed in | no | yes | examsim |
+| GET | `/api/exam/catalog` | anonymous (own badges when signed in); published forms of live exams | no | yes | examsim |
+| GET | `/api/exam/forms/{id}` | anonymous (own attempts when signed in); published forms of live exams, admin for drafts | no | yes | examsim |
 | GET | `/api/exam/runs/{runId}/content` | attempt owner; started run only; no keys | no | yes | examsim |
 | GET | `/api/feedback/mine` | signed-in (own signed tickets) | no | no (no input) | feedback |
 | GET | `/api/feedback/photos/{name}` | university_staff (assigned recipient), admin | no | yes | feedback |

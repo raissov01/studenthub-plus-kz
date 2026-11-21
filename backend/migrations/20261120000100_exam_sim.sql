@@ -1,4 +1,4 @@
--- Exam simulators (IELTS Academic CD, Digital SAT, NUET): content bank, timed attempts, scoring.
+-- Exam simulators (IELTS Academic CD, Digital SAT): content bank, timed attempts, scoring.
 -- FEATURE_EXAMSIM (internal/exam, docs/exam-sim.md). Design: replica-studenthub/sim/{architecture,schema,api}.md.
 --
 -- Conventions copied from the existing migrations (20261028000001_init.sql, 20261028000019_quiz.sql):
@@ -22,9 +22,9 @@
 
 create table exams (
   id           bigint generated always as identity primary key,
-  code         text not null unique check (code in ('ielts_academic', 'sat', 'nuet')),
+  code         text not null unique check (code in ('ielts_academic', 'sat')),
   name         text not null,                         -- neutral product name, never the official brand
-  scoring_kind text not null check (scoring_kind in ('band', 'scaled_1600', 'nuet_120')),
+  scoring_kind text not null check (scoring_kind in ('band', 'scaled_1600')),
   tools        jsonb not null default '{}',           -- defaults: {"highlight":true,"calculator":"none|scientific|graphing",...}
   is_live      boolean not null default false,        -- shown in the catalogue (per-exam rollout inside FEATURE_EXAMSIM)
   position     smallint not null default 0,
@@ -63,18 +63,18 @@ create table exam_sections (
   form_id         bigint not null references exam_forms(id) on delete cascade,
   position        smallint not null check (position between 1 and 10),
   kind            text not null check (kind in ('listening', 'reading', 'writing', 'speaking',
-                                                'rw', 'math', 'nuet_math', 'nuet_ctps')),
+                                                'rw', 'math')),
   title           text not null,
   directions      jsonb not null default '{}',        -- {"en": exam text, "kk": helper, "ru": helper}
   adaptive        boolean not null default false,     -- SAT: stage-2 module chosen from stage-1 result
   break_after_sec int not null default 0 check (break_after_sec between 0 and 1800),
-  tools           jsonb not null default '{}',        -- overrides exams.tools (e.g. NUET math calculator off)
+  tools           jsonb not null default '{}',        -- overrides exams.tools (e.g. calculator per section)
   unique (form_id, position),
   unique (form_id, kind)
 );
 create index exam_sections_form on exam_sections (form_id, position);
 
--- the timed unit: every section has at least one module (IELTS/NUET: exactly one; SAT: stage 1 + easier + harder)
+-- the timed unit: every section has at least one module (IELTS: exactly one; SAT: stage 1 + easier + harder)
 create table exam_modules (
   id             bigint generated always as identity primary key,
   section_id     bigint not null references exam_sections(id) on delete cascade,
@@ -167,7 +167,7 @@ create table exam_items (
   stimulus_id   bigint references exam_stimuli(id) on delete set null,       -- SAT: its own short passage
   points        numeric(4, 1) not null default 1 check (points >= 0),
   scored        boolean not null default true,        -- false = SAT pretest item
-  domain        text not null default '',             -- SAT domain / NUET topic / IELTS question family
+  domain        text not null default '',             -- SAT domain / IELTS question family
   skill         text not null default '',
   difficulty    smallint check (difficulty between 1 and 3),  -- 1 easy, 2 medium, 3 hard
   source_ref    text not null default '' check (char_length(source_ref) <= 200),  -- "C13 T1 p.18 Q5"
@@ -211,7 +211,7 @@ create index exam_item_keys_form on exam_item_keys (form_id);
 create table exam_scale_tables (
   id           bigint generated always as identity primary key,
   exam_id      bigint not null references exams(id) on delete cascade,
-  section_kind text not null check (section_kind in ('listening', 'reading', 'rw', 'math', 'nuet_math', 'nuet_ctps')),
+  section_kind text not null check (section_kind in ('listening', 'reading', 'rw', 'math')),
   route        text not null default '-' check (route in ('-', 'easier', 'harder')),
   version      int not null default 1,
   raw          smallint not null check (raw >= 0),
@@ -231,7 +231,7 @@ create table exam_import_batches (
   id          bigint generated always as identity primary key,
   exam_id     bigint not null references exams(id) on delete restrict,
   form_id     bigint references exam_forms(id) on delete set null,   -- the draft it produced
-  source_kind text not null check (source_kind in ('bundle_json', 'mynew_nuet', 'mynew_ielts', 'ai_extract')),
+  source_kind text not null check (source_kind in ('bundle_json', 'mynew_ielts', 'ai_extract')),
   status      text not null default 'received' check (status in ('received', 'validated', 'committed', 'failed')),
   stats       jsonb not null default '{}',            -- {"items":60,"flagged":7,"warnings":[...]}
   error       text,
@@ -381,7 +381,7 @@ create table exam_scores (
   id           bigint generated always as identity primary key,
   attempt_id   bigint not null references exam_attempts(id) on delete cascade,
   section_kind text not null check (section_kind in ('listening', 'reading', 'writing', 'speaking', 'rw', 'math',
-                                                     'nuet_math', 'nuet_ctps', 'overall')),
+                                                     'overall')),
   source       text not null check (source in ('auto', 'ai', 'teacher')),
   status       text not null default 'ready' check (status in ('pending', 'ready', 'failed')),
   raw          numeric(6, 1),
@@ -458,10 +458,15 @@ create trigger exam_responses_touch before update on exam_responses for each row
 create trigger exam_annotations_touch before update on exam_annotations for each row execute function exam_touch();
 create trigger exam_scores_touch before update on exam_scores for each row execute function exam_touch();
 
--- published content is frozen; only keys/explanations may change (errata -> rescore job), via exam_item_keys
+-- published content is frozen; only keys/explanations may change (errata -> rescore job), via exam_item_keys.
+-- Exception: account deletion nulls exam_items.key_checked_by (on delete set null); that audit-only change passes.
 create function exam_frozen_guard() returns trigger language plpgsql as $$
 declare st text;
 begin
+  if tg_op = 'UPDATE' and tg_table_name = 'exam_items'
+     and (to_jsonb(new) - 'key_checked_by' - 'updated_at') = (to_jsonb(old) - 'key_checked_by' - 'updated_at') then
+    return new;
+  end if;
   select status into st from exam_forms
    where id = case when tg_op = 'DELETE' then old.form_id else new.form_id end;
   if st in ('published', 'archived') then
@@ -653,18 +658,11 @@ create policy exam_events_insert on exam_events for insert to app_user
 -- exam_jobs: no app_user policy = server only.
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 9. Seed rows: the three exams (not live: per-exam rollout flips is_live) and the NUET linear scale (estimate).
---    IELTS L/R and SAT tables arrive with their slices (3 and 2).
+-- 9. Seed rows: the two exams, not live (per-exam rollout flips is_live). Scale tables (IELTS L/R band tables,
+--    SAT section curves) arrive with their slices; until a table exists a section shows raw/max only.
 -- ---------------------------------------------------------------------------------------------------------------
 
 insert into exams (code, name, scoring_kind, tools, position) values
-  ('nuet', 'NUET practice', 'nuet_120', '{"highlight":false,"calculator":"none","eliminator":true}', 1),
-  ('sat', 'Digital SAT practice', 'scaled_1600', '{"highlight":true,"calculator":"scientific","eliminator":true}', 2),
-  ('ielts_academic', 'IELTS Academic practice', 'band', '{"highlight":true,"calculator":"none","eliminator":false}', 3)
+  ('sat', 'Digital SAT practice', 'scaled_1600', '{"highlight":true,"calculator":"scientific","eliminator":true}', 1),
+  ('ielts_academic', 'IELTS Academic practice', 'band', '{"highlight":true,"calculator":"none","eliminator":false}', 2)
 on conflict (code) do nothing;
-
-insert into exam_scale_tables (exam_id, section_kind, route, version, raw, scaled, source)
-select e.id, s.kind, '-', 1, r.raw, 4 * r.raw, 'SIVA linear 4 x raw (estimate)'
-from exams e, (values ('nuet_math'), ('nuet_ctps')) s(kind), generate_series(0, 30) r(raw)
-where e.code = 'nuet'
-on conflict do nothing;

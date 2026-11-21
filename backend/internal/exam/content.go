@@ -265,11 +265,19 @@ func catalog(w http.ResponseWriter, r *http.Request) {
 
 // rules is the fixed rules text shown before a start (S03); content language stays English.
 var rules = map[string]map[string]string{
-	"nuet": {
-		"en": "Two sections, 60 minutes each. The clock of a section starts when it opens and keeps running if you leave. Answers save automatically, also offline; when time is up the section is submitted. You cannot return to a submitted section. Every score is an unofficial estimate.",
-		"kk": "Екі бөлім, әрқайсысы 60 минут. Бөлімнің уақыты ол ашылғанда басталады және шығып кетсеңіз де жүре береді. Жауаптар өздігінен сақталады (офлайн да). Уақыт біткенде бөлім тапсырылады. Тапсырылған бөлімге қайта оралуға болмайды. Барлық балл — ресми емес бағалау.",
-		"ru": "Два раздела по 60 минут. Время раздела идёт с момента открытия и не останавливается, если вы выйдете. Ответы сохраняются автоматически, в том числе офлайн; когда время выйдет, раздел сдаётся. Вернуться к сданному разделу нельзя. Все баллы — неофициальная оценка.",
+	// one text for every exam until the per-exam rules (SAT break, IELTS listening play-once) land with their slices
+	"default": {
+		"en": "Each section (module) is timed. Its clock starts when it opens and keeps running if you leave. Answers save automatically, also offline; when time is up the module is submitted. You cannot return to a submitted module. Every score is an unofficial estimate.",
+		"kk": "Әр бөлімнің (модульдің) уақыты бар. Уақыт бөлім ашылғанда басталады және шығып кетсеңіз де жүре береді. Жауаптар өздігінен сақталады (офлайн да). Уақыт біткенде модуль тапсырылады. Тапсырылған модульге қайта оралуға болмайды. Барлық балл — ресми емес бағалау.",
+		"ru": "У каждого раздела (модуля) есть время. Оно идёт с момента открытия и не останавливается, если вы выйдете. Ответы сохраняются автоматически, в том числе офлайн; когда время выйдет, модуль сдаётся. Вернуться к сданному модулю нельзя. Все баллы — неофициальная оценка.",
 	},
+}
+
+func rulesFor(code string) map[string]string {
+	if r, ok := rules[code]; ok {
+		return r
+	}
+	return rules["default"]
 }
 
 // formOverview: GET /api/exam/forms/{id} — sections, modules, rules, my attempts on this form.
@@ -337,7 +345,7 @@ func formOverview(w http.ResponseWriter, r *http.Request) {
 				"kind": f.Kind, "status": f.Stat, "access": f.Access, "source": f.Source, "version": f.Version,
 				"description": f.Desc, "tools": f.Tools},
 			"sections": secs,
-			"rules":    rules[f.Code],
+			"rules":    rulesFor(f.Code),
 			"attempts": atts,
 		}
 		return nil
