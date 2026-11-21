@@ -44,7 +44,9 @@ export function DesmosPanel({ open, onClose, runId }: { open: boolean; onClose: 
   const calc = useRef<DesmosCalc | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
-  const started = open || calc.current !== null;
+  // mounted on first open, then kept for the whole module (hidden when closed) so the calculator keeps its state
+  const [started, setStarted] = useState(open);
+  if (open && !started) setStarted(true);
 
   useEffect(() => {
     if (!started || calc.current) return;

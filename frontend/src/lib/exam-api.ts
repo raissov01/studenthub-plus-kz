@@ -153,6 +153,9 @@ export interface ReviewItemResp {
   location: unknown;
 }
 
+/** ops per sync request (the server's MaxOps); a longer outbox goes as consecutive requests marked `more` */
+export const SYNC_BATCH = 500;
+
 const root = '/api/exam';
 const sess = (session: string) => ({ [SESSION_HEADER]: session });
 
@@ -175,8 +178,9 @@ export const examApi = {
   start: (runId: number, session: string, lang: Lang) =>
     api<StartResp>(`${root}/runs/${runId}/start`, { method: 'POST', lang, headers: sess(session), body: {} }),
   content: (runId: number, lang: Lang) => api<StartResp>(`${root}/runs/${runId}/content`, { lang, cache: 'no-store' }),
-  sync: (attemptId: number, session: string, ops: Op[], lang: Lang) =>
-    api<SyncResp>(`${root}/attempts/${attemptId}/sync`, { method: 'POST', lang, headers: sess(session), body: { session_id: session, ops } }),
+  /** one request in flight at a time (the runner's flush); `more` = further outbox batches follow right after this one */
+  sync: (attemptId: number, session: string, ops: Op[], more: boolean, lang: Lang) =>
+    api<SyncResp>(`${root}/attempts/${attemptId}/sync`, { method: 'POST', lang, headers: sess(session), body: { session_id: session, ops, ...(more ? { more: true } : {}) } }),
   /** 409 sync_pending while ops the client made are not on the server yet */
   submit: (runId: number, session: string, lastSeq: number, lang: Lang) =>
     api<SubmitResp>(`${root}/runs/${runId}/submit`, { method: 'POST', lang, headers: sess(session), body: { session_id: session, last_seq: lastSeq } }),

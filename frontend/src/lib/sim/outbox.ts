@@ -63,10 +63,16 @@ export class Outbox {
     return op;
   }
 
-  /** queued ops in seq order, at most `limit` (the server takes ≤ 100 per sync) */
-  async pending(limit = 100): Promise<Op[]> {
+  /** queued ops in seq order, at most `limit` */
+  async pending(limit = Number.MAX_SAFE_INTEGER): Promise<Op[]> {
     const all = await this.store.ops(this.attemptId);
     return all.sort((a, b) => a.seq - b.seq).slice(0, limit);
+  }
+
+  /** the next sync request: up to `size` ops after coalescing, and whether more of the outbox follows */
+  async batch(size: number): Promise<{ ops: Op[]; more: boolean }> {
+    const all = coalesceTime(await this.pending());
+    return { ops: all.slice(0, size), more: all.length > size };
   }
 
   async count(): Promise<number> { return (await this.store.ops(this.attemptId)).length; }
@@ -76,6 +82,29 @@ export class Outbox {
     if (appliedSeq > this.seq) { this.seq = appliedSeq; await this.store.setSeq(this.attemptId, appliedSeq); }
     await this.store.drop(this.attemptId, appliedSeq);
   }
+}
+
+/** «time» ops of one item and run are merged into one (summed ms) carrying the latest seq and elapsed_ms of the
+    group; every other op is kept as is. The merged op's seq is the group's highest, so an ack of applied_seq still
+    drops every op it stands for. */
+export function coalesceTime(ops: Op[]): Op[] {
+  const sorted = [...ops].sort((a, b) => a.seq - b.seq);
+  const groups = new Map<string, Op[]>();
+  for (const op of sorted) {
+    if (op.type !== 'time') continue;
+    const k = `${op.run_id}:${(op.payload as { item_id?: number }).item_id}`;
+    const g = groups.get(k);
+    if (g) g.push(op); else groups.set(k, [op]);
+  }
+  const out: Op[] = [];
+  for (const op of sorted) {
+    if (op.type !== 'time') { out.push(op); continue; }
+    const g = groups.get(`${op.run_id}:${(op.payload as { item_id?: number }).item_id}`)!;
+    if (op !== g[g.length - 1]) continue;
+    const ms = g.reduce((n, x) => n + (Number((x.payload as { ms?: number }).ms) || 0), 0);
+    out.push(g.length === 1 ? op : { ...op, payload: { ...op.payload, ms: Math.min(ms, 4 * 3600_000) } });
+  }
+  return out;
 }
 
 /** a Map-backed store: unit tests, and the fallback when IndexedDB is not available (private mode in some browsers) */

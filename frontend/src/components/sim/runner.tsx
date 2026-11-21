@@ -7,10 +7,10 @@
    GET /attempts/{id} merged with the ops still queued; without internet from the last saved state. */
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
 import { useAccount } from '@/lib/account';
-import { ApiError, examApi, type AnswerValue, type AttemptState, type Content, type Group, type Item, type NextStep, type OpType, type Run, type SubmitResp } from '@/lib/exam-api';
+import { ApiError, examApi, SYNC_BATCH, type AnswerValue, type AttemptState, type Content, type Group, type Item, type NextStep, type OpType, type Run, type SubmitResp } from '@/lib/exam-api';
 import { canHideTimer, clockOffset, crossedThreshold, elapsedMs, formatClock, isWarning, remainingMs } from '@/lib/sim/clock';
 import { browserStore, Outbox } from '@/lib/sim/outbox';
 import { applyOp, cells as cellsOf, counts as countsOf, mergeResponses, respOf, startIndex, type Responses } from '@/lib/sim/runner';
@@ -35,13 +35,18 @@ type Phase =
 interface Snapshot { state: AttemptState; offset: number }
 
 const SYNC_EVERY_MS = 3000;
+const noSubscribe = () => () => {};
+let cachedDisplay: Display | null = null;
+/** read once per page load (useSyncExternalStore needs a stable snapshot) */
+const deviceDisplay = () => (cachedDisplay ??= savedDisplay());
 
 export function SimRunner({ attemptId }: { attemptId: number }) {
   const acc = useAccount();
   const { tt } = useApp();
-  const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
-  // the device default after hydration (the server render has no localStorage)
-  useEffect(() => { setDisplay(savedDisplay()); }, []);
+  // the device default (localStorage) after hydration; the server render uses the standard look
+  const device = useSyncExternalStore(noSubscribe, deviceDisplay, () => DEFAULT_DISPLAY);
+  const [chosen, setDisplay] = useState<Display | null>(null);
+  const display = chosen ?? device;
   if (!acc.loaded) return <div className="xr" data-exam-contrast={display.contrast} data-exam-text={display.text}><p className="xr-center" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p></div>;
   if (!acc.user || acc.needsConsent)
     return (
@@ -55,7 +60,7 @@ export function SimRunner({ attemptId }: { attemptId: number }) {
   return <Runner attemptId={attemptId} display={display} setDisplay={setDisplay} />;
 }
 
-function Runner({ attemptId, display, setDisplay }: { attemptId: number; display: Display; setDisplay: (d: Display) => void }) {
+function Runner({ attemptId, display, setDisplay }: { attemptId: number; display: Display; setDisplay: (d: Display | null) => void }) {
   const { tt, lang } = useApp();
   const acc = useAccount();
   const router = useRouter();
@@ -194,13 +199,15 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
 
   /* ---------- sync ---------- */
   const flushing = useRef<Promise<boolean> | null>(null);
+  // a server with a smaller batch limit answers 413 too_many_ops: send the old size of 100 from then on
+  const batchSize = useRef(SYNC_BATCH);
   const flush = useCallback((): Promise<boolean> => {
     if (flushing.current) return flushing.current;
     const p = (async () => {
       let sent = false;
       try {
         for (;;) {
-          const ops = await outbox.pending(100);
+          const { ops, more } = await outbox.batch(batchSize.current);
           if (!ops.length) {
             setQueued(0);
             if (sent) setNet(n => (n === 'syncing' || n === 'offline' ? 'synced' : n));
@@ -209,7 +216,13 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
           if (typeof navigator !== 'undefined' && navigator.onLine === false) { setNet('offline'); setQueued(await outbox.count()); return false; }
           setNet(n => (n === 'offline' ? 'syncing' : n));
           const t0 = Date.now();
-          const r = await examApi.sync(attemptId, session, ops, langRef.current);
+          let r;
+          try {
+            r = await examApi.sync(attemptId, session, ops, more, langRef.current);
+          } catch (e) {
+            if (isApi(e, 'too_many_ops') && batchSize.current > 100) { batchSize.current = 100; continue; }
+            throw e;
+          }
           offset.current = clockOffset(r.server_now, t0, Date.now());
           await outbox.ack(r.applied_seq);
           sent = true;
@@ -292,26 +305,26 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
     debounce.current = setTimeout(() => void flush(), 800);
   }, [outbox, flush]);
 
-  const module = phase.k === 'module' ? phase : null;
-  const items = useMemo(() => module?.content.items ?? [], [module]);
-  const groups = useMemo(() => new Map((module?.content.groups ?? []).map(g => [g.id, g])), [module]);
+  const mod = phase.k === 'module' ? phase : null;
+  const items = useMemo(() => mod?.content.items ?? [], [mod]);
+  const groups = useMemo(() => new Map((mod?.content.groups ?? []).map(g => [g.id, g])), [mod]);
   const item: Item | undefined = items[index];
   const group: Group | undefined = item ? groups.get(item.group_id) : undefined;
   const exam = attempt.current?.exam ?? 'sat';
   const sat = exam === 'sat';
-  const math = module?.run.section_kind === 'math';
+  const math = mod?.run.section_kind === 'math';
   const counts = useMemo(() => countsOf(items, responses), [items, responses]);
   const cells = useMemo(() => cellsOf(items, responses, view === 'review' ? -1 : index), [items, responses, index, view]);
 
   const go = (i: number) => {
-    if (!module || i < 0 || i >= items.length) return;
+    if (!mod || i < 0 || i >= items.length) return;
     // time spent on the question just left (review «time spent»)
     const spent = Date.now() - qStart.current;
     if (item && spent >= 1000) void push('time', { item_id: item.id, ms: Math.min(spent, 4 * 3600_000) });
     qStart.current = Date.now();
     setIndex(i);
     setView('q');
-    saveIndex(module.run.id, i);
+    saveIndex(mod.run.id, i);
   };
 
   const answer = (it: Item) => (v: AnswerValue) => void push('answer', { item_id: it.id, value: v });
@@ -325,7 +338,7 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
   };
 
   /* ---------- clock ---------- */
-  const remaining = module ? remainingMs(module.run.deadline_at, now, offset.current) : null;
+  const remaining = mod ? remainingMs(mod.run.deadline_at, now, offset.current) : null;
   useEffect(() => {
     if (phase.k !== 'module' && phase.k !== 'break') return;
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -335,8 +348,8 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
     const m = crossedThreshold(lastRemaining.current, remaining, exam);
     if (m) setAnnounce(tt(`${m} минут қалды`, `Осталось ${m} минут`));
     lastRemaining.current = remaining;
-    if (remaining === 0 && module && !timeUpRef.current) runTimeUp.current();
-  });
+    if (remaining === 0 && mod && !timeUpRef.current) runTimeUp.current();
+  }, [remaining, exam, tt, mod]);
 
   /* ---------- submit ---------- */
   const nextLabel = useCallback((n: NextStep) => {

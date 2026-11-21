@@ -93,7 +93,7 @@ function SoonCard() {
   const { tt } = useApp();
   const sec = useSectionName();
   return (
-    <article className="sim-card off" aria-disabled="true">
+    <article className="sim-card off">
       <span className="sim-tag grey">{tt('Жақында', 'Скоро')}</span>
       <h3>IELTS Academic · {tt('басқа бөлімдер', 'другие разделы')}</h3>
       <ul className="sim-secs">

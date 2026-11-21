@@ -21,25 +21,26 @@ function Review({ attemptId }: { attemptId: number }) {
   const { tt, lang } = useApp();
   const sec = useSectionName();
   const [filter, setFilter] = useState<Filter>('');
-  const [rows, setRows] = useState<ReviewRow[] | null>(null);
+  const [list, setList] = useState<{ filter: Filter; rows: ReviewRow[] } | null>(null);
+  const rows = list && list.filter === filter ? list.rows : null;
   const [cur, setCur] = useState<number | null>(null);
-  const [detail, setDetail] = useState<ReviewItemResp | null>(null);
+  const [loaded, setDetail] = useState<ReviewItemResp | null>(null);
+  const detail = loaded && loaded.item.id === cur ? loaded : null;
   const [error, setError] = useState('');
   const [mobileDetail, setMobileDetail] = useState(false);
 
   useEffect(() => {
     let live = true;
-    setRows(null);
     examApi.review(attemptId, lang, filter).then(r => {
       if (!live) return;
-      setRows(r.rows);
+      setList({ filter, rows: r.rows });
       setCur(c => (c !== null && r.rows.some(x => x.item_id === c) ? c : r.rows[0]?.item_id ?? null));
     }, (e: unknown) => { if (live) setError(e instanceof ApiError && e.code === 'not_finished' ? tt('Талдау сынақ аяқталған соң ашылады.', 'Разбор откроется после завершения теста.') : (e as Error).message); });
     return () => { live = false; };
   }, [attemptId, lang, filter, tt]);
 
   useEffect(() => {
-    if (cur === null) { setDetail(null); return; }
+    if (cur === null) return;
     let live = true;
     examApi.reviewItem(attemptId, cur, lang).then(d => { if (live) setDetail(d); }, (e: Error) => { if (live) setError(e.message); });
     return () => { live = false; };

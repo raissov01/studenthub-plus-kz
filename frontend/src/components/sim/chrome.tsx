@@ -2,6 +2,7 @@
 /* Exam chrome: the timer, the question navigator (grid, legend, counts), the modal/sheet frame with a focus trap,
    the display settings sheet (S27), the review screen (S14), the time-up modal (S18), the offline banner (S19)
    and the «continued in another tab» lock. */
+import Link from 'next/link';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { update } from '@/lib/store';
@@ -38,8 +39,10 @@ export function NavGrid({ cells, onPick, cols = 5, review = false, label }: { ce
   const { tt } = useApp();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const cur = Math.max(0, cells.findIndex(c => c.current));
-  const [focus, setFocus] = useState(cur);
-  useEffect(() => setFocus(cur), [cur]);
+  // the roving tab stop follows the current question until the student moves it with the arrows
+  const [moved, setMoved] = useState<{ at: number; to: number } | null>(null);
+  const focus = moved && moved.at === cur ? moved.to : cur;
+  const setFocus = (to: number) => setMoved({ at: cur, to });
   const key = (e: KeyboardEvent, i: number) => {
     const live = e.currentTarget.closest('ul');
     const c = review && live ? Math.max(1, Math.round(live.clientWidth / ((refs.current[0]?.offsetWidth || 46) + 10))) : cols;
@@ -272,7 +275,7 @@ export function LockScreen({ onTakeover, busy, error }: { onTakeover: () => void
         <p className="muted">{tt('Жауаптарды бір уақытта тек бір қойынды жаза алады. Мұнда жалғастырсаң, ана қойынды тек оқуға ашылады. Таймер тоқтамайды.', 'Писать ответы может только одна вкладка. Если продолжить здесь, другая вкладка станет только для чтения. Таймер не останавливается.')}</p>
         {error ? <p className="xr-row danger" role="alert">{error}</p> : null}
         <button type="button" className="xr-btn primary" onClick={onTakeover} disabled={busy}>{tt('Осы жерде жалғастыру', 'Продолжить здесь')}</button>
-        <a className="xr-btn ghost" href="/sim">{tt('Жабу', 'Закрыть')}</a>
+        <Link className="xr-btn ghost" href="/sim">{tt('Жабу', 'Закрыть')}</Link>
       </div>
     </main>
   );

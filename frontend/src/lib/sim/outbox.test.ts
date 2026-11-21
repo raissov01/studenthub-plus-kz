@@ -83,16 +83,34 @@ test('ack of applied_seq also drops ops the server refused for good (stale / bad
   assert.equal(await box.count(), 0);
 });
 
-test('a reconnect sends the whole outbox: batches of 100 in seq order', async () => {
+test('a reconnect sends the whole outbox: consecutive batches in seq order, `more` on all but the last', async () => {
   const box = new Outbox(memoryStore(), 9);
   await box.init(0);
   for (let i = 1; i <= 230; i++) await box.push(1, 'answer', { item_id: i, value: 'A' }, i);
-  const sent: number[][] = [];
-  for (let b = await box.pending(100); b.length; b = await box.pending(100)) {
-    sent.push([b[0].seq, b[b.length - 1].seq]);
-    await box.ack(b[b.length - 1].seq);
+  const sent: [number, number, boolean][] = [];
+  for (let b = await box.batch(100); b.ops.length; b = await box.batch(100)) {
+    sent.push([b.ops[0].seq, b.ops[b.ops.length - 1].seq, b.more]);
+    await box.ack(b.ops[b.ops.length - 1].seq);
   }
-  assert.deepEqual(sent, [[1, 100], [101, 200], [201, 230]]);
+  assert.deepEqual(sent, [[1, 100, true], [101, 200, true], [201, 230, false]]);
+});
+
+test('time ops of one item are coalesced before sending; the ack covers the merged ones', async () => {
+  const box = new Outbox(memoryStore(), 10);
+  await box.init(0);
+  await box.push(1, 'time', { item_id: 7, ms: 1500 }, 1000);
+  await box.push(1, 'answer', { item_id: 7, value: 'B' }, 2000);
+  await box.push(1, 'time', { item_id: 8, ms: 900 }, 3000);
+  await box.push(1, 'time', { item_id: 7, ms: 2500 }, 4000);
+  const { ops, more } = await box.batch(500);
+  assert.equal(more, false);
+  assert.deepEqual(ops.map(o => [o.seq, o.type, o.payload, o.elapsed_ms]), [
+    [2, 'answer', { item_id: 7, value: 'B' }, 2000],
+    [3, 'time', { item_id: 8, ms: 900 }, 3000],
+    [4, 'time', { item_id: 7, ms: 4000 }, 4000],
+  ]);
+  await box.ack(ops[ops.length - 1].seq);
+  assert.equal(await box.count(), 0, 'seq 1 went inside seq 4');
 });
 
 test('module content is cached per run', async () => {
