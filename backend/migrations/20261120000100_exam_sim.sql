@@ -651,7 +651,8 @@ create policy exam_ai_usage_self on exam_ai_usage for select to app_user using (
 
 -- responses: the student writes only into an active run before writable_until (the DB enforces the clock)
 -- column-level grants: grading columns (credit, is_correct, graded_at) are neither readable nor writable by app_user
-grant insert on exam_responses to app_user;
+grant insert (attempt_id, item_id, run_id, module_id, value, marked, eliminated, time_spent_ms, client_seq,
+  value_seq, mark_seq, elim_seq, time_seq) on exam_responses to app_user;
 grant select (attempt_id, item_id, run_id, module_id, value, marked, eliminated, time_spent_ms, client_seq,
   value_seq, mark_seq, elim_seq, time_seq, updated_at) on exam_responses to app_user;
 grant update (value, marked, eliminated, time_spent_ms, client_seq, value_seq, mark_seq, elim_seq, time_seq)

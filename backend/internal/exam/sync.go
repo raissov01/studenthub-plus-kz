@@ -29,6 +29,9 @@ type Op struct {
 type syncIn struct {
 	SessionID string `json:"session_id"`
 	Ops       []Op   `json:"ops"`
+	// More: the outbox holds more ops than this batch (the client sends the rest right after this response).
+	// A full batch (MaxOps ops) counts as More as well.
+	More bool `json:"more"`
 }
 
 type rejected struct {
@@ -38,9 +41,9 @@ type rejected struct {
 
 // MaxOps caps one sync batch; ElapsedSlackMS is how far past the module duration an op's own clock may be.
 const (
-	MaxOps         = 100
+	MaxOps         = 500
 	ElapsedSlackMS = 2000
-	ContactSlackMS = 2000 // network/clock slack for "made after the last contact"
+	ContactSlackMS = 5000 // network/clock slack for "made after the last contact"
 	MaxEvents      = 2000
 )
 
@@ -66,7 +69,7 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	var in syncIn
-	if err := httpx.Decode(r, &in, 512<<10); err != nil {
+	if err := httpx.Decode(r, &in, 900<<10); err != nil {
 		bad(w, r)
 		return
 	}
@@ -124,8 +127,15 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		var accepted []Op
 		maxSeq := a.LastSeq
 		newElapsed := map[int64]int64{} // per run: highest elapsed_ms of a new (seq > last_seq) accepted op
+		batchMax := map[int64]int64{}   // per run: highest elapsed_ms accepted in this batch (flush floor)
 		for _, x := range runs {
 			newElapsed[x.ID] = x.LastElapsedMS
+		}
+		// per item and field: the seq already applied, read first so a retry of an applied op is "stale" even
+		// after the deadline (never deadline_passed)
+		fieldSeq, err := fieldSeqs(ctx, tx, a.ID)
+		if err != nil {
+			return err
 		}
 		for _, op := range in.Ops {
 			if op.Seq <= 0 {
@@ -160,14 +170,19 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				rej = append(rej, rejected{op.Seq, "offline_grace_over"})
 				continue
 			}
+			if fs := fieldKey(op); fs.item != 0 && op.Seq <= fieldSeq[fs] {
+				rej = append(rej, rejected{op.Seq, "stale"}) // already applied (retry) or older than what is there
+				continue
+			}
 			// elapsed_ms is required: ms since run.started_at on the server-offset clock (see docs/exam-sim.md)
 			if op.ElapsedMS <= 0 {
 				rej = append(rej, rejected{op.Seq, "bad_elapsed"})
 				continue
 			}
 			fresh := op.Seq > a.LastSeq
-			if fresh && op.ElapsedMS < newElapsed[x.ID] {
-				rej = append(rej, rejected{op.Seq, "bad_elapsed"}) // a newer op cannot be older than an applied one
+			if fresh && op.ElapsedMS < newElapsed[x.ID]-ElapsedSlackMS {
+				// a newer op cannot be much older than an applied one; clock jitter within the slack is fine
+				rej = append(rej, rejected{op.Seq, "bad_elapsed"})
 				continue
 			}
 			afterDeadline := x.DeadlineAt != nil && now.After(*x.DeadlineAt)
@@ -189,8 +204,14 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				rej = append(rej, rejected{op.Seq, code})
 				continue
 			}
-			if fresh {
+			if fresh && op.ElapsedMS > newElapsed[x.ID] {
 				newElapsed[x.ID] = op.ElapsedMS
+			}
+			if op.ElapsedMS > batchMax[x.ID] {
+				batchMax[x.ID] = op.ElapsedMS
+			}
+			if fs := fieldKey(op); fs.item != 0 {
+				fieldSeq[fs] = op.Seq // a duplicate inside the same batch is stale too
 			}
 			if afterDeadline {
 				d, _ := json.Marshal(map[string]any{"seq": op.Seq, "type": op.Type, "elapsed_ms": op.ElapsedMS,
@@ -257,9 +278,23 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			}
 			events++
 		}
-		// this sync is a contact: every active run remembers it (and the newest elapsed_ms accepted)
+		// this sync is a contact. The flush floor says up to where the client's outbox is now delivered: a partial
+		// (last) batch flushed everything → now(); a full batch or more:true flushed only up to its newest op →
+		// started_at + max elapsed_ms of this batch, so the next batch of the same reconnect still counts.
+		more := in.More || len(in.Ops) >= MaxOps
 		for _, x := range runs {
 			if x.Status != "active" {
+				continue
+			}
+			if more {
+				if batchMax[x.ID] == 0 {
+					continue // nothing of this run in the batch: its floor stays
+				}
+				if _, err := tx.Exec(ctx, `update exam_module_runs set
+						last_contact_at = greatest(coalesce(last_contact_at, started_at), started_at + make_interval(secs => $2::float8 / 1000)),
+						last_elapsed_ms = greatest(last_elapsed_ms, $3) where id = $1`, x.ID, batchMax[x.ID], newElapsed[x.ID]); err != nil {
+					return err
+				}
 				continue
 			}
 			if _, err := tx.Exec(ctx, `update exam_module_runs set last_contact_at = now(),
@@ -290,6 +325,41 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	out["server_now"] = fmtNow(serverAt)
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+type fieldRef struct {
+	item  int64
+	field string
+}
+
+// fieldKey names the response field an item op writes ({0, ""} for anything else).
+func fieldKey(op Op) fieldRef {
+	f := map[string]string{"answer": "value", "mark": "mark", "eliminate": "elim", "time": "time"}[op.Type]
+	if f == "" {
+		return fieldRef{}
+	}
+	var p itemOp
+	if json.Unmarshal(op.Payload, &p) != nil || p.ItemID <= 0 {
+		return fieldRef{}
+	}
+	return fieldRef{p.ItemID, f}
+}
+
+func fieldSeqs(ctx context.Context, tx pgx.Tx, attemptID int64) (map[fieldRef]int64, error) {
+	out := map[fieldRef]int64{}
+	rows, err := tx.Query(ctx, `select item_id, value_seq, mark_seq, elim_seq, time_seq from exam_responses where attempt_id = $1`, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item, v, m, e, t int64
+		if err := rows.Scan(&item, &v, &m, &e, &t); err != nil {
+			return nil, err
+		}
+		out[fieldRef{item, "value"}], out[fieldRef{item, "mark"}], out[fieldRef{item, "elim"}], out[fieldRef{item, "time"}] = v, m, e, t
+	}
+	return out, rows.Err()
 }
 
 func itemsOf(ctx context.Context, tx pgx.Tx, modules []int64) (map[int64]itemInfo, error) {
