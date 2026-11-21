@@ -75,7 +75,7 @@ export async function pull(file: string, lang: Lang): Promise<{ marks: Mark[]; p
   if (!signedIn()) return { marks, progress };
   try {
     const r = await api<{ items: (Mark & { updatedAt?: string })[]; progress: { page: number; pages: number | null; zoom: number; mode: 'page' | 'text'; updatedAt: string } | null }>(`/api/reader/books/${file}`, { lang });
-    const server = (r.items ?? []).map(({ updatedAt: _u, ...m }) => m as Mark);
+    const server = (r.items ?? []).map(m => { const c: Mark & { updatedAt?: string } = { ...m }; delete c.updatedAt; return c as Mark; });
     // device marks the server has never seen (made signed out, or offline) go up with the next flush
     const known = new Map(server.map(m => [m.id, m.rev]));
     const queue_ = await q();
@@ -130,7 +130,7 @@ export async function allRecent(lang: Lang): Promise<Recent[]> {
 }
 
 /** keep trying the queue in the background: on reconnect and with back-off after a failure */
-export function autoSync(file: string, lang: Lang, onMarks: (m: Mark[]) => void, onState: (s: 'synced' | 'pending' | 'offline' | 'signedout' | 'limit') => void): () => void {
+export function autoSync(file: string, lang: Lang, onMarks: (m: Mark[]) => void, onState: (s: 'synced' | 'pending' | 'offline' | 'signedout' | 'limit') => void): { stop: () => void; kick: () => void } {
   let attempt = 0, timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
   const run = async () => {
     if (stopped) return;
@@ -147,5 +147,5 @@ export function autoSync(file: string, lang: Lang, onMarks: (m: Mark[]) => void,
   window.addEventListener('online', kick);
   const iv = setInterval(() => { void run(); }, 20_000);
   void run();
-  return () => { stopped = true; clearTimeout(timer); clearInterval(iv); window.removeEventListener('online', kick); };
+  return { stop: () => { stopped = true; clearTimeout(timer); clearInterval(iv); window.removeEventListener('online', kick); }, kick };
 }

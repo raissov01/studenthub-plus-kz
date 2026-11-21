@@ -153,8 +153,11 @@ function TextViewImpl(p: Props) {
       const box = r.getBoundingClientRect();
       onSelect({ page: block.page, anchor: { block: blockId, start, end }, ...q, x: box.left + box.width / 2, y: box.bottom }, commit);
     };
-    const up = () => { clearTimeout(timer); timer = setTimeout(() => read(commitOnSelect), 10); };
-    const change = () => { clearTimeout(timer); timer = setTimeout(() => read(false), 450); };
+    // the pointer lifted: read the selection now (a highlight in the highlighter tool); the selectionchange that
+    // follows must not turn that into a popover
+    let lifted = false;
+    const up = () => { clearTimeout(timer); lifted = true; timer = setTimeout(() => { lifted = false; read(commitOnSelect); }, 10); };
+    const change = () => { if (lifted) return; clearTimeout(timer); timer = setTimeout(() => read(false), 450); };
     sc.addEventListener('pointerup', up);
     document.addEventListener('selectionchange', change);
     return () => { clearTimeout(timer); sc.removeEventListener('pointerup', up); document.removeEventListener('selectionchange', change); };

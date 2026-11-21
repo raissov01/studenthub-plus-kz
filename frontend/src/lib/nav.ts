@@ -233,7 +233,7 @@ const EXTRA_TAB: Record<string, HubId> = {
   home: 'home', search: 'home', opportunities: 'opportunities', learn: 'learn', 'campus-life': 'campus-life', profile: 'profile',
   opps: 'opportunities', bonus: 'opportunities', job: 'opportunities', opp: 'opportunities', event: 'opportunities', suggestions: 'profile',
   booth: 'opportunities', match: 'opportunities', checkin: 'opportunities', organize: 'profile', certificate: 'profile',
-  chat: 'learn', resume: 'learn', interview: 'learn', exam: 'learn', plan: 'learn', deck: 'learn', study: 'learn',
+  chat: 'learn', resume: 'learn', interview: 'learn', exam: 'learn', plan: 'learn', deck: 'learn', read: 'learn', study: 'learn',
   club: 'campus-life', voice: 'campus-life', v: 'campus-life', doc: 'profile', pay: 'campus-life', admission: 'campus-life',
   employer: 'profile', university: 'profile', admin: 'profile',
 };

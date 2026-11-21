@@ -291,6 +291,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into doc_request_events(request_id,status,actor_id) values ($1,'requested',$2)`, dr, uid)
 		dr2 := id(`insert into doc_requests(user_id,university,doc_type,title_kk,title_ru,status,handler_id) values ($1,'LAUNCH','study','Анықтама','Справка','in_progress',$2) returning id`, other, uid)
 		exec(`insert into doc_request_events(request_id,status,actor_id) values ($1,'in_progress',$2)`, dr2, uid)
+		// the book reader: a mark and the reading position
+		exec(`insert into reader_annotations(user_id,file_id,id,page,kind,data,rev) values ($1,'374','fixturemark1',3,'bookmark','{"label":""}',1)`, uid)
+		exec(`insert into reader_progress(user_id,file_id,page) values ($1,'374',3)`, uid)
 		return nil
 	})
 	if err != nil {

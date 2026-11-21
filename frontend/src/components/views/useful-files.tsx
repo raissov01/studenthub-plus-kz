@@ -1,16 +1,22 @@
 'use client';
 /* «Файлдар кітапханасы»: the files attached to the posts of the owner's Telegram channel (lib/data/files-swr), grouped by exam
-   or topic. «Жүктеу» downloads from our server when the file is hosted (path set), «Telegram-да ашу» opens the post (fallback). */
-import { useState } from 'react';
+   or topic. «Жүктеу» downloads from our server when the file is hosted (path set), «Telegram-да ашу» opens the post (fallback),
+   «Оқу» opens a hosted PDF in the in-app reader (/read/<id>, FEATURE_READER). «Менің кітаптарым»: the books opened last, with
+   the page reached (this device + the account). */
+import { useEffect, useState } from 'react';
 import { useApp } from '@/components/app';
-import { Chip, Empty, Icon, SectionHead } from '@/components/ui';
+import { Chip, Empty, Icon, SectionHead, ViewLink } from '@/components/ui';
 import { FILES, FILE_GROUPS, fileUrl, telegramUrl, type FileGroup, type FileItem } from '@/lib/data/files-swr';
 import { matches } from '@/lib/search';
+import { useAccount } from '@/lib/account';
+import { useConfig } from '@/lib/config';
+import { bookById, bookIdOf } from '@/features/reader/books';
+import { allRecent, type Recent } from '@/features/reader/sync';
 
 const SHOWN = 5;
 const PAGE = 40;
 
-function FileCard({ f }: { f: FileItem }) {
+function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
   const { tt, L } = useApp();
   const [all, setAll] = useState(false);
   const names = all ? f.files : f.files.slice(0, SHOWN);
@@ -28,6 +34,7 @@ function FileCard({ f }: { f: FileItem }) {
           {names.map(e => (
             <li key={e.name}>
               {e.name}
+              {reader && bookIdOf(e) ? <> · <ViewLink to={'read:' + bookIdOf(e)} className="read-link">{tt('Оқу', 'Читать')}</ViewLink></> : null}
               {fileUrl(e) ? <> · <a href={fileUrl(e)} download>{tt('Жүктеу', 'Скачать')}{e.size ? ` (${e.size})` : ''}</a></> : null}
             </li>
           ))}
@@ -43,8 +50,40 @@ function FileCard({ f }: { f: FileItem }) {
   );
 }
 
+/** «Менің кітаптарым»: the books opened last in the reader, with the page reached */
+function MyBooks() {
+  const { tt, lang } = useApp();
+  const acc = useAccount();
+  const [list, setList] = useState<Recent[]>([]);
+  useEffect(() => {
+    let on = true;
+    void allRecent(lang).then(r => { if (on) setList(r.filter(x => bookById(x.file)).slice(0, 6)); });
+    return () => { on = false; };
+  }, [lang, acc.user?.id]);
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="myBooksH" id="myBooks">
+      <SectionHead title={<span id="myBooksH">{tt('Менің кітаптарым', 'Мои книги')}</span>} />
+      <div className="group">
+        {list.map(r => {
+          const b = bookById(r.file)!;
+          const pct = r.pages ? Math.round((r.page / r.pages) * 100) : 0;
+          return (
+            <ViewLink key={r.file} to={'read:' + r.file} className="row">
+              <span className="ico"><Icon n="book" /></span>
+              <span className="row-main"><span className="row-title">{b.name}</span><span className="row-sub num">{r.pages ? tt(`${r.page}/${r.pages}-бет · ${pct}%`, `с. ${r.page} из ${r.pages} · ${pct}%`) : tt(`${r.page}-бет`, `с. ${r.page}`)}</span></span>
+              <span className="chev"><Icon n="chev" s={18} /></span>
+            </ViewLink>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function FilesLibrary() {
   const { tt, L } = useApp();
+  const reader = useConfig().features.reader !== false;
   const [group, setGroup] = useState<FileGroup | 'all'>('all');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -52,6 +91,7 @@ export function FilesLibrary() {
   const groups = (Object.keys(FILE_GROUPS) as FileGroup[]).filter(k => FILES.some(f => f.group === k));
   return (
     <>
+      {reader ? <MyBooks /> : null}
       <p className="small muted">{tt('Арна жазбаларына тіркелген файлдар: IELTS, SAT, NUET және басқа дайындық материалдары. Көбін тікелей осы сайттан жүктеуге болады, қалғаны Telegram-дағы постан ашылады.', 'Файлы, прикреплённые к постам канала: материалы для IELTS, SAT, NUET и другой подготовки. Многие можно скачать прямо с сайта, остальные открываются в посте в Telegram.')}</p>
       <div className="search-bar" role="search">
         <div className="search"><Icon n="search" s={18} />
@@ -66,7 +106,7 @@ export function FilesLibrary() {
       <SectionHead title={tt(`${list.length} карточка`, `Карточек: ${list.length}`)} />
       {list.length ? (
         <>
-          <div className="stack">{list.slice(0, limit).map(f => <FileCard key={f.id} f={f} />)}</div>
+          <div className="stack">{list.slice(0, limit).map(f => <FileCard key={f.id} f={f} reader={reader} />)}</div>
           {list.length > limit ? <button className="btn ghost" type="button" onClick={() => setLimit(l => l + PAGE)}>{tt(`Тағы көрсету (${list.length - limit})`, `Показать ещё (${list.length - limit})`)}</button> : null}
         </>
       ) : <Empty icon="search">{tt('Ештеңе табылмады. Басқа сөз немесе бөлім таңдап көріңіз.', 'Ничего не найдено. Попробуйте другое слово или раздел.')}</Empty>}

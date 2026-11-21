@@ -61,14 +61,23 @@ function rangeRects(pageEl: HTMLElement, spans: HTMLSpanElement[], start: number
   return mergeLineRects(out);
 }
 
-/** the joined-text offset of a DOM position inside one of the spans */
-function offsetOf(spans: HTMLSpanElement[], node: Node, off: number): number | null {
-  let pos = 0;
+/** The joined-text range [start, end) a DOM selection covers, from the spans it touches. A selection dragged past the
+    last word ends in pdf.js's «endOfContent» box, not in a span: it is clipped to the last span it reaches. */
+function selectedRange(spans: HTMLSpanElement[], r: Range): [number, number] | null {
+  let pos = 0, a = -1, b = -1;
   for (const s of spans) {
-    if (s === node || s.contains(node)) return pos + (node.nodeType === Node.TEXT_NODE ? off : 0);
-    pos += (s.textContent ?? '').length + 1;
+    const len = (s.textContent ?? '').length;
+    if (r.intersectsNode(s)) {
+      const from = s.contains(r.startContainer) && r.startContainer.nodeType === Node.TEXT_NODE ? r.startOffset : 0;
+      const to = s.contains(r.endContainer) && r.endContainer.nodeType === Node.TEXT_NODE ? r.endOffset : len;
+      if (to > from) {
+        if (a < 0) a = pos + from;
+        b = pos + to;
+      }
+    }
+    pos += len + 1;
   }
-  return null;
+  return a >= 0 && b > a ? [a, b] : null;
 }
 
 function PageViewImpl(p: Props) {
@@ -134,6 +143,8 @@ function PageViewImpl(p: Props) {
   useEffect(() => {
     const layer = layerRef.current, el = ref.current;
     if (!textReady || !layer || !el) return;
+    // after layout: the rectangles come from the text layer's boxes
+    const raf = requestAnimationFrame(() => {
     const spans = spansOf(layer);
     const joined = spans.map(s => s.textContent ?? '').join(' ');
     const next: Record<string, NRect[]> = {};
@@ -153,6 +164,8 @@ function PageViewImpl(p: Props) {
     const hs: NRect[] = [];
     for (let at = lower.indexOf(q); at >= 0 && hs.length < 200; at = lower.indexOf(q, at + q.length)) hs.push(...rangeRects(el, spans, at, at + q.length));
     setHits(hs);
+    });
+    return () => cancelAnimationFrame(raf);
   }, [textReady, search, marks, onPlace]);
 
   // a text selection on this page → a highlight (or the popover)
@@ -167,18 +180,22 @@ function PageViewImpl(p: Props) {
       const r = sel.getRangeAt(0);
       if (!layer.contains(r.startContainer) || !layer.contains(r.endContainer)) return;
       const spans = spansOf(layer);
-      const a = offsetOf(spans, r.startContainer, r.startOffset), b = offsetOf(spans, r.endContainer, r.endOffset);
-      if (a == null || b == null || b <= a) return;
+      const ab = selectedRange(spans, r);
+      if (!ab) return;
+      const [a, b] = ab;
       const joined = spans.map(s => s.textContent ?? '').join(' ');
-      const box = el.getBoundingClientRect();
-      const rects = mergeLineRects(Array.from(r.getClientRects()).map(cr => normRect(cr, box)).filter((x): x is NRect => !!x));
+      // the words' own boxes (the selection's client rects would include pdf.js's end-of-content filler)
+      const rects = rangeRects(el, spans, a, b);
       const q = quoteOf(joined, a, b);
       if (!rects.length || !q.quote.trim()) return;
       const last = r.getBoundingClientRect();
       onSelect({ page, rects, ...q, x: last.left + last.width / 2, y: last.bottom }, commit);
     };
-    const up = () => { clearTimeout(timer); timer = setTimeout(() => read(tool === 'highlight'), 10); };
-    const change = () => { clearTimeout(timer); timer = setTimeout(() => read(false), 450); };
+    // the pointer lifted: read the selection now (a highlight in the highlighter tool); the selectionchange that
+    // follows must not turn that into a popover
+    let lifted = false;
+    const up = () => { clearTimeout(timer); lifted = true; timer = setTimeout(() => { lifted = false; read(tool === 'highlight'); }, 10); };
+    const change = () => { if (lifted) return; clearTimeout(timer); timer = setTimeout(() => read(false), 450); };
     layer.addEventListener('pointerup', up);
     document.addEventListener('selectionchange', change);
     return () => { clearTimeout(timer); layer.removeEventListener('pointerup', up); document.removeEventListener('selectionchange', change); };
