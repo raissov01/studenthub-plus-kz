@@ -3,6 +3,7 @@ package exam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"sort"
@@ -42,6 +43,7 @@ type rejected struct {
 // MaxOps caps one sync batch; ElapsedSlackMS is how far past the module duration an op's own clock may be.
 const (
 	MaxOps         = 500
+	MaxSyncBytes   = 900 << 10 // the client keeps batches at ≤ ~800 KB; above this → 413 body_too_large
 	ElapsedSlackMS = 2000
 	ContactSlackMS = 5000 // network/clock slack for "made after the last contact"
 	MaxEvents      = 2000
@@ -69,7 +71,12 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	var in syncIn
-	if err := httpx.Decode(r, &in, 900<<10); err != nil {
+	if err := httpx.Decode(r, &in, MaxSyncBytes); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) { // the client splits the outbox and sends the rest with more:true
+			fail(w, r, "body_too_large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		bad(w, r)
 		return
 	}
@@ -286,10 +293,9 @@ func syncOps(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			if x.Status != "active" {
 				continue
 			}
-			if more {
-				if batchMax[x.ID] == 0 {
-					continue // nothing of this run in the batch: its floor stays
-				}
+			// more:true moves the floor only to the batch's newest op of this run; a batch with no op of this run
+			// (empty, events only) is an ordinary contact (floor = now), so `more` cannot freeze the floor
+			if more && batchMax[x.ID] > 0 {
 				if _, err := tx.Exec(ctx, `update exam_module_runs set
 						last_contact_at = greatest(coalesce(last_contact_at, started_at), started_at + make_interval(secs => $2::float8 / 1000)),
 						last_elapsed_ms = greatest(last_elapsed_ms, $3) where id = $1`, x.ID, batchMax[x.ID], newElapsed[x.ID]); err != nil {

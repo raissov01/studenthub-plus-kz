@@ -574,3 +574,80 @@ func TestR5NoInsertOfGradingColumns(t *testing.T) {
 		t.Fatalf("sync after the grant change: %+v", r)
 	}
 }
+
+// Re-review of 6c95b6b.
+
+// R6: a body over MaxSyncBytes is a 413 body_too_large (the client splits), not a generic 400.
+func TestR6SyncBodyTooLarge(t *testing.T) {
+	formID := publishedForm(t, 3)
+	uid := newUser(t, "student")
+	s := uuid()
+	p := startAttempt(t, uid, formID, s)
+	c := startRunT(t, uid, p.Plan[0].RunID, s)
+	essay := strings.Repeat("word ", 3000) // ~15 KB, like an IELTS essay autosave
+	var ops []map[string]any
+	for i := 0; i < 64; i++ {
+		ops = append(ops, answerOp(int64(i+1), p.Plan[0].RunID, c.Content.Items[0].ID, essay, int64(1000+i)))
+	}
+	w := do(t, "POST", fmt.Sprintf("/api/exam/attempts/%d/sync", p.AttemptID), uid, s, map[string]any{"ops": ops})
+	if w.Code != 413 || errCode(w) != "body_too_large" {
+		t.Fatalf("large body: %d %s", w.Code, w.Body)
+	}
+}
+
+// R7: an empty or events-only batch with more:true is an ordinary contact (floor = now), so `more` cannot keep an
+// old floor for later offline ops.
+func TestR7EmptyMoreBatchIsContact(t *testing.T) {
+	uid, p, s, items := lateRun(t, 3)
+	run := p.Plan[0].RunID
+	floorIsNow := func() bool {
+		return scalar[bool](t, "select last_contact_at > now() - interval '3 seconds' from exam_module_runs where id = $1", run)
+	}
+	syncMore(t, uid, p.AttemptID, s, true)
+	if !floorIsNow() {
+		t.Fatal("empty more:true batch left the floor in the past")
+	}
+	// an op stamped before that contact is now refused
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(1, run, items[0].ID, "A", 40_000)); len(r.Rejected) != 1 || r.Rejected[0].Code != "deadline_passed" {
+		t.Fatalf("after the empty more batch: %+v", r)
+	}
+	exec(t, "update exam_module_runs set last_contact_at = now() - interval '170 seconds' where id = $1", run)
+	ev := map[string]any{"seq": 2, "run_id": run, "type": "event", "payload": map[string]any{"kind": "online"}, "elapsed_ms": 1}
+	syncMore(t, uid, p.AttemptID, s, true, ev)
+	if !floorIsNow() {
+		t.Fatal("events-only more:true batch left the floor in the past")
+	}
+}
+
+// R7: a batch of exactly MaxOps ops without more:true still counts as full: the floor moves only to its newest op.
+func TestR7FullBatchWithoutMoreIsPartialFloor(t *testing.T) {
+	uid, p, s, items := lateRun(t, MaxOps/4)
+	run := p.Plan[0].RunID
+	var ops []map[string]any
+	seq := int64(0)
+	add := func(typ string, payload map[string]any) {
+		seq++
+		ops = append(ops, map[string]any{"seq": seq, "run_id": run, "type": typ, "payload": payload, "elapsed_ms": 30_000 + seq*100})
+	}
+	for _, it := range items {
+		add("answer", map[string]any{"item_id": it.ID, "value": "A"})
+		add("mark", map[string]any{"item_id": it.ID, "on": true})
+		add("eliminate", map[string]any{"item_id": it.ID, "ids": []string{"B"}})
+		add("time", map[string]any{"item_id": it.ID, "ms": 100})
+	}
+	if len(ops) != MaxOps {
+		t.Fatalf("built %d ops", len(ops))
+	}
+	if r := syncMore(t, uid, p.AttemptID, s, false, ops...); len(r.Rejected) != 0 {
+		t.Fatalf("full batch: %d rejected, first %+v", len(r.Rejected), r.Rejected[0])
+	}
+	// started 190 s ago, newest op at 80 s → floor at started_at + 80 s, not now
+	if !scalar[bool](t, `select last_contact_at between started_at + interval '79 seconds' and started_at + interval '81 seconds'
+		from exam_module_runs where id = $1`, run) {
+		t.Fatal("a full batch without more closed the flush")
+	}
+	// so the next batch of the same reconnect (newer offline work) still lands
+	if r := syncT(t, uid, p.AttemptID, s, answerOp(seq+1, run, items[0].ID, "C", 85_000)); len(r.Rejected) != 0 {
+		t.Fatalf("rest of the reconnect: %+v", r)
+	}
+}

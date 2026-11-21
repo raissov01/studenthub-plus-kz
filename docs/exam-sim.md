@@ -12,15 +12,17 @@ slices. NUET is out of scope (owner decision, 2026-11-21).
 
 ## API changes after review
 
+Schema: `20261120000100_exam_sim.sql` was edited in place during the review (it was never applied anywhere). **From now on every schema change needs a new migration file.**
+
 Changes after the first review of the engine (frontend: `agent-examsim-fe` should follow these):
 
 | what | before | now |
 | --- | --- | --- |
-| sync `ops[].elapsed_ms` | optional | **required, > 0**: ms since `run.started_at` measured on the server-offset clock (`Date.now() + offset − started_at`), not `performance.now()` of the tab, so it keeps growing across a reload or a takeover. It must not decrease with `seq` within a run. Missing, 0, negative or decreasing → `rejected {code:"bad_elapsed"}` |
+| sync `ops[].elapsed_ms` | optional | **required, > 0**: ms since `run.started_at` measured on the server-offset clock (`Date.now() + offset − started_at`), not `performance.now()` of the tab, so it keeps growing across a reload or a takeover. It must not decrease with `seq` within a run. Missing, 0 or negative → `rejected {code:"bad_elapsed"}`; lower than the newest applied op of the run by more than 2 s (`ElapsedSlackMS`, jitter) → `bad_elapsed` too |
 | sync replay / reordering | `seq ≤ last_seq` skipped silently | idempotency is per item and field (answer / mark / eliminate / time). A reordered op (seq 3 after 5, another item or another field) is applied. An op not newer than the last one on the same field → `rejected {code:"stale"}` (the client deletes it like an applied one). Events: `seq ≤ last_seq` → `stale` |
 | sync after the deadline | accepted up to `writable_until` if `elapsed_ms ≤ duration + 2 s` | in addition it must have been made **after the flush floor** (`elapsed_ms ≥ last_contact − started_at − 5 s`). A partial batch (fewer than `MaxOps` ops and no `more`) closes the flush: floor = now. A full batch or **`more: true`** moves the floor only to the newest op of that batch, so the rest of the same reconnect still lands. Accepted late ops log `late_sync_accepted` |
-| sync batch size | ≤ 100 ops | **≤ 500 ops** (`MaxOps`), body ≤ 900 KB; new request field `more` (bool) |
-| client protocol | — | **one sync at a time** per attempt (the next only after the previous response); coalesce `time` ops per item (one op with the summed ms) before sending. Two syncs in flight are serialised by the server; a later partial batch processed first closes the flush and the earlier batch's late ops come back as `deadline_passed` (reported, never silent) |
+| sync batch size | ≤ 100 ops | **≤ 500 ops** (`MaxOps`), body ≤ 900 KB; new request field `more` (bool). A larger body → `413 {code:"body_too_large"}`: split it and send the rest with `more: true`. An empty or events-only batch is an ordinary contact (floor = now) even with `more` |
+| client protocol | — | **one sync at a time** per attempt (the next only after the previous response); coalesce `time` ops per item (one op with the summed ms) and `answer` ops per item (keep only the latest; an offline IELTS essay autosave is ~15 KB per op) before sending; cut batches by bytes (≤ ~800 KB) as well as by op count. Two syncs in flight are serialised by the server; a later partial batch processed first closes the flush and the earlier batch's late ops come back as `deadline_passed` (reported, never silent) |
 | elapsed jitter | — | an op may be up to 2 s (`ElapsedSlackMS`) older than the newest applied one of its run; beyond that → `bad_elapsed` |
 | retry of an applied op | after the deadline answered `deadline_passed` | always `stale` (the per-field seq is checked before any clock check) |
 | `GET …/result` | — | `attempt.late_sync_accepted`: number of ops accepted after a deadline (additive field) |
@@ -91,6 +93,9 @@ Changes after the first review of the engine (frontend: `agent-examsim-fe` shoul
 - A client that stops syncing **before** the deadline (never makes contact again) can still use the full offline
   grace for answers whose own clock stays within the duration. That is soft trust (practice, not proctoring); every
   such answer is logged as `late_sync_accepted` and counted on the result (`attempt.late_sync_accepted`).
+- `more: true` cannot widen the offline allowance: it only keeps the floor at the newest op already delivered, every
+  op still needs `elapsed_ms ≤ duration + 2 s`, and nothing is accepted after `writable_until`. A client that claims
+  `more` and sends nothing gets the floor moved to now.
 - Out-of-order events are dropped as `stale`; events are telemetry only.
 - Only `stimuli.body_html` and `groups.template_html` are HTML (sanitised at import). **`stem`, `instructions` and
   option `text` are plain text with `$LaTeX$`/restricted Markdown: the frontend must render them as text (KaTeX for
