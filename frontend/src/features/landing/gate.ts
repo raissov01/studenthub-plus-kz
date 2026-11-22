@@ -5,6 +5,8 @@
 
 export const LANDING_KEY = 'studenthub.landing';
 export const LANDING_PATH = '/welcome';
+/** set (sessionStorage) by the gate just before it redirects: only such a visit may be sent on to «/» when it turns out to be signed in */
+export const AUTO_KEY = 'studenthub.landing.auto';
 
 /** «don't show the landing again» (CTA, or the visitor turns out to have an account) */
 export function dismissLanding() {
@@ -16,5 +18,7 @@ export function dismissLanding() {
    - the device already has a profile (studenthub.v1 / studygo.v1 with onboarded) or a saved account answer (siva.read.*,
      lib/offline.ts): a signed-in or returning user;
    - the URL carries a hash (Telegram Mini App launch parameters, old #/ links) or a query (referral ?ref=, ?google= return);
-   - search-engine and link-preview bots, which should see «/» as it is. */
-export const landingGateScript = `try{var l=location;if(l.pathname==='/'&&!l.hash&&!l.search&&!/bot|crawl|spider|slurp|facebookexternalhit|preview/i.test(navigator.userAgent)){var w=localStorage,go=!w.getItem('${LANDING_KEY}');if(go){var s=w.getItem('studenthub.v1')||w.getItem('studygo.v1');if(s){try{if(JSON.parse(s).onboarded)go=false}catch(e){}}}if(go){for(var i=0;i<w.length;i++){var k=w.key(i);if(k&&k.indexOf('siva.read.')===0){go=false;break}}}if(go)l.replace('${LANDING_PATH}')}}catch(e){}`;
+   - the Telegram Mini App (sessionStorage studenthub.inTelegram, TelegramWebviewProxy: the hash can vanish on reload)
+     and an installed PWA (display-mode: standalone, iOS navigator.standalone);
+   - search-engine, Lighthouse and link-preview bots, which should see «/» as it is. */
+export const landingGateScript = `try{var l=location,w=window,n=navigator;if(l.pathname==='/'&&!l.hash&&!l.search&&!/bot|crawl|spider|slurp|facebookexternalhit|preview|lighthouse|inspectiontool/i.test(n.userAgent)&&!w.TelegramWebviewProxy&&!n.standalone&&!(w.matchMedia&&w.matchMedia('(display-mode: standalone)').matches)&&!sessionStorage.getItem('studenthub.inTelegram')){var q=localStorage,go=!q.getItem('${LANDING_KEY}');if(go){var s=q.getItem('studenthub.v1')||q.getItem('studygo.v1');if(s){try{if(JSON.parse(s).onboarded)go=false}catch(e){}}}if(go){for(var i=0;i<q.length;i++){var k=q.key(i);if(k&&k.indexOf('siva.read.')===0){go=false;break}}}if(go){sessionStorage.setItem('${AUTO_KEY}','1');l.replace('${LANDING_PATH}')}}}catch(e){}`;

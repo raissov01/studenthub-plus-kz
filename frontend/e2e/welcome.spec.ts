@@ -55,11 +55,25 @@ test('a first visit on / goes to the landing, «Бастау» remembers it', as
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('a returning device and a deep link are not redirected', async ({ page }) => {
+test('a deep link and a link with a query are not redirected, even on a first visit', async ({ page }) => {
+  await firstVisit(page);
   await page.goto('/jobs');
   await expect(page).toHaveURL(/\/jobs$/);
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/?ref=x');
+  // the app itself tidies ?ref= out of the address; what matters is that it opened and did not go to the landing
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page).not.toHaveURL(/welcome/);
+});
+
+test('a signed-in user who opens /welcome on purpose stays there', async ({ page }) => {
+  await page.route('**/api/me', route => route.fulfill({ json: {
+    user: { id: 1, telegramId: null, email: 'a@example.org', emailVerified: true, username: null, name: 'Test', lang: 'kk', university: null, faculty: null, course: null, city: null, role: 'student', consentAt: '2026-01-01T00:00:00Z', isAdult: true, createdAt: '2026-01-01T00:00:00Z' },
+    needsConsent: false,
+  } }));
+  await page.goto('/welcome');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(/\/welcome$/);
 });
 
 test('reduced motion: four still frames with the captions, no pinned film', async ({ page, lang }) => {

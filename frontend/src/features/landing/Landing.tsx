@@ -3,7 +3,7 @@
    Without JavaScript, or with prefers-reduced-motion, it is a plain static page: the scroll film shows four still
    frames, the strips are lists, the numbers are final. GSAP / ScrollTrigger are loaded lazily (./motion.ts) and
    only here. Flat design: solid tokens and 1px borders, no gradients, blur or shadows. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/components/app';
@@ -11,12 +11,13 @@ import { Logo } from '@/components/Logo';
 import { getAccount, loadMe } from '@/lib/account';
 import { update } from '@/lib/store';
 import type { Lang } from '@/lib/types';
-import { dismissLanding } from './gate';
+import { AUTO_KEY, dismissLanding } from './gate';
 import { HeroStack, MockCard } from './mock';
 import { loadMotion, reducedMotion } from './motion';
 import type { LandingStats } from './stats';
 import './landing.css';
 
+const noSubscribe = () => () => {};
 const LANG_BTN: [Lang, string, string][] = [['kk', 'Қаз', 'Қазақша'], ['ru', 'Рус', 'Русский'], ['en', 'Eng', 'English']];
 
 /** the cycling word of the headline: each letter is its own span, so GSAP can move them one by one */
@@ -70,11 +71,19 @@ export function Landing({ stats }: { stats: LandingStats }) {
   const [cap, setCap] = useState(0);
   const [filmOff, setFilmOff] = useState(false);
   const [heroOk, setHeroOk] = useState(true);
+  // JavaScript and motion are on: the pinned film replaces the four still frames (which are the default markup)
+  const live = useSyncExternalStore(noSubscribe, () => !reducedMotion(), () => false);
+  const auto = useRef<boolean | null>(null);
 
   const start = () => { dismissLanding(); router.push('/'); };
 
-  // someone already signed in on this device (cookie session, empty storage) never needs the landing
+  // a visitor the first-visit gate sent here, who turns out to be signed in (cookie session, empty storage), goes on to
+  // the app; someone who opened /welcome on purpose (the «SIVA туралы» link) stays
   useEffect(() => {
+    if (auto.current === null) {
+      try { auto.current = window.sessionStorage.getItem(AUTO_KEY) === '1'; window.sessionStorage.removeItem(AUTO_KEY); } catch { auto.current = false; }
+    }
+    if (!auto.current) return;
     let dead = false;
     void loadMe().then(() => { if (!dead && getAccount().user) { dismissLanding(); router.replace('/'); } }, () => {});
     return () => { dead = true; };
@@ -83,7 +92,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
   // scroll film, pinned strips, count-up and reveals; none of it runs with reduced motion
   useEffect(() => {
     const el = root.current;
-    if (!el || reducedMotion()) return;
+    if (!el || !live) return;
     let dead = false;
     let cleanup = () => {};
     void loadMotion().then(({ gsap, ScrollTrigger }) => {
@@ -99,11 +108,25 @@ export function Landing({ stats }: { stats: LandingStats }) {
           let dur = 0;
           const proxy = { p: 0 };
           let tween: gsap.core.Tween | null = null;
-          const giveUp = () => { tween?.scrollTrigger?.kill(true); tween?.kill(); tween = null; setFilmOff(true); requestAnimationFrame(() => ScrollTrigger.refresh()); };
+          // no usable video: show the stills. Only while the stage is still below the top of the screen, so the page
+          // does not jump; if the visitor is already past it, wait until they scroll back above it.
+          let gave = false;
+          const onScroll = () => { if (stage.getBoundingClientRect().top > 0) swap(); };
+          const swap = () => {
+            if (gave) return;
+            gave = true;
+            window.removeEventListener('scroll', onScroll);
+            tween?.scrollTrigger?.kill(true); tween?.kill(); tween = null;
+            setFilmOff(true);
+            requestAnimationFrame(() => ScrollTrigger.refresh());
+          };
+          const giveUp = () => { if (stage.getBoundingClientRect().top > 0) swap(); else window.addEventListener('scroll', onScroll, { passive: true }); };
           const onMeta = () => { dur = video.duration || 0; if (!dur || !Number.isFinite(dur)) giveUp(); };
           video.addEventListener('loadedmetadata', onMeta);
           video.addEventListener('error', giveUp);
-          video.querySelector('source')?.addEventListener('error', giveUp);
+          const source = video.querySelector('source');
+          source?.addEventListener('error', giveUp);
+          video.load(); // iOS Safari does not fetch metadata for a muted inline video until asked
           const wait = window.setTimeout(() => { if (!dur) giveUp(); }, 6000);
           if (video.readyState >= 1) onMeta();
           let last = -1;
@@ -119,7 +142,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
               }
             },
           });
-          disposers.push(() => { window.clearTimeout(wait); video.removeEventListener('loadedmetadata', onMeta); video.removeEventListener('error', giveUp); });
+          disposers.push(() => { window.clearTimeout(wait); video.removeEventListener('loadedmetadata', onMeta); video.removeEventListener('error', giveUp); source?.removeEventListener('error', giveUp); window.removeEventListener('scroll', onScroll); });
         }
 
         // --- «what's inside»: on a wide screen each strip is pinned and scrolls sideways
@@ -171,7 +194,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
       };
     });
     return () => { dead = true; cleanup(); };
-  }, []);
+  }, [live]);
 
   // the page frame (Shell) is not mounted here, so the document language follows the choice itself
   useEffect(() => { document.documentElement.lang = S.lang; }, [S.lang]);
@@ -185,7 +208,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
 
   const words = [tt('Сабақ кестесі', 'Расписание'), tt('Мерзімдер', 'Дедлайны'), tt('Гранттар', 'Гранты'), tt('Шетелде оқу', 'Учёба за рубежом')];
   const rest = tt('бір қосымшада', 'в одном приложении');
-  const caps = [tt('Кестең әрқашан қолыңда', 'Расписание всегда под рукой'), tt('Мерзімді ұмытпайсың', 'Дедлайн не пропустишь'), tt('Грантыңды тап', 'Найди свой грант'), tt('Шетелге жол', 'Путь за рубеж')];
+  const caps = [tt('Кестең әрқашан қолыңда', 'Расписание всегда под рукой'), tt('Мерзімді ұмытпайсың', 'Дедлайн не пропустите'), tt('Грантыңды тап', 'Найдите свой грант'), tt('Шетелге жол', 'Путь за рубеж')];
   const example = tt('Мысал деректер', 'Пример данных');
 
   const jobs = [
@@ -216,7 +239,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
       text: tt('Университеттен тыс та, ішінде де қызық: клубтар, жеңілдіктер, материалдар және кампус картасы.', 'Интересно и вне пар: клубы, скидки, материалы и карта кампуса.'),
       chips: [tt('Клубтар', 'Клубы'), tt('Жеңілдіктер', 'Скидки'), tt('Материалдар', 'Материалы')],
       cards: [
-        <MockCard key="a" tone="rose" tag={tt('Клуб', 'Клуб')} title={tt('Университет клубтары', 'Клубы университета')} meta={tt('Бағыты бойынша таңда', 'Выбирай по направлению')} />,
+        <MockCard key="a" tone="rose" tag={tt('Клуб', 'Клуб')} title={tt('Университет клубтары', 'Клубы университета')} meta={tt('Бағыты бойынша таңда', 'Выбирайте по направлению')} />,
         <MockCard key="b" tone="peach" tag={tt('Жеңілдік', 'Скидка')} title={tt('Студенттік билетпен жеңілдіктер', 'Скидки по студенческому билету')} meta={tt('Қайда және қанша екені тізімде', 'Где и сколько — в списке')} />,
         <MockCard key="c" tone="violet" tag={tt('Материал', 'Материал')} title={tt('Оқу материалдарының кітапханасы', 'Библиотека учебных материалов')} meta={tt('Емтихан, IELTS, жұмысқа дайындық', 'Экзамены, IELTS, подготовка к работе')} />,
         <MockCard key="d" tone="sky" tag={tt('Карта', 'Карта')} title={tt('Кампус картасы', 'Карта кампуса')} meta={tt('Корпустар мен аудиториялар', 'Корпуса и аудитории')} />,
@@ -287,7 +310,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
           </div>
         </section>
 
-        <section className={`lp-film${filmOff ? ' is-static' : ''}`} aria-labelledby="lp-film-h">
+        <section className={`lp-film${live && !filmOff ? ' is-live' : ''}`} aria-labelledby="lp-film-h">
           <h2 id="lp-film-h" className="sr-only">{tt('SIVA күнделікті өмірде қалай көмектеседі', 'Как SIVA помогает в повседневной жизни')}</h2>
           <div className="lp-film-stage">
             <video muted playsInline preload="metadata" poster="/landing/film-poster.webp" aria-hidden="true" tabIndex={-1}>
@@ -374,8 +397,8 @@ export function Landing({ stats }: { stats: LandingStats }) {
         <section className="lp-final" aria-labelledby="lp-final-h">
           <div className="lp-wrap">
             <div className="lp-final-box lp-reveal">
-              <h2 id="lp-final-h" className="lp-h2">{tt('Бастауға дайынсың ба?', 'Готов начать?')}</h2>
-              <p>{tt('Тіркелусіз-ақ кесте мен мерзімдерді қосып, мүмкіндіктерді қарай бер.', 'Можно без регистрации: добавь расписание и дедлайны, смотри возможности.')}</p>
+              <h2 id="lp-final-h" className="lp-h2">{tt('Бастауға дайынсың ба?', 'Готовы начать?')}</h2>
+              <p>{tt('Тіркелусіз-ақ кесте мен мерзімдерді қосып, мүмкіндіктерді қарай бер.', 'Можно без регистрации: добавьте расписание и дедлайны, смотрите возможности.')}</p>
               <button type="button" className="lp-btn lp-btn-inv" onClick={start}>{tt('Бастау', 'Начать')}</button>
             </div>
           </div>

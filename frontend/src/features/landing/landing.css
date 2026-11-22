@@ -38,7 +38,7 @@
 .lp-note { margin-top: 14px; font-size: .875rem; color: var(--muted); max-width: 52ch; }
 
 .lp-hero-vis { position: relative; width: 100%; max-width: 540px; margin-inline: auto; }
-.lp-hero-img { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 18px; background: #FFFFFF; overflow: hidden; }
+.lp-hero-img { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 18px; background: #F8F6FC; overflow: hidden; } /* a light panel in both themes: the illustration is drawn on white */
 .lp-hero-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 /* phone: the card stack sits under the illustration, tucked up over its lower right corner */
 .lp-stack { position: relative; display: grid; gap: 0; width: 78%; margin: -56px 0 0 auto; padding-right: 4px; }
@@ -77,7 +77,7 @@
 .lp { --film-bg: #F8F6FC; }
 :root[data-theme="dark"] .lp { --film-bg: #14111D; }
 .lp-film { border-block: 1px solid var(--line); background: var(--film-bg); }
-.lp-film-stage { position: relative; height: 100vh; height: 100svh; display: grid; grid-template-rows: 1fr auto; background: var(--film-bg); }
+.lp-film-stage { display: none; position: relative; height: 100vh; height: 100svh; grid-template-rows: 1fr auto; background: var(--film-bg); }
 .lp-film-stage video { width: 100%; height: 100%; min-height: 0; object-fit: contain; background: var(--film-bg); display: block; }
 .lp-film-cap { position: relative; display: grid; justify-items: center; gap: 12px; padding: 18px 16px 26px; background: var(--bg); border-top: 1px solid var(--line); min-height: 112px; }
 .lp-film-line { grid-area: 1 / 1; margin: 0; font-family: var(--font-display); font-weight: 700; font-size: clamp(22px, 5.4vw, 40px); line-height: 1.15; text-align: center; opacity: 0; transform: translateY(10px); transition: opacity .3s, transform .3s; }
@@ -85,18 +85,15 @@
 .lp-dots { grid-area: 2 / 1; display: flex; gap: 8px; }
 .lp-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
 .lp-dots i.on { background: var(--primary); }
-.lp-film-static { display: none; list-style: none; margin: 0 auto; padding: 32px 16px; gap: 20px; grid-template-columns: 1fr; }
+.lp-film-static { display: grid; list-style: none; margin: 0 auto; padding: 32px 16px; gap: 20px; grid-template-columns: 1fr; }
 .lp-film-static li { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--surface); }
 .lp-film-static img { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 716; object-fit: cover; background: var(--film-bg); }
 .lp-film-static p { margin: 0; padding: 14px 16px; font-family: var(--font-display); font-weight: 700; font-size: 1.1rem; }
-.lp-film.is-static .lp-film-stage { display: none; }
-.lp-film.is-static .lp-film-static { display: grid; }
+/* the still frames are the default (no JS, reduced motion, a failed video); the pinned stage takes over when JS runs */
+.lp-film.is-live .lp-film-stage { display: grid; }
+.lp-film.is-live .lp-film-static { display: none; }
 @media (min-width: 700px) { .lp-film-static { grid-template-columns: 1fr 1fr; } }
-@media (prefers-reduced-motion: reduce) {
-  .lp-film-stage { display: none; }
-  .lp-film-static { display: grid; }
-  .lp-film-line { transition: none; }
-}
+@media (prefers-reduced-motion: reduce) { .lp-film-line { transition: none; } }
 
 /* what's inside */
 .lp-inside { padding-block: 56px 8px; }

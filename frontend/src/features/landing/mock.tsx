@@ -27,11 +27,13 @@ export function HeroStack() {
   const badge = useRef<HTMLSpanElement>(null);
   const [left, setLeft] = useState(2 * 86400 + 4 * 3600 + 12 * 60 + 33);
   const [closing, setClosing] = useState(false);
+  // the hero is on screen: off screen the countdown and every tween rest
+  const visible = useRef(true);
 
   // the countdown ticks once a second (static with reduced motion)
   useEffect(() => {
     if (reducedMotion()) return;
-    const id = setInterval(() => setLeft(s => (s > 0 ? s - 1 : s)), 1000);
+    const id = setInterval(() => { if (visible.current) setLeft(s => (s > 0 ? s - 1 : s)); }, 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -39,15 +41,21 @@ export function HeroStack() {
     if (reducedMotion() || !root.current) return;
     let dead = false;
     let revert = () => {};
+    const anims: { pause(): unknown; resume(): unknown }[] = [];
+    const io = new IntersectionObserver(([e]) => {
+      visible.current = e.isIntersecting;
+      anims.forEach(a => (e.isIntersecting ? a.resume() : a.pause()));
+    });
+    io.observe(root.current);
     void loadMotion().then(({ gsap }) => {
       if (dead || !root.current) return;
       const ctx = gsap.context(() => {
         gsap.timeline()
           .from('.lp-hc', { y: 36, opacity: 0, duration: 0.7, stagger: 0.12, ease: 'power3.out', clearProps: 'opacity' })
           .add(() => {
-            gsap.to('.lp-hc', { y: (i: number) => (i % 2 ? -7 : 7), duration: 2.6, yoyo: true, repeat: -1, ease: 'sine.inOut', stagger: { each: 0.35, from: 'start' } });
+            anims.push(gsap.to('.lp-hc', { y: (i: number) => (i % 2 ? -7 : 7), duration: 2.6, yoyo: true, repeat: -1, ease: 'sine.inOut', stagger: { each: 0.35, from: 'start' } }));
           });
-        gsap.to('.lp-hc-pulse', { scale: 1.06, duration: 0.9, yoyo: true, repeat: -1, ease: 'sine.inOut' });
+        anims.push(gsap.to('.lp-hc-pulse', { scale: 1.06, duration: 0.9, yoyo: true, repeat: -1, ease: 'sine.inOut' }));
         // the grant badge flips every few seconds: turn edge-on, swap the label, turn back
         const flip = () => {
           if (!badge.current) return;
@@ -56,11 +64,11 @@ export function HeroStack() {
             onComplete: () => { setClosing(c => !c); gsap.to(badge.current, { rotationX: 0, duration: 0.22, ease: 'power1.out' }); },
           });
         };
-        gsap.delayedCall(2.4, function again() { if (dead) return; flip(); gsap.delayedCall(3.2, again); });
+        gsap.delayedCall(2.4, function again() { if (dead) return; if (visible.current) flip(); gsap.delayedCall(3.2, again); });
       }, root);
       revert = () => ctx.revert();
     });
-    return () => { dead = true; revert(); };
+    return () => { dead = true; io.disconnect(); revert(); };
   }, []);
 
   const d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
