@@ -11,6 +11,7 @@ export { useSectionData };
 import { HUBS, MORE_LABEL, hubMenu, moduleCount, type Hub, type NavModule } from '@/lib/nav';
 import { NavMore } from '@/components/NavMore';
 import { useIsCurrent } from '@/components/nav-current';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { viewOfPath } from '@/lib/routes';
 import type { IconName } from '@/lib/types';
@@ -91,6 +92,12 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
               </button>
             </section>
           ) : null}
+          <section className="drawer-group drawer-console">
+            <Link href="/welcome" className="drawer-item" onClick={onClose}>
+              <Icon n="spark" s={20} />
+              <span className="drawer-label"><span>{tt('SIVA туралы', 'О SIVA')}</span></span>
+            </Link>
+          </section>
         </nav>
       </div>
     </div>

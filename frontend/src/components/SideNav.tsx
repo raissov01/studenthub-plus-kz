@@ -5,6 +5,7 @@
    and notifications sit on top, the profile block at the bottom. Collapsible to icons; remembered on the device.
    Rendered by the Shell only on a wide window. */
 import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
 import { Icon } from '@/components/ui';
@@ -94,7 +95,12 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
             </div>
           );
         })}
-        {adminEntry ? <div className="side-group side-console">{row(adminEntry)}</div> : null}
+        <div className="side-group side-console">
+          {adminEntry ? row(adminEntry) : null}
+          <Link href="/welcome" className="side-item" title={mini ? tt('SIVA туралы', 'О SIVA') : undefined}>
+            <Icon n="spark" s={20} /><span className="side-label">{tt('SIVA туралы', 'О SIVA')}</span>
+          </Link>
+        </div>
       </nav>
       <div className="side-foot">
         {/* signed out: only the sign-in entry (there is no profile block to show yet) */}

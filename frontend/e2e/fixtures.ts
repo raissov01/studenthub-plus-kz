@@ -12,6 +12,8 @@ export const test = base.extend<{ lang: E2ELang }>({
     page.on('pageerror', err => failures.push(err.message));
     // Enforced CSP violations are test failures, including late loads and service worker registration.
     await page.exposeFunction('__reportCspViolation', (message: string) => failures.push(`CSP: ${message}`));
+    // a first visit on «/» is sent to the public landing /welcome (features/landing/gate.ts); the app specs start in the app
+    await page.addInitScript(() => { try { window.localStorage.setItem('studenthub.landing', '1'); } catch { /* ignore */ } });
     await page.addInitScript(() => {
       const violations: string[] = [];
       Object.assign(window, { __cspViolations: violations });

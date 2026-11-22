@@ -9,13 +9,16 @@ import { PwaRegister } from '@/components/Pwa';
 /** pages shown to people outside the app (the public portfolio /p/<slug>): server-rendered, no app chrome, no onboarding */
 const isBare = (path: string | null) => !!path && /^\/p\//.test(path);
 
+/** the public landing /welcome: its own page frame (features/landing), no app chrome, no onboarding */
+const isLanding = (path: string | null) => path === '/welcome' || path === '/welcome/';
+
 export function AppRoot({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   return (
     <AppProvider>
       <PwaRegister />
       <ClientErrorReporter />
-      {isBare(pathname) ? <main id="main" className="bare">{children}</main> : <Shell>{children}</Shell>}
+      {isLanding(pathname) ? children : isBare(pathname) ? <main id="main" className="bare">{children}</main> : <Shell>{children}</Shell>}
     </AppProvider>
   );
 }

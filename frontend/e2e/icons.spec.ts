@@ -13,6 +13,7 @@ const ALL_ON = { ...config, features: Object.fromEntries(['events', 'ambassador'
   'feedback', 'wellbeing', 'lostfound', 'courseqa', 'roommates', 'clubs', 'feeds', 'streak', 'fairs'].map(k => [k, true])) };
 
 async function mock(page: Page) {
+  await page.addInitScript(() => window.localStorage.setItem('studenthub.landing', '1')); // skip the first-visit landing
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
     const json = path === '/api/config' ? ALL_ON : path === '/api/content' ? content : path === '/api/me' ? { user: null, needsConsent: false } : {};

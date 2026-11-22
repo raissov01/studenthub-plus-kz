@@ -9,6 +9,7 @@ test('real API: public configuration/content and neutral first visit', async ({ 
   expect(content.ok()).toBe(true);
   const body = await content.json();
   for (const key of ['jobs', 'opportunities', 'discounts']) expect(Array.isArray(body[key])).toBe(true);
+  await page.addInitScript(() => window.localStorage.setItem('studenthub.landing', '1')); // skip the first-visit landing
   await page.goto('/');
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/Құралай|Куралай/);

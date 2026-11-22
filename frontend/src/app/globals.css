@@ -2401,3 +2401,6 @@ a.card { display: flex; flex-direction: column; }
 @media (min-width: 600px) { .seg.seg-grid { display: flex; } }
 /* key/value lists with normal-weight values (labels stay muted) */
 .kv.kv-plain dd { font-weight: 400; color: var(--text); }
+
+/* «SIVA туралы» in the menus is a link to /welcome: same look as the button rows */
+a.drawer-item, a.side-item { color: inherit; text-decoration: none; }

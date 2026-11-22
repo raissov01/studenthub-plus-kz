@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { AppRoot } from '@/components/AppRoot';
+import { landingGateScript } from '@/features/landing/gate';
 import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, SITE_NAME, SITE_URL } from '@/lib/seo';
 import './globals.css';
 import './desktop.css';
@@ -46,6 +47,8 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
     <html lang="kk" data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: bootScript }} />
+        {/* first visit on «/»: to the public landing /welcome before anything is painted (features/landing/gate.ts) */}
+        <script dangerouslySetInnerHTML={{ __html: landingGateScript }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font -- kept from the legacy page (Fira Sans Extra Condensed) */}
