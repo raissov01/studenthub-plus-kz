@@ -18,6 +18,7 @@ import type { LandingStats } from './stats';
 import './landing.css';
 
 const noSubscribe = () => () => {};
+const wideScreen = () => { try { return window.matchMedia('(min-width: 900px)').matches; } catch { return false; } };
 const LANG_BTN: [Lang, string, string][] = [['kk', 'Қаз', 'Қазақша'], ['ru', 'Рус', 'Русский'], ['en', 'Eng', 'English']];
 
 /** the cycling word of the headline: each letter is its own span, so GSAP can move them one by one */
@@ -72,7 +73,9 @@ export function Landing({ stats }: { stats: LandingStats }) {
   const [filmOff, setFilmOff] = useState(false);
   const [heroOk, setHeroOk] = useState(true);
   // JavaScript and motion are on: the pinned film replaces the four still frames (which are the default markup)
-  const live = useSyncExternalStore(noSubscribe, () => !reducedMotion(), () => false);
+  // ...and only on a wide screen: on a phone a 16:9 film pinned for a whole screen height is a thin strip in a big empty
+  // stage, so phones keep the four stills with their captions
+  const live = useSyncExternalStore(noSubscribe, () => !reducedMotion() && wideScreen(), () => false);
   const auto = useRef<boolean | null>(null);
 
   const start = () => { dismissLanding(); router.push('/'); };
@@ -104,7 +107,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
         // --- scroll film: progress drives video.currentTime, the captions follow the progress
         const stage = el.querySelector<HTMLElement>('.lp-film-stage');
         const video = el.querySelector<HTMLVideoElement>('.lp-film video');
-        if (stage && video) {
+        if (stage && video && wideScreen()) {
           let dur = 0;
           const proxy = { p: 0 };
           let tween: gsap.core.Tween | null = null;

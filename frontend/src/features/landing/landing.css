@@ -41,10 +41,7 @@
 .lp-hero-img { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 18px; background: #F8F6FC; overflow: hidden; } /* a light panel in both themes: the illustration is drawn on white */
 .lp-hero-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 /* phone: the card stack sits under the illustration, tucked up over its lower right corner */
-.lp-stack { position: relative; display: grid; gap: 0; width: 78%; margin: -56px 0 0 auto; padding-right: 4px; }
-.lp-stack .lp-hc:nth-child(odd) { margin-right: 14px; }
-.lp-stack .lp-hc:nth-child(even) { margin-left: 14px; }
-.lp-stack .lp-hc + .lp-hc { margin-top: -6px; }
+.lp-stack { position: relative; display: grid; gap: 10px; width: 100%; margin: 14px 0 0; padding: 0; }
 .lp-ex { display: block; text-align: right; margin-top: 8px; font-size: .75rem; color: var(--muted); }
 .lp-ex-line { text-align: left; margin-top: 14px; }
 
