@@ -8,10 +8,12 @@ import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { CertificateSection } from '@/components/views/platonus-cert';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
-import { ApiError, useAccount } from '@/lib/account';
+import { ApiError, refreshMe, useAccount } from '@/lib/account';
+import { instituteByKey, specCategory } from '@/lib/data/katu';
+import { getState, update } from '@/lib/store';
 import { useConfig } from '@/lib/config';
 import { getPlatonusData, syncPlatonus, usePlatonusData } from '@/lib/platonus-data';
-import { gpaTiles, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type GradeSubject, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
+import { gpaTiles, profileFill, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type GradeSubject, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** an API instant as Almaty wall time, «23.11.2026 14:05» */
@@ -42,6 +44,16 @@ export function PlatonusScreen() {
   const cfg = useConfig();
   const acc = useAccount();
   const { data, loading, error, reload } = usePlatonusData(lang);
+  // what Platonus told the server (course, institute) lands in the device profile where it is empty, so «sync with
+  // account» later cannot overwrite it with blanks; the account is re-read once the data is here
+  const linked = data?.status === 'active' || data?.status === 'expired';
+  useEffect(() => { if (linked) void refreshMe(); }, [linked]);
+  const user = acc.user;
+  useEffect(() => {
+    if (!linked || !user) return;
+    const f = profileFill(getState().profile, user, k => !!instituteByKey(k), k => specCategory(k));
+    if (f) update(st => { Object.assign(st.profile, profileFill(st.profile, user, k => !!instituteByKey(k), k => specCategory(k)) ?? {}); });
+  }, [linked, user]);
   if (!cfg.platonusConnect) return <Empty icon="search">{tt('Platonus байланысы қосылмаған.', 'Подключение Platonus не включено.')}</Empty>;
   if (!acc.loaded) return <Loading />;
   if (!hasAccount(acc)) return <SignInCard text={tt('Platonus деректерін көру үшін аккаунтқа кіріңіз.', 'Войдите, чтобы увидеть данные Platonus.')} />;

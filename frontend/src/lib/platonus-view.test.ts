@@ -117,3 +117,13 @@ test('gpaTiles: the four card GPAs, none without a card', () => {
   const c = { academicGpa: 3.1, integralGpa: 3.2, scientificGpa: 0, socialGpa: 4 } as Parameters<typeof gpaTiles>[0];
   assert.deepEqual(gpaTiles(c).map(t => `${t.key}:${t.v}`), ['academic:3.1', 'integral:3.2', 'scientific:0', 'social:4']);
 });
+
+test('profileFill: only empty device fields, only known institutes', async () => {
+  const { profileFill } = await import('./platonus-view');
+  const known = (k: string) => k === 'business', spec = () => 'it';
+  assert.deepEqual(profileFill({ course: 0, spec: '' }, { course: 2, faculty: 'business' }, known, spec), { course: 2, institute: 'business', spec: 'it' });
+  assert.equal(profileFill({ course: 3, institute: 'agro', spec: 'agro' }, { course: 2, faculty: 'business' }, known, spec), null, 'device values stay');
+  assert.deepEqual(profileFill({ course: 0, institute: 'agro', spec: 'agro' }, { course: 2, faculty: 'business' }, known, spec), { course: 2 });
+  assert.equal(profileFill({ course: 0, spec: '' }, { course: null, faculty: 'IT' }, known, spec), null);
+  assert.equal(profileFill({ course: 0, spec: '' }, null, known, spec), null);
+});

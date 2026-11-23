@@ -156,3 +156,22 @@ export const certDraftReady = (d: CertDraft) => d.orgName.length > 0 && d.langua
 
 /** the POST /api/me/platonus/certificates body of a confirmed draft */
 export const certBody = (d: CertDraft) => ({ languages: d.languages, orgName: d.orgName, regionCatoID: d.regionId, regionName: d.regionName, confirm: true as const });
+
+/* ---------- profile autofill ---------- */
+
+/** what the server learned from Platonus (users.course, users.faculty = institute key) put into the device profile,
+    only where the device field is empty: a later «account sync» then cannot overwrite it with blanks. null = nothing to do */
+export function profileFill(
+  p: { course: number; institute?: string; spec: string },
+  u: { course: number | null; faculty: string | null } | null | undefined,
+  knownInstitute: (key: string) => boolean, specOf: (institute: string) => string,
+): { course?: number; institute?: string; spec?: string } | null {
+  if (!u) return null;
+  const out: { course?: number; institute?: string; spec?: string } = {};
+  if (!(p.course > 0) && u.course != null && u.course >= 1 && u.course <= 8) out.course = u.course;
+  if (!p.institute && u.faculty && knownInstitute(u.faculty)) {
+    out.institute = u.faculty;
+    if (!p.spec) out.spec = specOf(u.faculty);
+  }
+  return Object.keys(out).length ? out : null;
+}

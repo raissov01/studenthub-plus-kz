@@ -18,6 +18,7 @@ import { ResumePortfolioCheck, usePortfolioLink } from '@/components/views/portf
 import type { IconName } from '@/lib/types';
 import { ScreenLoading } from '@/components/ScreenLoading';
 import { tr, apiLang } from '@/lib/i18n';
+import { authHeaders, renewSession } from '@/lib/account';
 import { parseCertAction } from '@/lib/platonus-view';
 import { CertChatCard } from '@/components/views/platonus-cert';
 import type { Lang } from '@/lib/types';
@@ -38,9 +39,11 @@ export async function sendChat(text: string, lang: Lang) {
   try {
     const r = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...authHeaders() }, // the Mini App has no cookie: the Bearer token lets the server offer account tools
+      credentials: 'same-origin',
       body: JSON.stringify({ lang: apiLang(lang), messages: msgs, profile: { spec: p.spec, course: p.course, gpa: p.gpa, en: p.en, skills: p.skills, exp: p.exp } }),
     });
+    renewSession(r);
     const data: { text?: string; action?: unknown; error?: { code?: string; message?: string } } = await r.json().catch(() => ({}));
     if (!r.ok) {
       err = data?.error?.message ? data.error.message

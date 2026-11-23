@@ -133,6 +133,9 @@ const storage = (): KV | null => { try { return typeof window === 'undefined' ? 
 /** Mini App sessions slide: a Bearer request may come back with a fresh token in X-Session-Token (docs/ACCOUNTS.md).
     It replaces the in-memory token (never stored); cookie sessions are renewed by the server itself. */
 export const SESSION_TOKEN_HEADER = 'x-session-token';
+/** the Mini App Bearer header (empty with a cookie session), for the few calls that use fetch directly (the AI chat) */
+export const authHeaders = (): Record<string, string> => (token ? { authorization: `Bearer ${token}` } : {});
+export { renew as renewSession };
 function renew(r: Response) {
   const fresh = r.headers.get(SESSION_TOKEN_HEADER)?.trim();
   if (fresh && token) token = fresh;
