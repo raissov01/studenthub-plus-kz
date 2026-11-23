@@ -196,6 +196,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 			platonus_subject=repeat('ab',32), university_verified_id='kazatu', university_verified_via='platonus', university_verified_at=now(),
 			study_group='ИС-21', speciality='Информатика', profile_source='platonus', profile_imported_at=now() where id=$1`, uid)
 		exec(`insert into platonus_links(user_id,host,login_mask,session_ciphertext) values ($1,'platonus.kazatu.kz','b.***li','v1:x:y')`, uid)
+		exec(`insert into platonus_snapshots(user_id,kind,data) values ($1,'transcript','{"gpa":3.1}')`, uid)
+		exec(`insert into platonus_sync(user_id,daily_at) values ($1,now())`, uid)
+		exec(`insert into platonus_profile_fill(user_id,field,value) values ($1,'course','2')`, uid)
 		exec(`insert into user_passwords(user_id,hash) values ($1,'$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA')`, uid)
 		exec(`insert into auth_codes(user_id,purpose,email,code_hash,expires_at) values ($1,'reset_password','launch-delete@example.kz','\x00',now()+interval '15 minutes')`, uid)
 		qz := id(`insert into quizzes(user_id,title,share_code) values ($1,'fixture','launchquiz') returning id`, uid)
@@ -379,6 +382,11 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 	}
 	if launchCount(t, `select count(*) from study_group_members m join study_groups g on g.id=m.group_id where g.join_code='DELFXK23' and m.user_id=$1 and m.role='starosta'`, other) != 1 {
 		t.Fatal("group left without a starosta after the starosta's account was deleted")
+	}
+	for _, tbl := range []string{"platonus_snapshots", "platonus_sync", "platonus_profile_fill"} {
+		if launchCount(t, "select count(*) from "+tbl+" where user_id=$1", uid) != 0 {
+			t.Errorf("deleted user's %s survived", tbl)
+		}
 	}
 	if launchCount(t, `select count(*) from reminders where user_id=$1`, other) != 1 {
 		t.Fatal("another user's data removed")

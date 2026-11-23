@@ -1,0 +1,444 @@
+package live
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/client"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/ssc"
+)
+
+// Mode says what a run fetches.
+type Mode int
+
+const (
+	// ModeInitial: right after the student connects: everything, no «new mark» message (nothing to compare with).
+	ModeInitial Mode = iota
+	// ModeDaily: the cron: the daily kinds, plus IUP and the calendar when the semester changed or they are old.
+	ModeDaily
+	// ModeManual: «Жаңарту»: like the daily run (the semester kinds only when due or missing).
+	ModeManual
+)
+
+var (
+	// Pause between two Platonus calls of one student (polite; tests set 0).
+	Pause = 400 * time.Millisecond
+	// SemesterMaxAge: IUP and the calendar are fetched again after this even when the term looks the same.
+	SemesterMaxAge = 120 * 24 * time.Hour
+	// Now is the clock; tests move it.
+	Now = time.Now
+	// platonusLang: the parsers read Russian headers and labels.
+	platonusLang = "ru"
+)
+
+// Notify sends the grouped «new marks» message; tests replace it. CatGroups («Тобым»: study group and classes) is
+// the study category the student's notification settings already have; quiet hours and the daily cap apply.
+var Notify = func(ctx context.Context, userID int64, text, key string) error {
+	_, err := notify.Send(ctx, userID, notify.CatGroups, text, notify.Opts{Key: key, Link: "/grades?t=platonus"})
+	return err
+}
+
+// Result is what one run did.
+type Result struct {
+	Status   string   `json:"status"` // ok | partial | expired | error
+	Fetched  []string `json:"fetched"`
+	Errors   []string `json:"errors,omitempty"`
+	NewMarks int      `json:"newMarks"`
+}
+
+// Sync fetches the student's data per the mode and stores it. ErrExpired: Platonus rejected the session (the link
+// is now expired); errBusy: a run of this student is already going; auth.ErrPlatonusNotConnected: no link.
+func Sync(ctx context.Context, userID int64, mode Mode) (*Result, error) {
+	if err := claim(ctx, userID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, auth.ErrPlatonusNotConnected
+		}
+		return nil, err
+	}
+	res := &Result{Status: "ok", Fetched: []string{}}
+	daily, semKey := false, ""
+	defer func() { finish(ctx, userID, res.Status, res.Errors, daily, semKey) }()
+
+	t, err := open(ctx, userID)
+	if err != nil {
+		res.Status = "error"
+		if errors.Is(err, ErrExpired) {
+			res.Status = "expired"
+			return res, ErrExpired
+		}
+		res.Errors = []string{"open"}
+		return res, err
+	}
+	run := &runner{ctx: ctx, userID: userID, t: t, res: res}
+	daily, semKey, err = run.all(mode)
+	if errors.Is(err, ErrExpired) || t.expired.Load() {
+		markExpired(ctx, userID)
+		res.Status, daily, semKey = "expired", false, ""
+		return res, ErrExpired
+	}
+	if err != nil {
+		res.Status = "error"
+		return res, err
+	}
+	if len(res.Errors) > 0 {
+		res.Status = "partial"
+	}
+	return res, nil
+}
+
+type runner struct {
+	ctx    context.Context
+	userID int64
+	t      *tracked
+	res    *Result
+	calls  int
+}
+
+func (r *runner) pause() {
+	if r.calls > 0 && Pause > 0 {
+		select {
+		case <-r.ctx.Done():
+		case <-time.After(Pause):
+		}
+	}
+	r.calls++
+}
+
+// step runs one fetch: ErrExpired stops the run; any other error is noted by code and the run goes on (the old
+// snapshot of that kind stays).
+func (r *runner) step(kind string, fn func() error) error {
+	r.pause()
+	err := fn()
+	switch {
+	case err == nil:
+		r.res.Fetched = append(r.res.Fetched, kind)
+		return nil
+	case r.t.isExpired(err):
+		return ErrExpired
+	case errors.Is(err, legacy.ErrSessionExpired):
+		// the JSP page showed the login form: expired only when the REST session is rejected too (sessions stored
+		// before the cookies were kept have no JSP cookies; that is a per-kind failure, not an expired link)
+		if herr := r.t.health(r.ctx); errors.Is(herr, ErrExpired) {
+			return ErrExpired
+		}
+		r.res.Errors = append(r.res.Errors, kind+"_login")
+		return nil
+	case r.ctx.Err() != nil:
+		return r.ctx.Err()
+	}
+	log.Printf("platonus live: user %d: %s: %s", r.userID, kind, errClass(err))
+	r.res.Errors = append(r.res.Errors, kind)
+	return nil
+}
+
+// errClass: a short class of a client error for the log (never the body or a Platonus message).
+func errClass(err error) string {
+	for _, e := range []error{client.ErrNotFound, client.ErrForbidden, client.ErrUnexpected, client.ErrUnavailable, legacy.ErrUnrecognizedPage, ssc.ErrNotPDF} {
+		if errors.Is(err, e) {
+			return e.Error()
+		}
+	}
+	var he *legacy.HTTPError
+	if errors.As(err, &he) {
+		return "legacy HTTP " + strconv.Itoa(he.Status)
+	}
+	var se *ssc.HTTPError
+	if errors.As(err, &se) {
+		return "ssc HTTP " + strconv.Itoa(se.Status)
+	}
+	return "error"
+}
+
+func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
+	ctx, uid := r.ctx, r.userID
+	rest, err := r.t.restClient(platonusLang)
+	if err != nil {
+		return false, "", err
+	}
+	var personID int64
+	r.pause()
+	if personID, err = rest.PersonID(ctx); err != nil {
+		if r.t.isExpired(err) {
+			return false, "", ErrExpired
+		}
+		r.res.Errors = append(r.res.Errors, "person")
+		return false, "", fmt.Errorf("platonus: person id: %s", errClass(err))
+	}
+
+	var card *client.StudentCard
+	if err := r.step(KindCard, func() error {
+		c, err := rest.StudentCard(ctx)
+		if err != nil {
+			return err
+		}
+		card = c
+		return saveSnapshot(ctx, uid, KindCard, cardView(c), "")
+	}); err != nil {
+		return false, "", err
+	}
+	var tr *client.Transcript
+	if err := r.step(KindTranscript, func() error {
+		t, err := rest.Transcript(ctx)
+		if err != nil {
+			return err
+		}
+		tr = t
+		return saveSnapshot(ctx, uid, KindTranscript, transcriptView(t), "")
+	}); err != nil {
+		return false, "", err
+	}
+	var exams *client.ExamSchedule
+	if err := r.step(KindExams, func() error {
+		e, err := rest.ExamSchedule(ctx, personID)
+		if err != nil {
+			return err
+		}
+		exams = e
+		return saveSnapshot(ctx, uid, KindExams, examsView(e), "")
+	}); err != nil {
+		return false, "", err
+	}
+	var studentOpt []legacy.FetchOption
+	if card != nil && card.StudentID > 0 {
+		studentOpt = append(studentOpt, legacy.WithStudentID(strconv.FormatInt(card.StudentID, 10)))
+	}
+	var gb *legacy.Gradebook
+	if err := r.step(KindGradebook, func() error {
+		g, err := legacy.FetchGradebook(ctx, r.t, r.t.Base(), 0, 0, studentOpt...)
+		if err != nil {
+			return err
+		}
+		gb = g
+		var old Gradebook
+		had, err := loadOne(ctx, uid, KindGradebook, &old)
+		if err != nil {
+			return err
+		}
+		next := gradebookView(g)
+		if err := saveSnapshot(ctx, uid, KindGradebook, next, ""); err != nil {
+			return err
+		}
+		if had && mode != ModeInitial {
+			r.res.NewMarks = announce(ctx, uid, old, next, g)
+		}
+		return nil
+	}); err != nil {
+		return false, "", err
+	}
+	var apps []ssc.Application
+	if err := r.step(KindApplications, func() error {
+		a, err := r.t.sscClient(platonusLang).ListApplications(ctx)
+		if err != nil {
+			return err
+		}
+		apps = a
+		return saveSnapshot(ctx, uid, KindApplications, applicationsView(a), "")
+	}); err != nil {
+		return false, "", err
+	}
+
+	key := semesterKey(gb, exams, Now())
+	due, err := semesterDue(ctx, uid, key, mode)
+	if err != nil {
+		return true, "", err
+	}
+	semDone := false
+	if due {
+		okIUP, okCal := false, false
+		if err := r.step(KindIUP, func() error {
+			p, err := legacy.FetchIUP(ctx, r.t, r.t.Base(), studentOpt...)
+			if err != nil {
+				return err
+			}
+			okIUP = true
+			return saveSnapshot(ctx, uid, KindIUP, iupView(p), key)
+		}); err != nil {
+			return true, "", err
+		}
+		if err := r.step(KindCalendar, func() error {
+			c, err := legacy.FetchCalendar(ctx, r.t, r.t.Base())
+			if err != nil {
+				return err
+			}
+			okCal = true
+			return saveSnapshot(ctx, uid, KindCalendar, calendarView(c), key)
+		}); err != nil {
+			return true, "", err
+		}
+		semDone = okIUP && okCal
+	}
+	fillProfile(ctx, uid, tr, exams, apps)
+	if semDone {
+		return true, key, nil
+	}
+	return true, "", nil
+}
+
+// semesterKey is "<start year>-<term>" of the term the student is in: the gradebook's selection, else the exam
+// schedule's, else the date (September to January = term 1 of that academic year).
+func semesterKey(gb *legacy.Gradebook, ex *client.ExamSchedule, now time.Time) string {
+	switch {
+	case gb != nil && gb.Year > 1900 && gb.Term != 0:
+		return fmt.Sprintf("%d-%d", gb.Year, gb.Term)
+	case ex != nil && ex.Year > 1900 && ex.Term != 0:
+		return fmt.Sprintf("%d-%d", ex.Year, ex.Term)
+	}
+	now = now.In(time.FixedZone("UTC+5", 5*3600))
+	y, m := now.Year(), now.Month()
+	switch {
+	case m >= time.September:
+		return fmt.Sprintf("%d-1", y)
+	case m == time.January:
+		return fmt.Sprintf("%d-1", y-1)
+	}
+	return fmt.Sprintf("%d-2", y-1)
+}
+
+// semesterDue: IUP and the calendar are fetched on the first run, when the term changed, when either is missing or
+// older than SemesterMaxAge.
+func semesterDue(ctx context.Context, userID int64, key string, mode Mode) (bool, error) {
+	if mode == ModeInitial {
+		return true, nil
+	}
+	var n int
+	var oldest *time.Time
+	var mismatch bool
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select count(*), min(fetched_at), coalesce(bool_or(semester_key is distinct from $2), true)
+			from platonus_snapshots where user_id = $1 and kind in ('iup', 'calendar')`, userID, key).Scan(&n, &oldest, &mismatch)
+	})
+	if err != nil {
+		return false, err
+	}
+	return n < 2 || mismatch || oldest == nil || Now().Sub(*oldest) > SemesterMaxAge, nil
+}
+
+/* ---------- «Жаңа баға» ---------- */
+
+// announce sends one grouped message for the new and changed marks that a student enters (not the computed
+// aggregates, legacy.Change.Derived). A different term on the page is not a change of marks: nothing is sent.
+func announce(ctx context.Context, userID int64, old, next Gradebook, parsed *legacy.Gradebook) int {
+	if old.Year != next.Year || old.Term != next.Term {
+		return 0
+	}
+	changes := legacy.DiffGradebook(old.toLegacy(), parsed)
+	var picked []legacy.Change
+	for _, c := range changes {
+		if c.Derived || !markOf(c.New).Set() {
+			continue
+		}
+		picked = append(picked, c)
+	}
+	if len(picked) == 0 {
+		return 0
+	}
+	lang := userLang(ctx, userID)
+	text := gradesText(lang, picked)
+	h := sha256.New()
+	for _, c := range picked {
+		fmt.Fprintf(h, "%s|%s|%s|%s\n", c.Subject, c.Group, c.Column, c.New)
+	}
+	key := fmt.Sprintf("platonus-grades:%d:%s", userID, hex.EncodeToString(h.Sum(nil))[:16])
+	if err := Notify(ctx, userID, text, key); err != nil {
+		log.Printf("platonus live: user %d: notify new marks: %v", userID, err)
+	}
+	return len(picked)
+}
+
+// gradesText: «Platonus: 2 жаңа баға — Математика 85, Физика 90» (at most 4 listed, then «+N»).
+func gradesText(lang string, cs []legacy.Change) string {
+	var parts []string
+	for i, c := range cs {
+		if i == 4 {
+			more := map[string]string{"kk": "тағы %d", "ru": "ещё %d", "en": "%d more"}[lang]
+			parts = append(parts, fmt.Sprintf(more, len(cs)-4))
+			break
+		}
+		parts = append(parts, strings.TrimSpace(c.Subject)+" "+c.New)
+	}
+	n := len(cs)
+	head := "Platonus: %d жаңа баға — "
+	switch lang {
+	case "ru":
+		switch {
+		case n%10 == 1 && n%100 != 11:
+			head = "Platonus: %d новая оценка — "
+		case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
+			head = "Platonus: %d новые оценки — "
+		default:
+			head = "Platonus: %d новых оценок — "
+		}
+	case "en":
+		head = "Platonus: %d new marks — "
+		if n == 1 {
+			head = "Platonus: %d new mark — "
+		}
+	}
+	return fmt.Sprintf(head, len(cs)) + strings.Join(parts, ", ")
+}
+
+func userLang(ctx context.Context, userID int64) string {
+	lang := "kk"
+	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select lang from users where id = $1`, userID).Scan(&lang)
+	})
+	if lang != "ru" && lang != "en" {
+		lang = "kk"
+	}
+	return lang
+}
+
+/* ---------- on connect ---------- */
+
+// initialTimeout bounds the background sync that follows a connect.
+const initialTimeout = 3 * time.Minute
+
+// startInitial runs the first full sync in the background (the connect request does not wait for Platonus).
+func startInitial(userID int64) {
+	RunInBackground(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), initialTimeout)
+		defer cancel()
+		if _, err := Sync(ctx, userID, ModeInitial); err != nil && !errors.Is(err, errBusy) {
+			log.Printf("platonus live: user %d: initial sync: %s", userID, shortErr(err))
+		}
+	})
+}
+
+func shortErr(err error) string {
+	switch {
+	case errors.Is(err, ErrExpired):
+		return "expired"
+	case errors.Is(err, auth.ErrPlatonusNotConnected):
+		return "not connected"
+	case errors.Is(err, errBusy):
+		return "busy"
+	}
+	return errClass(err)
+}
+
+// statusOf is a link's status: "none", "active" or "expired".
+func statusOf(ctx context.Context, userID int64) (string, error) {
+	st := "none"
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select status from platonus_links where user_id = $1`, userID).Scan(&st)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "none", nil
+	}
+	return st, err
+}
+
+var _ http.RoundTripper = (*tracked)(nil)

@@ -169,10 +169,33 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	text, ok := callUpstream(r.Context(), cfg, append([]message{{"system", systemPrompt(lang, body["profile"]) + buildCatalog(r.Context(), lang, body["profile"], messages)}}, messages...))
+	sys := systemPrompt(lang, body["profile"]) + buildCatalog(r.Context(), lang, body["profile"], messages)
+	cert := certState(r)
+	sys += cert.prompt()
+	var tools []any
+	if cert.offer {
+		tools = []any{certTool}
+	}
+	text, calls, ok := callUpstream(r.Context(), cfg, append([]message{{"system", sys}}, messages...), tools)
 	if !ok {
 		fail(http.StatusBadGateway, "upstream", 0)
 		return
+	}
+	if cert.offer {
+		for _, c := range calls {
+			if c.Function.Name != certToolName {
+				continue
+			}
+			draft, err := cert.draft(json.RawMessage(c.Function.Arguments))
+			if err != nil {
+				break
+			}
+			if !truthy(text) {
+				text = certReady[lang]
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"text": text, "action": map[string]any{"type": "platonus_certificate", "draft": draft}})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"text": text})
 }
@@ -242,37 +265,57 @@ func hit(ctx context.Context, ip string, cfg settings) (kind string, retrySec in
 	return "", 0
 }
 
-func callUpstream(ctx context.Context, cfg settings, messages []message) (any, bool) {
-	payload, _ := json.Marshal(map[string]any{"model": cfg.model, "max_tokens": cfg.maxTokens, "messages": messages})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.baseURL+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return nil, false
+// toolCall is one function call of the model's answer (OpenAI chat completions).
+type toolCall struct {
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// callUpstream sends the conversation; tools (OpenAI function definitions) are sent only when given, so the
+// request is unchanged for every chat without them.
+func callUpstream(ctx context.Context, cfg settings, messages []message, tools []any) (any, []toolCall, bool) {
+	req := map[string]any{"model": cfg.model, "max_tokens": cfg.maxTokens, "messages": messages}
+	if len(tools) > 0 {
+		req["tools"] = tools
+		req["tool_choice"] = "auto"
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+cfg.apiKey)
-	res, err := Client.Do(req)
+	payload, _ := json.Marshal(req)
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.baseURL+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		return nil, false
+		return nil, nil, false
+	}
+	hreq.Header.Set("Content-Type", "application/json")
+	hreq.Header.Set("Authorization", "Bearer "+cfg.apiKey)
+	res, err := Client.Do(hreq)
+	if err != nil {
+		return nil, nil, false
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return nil, false
+		return nil, nil, false
 	}
 	var data struct {
 		Choices []struct {
 			Message struct {
-				Content any `json:"content"`
+				Content   any        `json:"content"`
+				ToolCalls []toolCall `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	b, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
-	if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 || !truthy(data.Choices[0].Message.Content) {
-		return "", true
+	if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 {
+		return "", nil, true
 	}
-	return data.Choices[0].Message.Content, true
+	m := data.Choices[0].Message
+	if !truthy(m.Content) {
+		return "", m.ToolCalls, true
+	}
+	return m.Content, m.ToolCalls, true
 }
 
 func truthy(v any) bool {

@@ -1,0 +1,9 @@
+[Unit]
+Description=Student Hub Platonus sync: due students one by one (FEATURE_PLATONUS_LOGIN + FEATURE_PLATONUS_IMPORT)
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/studenthub/.env
+# a student is synced at most once in 20 hours; one run works at most 4 minutes, sequentially with pauses.
+# the endpoint answers 404 while the switches are off and 503 without PLATONUS_SESSION_KEY; neither is a failure
+ExecStart=/bin/sh -c 'curl -sS -m 300 -o /dev/null -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/platonus || true'

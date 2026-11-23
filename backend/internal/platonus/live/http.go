@@ -1,0 +1,298 @@
+package live
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/ssc"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+)
+
+//	GET  /api/me/platonus/data                    -> {status, sync, data: {kind: {data, fetchedAt}}}
+//	POST /api/me/platonus/sync                    -> 202 {running: true} (1 per 10 min per student)
+//	GET  /api/me/platonus/certificates            -> the student service centre applications + limits
+//	POST /api/me/platonus/certificates            -> {languages, regionCatoID, regionName, orgType, orgName, confirm: true}
+//	GET  /api/me/platonus/certificates/{id}/pdf   -> the issued PDF, streamed (?lang=kz|ru|en)
+//	GET  /api/me/platonus/regions?q=              -> CATO localities [{id, name}]
+//	GET  /api/cron/platonus                       -> the daily sync batch (Authorization: Bearer CRON_SECRET)
+//
+// Behind FEATURE_PLATONUS_LOGIN + FEATURE_PLATONUS_IMPORT (404 otherwise, like an unknown route); signed in; writes
+// same-origin (auth.Write); 503 platonus_not_configured without PLATONUS_SESSION_KEY.
+
+// ManualEvery: one «Жаңарту» per student in this window.
+const ManualEvery = 10 * time.Minute
+
+var (
+	msgExpired      = httpx.Msg{KK: "Platonus сессиясы аяқталды: Параметрлерде Platonus-қа қайта кіріңіз.", RU: "Сессия Platonus истекла: войдите в Platonus снова в Параметрах."}
+	msgNotConnected = httpx.Msg{KK: "Алдымен Параметрлерде Platonus-ты қосыңыз.", RU: "Сначала подключите Platonus в Параметрах."}
+	msgUnavailable  = httpx.Msg{KK: "Platonus қазір жауап бермей тұр. Кейінірек қайталаңыз.", RU: "Platonus сейчас не отвечает. Повторите позже."}
+	msgNotConfig    = httpx.Msg{KK: "Platonus байланысы серверде бапталмаған.", RU: "Подключение Platonus не настроено на сервере."}
+	msgSyncSoon     = httpx.Msg{KK: "Жаңарту 10 минутта бір рет қана болады.", RU: "Обновлять можно раз в 10 минут."}
+)
+
+func init() {
+	auth.OnPlatonusSessionStored = startInitial
+	me.RegisterExport("platonusData", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select kind, data, semester_key, fetched_at from platonus_snapshots where user_id = app_user_id() order by kind`)
+	})
+	me.RegisterExport("platonusSync", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select daily_at, semester_at, semester_key, last_status, last_error from platonus_sync where user_id = app_user_id()`)
+	})
+	me.RegisterExport("platonusProfileFill", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select field, value, set_at from platonus_profile_fill where user_id = app_user_id() order by field`)
+	})
+}
+
+// On: the bridge and the import switch are on (the key is checked per request).
+func On() bool { return auth.PlatonusEnabled() && config.Bool("FEATURE_PLATONUS_IMPORT", false) }
+
+func gate(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !On() {
+			httpx.Error(w, r, http.StatusNotFound, "not_found", httpx.MsgNotFound)
+			return
+		}
+		h(w, r)
+	}
+}
+
+func keyed(h auth.Handler) auth.Handler {
+	return func(w http.ResponseWriter, r *http.Request, u *auth.User) {
+		if auth.PlatonusSessionKey() == nil {
+			httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_not_configured", msgNotConfig)
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+// Routes wires the student endpoints and the cron.
+func Routes(mux httpx.Router) {
+	mux.HandleFunc("GET /api/me/platonus/data", gate(auth.Need(keyed(getData))))
+	mux.HandleFunc("POST /api/me/platonus/sync", gate(auth.Write(auth.Need(keyed(postSync)))))
+	mux.HandleFunc("GET /api/me/platonus/certificates", gate(auth.Need(keyed(listCertificates))))
+	mux.HandleFunc("POST /api/me/platonus/certificates", gate(auth.Write(auth.Need(keyed(createCertificate)))))
+	mux.HandleFunc("GET /api/me/platonus/certificates/{id}/pdf", gate(auth.Need(keyed(certificatePDF))))
+	mux.HandleFunc("GET /api/me/platonus/regions", gate(auth.Need(keyed(regions))))
+	mux.HandleFunc("GET /api/cron/platonus", gate(cronHandler))
+}
+
+func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	switch {
+	case errors.Is(err, ErrExpired) || errors.Is(err, auth.ErrSessionExpired):
+		httpx.Error(w, r, http.StatusConflict, "platonus_expired", msgExpired)
+	case errors.Is(err, auth.ErrPlatonusNotConnected):
+		httpx.Error(w, r, http.StatusConflict, "platonus_not_connected", msgNotConnected)
+	case errors.Is(err, auth.ErrPlatonusNotConfigured):
+		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_not_configured", msgNotConfig)
+	case errors.Is(err, context.DeadlineExceeded) || isPlatonusFailure(err):
+		log.Printf("platonus live: %s: %s", what, errClass(err))
+		httpx.Error(w, r, http.StatusBadGateway, "platonus_unavailable", msgUnavailable)
+	default:
+		log.Printf("platonus live: %s: %v", what, err)
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+	}
+}
+
+// isPlatonusFailure: the error came from talking to Platonus (not from our database).
+func isPlatonusFailure(err error) bool {
+	var pe *ssc.PlatonusError
+	return errClass(err) != "error" || errors.As(err, &pe) || errors.Is(err, ssc.ErrTimeout)
+}
+
+/* ---------- data ---------- */
+
+type dataBody struct {
+	Status string              `json:"status"` // none | active | expired
+	Sync   syncState           `json:"sync"`
+	Data   map[string]Snapshot `json:"data"`
+	// ManualEvery: seconds between two «Жаңарту»
+	ManualEvery int `json:"manualEvery"`
+}
+
+// getData: everything cached, also while the link is expired (the screen shows it with «Қайта кіру»).
+func getData(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	ctx := r.Context()
+	st, err := statusOf(ctx, u.ID)
+	if err != nil {
+		fail(w, r, "data status", err)
+		return
+	}
+	out := dataBody{Status: st, Data: map[string]Snapshot{}, ManualEvery: int(ManualEvery.Seconds())}
+	if st != "none" {
+		if out.Sync, err = loadState(ctx, u.ID); err != nil {
+			fail(w, r, "data state", err)
+			return
+		}
+		if out.Data, err = loadSnapshots(ctx, u.ID); err != nil {
+			fail(w, r, "data", err)
+			return
+		}
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// postSync starts a manual refresh in the background; the screen polls GET data while sync.running.
+func postSync(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	ctx := r.Context()
+	st, err := statusOf(ctx, u.ID)
+	switch {
+	case err != nil:
+		fail(w, r, "sync status", err)
+		return
+	case st == "none":
+		fail(w, r, "sync", auth.ErrPlatonusNotConnected)
+		return
+	case st == "expired":
+		fail(w, r, "sync", ErrExpired)
+		return
+	}
+	if cur, err := loadState(ctx, u.ID); err == nil && cur.Running {
+		httpx.JSON(w, http.StatusAccepted, map[string]bool{"running": true})
+		return
+	}
+	if ok, retry := ratelimit.Allow(ctx, "platonus:sync:"+strconv.FormatInt(u.ID, 10), 1, ManualEvery); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", msgSyncSoon)
+		return
+	}
+	if err := claimCheck(ctx, u.ID); err != nil {
+		fail(w, r, "sync claim", err)
+		return
+	}
+	startManual(u.ID)
+	httpx.JSON(w, http.StatusAccepted, map[string]bool{"running": true})
+}
+
+// claimCheck is a cheap read that the link still exists (the claim itself is taken by Sync).
+func claimCheck(ctx context.Context, userID int64) error {
+	var ok bool
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select exists (select 1 from platonus_links where user_id = $1)`, userID).Scan(&ok)
+	})
+	if err == nil && !ok {
+		return auth.ErrPlatonusNotConnected
+	}
+	return err
+}
+
+// RunInBackground starts fn detached from the request; tests replace it to run inline.
+var RunInBackground = func(fn func()) { go fn() }
+
+func startManual(userID int64) {
+	RunInBackground(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), initialTimeout)
+		defer cancel()
+		if _, err := Sync(ctx, userID, ModeManual); err != nil && !errors.Is(err, errBusy) {
+			log.Printf("platonus live: user %d: manual sync: %s", userID, shortErr(err))
+		}
+	})
+}
+
+/* ---------- cron ---------- */
+
+var (
+	// CronBudget bounds one cron run; the students left over go first in the next run (oldest daily_at first).
+	CronBudget = 4 * time.Minute
+	// UserPause between two students of a cron run.
+	UserPause = 2 * time.Second
+	// DailyEvery: a student is due when the last daily run is older than this.
+	DailyEvery = 20 * time.Hour
+)
+
+// CronResult counts one cron run.
+type CronResult struct {
+	Due     int `json:"due"`
+	Synced  int `json:"synced"`
+	Expired int `json:"expired"`
+	Failed  int `json:"failed"`
+	Left    int `json:"left"`
+}
+
+// cronHandler: GET /api/cron/platonus with "Authorization: Bearer $CRON_SECRET" (hourly timer; a student is synced
+// at most once a DailyEvery).
+func cronHandler(w http.ResponseWriter, r *http.Request) {
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	secret := config.Str("CRON_SECRET", "")
+	if !ok || secret == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) != 1 {
+		httpx.JSON(w, http.StatusUnauthorized, map[string]bool{"ok": false})
+		return
+	}
+	if auth.PlatonusSessionKey() == nil {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_not_configured", msgNotConfig)
+		return
+	}
+	res, err := RunCron(r.Context())
+	if err != nil {
+		log.Printf("platonus live: cron: %v", err)
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+		return
+	}
+	if err := cronrun.Success(r.Context(), "/api/cron/platonus"); err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "cron_record_failed", httpx.MsgInternal)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+// RunCron syncs the due students one after another (never two at once), with a pause between students, until
+// the list or CronBudget runs out. A student whose session is rejected is marked expired and skipped from then on.
+func RunCron(ctx context.Context) (*CronResult, error) {
+	start := time.Now()
+	var ids []int64
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select l.user_id from platonus_links l
+			join users u on u.id = l.user_id and u.deleted_at is null
+			left join platonus_sync s on s.user_id = l.user_id
+			where l.status = 'active'
+				and (s.daily_at is null or s.daily_at < now() - make_interval(secs => $1))
+				and (s.running_since is null or s.running_since < now() - make_interval(secs => $2))
+			order by s.daily_at nulls first, l.user_id limit 500`, DailyEvery.Seconds(), claimTTL.Seconds())
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := &CronResult{Due: len(ids)}
+	for i, id := range ids {
+		if ctx.Err() != nil || time.Since(start) > CronBudget {
+			res.Left = len(ids) - i
+			break
+		}
+		if i > 0 && UserPause > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(UserPause):
+			}
+		}
+		_, err := Sync(ctx, id, ModeDaily)
+		switch {
+		case err == nil:
+			res.Synced++
+		case errors.Is(err, ErrExpired):
+			res.Expired++
+		case errors.Is(err, errBusy):
+		default:
+			log.Printf("platonus live: cron: user %d: %s", id, shortErr(err))
+			res.Failed++
+		}
+	}
+	return res, nil
+}
