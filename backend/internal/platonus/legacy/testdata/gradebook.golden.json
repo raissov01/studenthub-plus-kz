@@ -1,0 +1,2445 @@
+{
+ "StudentID": "1001",
+ "Year": 2026,
+ "Term": 1,
+ "Years": [
+  {
+   "Value": "2025",
+   "Label": "2025 - 2026",
+   "Selected": false
+  },
+  {
+   "Value": "2026",
+   "Label": "2026 - 2027",
+   "Selected": true
+  }
+ ],
+ "Terms": [
+  {
+   "Value": "1",
+   "Label": "1",
+   "Selected": true
+  },
+  {
+   "Value": "2",
+   "Label": "2",
+   "Selected": false
+  },
+  {
+   "Value": "-1",
+   "Label": "Дополнительный академический период 1",
+   "Selected": false
+  },
+  {
+   "Value": "-2",
+   "Label": "Дополнительный академический период 2",
+   "Selected": false
+  }
+ ],
+ "Headers": [
+  "Дисциплина",
+  "Учебный поток",
+  "Преподаватель",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "ТК1",
+  "ТК1 ОБЩ.",
+  "РК1",
+  "Р1",
+  "8",
+  "9",
+  "10",
+  "11",
+  "12",
+  "13",
+  "14",
+  "15",
+  "ТК2",
+  "ТК2 ОБЩ.",
+  "РК2",
+  "Р2",
+  "Оценка за курсовую работу",
+  "Практика",
+  "Исследоват. работа",
+  "Рейтинг допуска",
+  "Итоговый контроль",
+  "Итоговая оценка / %",
+  "Итоговая оценка / Буквенная"
+ ],
+ "Subjects": [
+  {
+   "Name": "Вероятность и статистика в компьютерных науках",
+   "Groups": [
+    {
+     "Code": "VSKN 112152-17-L",
+     "Teacher": "Преподавателев А.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "6": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "90.0",
+      "Kind": "number",
+      "Value": 90
+     },
+     "TK2": {
+      "Raw": "0.0",
+      "Kind": "number",
+      "Value": 0
+     }
+    },
+    {
+     "Code": "VSKN 112152-23-SRSP",
+     "Teacher": "Преподавателев А.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "6": {
+       "Raw": "75",
+       "Kind": "number",
+       "Value": 75
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "75.0",
+      "Kind": "number",
+      "Value": 75
+     },
+     "TK2": {
+      "Raw": "0.0",
+      "Kind": "number",
+      "Value": 0
+     }
+    },
+    {
+     "Code": "VSKN 112152-44-P",
+     "Teacher": "Преподавателев Б.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "70",
+       "Kind": "number",
+       "Value": 70
+      },
+      "11": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "72",
+       "Kind": "number",
+       "Value": 72
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "6": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "93",
+       "Kind": "number",
+       "Value": 93
+      }
+     },
+     "TK1": {
+      "Raw": "79.0",
+      "Kind": "number",
+      "Value": 79
+     },
+     "TK2": {
+      "Raw": "42.17",
+      "Kind": "number",
+      "Value": 42.17
+     }
+    }
+   ],
+   "TK1Total": {
+    "Raw": "80.0",
+    "Kind": "number",
+    "Value": 80
+   },
+   "RK1": {
+    "Raw": "81",
+    "Kind": "number",
+    "Value": 81
+   },
+   "R1": {
+    "Raw": "80.67",
+    "Kind": "number",
+    "Value": 80.67
+   },
+   "TK2Total": {
+    "Raw": "21.08",
+    "Kind": "number",
+    "Value": 21.08
+   },
+   "RK2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "R2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Coursework": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Practice": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Research": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "AdmissionRating": {
+    "Raw": "40",
+    "Kind": "number",
+    "Value": 40
+   },
+   "FinalControl": {
+    "Raw": "недоп.",
+    "Kind": "text",
+    "Value": 0
+   },
+   "FinalPercent": {
+    "Raw": "0",
+    "Kind": "number",
+    "Value": 0
+   },
+   "FinalLetter": {
+    "Raw": "F",
+    "Kind": "text",
+    "Value": 0
+   },
+   "Columns": {
+    "Исследоват. работа": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Итоговая оценка / %": {
+     "Raw": "0",
+     "Kind": "number",
+     "Value": 0
+    },
+    "Итоговая оценка / Буквенная": {
+     "Raw": "F",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Итоговый контроль": {
+     "Raw": "недоп.",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Оценка за курсовую работу": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Практика": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Р1": {
+     "Raw": "80.67",
+     "Kind": "number",
+     "Value": 80.67
+    },
+    "Р2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "РК1": {
+     "Raw": "81",
+     "Kind": "number",
+     "Value": 81
+    },
+    "РК2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Рейтинг допуска": {
+     "Raw": "40",
+     "Kind": "number",
+     "Value": 40
+    },
+    "ТК1 ОБЩ.": {
+     "Raw": "80.0",
+     "Kind": "number",
+     "Value": 80
+    },
+    "ТК2 ОБЩ.": {
+     "Raw": "21.08",
+     "Kind": "number",
+     "Value": 21.08
+    }
+   }
+  },
+  {
+   "Name": "Машинно-ориентированное программирование на Си/С++",
+   "Groups": [
+    {
+     "Code": "MOPS 112162-9-L",
+     "Teacher": "Преподавателев В.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "10": {
+       "Raw": "78",
+       "Kind": "number",
+       "Value": 78
+      },
+      "11": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "75",
+       "Kind": "number",
+       "Value": 75
+      },
+      "3": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "6": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "7": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "8": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "9": {
+       "Raw": "82",
+       "Kind": "number",
+       "Value": 82
+      }
+     },
+     "TK1": {
+      "Raw": "88.57",
+      "Kind": "number",
+      "Value": 88.57
+     },
+     "TK2": {
+      "Raw": "40.0",
+      "Kind": "number",
+      "Value": 40
+     }
+    },
+    {
+     "Code": "MOPS 112162-41-Lab",
+     "Teacher": "Преподавателев Г.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "11": {
+       "Raw": "60",
+       "Kind": "number",
+       "Value": 60
+      },
+      "12": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "75",
+       "Kind": "number",
+       "Value": 75
+      },
+      "4": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "5": {
+       "Raw": "78",
+       "Kind": "number",
+       "Value": 78
+      },
+      "6": {
+       "Raw": "75",
+       "Kind": "number",
+       "Value": 75
+      },
+      "7": {
+       "Raw": "70",
+       "Kind": "number",
+       "Value": 70
+      },
+      "8": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "75.6",
+      "Kind": "number",
+      "Value": 75.6
+     },
+     "TK2": {
+      "Raw": "46.43",
+      "Kind": "number",
+      "Value": 46.43
+     }
+    },
+    {
+     "Code": "MOPS 112162-8-SRSP",
+     "Teacher": "Преподавателев В.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "10": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "11": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "75",
+       "Kind": "number",
+       "Value": 75
+      },
+      "3": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "6": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "7": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "8": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "9": {
+       "Raw": "82",
+       "Kind": "number",
+       "Value": 82
+      }
+     },
+     "TK1": {
+      "Raw": "87.14",
+      "Kind": "number",
+      "Value": 87.14
+     },
+     "TK2": {
+      "Raw": "41.5",
+      "Kind": "number",
+      "Value": 41.5
+     }
+    }
+   ],
+   "TK1Total": {
+    "Raw": "81.66",
+    "Kind": "number",
+    "Value": 81.66
+   },
+   "RK1": {
+    "Raw": "83",
+    "Kind": "number",
+    "Value": 83
+   },
+   "R1": {
+    "Raw": "82.71",
+    "Kind": "number",
+    "Value": 82.71
+   },
+   "TK2Total": {
+    "Raw": "43.66",
+    "Kind": "number",
+    "Value": 43.66
+   },
+   "RK2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "R2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Coursework": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Practice": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Research": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "AdmissionRating": {
+    "Raw": "41",
+    "Kind": "number",
+    "Value": 41
+   },
+   "FinalControl": {
+    "Raw": "недоп.",
+    "Kind": "text",
+    "Value": 0
+   },
+   "FinalPercent": {
+    "Raw": "0",
+    "Kind": "number",
+    "Value": 0
+   },
+   "FinalLetter": {
+    "Raw": "F",
+    "Kind": "text",
+    "Value": 0
+   },
+   "Columns": {
+    "Исследоват. работа": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Итоговая оценка / %": {
+     "Raw": "0",
+     "Kind": "number",
+     "Value": 0
+    },
+    "Итоговая оценка / Буквенная": {
+     "Raw": "F",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Итоговый контроль": {
+     "Raw": "недоп.",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Оценка за курсовую работу": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Практика": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Р1": {
+     "Raw": "82.71",
+     "Kind": "number",
+     "Value": 82.71
+    },
+    "Р2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "РК1": {
+     "Raw": "83",
+     "Kind": "number",
+     "Value": 83
+    },
+    "РК2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Рейтинг допуска": {
+     "Raw": "41",
+     "Kind": "number",
+     "Value": 41
+    },
+    "ТК1 ОБЩ.": {
+     "Raw": "81.66",
+     "Kind": "number",
+     "Value": 81.66
+    },
+    "ТК2 ОБЩ.": {
+     "Raw": "43.66",
+     "Kind": "number",
+     "Value": 43.66
+    }
+   }
+  },
+  {
+   "Name": "Программирование на языке Python",
+   "Groups": [
+    {
+     "Code": "PYaP 112252-16-L",
+     "Teacher": "Преподавателев К.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "11": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "3": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "6": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "7": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "8": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "9": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      }
+     },
+     "TK1": {
+      "Raw": "90.0",
+      "Kind": "number",
+      "Value": 90
+     },
+     "TK2": {
+      "Raw": "45.63",
+      "Kind": "number",
+      "Value": 45.63
+     }
+    },
+    {
+     "Code": "PYaP 112252-35-Lab",
+     "Teacher": "Преподавателев К.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "11": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "12": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "3": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "6": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "7": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "8": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "9": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      }
+     },
+     "TK1": {
+      "Raw": "90.0",
+      "Kind": "number",
+      "Value": 90
+     },
+     "TK2": {
+      "Raw": "58.13",
+      "Kind": "number",
+      "Value": 58.13
+     }
+    },
+    {
+     "Code": "PYaP 112252-15-SRSP",
+     "Teacher": "Преподавателев К.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "3": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "6": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "7": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "8": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "89.17",
+      "Kind": "number",
+      "Value": 89.17
+     },
+     "TK2": {
+      "Raw": "30.0",
+      "Kind": "number",
+      "Value": 30
+     }
+    }
+   ],
+   "TK1Total": {
+    "Raw": "89.75",
+    "Kind": "number",
+    "Value": 89.75
+   },
+   "RK1": {
+    "Raw": "89",
+    "Kind": "number",
+    "Value": 89
+   },
+   "R1": {
+    "Raw": "89.74",
+    "Kind": "number",
+    "Value": 89.74
+   },
+   "TK2Total": {
+    "Raw": "47.19",
+    "Kind": "number",
+    "Value": 47.19
+   },
+   "RK2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "R2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Coursework": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Practice": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Research": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "AdmissionRating": {
+    "Raw": "45",
+    "Kind": "number",
+    "Value": 45
+   },
+   "FinalControl": {
+    "Raw": "недоп.",
+    "Kind": "text",
+    "Value": 0
+   },
+   "FinalPercent": {
+    "Raw": "0",
+    "Kind": "number",
+    "Value": 0
+   },
+   "FinalLetter": {
+    "Raw": "F",
+    "Kind": "text",
+    "Value": 0
+   },
+   "Columns": {
+    "Исследоват. работа": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Итоговая оценка / %": {
+     "Raw": "0",
+     "Kind": "number",
+     "Value": 0
+    },
+    "Итоговая оценка / Буквенная": {
+     "Raw": "F",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Итоговый контроль": {
+     "Raw": "недоп.",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Оценка за курсовую работу": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Практика": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Р1": {
+     "Raw": "89.74",
+     "Kind": "number",
+     "Value": 89.74
+    },
+    "Р2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "РК1": {
+     "Raw": "89",
+     "Kind": "number",
+     "Value": 89
+    },
+    "РК2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Рейтинг допуска": {
+     "Raw": "45",
+     "Kind": "number",
+     "Value": 45
+    },
+    "ТК1 ОБЩ.": {
+     "Raw": "89.75",
+     "Kind": "number",
+     "Value": 89.75
+    },
+    "ТК2 ОБЩ.": {
+     "Raw": "47.19",
+     "Kind": "number",
+     "Value": 47.19
+    }
+   }
+  },
+  {
+   "Name": "Физическая культура",
+   "Groups": [
+    {
+     "Code": "FK 111122-5100-P",
+     "Teacher": "Преподавателев Д.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "11": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "6": {
+       "Raw": "91",
+       "Kind": "number",
+       "Value": 91
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "90.33",
+      "Kind": "number",
+      "Value": 90.33
+     },
+     "TK2": {
+      "Raw": "15.0",
+      "Kind": "number",
+      "Value": 15
+     }
+    },
+    {
+     "Code": "FK 111122-4401-SRSP",
+     "Teacher": "Преподавателев Д.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "6": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "7": {
+       "Raw": "91",
+       "Kind": "number",
+       "Value": 91
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "91.0",
+      "Kind": "number",
+      "Value": 91
+     },
+     "TK2": {
+      "Raw": "0.0",
+      "Kind": "number",
+      "Value": 0
+     }
+    }
+   ],
+   "TK1Total": {
+    "Raw": "90.53",
+    "Kind": "number",
+    "Value": 90.53
+   },
+   "RK1": {
+    "Raw": "90",
+    "Kind": "number",
+    "Value": 90
+   },
+   "R1": {
+    "Raw": "90.6",
+    "Kind": "number",
+    "Value": 90.6
+   },
+   "TK2Total": {
+    "Raw": "10.5",
+    "Kind": "number",
+    "Value": 10.5
+   },
+   "RK2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "R2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Coursework": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Practice": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Research": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "AdmissionRating": {
+    "Raw": "45",
+    "Kind": "number",
+    "Value": 45
+   },
+   "FinalControl": {
+    "Raw": "недоп.",
+    "Kind": "text",
+    "Value": 0
+   },
+   "FinalPercent": {
+    "Raw": "0",
+    "Kind": "number",
+    "Value": 0
+   },
+   "FinalLetter": {
+    "Raw": "F",
+    "Kind": "text",
+    "Value": 0
+   },
+   "Columns": {
+    "Исследоват. работа": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Итоговая оценка / %": {
+     "Raw": "0",
+     "Kind": "number",
+     "Value": 0
+    },
+    "Итоговая оценка / Буквенная": {
+     "Raw": "F",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Итоговый контроль": {
+     "Raw": "недоп.",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Оценка за курсовую работу": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Практика": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Р1": {
+     "Raw": "90.6",
+     "Kind": "number",
+     "Value": 90.6
+    },
+    "Р2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "РК1": {
+     "Raw": "90",
+     "Kind": "number",
+     "Value": 90
+    },
+    "РК2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Рейтинг допуска": {
+     "Raw": "45",
+     "Kind": "number",
+     "Value": 45
+    },
+    "ТК1 ОБЩ.": {
+     "Raw": "90.53",
+     "Kind": "number",
+     "Value": 90.53
+    },
+    "ТК2 ОБЩ.": {
+     "Raw": "10.5",
+     "Kind": "number",
+     "Value": 10.5
+    }
+   }
+  },
+  {
+   "Name": "Философия",
+   "Groups": [
+    {
+     "Code": "Fil 111152-201-L",
+     "Teacher": "Преподавателев Е.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "11": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "6": {
+       "Raw": "95",
+       "Kind": "number",
+       "Value": 95
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "92.5",
+      "Kind": "number",
+      "Value": 92.5
+     },
+     "TK2": {
+      "Raw": "30.0",
+      "Kind": "number",
+      "Value": 30
+     }
+    },
+    {
+     "Code": "Fil 111152-661-P",
+     "Teacher": "Преподавателев Ж.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "88",
+       "Kind": "number",
+       "Value": 88
+      },
+      "11": {
+       "Raw": "88",
+       "Kind": "number",
+       "Value": 88
+      },
+      "12": {
+       "Raw": "88",
+       "Kind": "number",
+       "Value": 88
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "3": {
+       "Raw": "87",
+       "Kind": "number",
+       "Value": 87
+      },
+      "4": {
+       "Raw": "88",
+       "Kind": "number",
+       "Value": 88
+      },
+      "5": {
+       "Raw": "86",
+       "Kind": "number",
+       "Value": 86
+      },
+      "6": {
+       "Raw": "87",
+       "Kind": "number",
+       "Value": 87
+      },
+      "7": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "8": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "87.17",
+      "Kind": "number",
+      "Value": 87.17
+     },
+     "TK2": {
+      "Raw": "50.57",
+      "Kind": "number",
+      "Value": 50.57
+     }
+    },
+    {
+     "Code": "Fil 111152-225-SRSP",
+     "Teacher": "Преподавателев Е.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "5": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "6": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "85.0",
+      "Kind": "number",
+      "Value": 85
+     },
+     "TK2": {
+      "Raw": "0.0",
+      "Kind": "number",
+      "Value": 0
+     }
+    }
+   ],
+   "TK1Total": {
+    "Raw": "87.58",
+    "Kind": "number",
+    "Value": 87.58
+   },
+   "RK1": {
+    "Raw": "88",
+    "Kind": "number",
+    "Value": 88
+   },
+   "R1": {
+    "Raw": "87.9",
+    "Kind": "number",
+    "Value": 87.9
+   },
+   "TK2Total": {
+    "Raw": "31.29",
+    "Kind": "number",
+    "Value": 31.29
+   },
+   "RK2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "R2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Coursework": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Practice": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Research": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "AdmissionRating": {
+    "Raw": "44",
+    "Kind": "number",
+    "Value": 44
+   },
+   "FinalControl": {
+    "Raw": "недоп.",
+    "Kind": "text",
+    "Value": 0
+   },
+   "FinalPercent": {
+    "Raw": "0",
+    "Kind": "number",
+    "Value": 0
+   },
+   "FinalLetter": {
+    "Raw": "F",
+    "Kind": "text",
+    "Value": 0
+   },
+   "Columns": {
+    "Исследоват. работа": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Итоговая оценка / %": {
+     "Raw": "0",
+     "Kind": "number",
+     "Value": 0
+    },
+    "Итоговая оценка / Буквенная": {
+     "Raw": "F",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Итоговый контроль": {
+     "Raw": "недоп.",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Оценка за курсовую работу": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Практика": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Р1": {
+     "Raw": "87.9",
+     "Kind": "number",
+     "Value": 87.9
+    },
+    "Р2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "РК1": {
+     "Raw": "88",
+     "Kind": "number",
+     "Value": 88
+    },
+    "РК2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Рейтинг допуска": {
+     "Raw": "44",
+     "Kind": "number",
+     "Value": 44
+    },
+    "ТК1 ОБЩ.": {
+     "Raw": "87.58",
+     "Kind": "number",
+     "Value": 87.58
+    },
+    "ТК2 ОБЩ.": {
+     "Raw": "31.29",
+     "Kind": "number",
+     "Value": 31.29
+    }
+   }
+  },
+  {
+   "Name": "Экономика, право и финансы в предпринимательстве",
+   "Groups": [
+    {
+     "Code": "EPFP 111152-11-L",
+     "Teacher": "Преподавателев З.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "70",
+       "Kind": "number",
+       "Value": 70
+      },
+      "11": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "12": {
+       "Raw": "80",
+       "Kind": "number",
+       "Value": 80
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "6": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "90.0",
+      "Kind": "number",
+      "Value": 90
+     },
+     "TK2": {
+      "Raw": "30.0",
+      "Kind": "number",
+      "Value": 30
+     }
+    },
+    {
+     "Code": "EPFP 111152-57-P",
+     "Teacher": "Преподавателев И.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "60",
+       "Kind": "number",
+       "Value": 60
+      },
+      "12": {
+       "Raw": "60",
+       "Kind": "number",
+       "Value": 60
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "90",
+       "Kind": "number",
+       "Value": 90
+      },
+      "5": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "6": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "65",
+       "Kind": "number",
+       "Value": 65
+      },
+      "9": {
+       "Raw": "65",
+       "Kind": "number",
+       "Value": 65
+      }
+     },
+     "TK1": {
+      "Raw": "86.67",
+      "Kind": "number",
+      "Value": 86.67
+     },
+     "TK2": {
+      "Raw": "35.71",
+      "Kind": "number",
+      "Value": 35.71
+     }
+    },
+    {
+     "Code": "EPFP 111152-19-SRSP",
+     "Teacher": "Преподавателев И.А.",
+     "Weeks": {
+      "1": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "10": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "11": {
+       "Raw": "60",
+       "Kind": "number",
+       "Value": 60
+      },
+      "12": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "13": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "14": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "15": {
+       "Raw": "",
+       "Kind": "",
+       "Value": 0
+      },
+      "2": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "3": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "4": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "5": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "6": {
+       "Raw": "85",
+       "Kind": "number",
+       "Value": 85
+      },
+      "7": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "8": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      },
+      "9": {
+       "Raw": "н.п.",
+       "Kind": "not_held",
+       "Value": 0
+      }
+     },
+     "TK1": {
+      "Raw": "85.0",
+      "Kind": "number",
+      "Value": 85
+     },
+     "TK2": {
+      "Raw": "15.0",
+      "Kind": "number",
+      "Value": 15
+     }
+    }
+   ],
+   "TK1Total": {
+    "Raw": "86.83",
+    "Kind": "number",
+    "Value": 86.83
+   },
+   "RK1": {
+    "Raw": "87",
+    "Kind": "number",
+    "Value": 87
+   },
+   "R1": {
+    "Raw": "87.03",
+    "Kind": "number",
+    "Value": 87.03
+   },
+   "TK2Total": {
+    "Raw": "28.36",
+    "Kind": "number",
+    "Value": 28.36
+   },
+   "RK2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "R2": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Coursework": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Practice": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "Research": {
+    "Raw": "",
+    "Kind": "",
+    "Value": 0
+   },
+   "AdmissionRating": {
+    "Raw": "44",
+    "Kind": "number",
+    "Value": 44
+   },
+   "FinalControl": {
+    "Raw": "недоп.",
+    "Kind": "text",
+    "Value": 0
+   },
+   "FinalPercent": {
+    "Raw": "0",
+    "Kind": "number",
+    "Value": 0
+   },
+   "FinalLetter": {
+    "Raw": "F",
+    "Kind": "text",
+    "Value": 0
+   },
+   "Columns": {
+    "Исследоват. работа": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Итоговая оценка / %": {
+     "Raw": "0",
+     "Kind": "number",
+     "Value": 0
+    },
+    "Итоговая оценка / Буквенная": {
+     "Raw": "F",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Итоговый контроль": {
+     "Raw": "недоп.",
+     "Kind": "text",
+     "Value": 0
+    },
+    "Оценка за курсовую работу": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Практика": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Р1": {
+     "Raw": "87.03",
+     "Kind": "number",
+     "Value": 87.03
+    },
+    "Р2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "РК1": {
+     "Raw": "87",
+     "Kind": "number",
+     "Value": 87
+    },
+    "РК2": {
+     "Raw": "",
+     "Kind": "",
+     "Value": 0
+    },
+    "Рейтинг допуска": {
+     "Raw": "44",
+     "Kind": "number",
+     "Value": 44
+    },
+    "ТК1 ОБЩ.": {
+     "Raw": "86.83",
+     "Kind": "number",
+     "Value": 86.83
+    },
+    "ТК2 ОБЩ.": {
+     "Raw": "28.36",
+     "Kind": "number",
+     "Value": 28.36
+    }
+   }
+  }
+ ]
+}
