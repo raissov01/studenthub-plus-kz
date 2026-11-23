@@ -171,3 +171,33 @@ func finish(ctx context.Context, userID int64, status string, codes []string, da
 		return err
 	})
 }
+
+// sessionLock takes a session-level advisory lock on a dedicated pooled connection and keeps it until release is
+// called (across transactions and Platonus calls). false: someone else holds it (release is a no-op then).
+func sessionLock(ctx context.Context, key string) (bool, func(), error) {
+	pool, err := db.Pool(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, `select pg_try_advisory_lock(hashtextextended($1, 0))`, key).Scan(&ok); err != nil {
+		conn.Release()
+		return false, nil, err
+	}
+	if !ok {
+		conn.Release()
+		return false, func() {}, nil
+	}
+	return true, func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(uctx, `select pg_advisory_unlock(hashtextextended($1, 0))`, key); err != nil {
+			_ = conn.Conn().Close(uctx) // a lock that could not be released must not stay on a pooled connection
+		}
+		conn.Release()
+	}, nil
+}

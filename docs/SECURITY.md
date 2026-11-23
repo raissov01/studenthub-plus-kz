@@ -209,7 +209,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cron/market` | cron (CRON_SECRET) | no | yes | market |
 | GET | `/api/cron/mentors` | cron (CRON_SECRET) | no | yes | mentors |
 | GET | `/api/cron/notify` | cron (CRON_SECRET) | no | yes | — |
-| GET | `/api/cron/platonus` | cron (CRON_SECRET) | no | yes | platonus |
+| GET | `/api/cron/platonus` | cron (CRON_SECRET); one run at a time (advisory lock), 4-min deadline, stops after 3 students in a row find Platonus down | no | yes | platonus |
 | GET | `/api/cron/streak` | cron (CRON_SECRET) | no | yes | streak |
 | GET | `/api/cron/tasks` | cron (CRON_SECRET) | no | yes | assignments |
 | GET | `/api/discounts/checks` | anonymous | no | no (no input) | — |
@@ -256,8 +256,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
 | GET | `/api/me/platonus` | signed-in (own link only; never the ciphertext or tokens) | yes | no (no input) | platonus |
-| GET | `/api/me/platonus/certificates` | signed-in (own Platonus applications, read live; cached copy when Platonus fails) | no | no (no input) | platonus |
-| GET | `/api/me/platonus/certificates/{id}/pdf` | signed-in (the application is read with the student's own Platonus session; certificate services 72-78 only); streamed, never stored | no | yes (id, lang) | platonus |
+| GET | `/api/me/platonus/certificates` | signed-in (own Platonus applications; read live at most once per 20 s, the stored copy otherwise or when Platonus fails) | yes (live read 1/user/20 s) | no (no input) | platonus |
+| GET | `/api/me/platonus/certificates/{id}/pdf` | signed-in (the id must be in the caller's own application list, certificate services 72-78 only; read with the student's own Platonus session); streamed, never stored | yes (10/user/10 min) | yes (id, lang) | platonus |
 | GET | `/api/me/platonus/data` | signed-in (own cached Platonus data, RLS; also while the link is expired) | no | no (no input) | platonus |
 | GET | `/api/me/platonus/regions` | signed-in with an active Platonus link (proxy to Platonus CATO search) | yes (30/user/min) | yes (q 2-60 chars) | platonus |
 | GET | `/api/me/saved-searches` | signed-in (own rows, RLS) | no | no (no input) | alerts |
@@ -500,7 +500,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/me/inbox/read` | signed-in (own rows only, RLS) | yes | yes | — |
 | POST | `/api/me/password` | signed-in | yes (+ per-user throttle) | yes | — |
 | POST | `/api/me/platonus` | signed-in (Platonus login + password; links and verifies; only the encrypted session is kept, never the password) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
-| POST | `/api/me/platonus/certificates` | signed-in (consented) with an active Platonus link and a KATU institute in the profile; requires confirm:true; one Platonus create per request, never retried; audited without the organisation name | yes (+ 3/user/24 h) | yes (languages 1-3, region id, verified org type, org name 1-200) | platonus |
+| POST | `/api/me/platonus/certificates` | signed-in (consented) with an active Platonus link and a KATU institute in the profile; requires confirm:true; one request per student at a time (session advisory lock, 2-min in-flight block, optional Idempotency-Key replay); one Platonus create per request, never retried, detached from the client connection; service from Platonus before the profile; audited without the organisation name | yes (+ 3/user/24 h) | yes (languages 1-3, region id, verified org type, org name 1-200) | platonus |
 | POST | `/api/me/platonus/sync` | signed-in with an active Platonus link; runs in the background, one run per student at a time | yes (+ 1/user/10 min) | no (no input) | platonus |
 | POST | `/api/me/push` | signed-in | yes | yes (https endpoint, P-256 p256dh, 16-byte auth) | webpush |
 | POST | `/api/me/push/test` | signed-in (own subscriptions) | yes (+ 5 per user per 10 min) | no (no input) | webpush |

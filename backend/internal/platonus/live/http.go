@@ -102,7 +102,7 @@ func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 		log.Printf("platonus live: %s: %s", what, errClass(err))
 		httpx.Error(w, r, http.StatusBadGateway, "platonus_unavailable", msgUnavailable)
 	default:
-		log.Printf("platonus live: %s: %v", what, err)
+		log.Printf("platonus live: %s: %s", what, errClass(err)) // the class only: an error may quote Platonus
 		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
 	}
 }
@@ -213,13 +213,20 @@ var (
 	DailyEvery = 20 * time.Hour
 )
 
+// CronBreaker: a run stops after this many students in a row found Platonus down.
+var CronBreaker = 3
+
 // CronResult counts one cron run.
 type CronResult struct {
-	Due     int `json:"due"`
-	Synced  int `json:"synced"`
-	Expired int `json:"expired"`
-	Failed  int `json:"failed"`
-	Left    int `json:"left"`
+	// Busy: another run holds the cron lock; this one did nothing (and is not recorded as a success)
+	Busy bool `json:"busy,omitempty"`
+	// Stopped: the circuit breaker stopped the run (Platonus down); not recorded as a success
+	Stopped bool `json:"stopped,omitempty"`
+	Due     int  `json:"due"`
+	Synced  int  `json:"synced"`
+	Expired int  `json:"expired"`
+	Failed  int  `json:"failed"`
+	Left    int  `json:"left"`
 }
 
 // cronHandler: GET /api/cron/platonus with "Authorization: Bearer $CRON_SECRET" (hourly timer; a student is synced
@@ -241,9 +248,11 @@ func cronHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
 		return
 	}
-	if err := cronrun.Success(r.Context(), "/api/cron/platonus"); err != nil {
-		httpx.Error(w, r, http.StatusInternalServerError, "cron_record_failed", httpx.MsgInternal)
-		return
+	if !res.Busy && !res.Stopped {
+		if err := cronrun.Success(r.Context(), "/api/cron/platonus"); err != nil {
+			httpx.Error(w, r, http.StatusInternalServerError, "cron_record_failed", httpx.MsgInternal)
+			return
+		}
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
@@ -251,9 +260,19 @@ func cronHandler(w http.ResponseWriter, r *http.Request) {
 // RunCron syncs the due students one after another (never two at once), with a pause between students, until
 // the list or CronBudget runs out. A student whose session is rejected is marked expired and skipped from then on.
 func RunCron(ctx context.Context) (*CronResult, error) {
-	start := time.Now()
+	locked, release, err := sessionLock(ctx, "platonus-cron")
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
+		return &CronResult{Busy: true}, nil
+	}
+	defer release()
+	// the budget is a deadline for everything inside, Platonus calls included, so a run never outlives it
+	ctx, cancel := context.WithTimeout(ctx, CronBudget)
+	defer cancel()
 	var ids []int64
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select l.user_id from platonus_links l
 			join users u on u.id = l.user_id and u.deleted_at is null
 			left join platonus_sync s on s.user_id = l.user_id
@@ -271,8 +290,9 @@ func RunCron(ctx context.Context) (*CronResult, error) {
 		return nil, err
 	}
 	res := &CronResult{Due: len(ids)}
+	down := 0
 	for i, id := range ids {
-		if ctx.Err() != nil || time.Since(start) > CronBudget {
+		if ctx.Err() != nil {
 			res.Left = len(ids) - i
 			break
 		}
@@ -283,15 +303,28 @@ func RunCron(ctx context.Context) (*CronResult, error) {
 			}
 		}
 		_, err := Sync(ctx, id, ModeDaily)
+		if errors.Is(err, ErrDown) {
+			down++
+		} else {
+			down = 0
+		}
 		switch {
 		case err == nil:
 			res.Synced++
 		case errors.Is(err, ErrExpired):
 			res.Expired++
 		case errors.Is(err, errBusy):
+		case ctx.Err() != nil:
+			res.Left = len(ids) - i // cut by the budget: this student goes first next time
+			return res, nil
 		default:
 			log.Printf("platonus live: cron: user %d: %s", id, shortErr(err))
 			res.Failed++
+		}
+		if down >= CronBreaker {
+			res.Stopped, res.Left = true, len(ids)-i-1
+			log.Printf("platonus live: cron: Platonus down for %d students in a row, run stopped", down)
+			break
 		}
 	}
 	return res, nil

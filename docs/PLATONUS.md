@@ -71,7 +71,7 @@ SIVA — ресми емес қосымша. Platonus-та OAuth жоқ, сон�
 
 Сабақ кестесі алынбайды (KATU оны Platonus-та жүргізбейді); `client.Schedule` қолданылмайды.
 
-- **Cron**: `GET /api/cron/platonus` (CRON_SECRET), `docker/systemd/studenthub-platonus.timer` сағат сайын 06:40–22:40.
+- **Cron**: `GET /api/cron/platonus` (CRON_SECRET, `{due, synced, expired, failed, left, busy?, stopped?}`), `docker/systemd/studenthub-platonus.timer` сағат сайын 06:40–22:40.
   Бір студент 20 сағатта бір рет; студенттер бірінен соң бірі (параллель жоқ), шақырулар арасы 0,4 с, студенттер
   арасы 2 с, бір жүріс ≤ 4 мин (қалғандары келесі жүріске). Сессия қабылданбаса — сілтеме `expired`, сол
   студенттің синхроны тоқтайды.
@@ -84,9 +84,16 @@ SIVA — ресми емес қосымша. Platonus-та OAuth жоқ, сон�
   (72–78), топ = емтихан кестесіндегі топ аты (бәрі бірдей болса; ТЕКСЕРІЛМЕГЕН). Студент қолмен өзгерткен өріс
   қайта жазылмайды (`platonus_profile_fill`).
 - **Справка по месту требования**: `GET/POST /api/me/platonus/certificates`, `GET …/{id}/pdf`, `GET /api/me/platonus/regions`.
-  `confirm:true`-сыз ештеңе жіберілмейді; күніне 3 өтініш (`audit_log` `platonus_certificate`, ұйым атынсыз);
-  бір сұраныс = бір `CreateCertificate`, қайталанбайды; ≤ 8 с күтеді, әйтпесе `pending`; PDF дискіге жазылмай
-  студентке ағынмен беріледі. Қызмет ID профильдегі институттан (`katu-structure.json` sscServiceID).
+  `confirm:true`-сыз ештеңе жіберілмейді; күніне 3 өтініш (`platonus_cert_requests`, Platonus-қа дейін жазылады;
+  `audit_log` `platonus_certificate`, ұйым атынсыз). Бір студенттің бір уақытта бір өтініші: create бойы ұсталатын
+  session advisory lock, жауапсыз қалған өтініш 2 минут басқасын бөгейді, `Idempotency-Key` header-і бірінші жауапты
+  қайталайды. Бір сұраныс = бір `CreateCertificate`, қайталанбайды, клиент байланысы үзілсе де аяқталады (45 с);
+  өтініш жасалып, submit жауапсыз қалса — 202 `unknown`. ≤ 8 с күтеді, әйтпесе `pending`. PDF тек студенттің өз
+  тізіміндегі 72–78 қызметтері үшін, 10 мин-та 10 рет, дискіге жазылмайды. Тізім Platonus-тан 20 с-та бір рет оқылады.
+  Қызмет (институт) алдымен Platonus-тан (студенттің бұрынғы справка өтініші), болмаса профильдегі институттан
+  (`katu-structure.json` sscServiceID); екеуі сәйкес келмесе Platonus-тікі алынады, жауапта `institute`.
   `orgType` тек 3 (байқалған жалғыз мән, мағынасы ТЕКСЕРІЛМЕГЕН, UI-да «басқа ұйым»).
+- **Cron қауіпсіздігі**: бір уақытта бір жүріс (`pg_try_advisory_lock`), 4 мин deadline барлық шақыруларға,
+  Platonus қатарынан 3 студентке жауап бермесе жүріс тоқтайды (`stopped`, cron_runs-қа сәтті деп жазылмайды).
 - **ЖИ чат**: `prepare_certificate` құралы (OpenAI function calling) тек белсенді Platonus сілтемесі бар студентке;
   жауапта `action: {type: "platonus_certificate", draft}` — тек жоба, жіберу сол POST арқылы растаумен.
