@@ -131,6 +131,11 @@ authorization-code flow with PKCE (S256), state and nonce kept only in a 10-minu
 used once; the ID token is verified locally (RS256 against Google's cached JWKS, iss, aud, exp, nonce) and only
 an email Google marks verified is used, to sign in to the account holding it or to create one. The return path
 is a same-origin path (no open redirect). DELETE /api/me/google refuses to remove the last sign-in method.
+Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS_LOGIN.md) is an unofficial bridge: Platonus has no
+OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
+university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
+redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
+sha256(host:login), the login itself is not kept. Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey
 answers have no user column and no timestamp; double voting is stopped by an HMAC(user id) marker
 keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates with every group

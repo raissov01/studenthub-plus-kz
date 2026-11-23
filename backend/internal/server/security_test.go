@@ -37,6 +37,9 @@ func allFeatures(t *testing.T) {
 	t.Setenv("FEATURE_GOOGLE_LOGIN", "true")
 	t.Setenv("GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+	// Platonus sign-in and import are switches outside features.Names as well.
+	t.Setenv("FEATURE_PLATONUS_LOGIN", "true")
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "true")
 }
 
 var wildcard = regexp.MustCompile(`\{[^}]+\}`)
@@ -129,6 +132,8 @@ func TestRouterAuthenticationAndSwitches(t *testing.T) {
 	}
 	t.Setenv("FEATURE_WEBPUSH", "false")
 	t.Setenv("FEATURE_GOOGLE_LOGIN", "false")
+	t.Setenv("FEATURE_PLATONUS_LOGIN", "false")
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "false")
 	for _, route := range Inventory() {
 		if route.Policy.Feature == "—" {
 			continue

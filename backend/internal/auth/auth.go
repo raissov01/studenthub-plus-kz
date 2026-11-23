@@ -28,24 +28,32 @@ import (
 
 // User is an account as the API returns it. GPA and phone are never stored server-side.
 type User struct {
-	ID             int64      `json:"id"`
-	TelegramID     *int64     `json:"telegramId"` // null for an email-only account
-	Email          *string    `json:"email"`      // null until an email sign-in is set up
-	EmailVerified  bool       `json:"emailVerified"`
-	GoogleLinked   bool       `json:"googleLinked"` // a Google account is linked (users.google_sub); the sub itself stays server-side
-	Username       *string    `json:"username"`
-	Name           *string    `json:"name"`
-	Lang           string     `json:"lang"`
-	University     *string    `json:"university"`
-	Faculty        *string    `json:"faculty"`
-	Course         *int16     `json:"course"`
-	City           *string    `json:"city"`
-	Role           string     `json:"role"`
-	ConsentAt      *time.Time `json:"consentAt"`
-	IsAdult        *bool      `json:"isAdult"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	SessionVersion int        `json:"-"`
-	DeletedAt      *time.Time `json:"-"`
+	ID             int64   `json:"id"`
+	TelegramID     *int64  `json:"telegramId"` // null for an email-only account
+	Email          *string `json:"email"`      // null until an email sign-in is set up
+	EmailVerified  bool    `json:"emailVerified"`
+	GoogleLinked   bool    `json:"googleLinked"`   // a Google account is linked (users.google_sub); the sub itself stays server-side
+	PlatonusLinked bool    `json:"platonusLinked"` // a Platonus account is linked (users.platonus_subject, a hash); platonus.go
+	// UniversityVerified: the university confirmed the student (Platonus sign-in); nil otherwise. Server-only columns,
+	// so editing the free-text University does not touch it.
+	UniversityVerified *VerifiedUniversity `json:"universityVerified"`
+	StudyGroup         *string             `json:"studyGroup"`        // imported from Platonus (FEATURE_PLATONUS_IMPORT)
+	Speciality         *string             `json:"speciality"`        // imported from Platonus
+	ProfileSource      *string             `json:"profileSource"`     // "platonus" while imported profile data is kept
+	ProfileImportedAt  *time.Time          `json:"profileImportedAt"` // when it was imported
+	Username           *string             `json:"username"`
+	Name               *string             `json:"name"`
+	Lang               string              `json:"lang"`
+	University         *string             `json:"university"`
+	Faculty            *string             `json:"faculty"`
+	Course             *int16              `json:"course"`
+	City               *string             `json:"city"`
+	Role               string              `json:"role"`
+	ConsentAt          *time.Time          `json:"consentAt"`
+	IsAdult            *bool               `json:"isAdult"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	SessionVersion     int                 `json:"-"`
+	DeletedAt          *time.Time          `json:"-"`
 	// Scopes are the scoped admin rights of admin_grants ("moderator"); Blocked is a user_blocks row.
 	// Both are read with the session on every request (lookup); ScanUser leaves them empty.
 	Scopes  []string `json:"scopes"`
@@ -53,6 +61,14 @@ type User struct {
 	// StudentVerified: a live student verification (internal/verify, spec 05). GET /api/me fills it
 	// from verify.Status; the digital student card shows «Расталмаған» until it is true.
 	StudentVerified bool `json:"studentVerified"`
+}
+
+// VerifiedUniversity is users.university_verified_*: which university confirmed the student, how and when.
+type VerifiedUniversity struct {
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	Via  string    `json:"via"`
+	At   time.Time `json:"at"`
 }
 
 // Scope names of admin_grants.
@@ -68,15 +84,23 @@ func (u *User) NeedsConsent() bool { return u.ConsentAt == nil }
 
 // UserColumns matches ScanUser.
 const UserColumns = `id, telegram_id, email, email_verified_at is not null, tg_username, name, lang,
-	university, faculty, course, city, role::text, consent_at, is_adult, created_at, session_version, deleted_at, google_sub is not null`
+	university, faculty, course, city, role::text, consent_at, is_adult, created_at, session_version, deleted_at, google_sub is not null,
+	platonus_subject is not null, university_verified_id, university_verified_via, university_verified_at,
+	study_group, speciality, profile_source, profile_imported_at`
 
 // ScanUser reads one row selected with UserColumns.
 func ScanUser(row pgx.Row) (*User, error) {
 	var u User
+	var vID, vVia *string
+	var vAt *time.Time
 	err := row.Scan(&u.ID, &u.TelegramID, &u.Email, &u.EmailVerified, &u.Username, &u.Name, &u.Lang, &u.University, &u.Faculty,
-		&u.Course, &u.City, &u.Role, &u.ConsentAt, &u.IsAdult, &u.CreatedAt, &u.SessionVersion, &u.DeletedAt, &u.GoogleLinked)
+		&u.Course, &u.City, &u.Role, &u.ConsentAt, &u.IsAdult, &u.CreatedAt, &u.SessionVersion, &u.DeletedAt, &u.GoogleLinked,
+		&u.PlatonusLinked, &vID, &vVia, &vAt, &u.StudyGroup, &u.Speciality, &u.ProfileSource, &u.ProfileImportedAt)
 	if err != nil {
 		return nil, err
+	}
+	if vID != nil && vVia != nil && vAt != nil {
+		u.UniversityVerified = &VerifiedUniversity{ID: *vID, Name: universityName(*vID), Via: *vVia, At: *vAt}
 	}
 	return &u, nil
 }
@@ -134,6 +158,8 @@ func lookup(r *http.Request) *cached {
 		// one round trip (columns in ScanUser order, then the session checks): every signed-in request runs this,
 		// and the 9:00 rush is bound by database round trips, not CPU (scripts/load)
 		var x User
+		var vID, vVia *string
+		var vAt *time.Time
 		err := tx.QueryRow(r.Context(), "select "+UserColumns+`,
 				exists(select 1 from revoked_sessions where sid = $1),
 				exists(select 1 from user_blocks where user_id = app_user_id()),
@@ -141,9 +167,13 @@ func lookup(r *http.Request) *cached {
 			from users where id = app_user_id()`, c.sid()).
 			Scan(&x.ID, &x.TelegramID, &x.Email, &x.EmailVerified, &x.Username, &x.Name, &x.Lang, &x.University, &x.Faculty,
 				&x.Course, &x.City, &x.Role, &x.ConsentAt, &x.IsAdult, &x.CreatedAt, &x.SessionVersion, &x.DeletedAt, &x.GoogleLinked,
+				&x.PlatonusLinked, &vID, &vVia, &vAt, &x.StudyGroup, &x.Speciality, &x.ProfileSource, &x.ProfileImportedAt,
 				&revoked, &x.Blocked, &x.Scopes)
 		if err != nil {
 			return err
+		}
+		if vID != nil && vVia != nil && vAt != nil {
+			x.UniversityVerified = &VerifiedUniversity{ID: *vID, Name: universityName(*vID), Via: *vVia, At: *vAt}
 		}
 		u = &x
 		return nil
@@ -307,6 +337,7 @@ func Routes(mux httpx.Router) {
 	mux.HandleFunc("POST /api/auth/logout", Write(logout))
 	emailRoutes(mux)
 	googleRoutes(mux)
+	platonusRoutes(mux)
 }
 
 func webappLogin(w http.ResponseWriter, r *http.Request) {

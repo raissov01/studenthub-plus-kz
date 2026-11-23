@@ -69,6 +69,11 @@ authorization-code flow with PKCE (S256), state and nonce kept only in a 10-minu
 used once; the ID token is verified locally (RS256 against Google's cached JWKS, iss, aud, exp, nonce) and only
 an email Google marks verified is used, to sign in to the account holding it or to create one. The return path
 is a same-origin path (no open redirect). DELETE /api/me/google refuses to remove the last sign-in method.
+Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS_LOGIN.md) is an unofficial bridge: Platonus has no
+OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
+university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
+redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
+sha256(host:login), the login itself is not kept. Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey
 answers have no user column and no timestamp; double voting is stopped by an HMAC(user id) marker
 keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates with every group
@@ -394,6 +399,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/auth/email/reset/request` | anonymous | yes (+ per-IP/per-address send throttle) | yes | — |
 | POST | `/api/auth/email/verify` | anonymous | yes (+ per-IP/per-address code throttle, 5 tries per code) | yes | — |
 | POST | `/api/auth/logout` | anonymous | yes | no (no input) | — |
+| POST | `/api/auth/platonus` | anonymous (Platonus login + password, checked once at the university's Platonus; never stored or logged) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/auth/telegram/webapp` | anonymous | yes | yes | — |
 | POST | `/api/auth/telegram/widget` | anonymous | yes | yes | — |
 | POST | `/api/cafe/kaspi/webhook` | kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once) | no | yes | cafe |
@@ -484,6 +490,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/me/email/confirm` | signed-in | yes (+ per-user code throttle, 5 tries per code) | yes | — |
 | POST | `/api/me/inbox/read` | signed-in (own rows only, RLS) | yes | yes | — |
 | POST | `/api/me/password` | signed-in | yes (+ per-user throttle) | yes | — |
+| POST | `/api/me/platonus` | signed-in (Platonus login + password; links and verifies, never stored or logged) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/me/push` | signed-in | yes | yes (https endpoint, P-256 p256dh, 16-byte auth) | webpush |
 | POST | `/api/me/push/test` | signed-in (own subscriptions) | yes (+ 5 per user per 10 min) | no (no input) | webpush |
 | POST | `/api/me/saved-searches` | signed-in (consented); at most 10 per account, no duplicates | yes (+ 30/user/hour) | yes | alerts |

@@ -73,10 +73,22 @@ func Routes(mux httpx.Router) {
 			"emailAuth": mail.Enabled(),
 			// «Sign in with Google» (FEATURE_GOOGLE_LOGIN + GOOGLE_CLIENT_ID/SECRET): only this boolean, never the ids
 			"googleLogin": auth.GoogleEnabled(),
+			// «Platonus арқылы кіру» (FEATURE_PLATONUS_LOGIN, docs/PLATONUS_LOGIN.md): the switch and the allowed
+			// universities {id, name, names}; Platonus addresses stay server-side
+			"platonusLogin":        auth.PlatonusEnabled(),
+			"platonusUniversities": platonusList(),
 			// null unless MARKET_SEASON is set and the range is current or upcoming
 			"marketSeason": MarketSeason(time.Now()),
 			// {"enabled":false} unless FEATURE_WEBPUSH and the VAPID keys are set
 			"webPush": webpush.PublicConfig(),
 		})
 	})
+}
+
+// platonusList: the universities the Platonus button offers; empty while the bridge is off.
+func platonusList() []auth.PlatonusUniversity {
+	if !auth.PlatonusEnabled() {
+		return []auth.PlatonusUniversity{}
+	}
+	return auth.PlatonusUniversities()
 }
