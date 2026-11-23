@@ -1,0 +1,97 @@
+{
+ "selectedExamType": 0,
+ "selectedYear": 2026,
+ "selectedTerm": 1,
+ "yearList": [
+  2027,
+  2026,
+  2025,
+  2024,
+  2023,
+  2022,
+  2021,
+  2020,
+  2019,
+  2018,
+  2017,
+  2016,
+  2015,
+  2014,
+  2013,
+  2012,
+  2011
+ ],
+ "termList": [
+  {
+   "name": "1",
+   "ID": 1,
+   "additionalID": 0,
+   "disabled": false,
+   "id": 1
+  },
+  {
+   "name": "2",
+   "ID": 2,
+   "additionalID": 0,
+   "disabled": false,
+   "id": 2
+  },
+  {
+   "name": "Дополнительный академический период 1",
+   "ID": -1,
+   "additionalID": 0,
+   "disabled": false,
+   "id": -1
+  },
+  {
+   "name": "Дополнительный академический период 2",
+   "ID": -2,
+   "additionalID": 0,
+   "disabled": false,
+   "id": -2
+  }
+ ],
+ "examSchedules": [
+  {
+   "examTimetableID": 9001,
+   "examTime": 120,
+   "subjectName": "Test subject A",
+   "subjectCode": "TSA 1101",
+   "mainStudyGroupTutorName": "Test Teacher One",
+   "tutorName": "Test Teacher Two",
+   "buildingName": "Main building",
+   "auditoryName": "101",
+   "groupName": "TG-21",
+   "examType": "Экзамен",
+   "additional": false,
+   "onlineExam": false,
+   "examDateTime": "2026-12-20 09:00:00",
+   "studyGroupName": "TSA-1"
+  },
+  {
+   "examTimetableID": 9002,
+   "examTime": 90,
+   "subjectName": "Test subject B",
+   "subjectCode": "TSB 1102",
+   "mainStudyGroupTutorName": "",
+   "tutorName": "",
+   "buildingName": "",
+   "auditoryName": "",
+   "groupName": "TG-21",
+   "examType": "Экзамен",
+   "additional": true,
+   "onlineExam": true,
+   "examDateTime": "21.12.2026 14:30",
+   "studyGroupName": "TSB-1",
+   "extraUnknownField": {
+    "x": 1
+   }
+  }
+ ],
+ "groupID": 5001,
+ "studentID": 1001,
+ "allowOnlineExamOnExamSchedule": true,
+ "hasExamLicenseAccess": true,
+ "finalExam": true,
+ "stateExam": false
+}

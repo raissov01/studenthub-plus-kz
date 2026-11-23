@@ -1,0 +1,792 @@
+{
+ "selectedTerm": 1,
+ "selectedStudyYear": 2026,
+ "selectedWeek": 14,
+ "activeTermNumber": 1,
+ "activeWeekNumber": 13,
+ "startSemesterPeriod": "2026-09-01",
+ "finishSemesterPeriod": "2026-12-11",
+ "studyYearTermMap": {
+  "2025": [
+   1,
+   2
+  ],
+  "2026": [
+   1,
+   2
+  ]
+ },
+ "weekList": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15
+ ],
+ "termList": [
+  {
+   "disabled": false,
+   "label": "1",
+   "value": 1,
+   "escape": true,
+   "noSelectionOption": false
+  },
+  {
+   "disabled": false,
+   "label": "2",
+   "value": 2,
+   "escape": true,
+   "noSelectionOption": false
+  }
+ ],
+ "studyYearList": [
+  {
+   "disabled": false,
+   "label": "2025-2026",
+   "value": 2025,
+   "escape": true,
+   "noSelectionOption": false
+  },
+  {
+   "disabled": false,
+   "label": "2026-2027",
+   "value": 2026,
+   "escape": true,
+   "noSelectionOption": false
+  }
+ ],
+ "days": [
+  0,
+  1,
+  2
+ ],
+ "lessonHours": [
+  {
+   "number": 702,
+   "start": "08:00:00",
+   "finish": "08:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 1,
+   "duration": 50
+  },
+  {
+   "number": 703,
+   "start": "09:00:00",
+   "finish": "09:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 2,
+   "duration": 50
+  },
+  {
+   "number": 704,
+   "start": "10:00:00",
+   "finish": "10:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 3,
+   "duration": 50
+  },
+  {
+   "number": 705,
+   "start": "11:00:00",
+   "finish": "11:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 4,
+   "duration": 50
+  },
+  {
+   "number": 706,
+   "start": "12:00:00",
+   "finish": "12:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 5,
+   "duration": 50
+  },
+  {
+   "number": 707,
+   "start": "13:00:00",
+   "finish": "13:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 6,
+   "duration": 50
+  },
+  {
+   "number": 708,
+   "start": "14:00:00",
+   "finish": "14:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 7,
+   "duration": 50
+  },
+  {
+   "number": 709,
+   "start": "15:00:00",
+   "finish": "15:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 8,
+   "duration": 50
+  },
+  {
+   "number": 710,
+   "start": "16:00:00",
+   "finish": "16:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 9,
+   "duration": 50
+  },
+  {
+   "number": 711,
+   "start": "17:00:00",
+   "finish": "17:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 10,
+   "duration": 50
+  },
+  {
+   "number": 712,
+   "start": "18:00:00",
+   "finish": "18:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 11,
+   "duration": 50
+  },
+  {
+   "number": 713,
+   "start": "19:00:00",
+   "finish": "19:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 12,
+   "duration": 50
+  },
+  {
+   "number": 714,
+   "start": "20:00:00",
+   "finish": "20:50:00",
+   "shiftNumber": 1,
+   "displayNumber": 13,
+   "duration": 50
+  }
+ ],
+ "isStudent": true,
+ "timetable": {
+  "maxPairsCount": 0,
+  "days": {
+   "1": {
+    "lessons": {
+     "704": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "705": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "706": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "707": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "708": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "709": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "710": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "711": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "712": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "713": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "714": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "702": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "703": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     }
+    },
+    "lessonsMobile": {}
+   },
+   "2": {
+    "lessons": {
+     "704": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "705": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "706": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "707": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "708": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "709": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "710": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "711": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "712": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "713": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "714": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "702": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "703": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     }
+    },
+    "lessonsMobile": {}
+   },
+   "3": {
+    "lessons": {
+     "704": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "705": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "706": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "707": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "708": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "709": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "710": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "711": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "712": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "713": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "714": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "702": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "703": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     }
+    },
+    "lessonsMobile": {}
+   },
+   "4": {
+    "lessons": {
+     "704": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "705": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "706": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "707": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "708": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "709": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "710": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "711": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "712": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "713": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "714": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "702": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "703": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     }
+    },
+    "lessonsMobile": {}
+   },
+   "5": {
+    "lessons": {
+     "704": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "705": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "706": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "707": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "708": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "709": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "710": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "711": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "712": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "713": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "714": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "702": {
+      "lessons": [
+       {
+        "number": 702,
+        "subNumber": 0,
+        "studyGroupID": 77,
+        "studyGroupName": "TSA-1",
+        "tutorName": "Test Teacher One",
+        "auditory": "101",
+        "building": "Main building",
+        "lessonID": 5001,
+        "groups": "TG-21",
+        "publicationDate": "2026-08-20",
+        "groupTypeShortName": "Lec",
+        "groupTypeFullName": "Лекция",
+        "studygroupShortName": "TSA",
+        "tutorShortName": "Teacher T.O.",
+        "subjectName": "Calc week subject",
+        "onlineClass": false,
+        "webinarLink": "",
+        "webinarID": 0,
+        "platformID": 0,
+        "expelledOrRetire": false,
+        "empty": false,
+        "mysteryField": 1
+       }
+      ],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "703": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     }
+    },
+    "lessonsMobile": {}
+   },
+   "6": {
+    "lessons": {
+     "704": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "705": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "706": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "707": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "708": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "709": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "710": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "711": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "712": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "713": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "714": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "702": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     },
+     "703": {
+      "lessons": [],
+      "weekDay": 0,
+      "showWebinarLink": false,
+      "linkStyle": "",
+      "links": []
+     }
+    },
+    "lessonsMobile": {}
+   }
+  }
+ },
+ "studentID": 1001,
+ "parent": false,
+ "childrenList": [],
+ "hasExamLicense": false,
+ "defaultSelectedTerm": 1,
+ "defaultSelectedWeek": 13
+}

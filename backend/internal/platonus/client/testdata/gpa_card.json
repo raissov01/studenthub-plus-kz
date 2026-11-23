@@ -1,0 +1,217 @@
+{
+ "lang": 1,
+ "studentID": 1001,
+ "studentName": "Тестов Тест Тестович",
+ "studentStatusName": "Обучающийся",
+ "courseNumber": 2,
+ "degreeID": 1,
+ "cafedraID": 31,
+ "studyFormID": 1,
+ "facultyID": 7,
+ "groupID": 5001,
+ "professionID": 215,
+ "specializationID": 402,
+ "state": 0,
+ "academicGpa": 3.1,
+ "scientificGpa": 3.5,
+ "socialGpa": 1.0,
+ "integralGpa": 2.9,
+ "termMarks": [
+  {
+   "year": 2025,
+   "term": 1,
+   "integralMark": {
+    "percentageMark": 79.0,
+    "gpaMark": 2.724,
+    "letterMark": "B-",
+    "traditionalMark": "Хорошо",
+    "part": 0.0,
+    "traditionalNumeric": 4
+   },
+   "socialMark": {
+    "percentageMark": 0.0,
+    "gpaMark": 0.0,
+    "letterMark": "F",
+    "traditionalMark": "Неудовлетворительно",
+    "part": 0.25,
+    "traditionalNumeric": 2
+   },
+   "scientificMark": {
+    "percentageMark": 95.0,
+    "gpaMark": 4.0,
+    "letterMark": "A",
+    "traditionalMark": "Отлично",
+    "part": 0.15,
+    "traditionalNumeric": 5
+   },
+   "academicMark": {
+    "percentageMark": 89.0,
+    "gpaMark": 3.54,
+    "letterMark": "B+",
+    "traditionalMark": "Хорошо",
+    "part": 0.6,
+    "traditionalNumeric": 4
+   }
+  }
+ ],
+ "allPeriod": {
+  "year": 0,
+  "term": 0,
+  "integralMark": {
+   "percentageMark": 79.0,
+   "gpaMark": 2.724,
+   "letterMark": "B-",
+   "traditionalMark": "Хорошо",
+   "part": 0.0,
+   "traditionalNumeric": 4
+  },
+  "socialMark": {
+   "percentageMark": 0.0,
+   "gpaMark": 0.0,
+   "letterMark": "F",
+   "traditionalMark": "Неудовлетворительно",
+   "part": 0.0,
+   "traditionalNumeric": 2
+  },
+  "scientificMark": {
+   "percentageMark": 100.0,
+   "gpaMark": 4.0,
+   "letterMark": "A",
+   "traditionalMark": "Отлично",
+   "part": 0.0,
+   "traditionalNumeric": 5
+  },
+  "academicMark": {
+   "percentageMark": 89.0,
+   "gpaMark": 3.35,
+   "letterMark": "B+",
+   "traditionalMark": "Хорошо",
+   "part": 0.0,
+   "traditionalNumeric": 4
+  }
+ },
+ "activities": [
+  {
+   "recordType": 4,
+   "ID": 316,
+   "type": 1,
+   "studentID": 1001,
+   "name": "Test activity",
+   "eventType": 24,
+   "eventLevel": 77,
+   "unionName": "",
+   "eventTypeName": "Другая научная деятельность",
+   "eventLevelName": "На уровне данной организации",
+   "participationStatus": 2,
+   "startDate": 1761591600000,
+   "endDate": 1761591600000,
+   "year": 2025,
+   "term": 1,
+   "status": 2,
+   "country": 0,
+   "city": 0,
+   "award": 0,
+   "eventTypeTableName": "scientific_gpa_settings_event_level",
+   "scoreFieldName": "scoreParticipant",
+   "id": 316
+  },
+  {
+   "recordType": 4,
+   "ID": 318,
+   "type": 1,
+   "studentID": 1001,
+   "name": "Test activity",
+   "eventType": 24,
+   "eventLevel": 79,
+   "unionName": "",
+   "eventTypeName": "Другая научная деятельность",
+   "eventLevelName": "Международный в Республике Казахстан",
+   "participationStatus": 2,
+   "startDate": 1761418800000,
+   "endDate": 1761418800000,
+   "year": 2025,
+   "term": 1,
+   "status": 2,
+   "country": 0,
+   "city": 0,
+   "award": 0,
+   "eventTypeTableName": "scientific_gpa_settings_event_level",
+   "scoreFieldName": "scoreParticipant",
+   "id": 318
+  },
+  {
+   "recordType": 4,
+   "ID": 323,
+   "type": 1,
+   "studentID": 1001,
+   "name": "Test activity",
+   "eventType": 24,
+   "eventLevel": 79,
+   "unionName": "",
+   "eventTypeName": "Другая научная деятельность",
+   "eventLevelName": "Международный в Республике Казахстан",
+   "participationStatus": 2,
+   "startDate": 1763146800000,
+   "endDate": 1763146800000,
+   "year": 2025,
+   "term": 1,
+   "status": 2,
+   "country": 0,
+   "city": 0,
+   "award": 0,
+   "eventTypeTableName": "scientific_gpa_settings_event_level",
+   "scoreFieldName": "scoreParticipant",
+   "id": 323
+  },
+  {
+   "recordType": 4,
+   "ID": 330,
+   "type": 1,
+   "studentID": 1001,
+   "name": "Test activity",
+   "eventType": 24,
+   "eventLevel": 74,
+   "unionName": "",
+   "eventTypeName": "Другая научная деятельность",
+   "eventLevelName": "Республиканское",
+   "participationStatus": 2,
+   "startDate": 1762282800000,
+   "endDate": 1762282800000,
+   "year": 2025,
+   "term": 1,
+   "status": 2,
+   "country": 0,
+   "city": 0,
+   "award": 0,
+   "eventTypeTableName": "scientific_gpa_settings_event_level",
+   "scoreFieldName": "scoreParticipant",
+   "id": 330
+  }
+ ],
+ "years": [
+  {
+   "name": "Все",
+   "ID": 0
+  },
+  {
+   "name": "2025-2026",
+   "ID": 2025
+  }
+ ],
+ "terms": [
+  {
+   "name": "Все",
+   "ID": 0
+  },
+  {
+   "name": "1",
+   "ID": 1
+  },
+  {
+   "name": "2",
+   "ID": 2
+  }
+ ],
+ "defaultTerm": 1,
+ "defaultYear": 0
+}
