@@ -80,8 +80,17 @@ SIVA — ресми емес қосымша. Platonus-та OAuth жоқ, сон�
   `sync.running` біткенше сұрайды. Сессия біткен болса 409 `platonus_expired` («Қайта кіру»).
 - **Жаңа баға**: күнделікті синхроннан кейін `legacy.DiffGradebook`, тек студент енгізген бағалар (`Derived` емес),
   бір топталған хабарлама `notify` арқылы (санат `groups` «Тобым», тыныш сағат пен күндік лимит сақталады).
+- **ЦОО өтінішінің student блогы**: KATU карточкасы facultyID/cafedraID/professionID = 0 береді. Нақты ID-лер
+  `GET …/ssc_application_card/application/{lang}?application_id=N` wrapper-інің `student` блогында (тірі тексерілді):
+  facultyID, cafedraID, professionID, specializationID, course, groupName. Справка жасағанда ID-лер жаңа өтініштің
+  блогынан алынады (Platonus UI-і сияқты); блокта да жоқ болса 409 `platonus_student_ids_missing`, жоба сақталады,
+  жіберілмейді. Күнделікті синхрон студенттің ең жаңа өтінішін бір рет оқиды → карточка толады, professionID → KATU
+  бағдарламасы (`katu_programmes.go`, `katu-structure.json`-нан генерацияланған), facultyID → институт
+  (`platonus_faculty_institutes`: справка өтініші бар студенттерден үйренеді). **Ешқандай өтініші жоқ студентте** бұл
+  деректер бірінші справка өтінішіне дейін жоқ.
 - **Профиль**: курс = транскрипттің ағымдағы курсы, институт = студенттің бұрынғы справка өтініштерінің қызметі
-  (72–78), топ = емтихан кестесіндегі топ аты (бәрі бірдей болса; ТЕКСЕРІЛМЕГЕН). Студент қолмен өзгерткен өріс
+  (72–78), болмаса бағдарламаның институты, болмаса үйренілген facultyID; топ = өтініштің `groupName`-і, болмаса
+емтихан кестесіндегі топ; мамандық (`users.speciality`) = бағдарлама коды (B057). Студент қолмен өзгерткен өріс
   қайта жазылмайды (`platonus_profile_fill`).
 - **Справка по месту требования**: `GET/POST /api/me/platonus/certificates`, `GET …/{id}/pdf`, `GET /api/me/platonus/regions`.
   `confirm:true`-сыз ештеңе жіберілмейді; күніне 3 өтініш (`platonus_cert_requests`, Platonus-қа дейін жазылады;

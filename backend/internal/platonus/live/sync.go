@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -212,13 +213,14 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	}
 
 	var card *client.StudentCard
+	var cv Card
 	if err := r.step(KindCard, func() error {
 		c, err := rest.StudentCard(ctx)
 		if err != nil {
 			return err
 		}
-		card = c
-		return saveSnapshot(ctx, uid, KindCard, cardView(c), "")
+		card, cv = c, cardView(c)
+		return saveSnapshot(ctx, uid, KindCard, cv, "")
 	}); err != nil {
 		return false, "", err
 	}
@@ -283,6 +285,33 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		return false, "", err
 	}
 
+	// the ids the card leaves at 0: from the newest application's wrapper (one call a day, only with an application)
+	var stu *ssc.StudentBrief
+	if card != nil && len(apps) > 0 {
+		if err := r.step("student", func() error {
+			newest := apps[0]
+			for _, a := range apps {
+				if a.ID > newest.ID {
+					newest = a
+				}
+			}
+			d, err := r.t.sscClient(platonusLang).GetApplication(ctx, newest.ID)
+			if err != nil {
+				return err
+			}
+			stu = &d.Student
+			return nil
+		}); err != nil {
+			return false, "", err
+		}
+	}
+	f := r.enrich(&cv, stu, tr, exams, apps)
+	if card != nil {
+		if err := saveSnapshot(ctx, uid, KindCard, cv, ""); err != nil {
+			r.res.Errors = append(r.res.Errors, "card")
+		}
+	}
+
 	key := semesterKey(gb, exams, Now())
 	due, err := semesterDue(ctx, uid, key, mode)
 	if err != nil {
@@ -313,11 +342,68 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 		semDone = okIUP && okCal
 	}
-	fillProfile(ctx, uid, tr, exams, apps)
+	fillProfile(ctx, uid, f)
 	if semDone {
 		return true, key, nil
 	}
 	return true, "", nil
+}
+
+// enrich completes the card with the wrapper's student block and the institute, learns the facultyID map, and
+// returns the profile facts.
+func (r *runner) enrich(cv *Card, stu *ssc.StudentBrief, tr *client.Transcript, ex *client.ExamSchedule, apps []ssc.Application) facts {
+	host := hostOf(r.t.Base())
+	if stu != nil {
+		if cv.FacultyID <= 0 {
+			cv.FacultyID = stu.FacultyID
+		}
+		if cv.CafedraID <= 0 {
+			cv.CafedraID = stu.CafedraID
+		}
+		if cv.ProfessionID <= 0 {
+			cv.ProfessionID = stu.ProfessionID
+		}
+		if cv.Course <= 0 {
+			cv.Course = stu.Course
+		}
+		cv.SpecializationID = stu.SpecializationID
+		cv.GroupName = strings.TrimSpace(stu.GroupName)
+	}
+	var f facts
+	if p, ok := Programmes[cv.ProfessionID]; ok {
+		cv.Programme = &ProgrammeRef{PlatonusID: cv.ProfessionID, Code: p.Code, Institute: p.Institute, Level: p.Level}
+		f.programme = p.Code
+	}
+	switch k := certInstituteOf(apps); {
+	case k != "":
+		cv.Institute, cv.InstituteSource = k, "certificate"
+		learnFaculty(r.ctx, host, cv.FacultyID, k)
+	case cv.Programme != nil && InstituteService[cv.Programme.Institute] != 0:
+		cv.Institute, cv.InstituteSource = cv.Programme.Institute, "programme"
+	default:
+		if k := facultyInstitute(r.ctx, host, cv.FacultyID); k != "" {
+			cv.Institute, cv.InstituteSource = k, "faculty"
+		}
+	}
+	f.institute = cv.Institute
+	switch {
+	case tr != nil && tr.CurrentCourse >= 1:
+		f.course = tr.CurrentCourse
+	default:
+		f.course = cv.Course
+	}
+	f.group = cv.GroupName
+	if f.group == "" {
+		f.group = examGroup(ex)
+	}
+	return f
+}
+
+func hostOf(base string) string {
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		return strings.ToLower(u.Host)
+	}
+	return base
 }
 
 // semesterKey is "<start year>-<term>" of the term the student is in: the gradebook's selection, else the exam

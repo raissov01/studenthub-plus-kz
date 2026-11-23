@@ -94,6 +94,9 @@ type StudentBrief struct {
 	CafedraID    int `json:"cafedraID"`
 	ProfessionID int `json:"professionID"`
 	Course       int `json:"course"`
+	// verified live 2026-11-23 (the student card answers 0 for the ids above at KATU)
+	SpecializationID int    `json:"specializationID"`
+	GroupName        string `json:"groupName"`
 }
 
 // ObjectJSON marshals the inner application object (what submit expects).

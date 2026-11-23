@@ -56,16 +56,16 @@ var (
 )
 
 var (
-	msgConfirm   = httpx.Msg{KK: "Жіберу алдында растаңыз.", RU: "Подтвердите перед отправкой."}
-	msgCertBad   = httpx.Msg{KK: "Тексеріңіз: тіл (kz, ru, en), аймақ және қайда ұсынылатыны (200 таңбаға дейін).", RU: "Проверьте: язык (kz, ru, en), регион и куда предоставляется (до 200 символов)."}
-	msgInstitute = httpx.Msg{KK: "Профильде институтыңызды көрсетіңіз: анықтама институт бойынша беріледі.", RU: "Укажите институт в профиле: справка выдаётся по институту."}
-	msgCardIDs   = httpx.Msg{KK: "Platonus карточкасында факультет пен мамандық жоқ. «Жаңарту» басып, қайталаңыз.", RU: "В карточке Platonus нет факультета и специальности. Нажмите «Обновить» и повторите."}
-	msgCertLimit = httpx.Msg{KK: "Бір тәулікте ең көбі 3 анықтама сұрауға болады.", RU: "Не больше 3 справок в сутки."}
-	msgRejected  = httpx.Msg{KK: "Platonus өтінішті қабылдамады.", RU: "Platonus не принял заявку."}
-	msgNotReady  = httpx.Msg{KK: "Анықтама әлі дайын емес.", RU: "Справка ещё не готова."}
-	msgNotFound  = httpx.Msg{KK: "Өтініш табылмады.", RU: "Заявка не найдена."}
-	msgLang      = httpx.Msg{KK: "Бұл тілде анықтама сұралмаған.", RU: "Справка на этом языке не заказана."}
-	msgRegionQ   = httpx.Msg{KK: "Елді мекен атауының кемінде 2 әрпін жазыңыз.", RU: "Введите хотя бы 2 буквы названия."}
+	msgConfirm    = httpx.Msg{KK: "Жіберу алдында растаңыз.", RU: "Подтвердите перед отправкой."}
+	msgCertBad    = httpx.Msg{KK: "Тексеріңіз: тіл (kz, ru, en), аймақ және қайда ұсынылатыны (200 таңбаға дейін).", RU: "Проверьте: язык (kz, ru, en), регион и куда предоставляется (до 200 символов)."}
+	msgInstitute  = httpx.Msg{KK: "Профильде институтыңызды көрсетіңіз: анықтама институт бойынша беріледі.", RU: "Укажите институт в профиле: справка выдаётся по институту."}
+	msgIDsMissing = httpx.Msg{KK: "Platonus өтініште факультет пен мамандықты көрсетпеді, сондықтан ол жіберілмеді (жоба Platonus-та сақталды). Кейінірек қайталаңыз не ЦОО-ға хабарласыңыз.", RU: "Platonus не указал в заявке факультет и специальность, поэтому она не отправлена (черновик сохранён в Platonus). Повторите позже или обратитесь в ЦОО."}
+	msgCertLimit  = httpx.Msg{KK: "Бір тәулікте ең көбі 3 анықтама сұрауға болады.", RU: "Не больше 3 справок в сутки."}
+	msgRejected   = httpx.Msg{KK: "Platonus өтінішті қабылдамады.", RU: "Platonus не принял заявку."}
+	msgNotReady   = httpx.Msg{KK: "Анықтама әлі дайын емес.", RU: "Справка ещё не готова."}
+	msgNotFound   = httpx.Msg{KK: "Өтініш табылмады.", RU: "Заявка не найдена."}
+	msgLang       = httpx.Msg{KK: "Бұл тілде анықтама сұралмаған.", RU: "Справка на этом языке не заказана."}
+	msgRegionQ    = httpx.Msg{KK: "Елді мекен атауының кемінде 2 әрпін жазыңыз.", RU: "Введите хотя бы 2 буквы названия."}
 )
 
 // Draft is a certificate request the student has not confirmed yet (the AI tool's output and the form's state).
@@ -157,6 +157,18 @@ func certInstitute(ctx context.Context, u *auth.User) (instituteInfo, error) {
 			}
 			return in, nil
 		}
+	}
+	// Platonus's other signals (programme, learned facultyID) from the card snapshot
+	var card Card
+	if _, err := loadOne(ctx, u.ID, KindCard, &card); err != nil {
+		return instituteInfo{}, err
+	}
+	if k := card.Institute; InstituteService[k] != 0 {
+		in := instituteInfo{Key: k, Service: InstituteService[k], Source: "platonus"}
+		if prof != "" && prof != k {
+			in.Profile = prof
+		}
+		return in, nil
 	}
 	if prof != "" {
 		return instituteInfo{Key: prof, Service: InstituteService[prof], Source: "profile"}, nil
@@ -407,14 +419,6 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusConflict, "institute_required", msgInstitute)
 		return
 	}
-	var card Card
-	if had, err := loadOne(ctx, u.ID, KindCard, &card); err != nil {
-		fail(w, r, "cert card", err)
-		return
-	} else if !had || card.FacultyID <= 0 || card.CafedraID <= 0 || card.ProfessionID <= 0 {
-		httpx.Error(w, r, http.StatusConflict, "platonus_card_missing", msgCardIDs)
-		return
-	}
 	t, err := open(ctx, u.ID)
 	if err != nil {
 		fail(w, r, "cert open", err)
@@ -454,7 +458,8 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	cl := t.sscClient(platonusLang, ssc.WithPollInterval(CertPoll))
 	res, err := cl.CreateCertificate(cctx, ssc.CertificateRequest{
 		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, OrgType: b.OrgType, OrgName: org,
-		FacultyID: card.FacultyID, CafedraID: card.CafedraID, ProfessionID: card.ProfessionID,
+		// faculty/cafedra/profession: 0 = taken from the created application's student block, as the Platonus UI does
+		// (the student card answers 0 at KATU)
 	})
 	if err != nil {
 		var pe *ssc.PlatonusError
@@ -463,6 +468,9 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			// the university's own words to the student about their application (e.g. one is already open)
 			answer("rejected", res.ApplicationID, http.StatusUnprocessableEntity, map[string]any{"error": map[string]any{
 				"code": "platonus_rejected", "message": msgText(r, msgRejected), "platonusMessage": clip(pe.Text, 300), "applicationId": res.ApplicationID}})
+		case errors.Is(err, ssc.ErrStudentIDsMissing):
+			answer("failed", res.ApplicationID, http.StatusConflict, map[string]any{"error": map[string]any{
+				"code": "platonus_student_ids_missing", "message": msgText(r, msgIDsMissing), "applicationId": res.ApplicationID}})
 		case res.ApplicationID > 0:
 			// the application exists in Platonus but the later step did not answer (timeout, 5xx, expired session):
 			// its fate is unknown; the list shows it

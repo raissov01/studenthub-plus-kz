@@ -20,6 +20,10 @@ const (
 	ServiceEngineering = 78 // Институт инжиниринга и пищевых технологий
 )
 
+// ErrStudentIDsMissing: neither the request nor the application's student block has the faculty/cafedra/profession
+// ids; the created draft stays saved and is not submitted.
+var ErrStudentIDsMissing = errors.New("platonus ssc: the application has no faculty/cafedra/profession ids")
+
 // IsCertificateService reports whether id is one of the allowed automatic certificate services.
 func IsCertificateService(id int) bool { return id >= ServiceEnergy && id <= ServiceEngineering }
 
@@ -33,7 +37,9 @@ type CertificateRequest struct {
 	OrgType      int    // documentForRegionOrgType - UNVERIFIED enum, only 3 was observed
 	OrgName      string // where the certificate goes (free text)
 
-	// From the student card (/rest/integralGpa/selfStudentCard): what the UI copies into the application.
+	// What the UI copies into the application (vm.application.facultyID = vm.student.facultyID). Optional: 0 takes
+	// the value from the created application's wrapper "student" block (the student card answers 0 at KATU,
+	// observed 2026-11-23). A positive value overrides it.
 	FacultyID    int
 	CafedraID    int
 	ProfessionID int
@@ -57,8 +63,8 @@ func (r CertificateRequest) Validate() error {
 		return errors.New("platonus ssc: organisation name is required")
 	case r.OrgType <= 0:
 		return errors.New("platonus ssc: organisation type is required")
-	case r.FacultyID <= 0 || r.CafedraID <= 0 || r.ProfessionID <= 0:
-		return errors.New("platonus ssc: faculty/cafedra/profession ids from the student card are required")
+	case r.FacultyID < 0 || r.CafedraID < 0 || r.ProfessionID < 0:
+		return errors.New("platonus ssc: negative faculty/cafedra/profession id")
 	}
 	seen := map[int]bool{}
 	for _, l := range r.Languages {
@@ -115,7 +121,21 @@ func (c *Client) CreateCertificate(ctx context.Context, req CertificateRequest) 
 		return res, fmt.Errorf("application %d created but could not be loaded: %w", cr.ApplicationID, err)
 	}
 
-	// 3. fill, exactly like the UI form does
+	// 3. fill, exactly like the UI form does; the ids come from the wrapper's student block unless given
+	fac, caf, prof := req.FacultyID, req.CafedraID, req.ProfessionID
+	if fac == 0 {
+		fac = d.Student.FacultyID
+	}
+	if caf == 0 {
+		caf = d.Student.CafedraID
+	}
+	if prof == 0 {
+		prof = d.Student.ProfessionID
+	}
+	if fac <= 0 || caf <= 0 || prof <= 0 {
+		// the draft exists (status «Сохранена») but is not submitted
+		return res, fmt.Errorf("%w (application %d)", ErrStudentIDsMissing, cr.ApplicationID)
+	}
 	langs := append([]int(nil), req.Languages...)
 	sets := []struct {
 		k string
@@ -125,9 +145,9 @@ func (c *Client) CreateCertificate(ctx context.Context, req CertificateRequest) 
 		{"documentForRegionCatoId", req.RegionCatoID},
 		{"documentForRegionOrgType", req.OrgType},
 		{"documentForRegionOrgName", strings.TrimSpace(req.OrgName)},
-		{"facultyID", req.FacultyID},
-		{"cafedraID", req.CafedraID},
-		{"professionID", req.ProfessionID},
+		{"facultyID", fac},
+		{"cafedraID", caf},
+		{"professionID", prof},
 	}
 	if req.RegionCato != "" {
 		sets = append(sets, struct {
