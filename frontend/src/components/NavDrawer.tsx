@@ -94,7 +94,7 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
           ) : null}
           <section className="drawer-group drawer-console">
             <Link href="/welcome" className="drawer-item" onClick={onClose}>
-              <Icon n="spark" s={20} />
+              <Icon n="info" s={20} />
               <span className="drawer-label"><span>{tt('SIVA туралы', 'О SIVA')}</span></span>
             </Link>
           </section>

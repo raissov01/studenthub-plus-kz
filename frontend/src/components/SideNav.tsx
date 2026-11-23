@@ -98,7 +98,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
         <div className="side-group side-console">
           {adminEntry ? row(adminEntry) : null}
           <Link href="/welcome" className="side-item" title={mini ? tt('SIVA туралы', 'О SIVA') : undefined}>
-            <Icon n="spark" s={20} /><span className="side-label">{tt('SIVA туралы', 'О SIVA')}</span>
+            <Icon n="info" s={20} /><span className="side-label">{tt('SIVA туралы', 'О SIVA')}</span>
           </Link>
         </div>
       </nav>
