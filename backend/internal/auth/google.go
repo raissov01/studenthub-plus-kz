@@ -751,20 +751,21 @@ func googleLink(w http.ResponseWriter, r *http.Request, f googleFlow, id googleI
 
 var errLastMethod = errors.New("google: last sign-in method")
 
-// DELETE /api/me/google: the account keeps another way in (Telegram, or a verified email with a password).
+// DELETE /api/me/google: the account keeps another way in (Telegram, Platonus, or a verified email with a password).
 func googleUnlink(w http.ResponseWriter, r *http.Request, u *User) {
 	ctx := r.Context()
 	var out *User
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		var linked, hasTG, emailPw bool
+		var linked, hasTG, emailPw, hasPlatonus bool
 		err := tx.QueryRow(ctx, `select google_sub is not null, telegram_id is not null,
-				email is not null and email_verified_at is not null and exists(select 1 from user_passwords p where p.user_id = users.id)
-			from users where id = $1 for update`, u.ID).Scan(&linked, &hasTG, &emailPw)
+				email is not null and email_verified_at is not null and exists(select 1 from user_passwords p where p.user_id = users.id),
+				platonus_subject is not null
+			from users where id = $1 for update`, u.ID).Scan(&linked, &hasTG, &emailPw, &hasPlatonus)
 		if err != nil {
 			return err
 		}
 		if linked {
-			if !hasTG && !emailPw {
+			if !hasTG && !emailPw && !hasPlatonus {
 				return errLastMethod
 			}
 			if _, err := tx.Exec(ctx, `update users set google_sub = null where id = $1`, u.ID); err != nil {

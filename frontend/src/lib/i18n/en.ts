@@ -5154,4 +5154,6 @@ export const EN: Record<string, string> = {
   "Өткен пән": "Past subject",
   "Өткен пәндер (қосымша)": "Past subjects (optional)",
   " керек — әр пәннен кемінде ": " — at least ",
+  "Platonus расталды, бірақ сессия сақталмады: алдымен деректер келісімін беріңіз.": "Platonus is confirmed, but the session was not saved: give the data consent first.",
+  "Platonus расталды, бірақ сессияны сақтау болмады. Қайталап көріңіз.": "Platonus is confirmed, but saving the session failed. Try again.",
 };

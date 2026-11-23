@@ -364,7 +364,7 @@ export function AccountSection() {
     <>
     <section className="section"><h2>{tt('Аккаунт', 'Аккаунт')}</h2>
       <div className="group">
-        <Row icon="user" title={u.name || (u.username ? '@' + u.username : u.email ? <Addr email={u.email} /> : 'Telegram')} sub={[u.username ? '@' + u.username : '', roleLabel(u.role, tt)].filter(Boolean).join(' · ')} chev={false} />
+        <Row icon="user" title={u.name || (u.username ? '@' + u.username : u.email ? <Addr email={u.email} /> : u.platonusLinked && !u.telegramId ? 'Platonus' : 'Telegram')} sub={[u.username ? '@' + u.username : '', roleLabel(u.role, tt)].filter(Boolean).join(' · ')} chev={false} />
         {/* email sign-in: shown only while the server offers it */}
         {cfg.emailAuth
           ? <Row onClick={() => openSheet(<EmailSheet />)} icon="mail" title={u.email ? tt('Email-ді өзгерту', 'Сменить email') : tt('Email қосу', 'Добавить email')}

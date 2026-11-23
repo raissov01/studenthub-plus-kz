@@ -135,7 +135,7 @@ Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS.md) is an unofficial bri
 OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
 university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
 redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
-sha256(host:login), the login itself is not kept. Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
+HMAC-SHA256(server key, host:login), the login itself is not kept (a plain hash would be enumerable). Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
 With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token, not the password) is kept in platonus_links,
 AES-256-GCM under PLATONUS_SESSION_KEY with the user id as AAD; app_user has no grant on the table (docs/PLATONUS.md).
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey

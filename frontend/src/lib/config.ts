@@ -19,7 +19,7 @@ export interface Config {
       FEATURE_PLATONUS_IMPORT + PLATONUS_SESSION_KEY, docs/PLATONUS.md): the card in Settings → Аккаунт */
   platonusConnect: boolean;
   /** universities whose Platonus may be connected: id + short name (the addresses stay on the server) */
-  platonusUniversities: { id: string; name: string }[];
+  platonusUniversities: { id: string; name: string; names: Partial<Record<'kk' | 'ru' | 'en', string>> }[];
   /** Web Push (FEATURE_WEBPUSH + VAPID keys on the server): «Браузер хабарламалары» in settings, docs/PUSH.md */
   webPush: { enabled: boolean; publicKey: string };
   /** sample («Демо») cafés and print shops are listed (SHOW_SAMPLE_SHOPS on the server, a demo build only); otherwise
@@ -113,12 +113,15 @@ let snapshot: Config = CONFIG;
 
 const str = (v: unknown, fb: string) => (typeof v === 'string' ? v : fb);
 const markReady = () => { if (!ready) { ready = true; listeners.forEach(l => l()); } };
-function platonusUniversities(v: unknown): { id: string; name: string }[] {
+function platonusUniversities(v: unknown): Config['platonusUniversities'] {
   if (!Array.isArray(v)) return [];
-  const out: { id: string; name: string }[] = [];
+  const out: Config['platonusUniversities'] = [];
   for (const x of v) {
-    const o = x as { id?: unknown; name?: unknown } | null;
-    if (o && typeof o.id === 'string' && /^[a-z0-9_-]{1,32}$/.test(o.id) && typeof o.name === 'string') out.push({ id: o.id, name: o.name.slice(0, 60) });
+    const o = x as { id?: unknown; name?: unknown; names?: Record<string, unknown> } | null;
+    if (!o || typeof o.id !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(o.id) || typeof o.name !== 'string') continue;
+    const names: Config['platonusUniversities'][number]['names'] = {};
+    for (const l of ['kk', 'ru', 'en'] as const) { const n = o.names?.[l]; if (typeof n === 'string') names[l] = n.slice(0, 60); }
+    out.push({ id: o.id, name: o.name.slice(0, 60), names });
   }
   return out;
 }

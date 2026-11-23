@@ -12,6 +12,7 @@ const errText = (e: unknown, fb: string) => (e instanceof ApiError || e instance
 
 export function PlatonusCard() {
   const { tt, S, toast } = useApp();
+  const l = S.lang;
   const cfg = useConfig();
   const [st, setSt] = useState<PlatonusStatus | null>(null);
   const [failed, setFailed] = useState(false);
@@ -36,7 +37,7 @@ export function PlatonusCard() {
 
   if (!on || unis.length === 0 || failed || !st) return null;
   const chosen = uni && unis.some(u => u.id === uni) ? uni : unis[0].id;
-  const uniName = (id?: string) => unis.find(u => u.id === id)?.name ?? '';
+  const uniName = (id?: string) => { const u = unis.find(x => x.id === id); return u ? (u.names[l] ?? u.names.kk ?? u.name) : ''; };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,10 +46,12 @@ export function PlatonusCard() {
     const body = { university: chosen, login: login.trim(), password: pass };
     setPass(''); // the password lives in this closure for the one request only
     try {
-      await connectPlatonus(body, lang);
+      const kept = await connectPlatonus(body, lang);
       setSt(await getPlatonusStatus(lang));
-      setForm(false); setLogin('');
-      toast(tt('Platonus қосылды', 'Platonus подключён'));
+      if (kept === 'active') { setForm(false); setLogin(''); toast(tt('Platonus қосылды', 'Platonus подключён')); }
+      else setErr(kept === 'skipped'
+        ? tt('Platonus расталды, бірақ сессия сақталмады: алдымен деректер келісімін беріңіз.', 'Platonus подтверждён, но сессия не сохранена: сначала дайте согласие на данные.')
+        : tt('Platonus расталды, бірақ сессияны сақтау болмады. Қайталап көріңіз.', 'Platonus подтверждён, но сохранить сессию не вышло. Попробуйте ещё раз.'));
     } catch (x) { setErr(errText(x, tt('Болмады', 'Не получилось'))); } finally { setBusy(false); }
   };
   const disconnect = async () => {
@@ -99,7 +102,7 @@ export function PlatonusCard() {
               {unis.length > 1 ? (
                 <div className="field"><label htmlFor="plUni">{tt('Университет', 'Университет')}</label>
                   <select className="input" id="plUni" value={chosen} onChange={e => setUni(e.target.value)}>
-                    {unis.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    {unis.map(u => <option key={u.id} value={u.id}>{u.names[l] ?? u.names.kk ?? u.name}</option>)}
                   </select></div>
               ) : <p className="note">{uniName(chosen)}</p>}
               <div className="field"><label htmlFor="plLogin">{tt('Platonus логині (университет email)', 'Логин Platonus (email университета)')}</label>

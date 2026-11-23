@@ -16,7 +16,7 @@ package auth
 //     (Go's default), the answer read up to 64 KiB;
 //   - the password lives only in that request: it is not stored, not logged, not put into an error, and the request
 //     body bytes are zeroed after the call (the Go string itself cannot be wiped; it is dropped with the request);
-//   - the account key is platonus_subject = sha256("<host>:<lower-cased login>"): the login itself is not stored;
+//   - the account key is platonus_subject = HMAC-SHA256(server key, "<host>:<lower-cased login>"): the login itself is not stored;
 //     the first successful sign-in creates the account (no email; the consent screen follows), marked as a verified
 //     student of that university;
 //   - throttles: per (university, login) 5 / 15 min (before Platonus locks the student's own account), per IP 60 /
@@ -25,6 +25,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -202,7 +203,6 @@ var (
 // FEATURE_PLATONUS_IMPORT and PLATONUS_SESSION_KEY the sid and authToken are stored encrypted
 // (platonus_session.go), nothing else is kept.
 type platonusSession struct {
-	token     string // whichever token field the answer had (the sign-in itself needs none)
 	sid       string
 	authToken string
 	login     string // normalized login, in memory only: for the masked display and the account key
@@ -220,10 +220,31 @@ func NormalizePlatonusLogin(raw string) (string, bool) {
 	return l, true
 }
 
-// PlatonusSubject is the account key: hex sha256("<host>:<login>"), login already normalized.
-func PlatonusSubject(host, login string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(host) + ":" + login))
-	return hex.EncodeToString(sum[:])
+// platonusSubjectKey is the server key of the account key: PLATONUS_SUBJECT_KEY (64 hex chars, set it explicitly in
+// production: changing it unlinks every Platonus account), else derived from SESSION_SECRET with a distinct label.
+func platonusSubjectKey() ([]byte, error) {
+	if h := config.Str("PLATONUS_SUBJECT_KEY", ""); reHexKey.MatchString(h) {
+		return hex.DecodeString(h)
+	}
+	sec, err := secret()
+	if err != nil {
+		return nil, err
+	}
+	m := hmac.New(sha256.New, sec)
+	m.Write([]byte("platonus-subject-key-v1"))
+	return m.Sum(nil), nil
+}
+
+// PlatonusSubject is the account key: hex HMAC-SHA256(server key, "platonus-subject-v1:<host>:<login>"), login
+// already normalized. A plain hash of a student email would be enumerable; without the key it is not.
+func PlatonusSubject(host, login string) (string, error) {
+	key, err := platonusSubjectKey()
+	if err != nil {
+		return "", err
+	}
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("platonus-subject-v1:" + strings.ToLower(host) + ":" + login))
+	return hex.EncodeToString(m.Sum(nil)), nil
 }
 
 // platonusLogin calls POST <base>/rest/api/login once. Errors never carry the password, the login or Platonus'
@@ -268,15 +289,17 @@ func platonusLogin(ctx context.Context, uni PlatonusUniversity, login, password 
 		return platonusSession{}, fmt.Errorf("%w: %s: not JSON", errPlatonusUnexpected, uni.Host())
 	}
 	status := strings.ToLower(pickString(payload, "login_status", "loginStatus", "status"))
-	token := pickString(payload, "auth_token", "authToken", "sid", "sessionId", "session_id", "token")
+	// Fail closed: only login_status "success" with both session tokens is a success.
+	sid, authToken := pickString(payload, "sid"), pickString(payload, "auth_token")
 	switch {
-	case status == "success" || (status == "" && token != ""):
-		return platonusSession{token: token, sid: pickString(payload, "sid"),
-			authToken: pickString(payload, "auth_token", "authToken"), login: login, cookies: resp.Cookies()}, nil
-	case status == "invalid" || status == "error" || status == "fail" || status == "failed":
+	case status == "success" && sid != "" && authToken != "":
+		return platonusSession{sid: sid, authToken: authToken, login: login, cookies: resp.Cookies()}, nil
+	case status == "invalid":
 		return platonusSession{}, errPlatonusCreds
+	case status == "success":
+		return platonusSession{}, fmt.Errorf("%w: %s: success without sid/auth_token", errPlatonusUnexpected, uni.Host())
 	}
-	// an unknown status: Platonus may have changed; never take it for a success
+	// anything else: Platonus may have changed; never take it for a success
 	return platonusSession{}, fmt.Errorf("%w: %s: unknown login_status", errPlatonusUnexpected, uni.Host())
 }
 
@@ -351,19 +374,21 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		httpx.Error(w, r, http.StatusServiceUnavailable, "auth_off", MsgOff)
 		return body, uni, "", platonusSession{}, false
 	}
-	if platonusImportOn() && PlatonusSessionKey() == nil {
+	if wantsSessionKept(body.Import) && PlatonusSessionKey() == nil {
 		// the student asked for a connection we could not keep: refuse before the password leaves the server
 		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_not_configured", MsgPlatonusNotConfigured)
 		return body, uni, "", platonusSession{}, false
 	}
-	// Three counters; the login is keyed by an HMAC so rate_limits does not hold Platonus logins in clear.
+	// Three counters; the login is keyed by an HMAC so rate_limits does not hold Platonus logins in clear. The
+	// university counter comes last: it is only bumped by an attempt that passed the IP and per-login limits, i.e.
+	// one that really reaches Platonus (a flood on one login must not exhaust the university's budget).
 	for _, c := range []struct {
 		key string
 		l   limit
 	}{
 		{"p:ip:" + httpx.ClientIP(r), platonusPerIP},
-		{"p:uni:" + uni.ID, platonusPerUni},
 		{"p:login:" + uni.ID + ":" + emailKey(uni.Host()+":"+login), platonusPerLogin},
+		{"p:uni:" + uni.ID, platonusPerUni},
 	} {
 		if ok, retry := allowLimit(r.Context(), c.key, c.l); !ok {
 			w.Header().Set("Retry-After", fmt.Sprint(int(retry.Seconds())+1))
@@ -385,14 +410,15 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_unavailable", MsgPlatonusDown)
 		return body, uni, "", platonusSession{}, false
 	}
-	if platonusImportOn() && (sess.sid == "" || sess.authToken == "") {
-		log.Printf("auth: platonus: %v", fmt.Errorf("%w: %s: no sid/auth_token in a success answer", errPlatonusUnexpected, uni.Host()))
-		httpx.Error(w, r, http.StatusBadGateway, "platonus_unexpected", MsgPlatonusUnexpected)
-		return body, uni, "", platonusSession{}, false
-	}
 	// a correct login clears the per-account counter (the wrong tries before it must not lock the student out)
 	ratelimit.Reset(r.Context(), "p:login:"+uni.ID+":"+emailKey(uni.Host()+":"+login))
-	return body, uni, PlatonusSubject(uni.Host(), login), sess, true
+	subject, err := PlatonusSubject(uni.Host(), login)
+	if err != nil {
+		log.Printf("auth: %v", err)
+		httpx.Error(w, r, http.StatusServiceUnavailable, "auth_off", MsgOff)
+		return body, uni, "", platonusSession{}, false
+	}
+	return body, uni, subject, sess, true
 }
 
 var (
@@ -428,9 +454,31 @@ func platonusSignIn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx := r.Context()
 	var u *User
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	var err error
+	ctx := r.Context()
+	// two first sign-ins of one Platonus account at once: the loser hits the unique key (23505); its second pass
+	// finds the row the winner made, so it signs in rather than answering "taken"
+	for attempt := 0; attempt < 2; attempt++ {
+		if err = platonusSignInTx(ctx, r, body, uni, subject, &u); !isUniqueViolation(err) {
+			break
+		}
+	}
+	if err != nil {
+		platonusFail(w, r, "platonus sign-in", err)
+		return
+	}
+	finishPlatonusSignIn(w, r, u, uni, sess, body)
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func platonusSignInTx(ctx context.Context, r *http.Request, body platonusBody, uni PlatonusUniversity, subject string, out **User) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		var u *User
 		var id int64
 		var deleted *time.Time
 		err := tx.QueryRow(ctx, `select id, deleted_at from users where platonus_subject = $1 for update`, subject).Scan(&id, &deleted)
@@ -454,12 +502,13 @@ func platonusSignIn(w http.ResponseWriter, r *http.Request) {
 		if u, err = markVerified(ctx, tx, id, uni); err != nil {
 			return err
 		}
+		*out = u
 		return bootstrapAdmin(ctx, tx, u) // unchanged rules: a Platonus-only account has neither listed id nor email
 	})
-	if err != nil {
-		platonusFail(w, r, "platonus sign-in", err)
-		return
-	}
+}
+
+func finishPlatonusSignIn(w http.ResponseWriter, r *http.Request, u *User, uni PlatonusUniversity, sess platonusSession, body platonusBody) {
+	ctx := r.Context()
 	tok, err := Sign(newClaims(u.ID, u.SessionVersion, u.Role, time.Now()))
 	if err != nil {
 		log.Printf("auth: %v", err)
