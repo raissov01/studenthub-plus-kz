@@ -1,6 +1,6 @@
 'use client';
 /* A menu entry that holds several screens as tabs (lib/pages.ts): «Оқу құралдары» (notes, cards, review, files,
-   materials), «Бағалар» (+ GPA), «Менің өтінімдерім» (+ saved searches), «Ұсыныс және шағым» (+ surveys),
+   materials), «Бағалар» (+ GPA, Platonus), «Менің өтінімдерім» (+ saved searches), «Ұсыныс және шағым» (+ surveys),
    «Жетістіктер» (+ points), «Параметрлер» (+ privacy, history), «Жеке ақпарат» (+ student status).
    A thin wrapper: the tab bar and the existing screens, which are not changed. The tab lives in the URL (?t=) and is
    written without a navigation, like the sub-tabs of the sections (views/search.tsx); an old address (/cards, /gpa…)
@@ -27,6 +27,7 @@ import { NotesScreen } from '@/components/views/notes';
 import { ReviewScreen } from '@/components/views/review';
 import { StudyFromFilesSheet } from '@/components/views/study-files';
 import { VerifySection } from '@/components/views/verify';
+import { PlatonusScreen } from '@/components/views/platonus-data';
 import { hasAccount, useFeature } from '@/components/views/common';
 
 /** «Файлдан оқу»: the sheet that makes cards, a summary and a quiz from a file, offered from a tab of its own */
@@ -52,6 +53,7 @@ const SCREENS: Record<string, () => ReactNode> = {
   materials: () => <Materials />,
   grades: () => <GradesScreen />,
   gpa: () => <Gpa />,
+  platonus: () => <PlatonusScreen />,
   applications: () => <ApplicationsScreen />,
   alerts: () => <AlertsScreen />,
   feedback: () => <FeedbackScreen />,
@@ -71,7 +73,7 @@ function Body({ page, name }: { page: TabPage; name: string }) {
   const acc = useAccount();
   const sp = useSearchParams();
   const box = useRef<HTMLDivElement>(null);
-  const env = { features: cfg.features, signedIn: hasAccount(acc) };
+  const env = { features: cfg.features, signedIn: hasAccount(acc), platonus: cfg.platonusConnect };
   const tabs = visiblePageTabs(page, env);
   // The tab lives in state, updated at once on a click or key; useSearchParams catches up with history.replaceState
   // a little later. A URL change is adopted when it is the live URL (an outside navigation, «back»); a stale

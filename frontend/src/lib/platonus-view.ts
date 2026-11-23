@@ -1,0 +1,158 @@
+/* Platonus data screen: types of GET /api/me/platonus/data (backend internal/platonus/live/view.go) and the pure
+   shaping the screen needs (transcript terms, upcoming calendar events, the GPA simulator's input, the chat action).
+   No React, no network: tested in platonus-view.test.ts. */
+
+export type PlatonusLinkStatus = 'none' | 'active' | 'expired';
+
+export interface Card {
+  studentId: number; status: string; course: number; facultyId: number; cafedraId: number; professionId: number; groupId: number;
+  academicGpa: number; integralGpa: number; scientificGpa: number; socialGpa: number;
+  terms: { year: number; term: number; academic: number; integral: number }[];
+}
+export interface TranscriptSubject {
+  name: string; code: string; credits: number; ects: number; percentage: number | null; points: number | null;
+  letter: string; traditional: string; retake: boolean; passed: boolean;
+}
+export interface TranscriptTerm { name: string; gpa: number; credits: number; sequence: number; subjects: TranscriptSubject[] }
+export interface TranscriptCourse { number: number; name: string; gpa: number; terms: TranscriptTerm[] }
+export interface Transcript {
+  gpa: number; creditsTotal: number; creditsEarned: number; ectsEarned: number; ectsTotal: number; currentCourse: number; courses: TranscriptCourse[];
+}
+export interface Exam {
+  subject: string; examiner: string; building: string; room: string; group: string; type: string; when: string;
+  startsAt: string | null; durationMin: number; online: boolean; additional: boolean;
+}
+export interface Exams { year: number; term: number; exams: Exam[] }
+export interface GradeGroup { code: string; teacher: string; weeks: Record<string, string>; tk1: string; tk2: string }
+export interface GradeSubject {
+  name: string; groups: GradeGroup[]; tk1: string; rk1: string; r1: string; tk2: string; rk2: string; r2: string; admission: string;
+  finalControl: string; finalPercent: string; finalLetter: string; coursework: string; practice: string; research: string; columns: Record<string, string>;
+}
+export interface Gradebook { year: number; term: number; subjects: GradeSubject[] }
+export interface IupSubject { category: string; elective: boolean; code: string; name: string; credits: number; control: string; mark: string }
+export interface IupPeriod { course: number; studyYear: string; period: number; term: number; additional: boolean; totalCredits: number; subjects: IupSubject[] }
+export interface Iup { warnings: string[]; periods: IupPeriod[] }
+export interface CalendarEvent { semester: string; section: string; name: string; kind: string; number?: number; raw: string; start?: string; end?: string; weeks?: number }
+export interface PlatonusCalendar { title: string; yearFrom: number; yearTo: number; events: CalendarEvent[] }
+export interface CertApplication {
+  id: number; serviceId: number; service: string; created: string; statusId: number; status: string; state: 'pending' | 'ready' | 'failed';
+  languages: number[]; certificate: boolean; downloadable: boolean;
+}
+
+export interface Snap<T> { data: T; fetchedAt: string; semesterKey?: string }
+export interface SyncState { dailyAt: string | null; semesterAt: string | null; semesterKey: string | null; status: string | null; error: string | null; running: boolean }
+export interface PlatonusData {
+  status: PlatonusLinkStatus;
+  sync: SyncState;
+  data: Partial<{ card: Snap<Card>; transcript: Snap<Transcript>; exams: Snap<Exams>; gradebook: Snap<Gradebook>; iup: Snap<Iup>; calendar: Snap<PlatonusCalendar>; applications: Snap<{ items: CertApplication[] }> }>;
+  /** seconds between two manual refreshes */
+  manualEvery: number;
+}
+
+/* ---------- transcript ---------- */
+
+export interface ShapedTerm {
+  course: number; name: string; gpa: number; credits: number; sequence: number; subjects: TranscriptSubject[];
+  /** no mark yet: the semester in progress (the first such term) or one still ahead */
+  state: 'done' | 'current' | 'ahead';
+}
+export interface ShapedTranscript {
+  gpa: number; creditsEarned: number; creditsTotal: number; ectsEarned: number; ectsTotal: number; currentCourse: number; terms: ShapedTerm[];
+}
+
+/** «дополнительный академический период N» (an empty extra period between two semesters) */
+export const isExtraPeriod = (t: Pick<TranscriptTerm, 'name' | 'credits'>) =>
+  t.credits === 0 && /(дополнит|қосымша|additional).*(академ|academ)/i.test(t.name);
+
+const hasMark = (s: TranscriptSubject) => s.percentage != null;
+
+/** terms by course then sequence, extra periods with 0 credits dropped; a term with GPA 0, credits and no marks is
+    «current» (the first of them) or «ahead» (the following) */
+export function shapeTranscript(t: Transcript | null | undefined): ShapedTranscript | null {
+  if (!t) return null;
+  const all: ShapedTerm[] = [];
+  for (const c of t.courses ?? []) {
+    for (const tm of c.terms ?? []) {
+      if (isExtraPeriod(tm)) continue;
+      all.push({ course: c.number, name: tm.name, gpa: tm.gpa, credits: tm.credits, sequence: tm.sequence, subjects: tm.subjects ?? [], state: 'done' });
+    }
+  }
+  all.sort((a, b) => a.course - b.course || a.sequence - b.sequence);
+  let seen = false;
+  for (const tm of all) {
+    if (tm.gpa === 0 && tm.credits > 0 && !tm.subjects.some(hasMark)) { tm.state = seen ? 'ahead' : 'current'; seen = true; }
+  }
+  return { gpa: t.gpa, creditsEarned: t.creditsEarned, creditsTotal: t.creditsTotal, ectsEarned: t.ectsEarned, ectsTotal: t.ectsTotal, currentCourse: t.currentCourse, terms: all };
+}
+
+/* ---------- calendar ---------- */
+
+/** events that are not over on `today` (YYYY-MM-DD), the running ones first, then by start date; events whose date
+    text was not understood are left out */
+export function upcomingEvents(events: CalendarEvent[] | null | undefined, today: string, limit = 12): CalendarEvent[] {
+  const list = (events ?? []).filter(e => e.start && (e.end || e.start) >= today);
+  list.sort((a, b) => {
+    const ar = (a.start as string) <= today ? 0 : 1, br = (b.start as string) <= today ? 0 : 1;
+    return ar - br || (a.start as string).localeCompare(b.start as string) || (a.end ?? '').localeCompare(b.end ?? '');
+  });
+  return list.slice(0, limit);
+}
+
+/* ---------- GPA simulator ---------- */
+
+/** the transcript as the simulator's input (lib/gpa-sim.ts Transcript): Platonus' own GPA and earned credits; the
+    subject list only on request, because a GPA computed from letters differs a little from the official one */
+export function transcriptForGpa(t: Transcript | null | undefined, opts: { subjects?: boolean } = {}):
+  { gpa: number | null; credits: number; subjects?: { n: string; cr: number; l: string }[] } | null {
+  if (!t) return null;
+  const gpa = Number.isFinite(t.gpa) && t.gpa > 0 ? t.gpa : null;
+  const credits = Number.isFinite(t.creditsEarned) && t.creditsEarned > 0 ? t.creditsEarned : 0;
+  if (gpa == null && credits === 0) return null;
+  const out: { gpa: number | null; credits: number; subjects?: { n: string; cr: number; l: string }[] } = { gpa, credits };
+  if (opts.subjects) {
+    const sh = shapeTranscript(t);
+    out.subjects = (sh?.terms ?? []).filter(x => x.state === 'done').flatMap(x => x.subjects)
+      .filter(s => s.percentage != null && s.credits > 0 && s.letter).map(s => ({ n: s.name, cr: s.credits, l: s.letter }));
+  }
+  return out;
+}
+
+/* ---------- misc ---------- */
+
+export const CERT_LANGS = [{ id: 1, code: 'ru' }, { id: 2, code: 'kz' }, { id: 3, code: 'en' }] as const;
+export type CertLang = (typeof CERT_LANGS)[number]['code'];
+export const langCode = (id: number): CertLang | null => CERT_LANGS.find(l => l.id === id)?.code ?? null;
+
+/** the card's GPA tiles that carry a number (a tile of 0 is a student without that GPA) */
+export const gpaTiles = (c: Card | null | undefined): { key: 'academic' | 'integral' | 'scientific' | 'social'; v: number }[] =>
+  c ? [{ key: 'academic', v: c.academicGpa }, { key: 'integral', v: c.integralGpa }, { key: 'scientific', v: c.scientificGpa }, { key: 'social', v: c.socialGpa }] : [];
+
+/* ---------- AI chat action ---------- */
+
+/** a certificate request the student has not confirmed yet (the form's state and the chat card's) */
+export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string }
+export const emptyCertDraft = (): CertDraft => ({ languages: [], orgName: '', regionQuery: '', regionId: 0, regionName: '' });
+
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/** the `action` of a POST /api/chat answer: {type: "platonus_certificate", draft: {languages, orgName, regionQuery…}} → the
+    draft, else null. Languages come as ids (1 ru, 2 kz, 3 en) or codes; unknown ones are dropped. Never submits anything. */
+export function parseCertAction(action: unknown): CertDraft | null {
+  if (!action || typeof action !== 'object') return null;
+  const a = action as { type?: unknown; draft?: unknown };
+  if (a.type !== 'platonus_certificate' || !a.draft || typeof a.draft !== 'object') return null;
+  const d = a.draft as Record<string, unknown>;
+  const langs: CertLang[] = [];
+  for (const x of Array.isArray(d.languages) ? d.languages : []) {
+    const code = typeof x === 'number' ? langCode(x) : typeof x === 'string' ? (x.toLowerCase() === 'kk' ? 'kz' : (CERT_LANGS.find(l => l.code === x.toLowerCase())?.code ?? null)) : null;
+    if (code && !langs.includes(code)) langs.push(code);
+  }
+  const id = typeof d.regionCatoID === 'number' && Number.isInteger(d.regionCatoID) && d.regionCatoID > 0 ? d.regionCatoID : 0;
+  return { languages: langs, orgName: text(d.orgName, 200), regionQuery: text(d.regionQuery ?? d.region, 60), regionId: id, regionName: text(d.regionName, 200) };
+}
+
+/** the draft can be confirmed: where it goes, at least one language and a chosen region */
+export const certDraftReady = (d: CertDraft) => d.orgName.length > 0 && d.languages.length > 0 && d.regionId > 0;
+
+/** the POST /api/me/platonus/certificates body of a confirmed draft */
+export const certBody = (d: CertDraft) => ({ languages: d.languages, orgName: d.orgName, regionCatoID: d.regionId, regionName: d.regionName, confirm: true as const });

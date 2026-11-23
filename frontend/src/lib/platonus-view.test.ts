@@ -1,0 +1,119 @@
+/* Platonus data screen: transcript shaping, upcoming calendar events, chat action parsing, the GPA simulator adapter.
+   Run: npx tsx --test src/lib/platonus-view.test.ts */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { certBody, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { fromTranscript } from './gpa-sim';
+
+const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
+  ({ name, code: '', credits, ects: credits, percentage, points: null, letter, traditional: '', retake: false, passed: false });
+const term = (name: string, sequence: number, gpa: number, credits: number, subjects: TranscriptSubject[] = []) => ({ name, gpa, credits, sequence, subjects });
+
+/* the shape of a real KATU transcript: sequences restart in every course, extra periods carry 0 credits */
+const TRANSCRIPT: Transcript = {
+  gpa: 3.1, creditsTotal: 60, creditsEarned: 60, ectsEarned: 60, ectsTotal: 120, currentCourse: 2,
+  courses: [
+    { number: 2, name: '2 Курс', gpa: 0, terms: [
+      term('дополнительный академический период 4', 2.5, 0, 0),
+      term('Академический период 4', 2, 0, 30, [sub('Базы данных', 5, null, 'F')]),
+      term('дополнительный академический период 3', 1.5, 0, 0),
+      term('Академический период 3', 1, 0, 28, [sub('Философия', 5, null, 'F'), sub('Физкультура', 2, null, 'F')]),
+    ] },
+    { number: 1, name: '1 Курс', gpa: 3.35, terms: [
+      term('Академический период 2', 2, 3.17, 28, [sub('Физкультура', 2, 83, 'B')]),
+      term('дополнительный академический период 1', 1.5, 0, 0),
+      term('Академический период 1', 1, 3.54, 30, [sub('Алгоритмы', 4, 80, 'B'), sub('ИКТ', 5, 69, 'B')]),
+    ] },
+  ],
+};
+
+test('transcript: terms by course then sequence, empty extra periods hidden', () => {
+  const t = shapeTranscript(TRANSCRIPT);
+  assert.ok(t);
+  assert.deepEqual(t.terms.map(x => x.name), ['Академический период 1', 'Академический период 2', 'Академический период 3', 'Академический период 4']);
+  assert.deepEqual(t.terms.map(x => x.course), [1, 1, 2, 2]);
+  assert.equal(t.gpa, 3.1);
+  assert.equal(t.ectsTotal, 120);
+});
+
+test('transcript: the first term with GPA 0 and no marks is current, the next one is ahead', () => {
+  const t = shapeTranscript(TRANSCRIPT);
+  assert.deepEqual(t?.terms.map(x => x.state), ['done', 'done', 'current', 'ahead']);
+});
+
+test('transcript: a term with marks is never current even when its GPA is 0', () => {
+  const x: Transcript = { ...TRANSCRIPT, courses: [{ number: 1, name: '', gpa: 0, terms: [term('Академический период 1', 1, 0, 5, [sub('A', 5, 40, 'F')])] }] };
+  assert.equal(shapeTranscript(x)?.terms[0].state, 'done');
+});
+
+test('extra period: only the empty one (0 credits) is hidden; Kazakh and English names count', () => {
+  assert.equal(isExtraPeriod({ name: 'дополнительный академический период 2', credits: 0 }), true);
+  assert.equal(isExtraPeriod({ name: 'Қосымша академиялық кезең 1', credits: 0 }), true);
+  assert.equal(isExtraPeriod({ name: 'Additional academic period 1', credits: 0 }), true);
+  assert.equal(isExtraPeriod({ name: 'дополнительный академический период 2', credits: 3 }), false);
+  assert.equal(isExtraPeriod({ name: 'Академический период 2', credits: 0 }), false);
+  assert.equal(shapeTranscript(null), null);
+  assert.deepEqual(shapeTranscript({ ...TRANSCRIPT, courses: [] })?.terms, []);
+});
+
+const ev = (name: string, start?: string, end?: string): CalendarEvent => ({ semester: 's', section: '', name, kind: 'other', raw: '', start, end });
+
+test('calendar: upcoming = not over yet; running first, then by start; undated left out', () => {
+  const list = [
+    ev('past', '2026-09-01', '2026-09-05'),
+    ev('later', '2026-12-14', '2026-12-25'),
+    ev('running', '2026-09-01', '2026-12-11'),
+    ev('today', '2026-11-23', '2026-11-23'),
+    ev('soon', '2026-12-07', '2026-12-11'),
+    ev('undated'),
+  ];
+  assert.deepEqual(upcomingEvents(list, '2026-11-23').map(e => e.name), ['running', 'today', 'soon', 'later']);
+  assert.deepEqual(upcomingEvents(list, '2026-12-12').map(e => e.name), ['later']);
+  assert.deepEqual(upcomingEvents(list, '2027-01-01'), []);
+  assert.deepEqual(upcomingEvents(list, '2026-11-23', 2).map(e => e.name), ['running', 'today']);
+  assert.deepEqual(upcomingEvents(undefined, '2026-11-23'), []);
+});
+
+test('chat action: a certificate draft in ids or codes, junk dropped', () => {
+  const d = parseCertAction({ type: 'platonus_certificate', draft: { languages: [2, 'ru', 'kk', 9, 'xx'], orgName: '  Банк   ЦентрКредит ', orgType: 3, regionQuery: 'Астана', institute: 'eng' } });
+  assert.deepEqual(d, { languages: ['kz', 'ru'], orgName: 'Банк ЦентрКредит', regionQuery: 'Астана', regionId: 0, regionName: '' });
+  assert.equal(certDraftReady(d!), false, 'no region chosen yet');
+  const ok = parseCertAction({ type: 'platonus_certificate', draft: { languages: ['en'], orgName: 'X', regionCatoID: 1889, regionName: 'г.Астана' } });
+  assert.equal(certDraftReady(ok!), true);
+  assert.deepEqual(certBody(ok!), { languages: ['en'], orgName: 'X', regionCatoID: 1889, regionName: 'г.Астана', confirm: true });
+  assert.equal(certDraftReady(emptyCertDraft()), false);
+});
+
+test('chat action: other types and malformed answers give null', () => {
+  assert.equal(parseCertAction(undefined), null);
+  assert.equal(parseCertAction('x'), null);
+  assert.equal(parseCertAction({ type: 'other', draft: {} }), null);
+  assert.equal(parseCertAction({ type: 'platonus_certificate' }), null);
+  assert.equal(parseCertAction({ type: 'platonus_certificate', draft: { languages: 'kz', orgName: 5, regionCatoID: -3 } })?.regionId, 0);
+});
+
+test('transcriptForGpa: the official GPA and earned credits, subjects only on request', () => {
+  assert.deepEqual(transcriptForGpa(TRANSCRIPT), { gpa: 3.1, credits: 60 });
+  const withSubjects = transcriptForGpa(TRANSCRIPT, { subjects: true });
+  assert.deepEqual(withSubjects?.subjects?.map(s => s.n), ['Алгоритмы', 'ИКТ', 'Физкультура'], 'only subjects with a mark in finished terms');
+  assert.equal(transcriptForGpa(null), null);
+  assert.equal(transcriptForGpa({ ...TRANSCRIPT, gpa: 0, creditsEarned: 0 }), null);
+  assert.deepEqual(transcriptForGpa({ ...TRANSCRIPT, gpa: 0 }), { gpa: null, credits: 60 });
+});
+
+test('transcriptForGpa feeds fromTranscript (the simulator hook)', () => {
+  const t = transcriptForGpa(TRANSCRIPT);
+  assert.ok(t);
+  const r = fromTranscript(t);
+  assert.deepEqual(r.standing, { gpa: 3.1, credits: 60 });
+  assert.equal(r.sim.usePast, false);
+  const r2 = fromTranscript(transcriptForGpa(TRANSCRIPT, { subjects: true })!);
+  assert.equal(r2.sim.usePast, true);
+  assert.equal(r2.sim.past.length, 3);
+});
+
+test('gpaTiles: the four card GPAs, none without a card', () => {
+  assert.deepEqual(gpaTiles(null), []);
+  const c = { academicGpa: 3.1, integralGpa: 3.2, scientificGpa: 0, socialGpa: 4 } as Parameters<typeof gpaTiles>[0];
+  assert.deepEqual(gpaTiles(c).map(t => `${t.key}:${t.v}`), ['academic:3.1', 'integral:3.2', 'scientific:0', 'social:4']);
+});

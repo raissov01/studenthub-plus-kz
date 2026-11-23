@@ -4,7 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
-import { clears, currentStanding, LETTERS, project, retakeEffect, solveTarget, toLetter, type GpaSim } from '@/lib/gpa-sim';
+import { clears, currentStanding, fromTranscript, LETTERS, project, retakeEffect, solveTarget, toLetter, type GpaSim } from '@/lib/gpa-sim';
+import { usePlatonusData } from '@/lib/platonus-data';
+import { transcriptForGpa } from '@/lib/platonus-view';
 import { update } from '@/lib/store';
 
 const fmt = (x: number | null) => (x == null ? '—' : x.toFixed(2));
@@ -55,9 +57,16 @@ function NumField({ id, label, value, placeholder, disabled, onCommit, decimal =
 }
 
 export function GpaSimulator() {
-  const { S, ui, tt, setUi } = useApp();
-  const sim = S.gpaSim;
+  const { S, ui, tt, setUi, lang } = useApp();
+  const manual = S.gpaSim;
   const plan = S.gpaPlan;
+  // the transcript of a connected Platonus account is the starting point; what the student typed wins over it
+  const pl = usePlatonusData(lang);
+  const plat = fromTranscript(transcriptForGpa(pl.data?.data.transcript?.data) ?? { gpa: null, credits: 0 });
+  const fromPlat = plat.sim.gpa != null || (plat.sim.credits ?? 0) > 0;
+  const sim: GpaSim = fromPlat
+    ? { ...manual, gpa: manual.gpa ?? plat.sim.gpa, credits: manual.credits ?? (plat.sim.credits || null), ...(manual.past.length ? {} : { past: plat.sim.past, usePast: plat.sim.usePast }) }
+    : manual;
   const st = currentStanding(sim, S.profile);
   const computed = sim.usePast && sim.past.length > 0;
   const pr = project(st, plan.map(x => ({ cr: x.cr, g: x.g })));
@@ -80,12 +89,14 @@ export function GpaSimulator() {
         <div className="card">
           <h3>{tt('Қазіргі жағдай', 'Текущее положение')}</h3>
           <div className="grid-2">
-            <NumField id="gsGpa" label={tt('Жиынтық GPA', 'Накопительный GPA')} decimal max={4} value={computed ? st.gpa : sim.gpa}
-              placeholder={S.profile.gpa == null ? '3.25' : S.profile.gpa.toFixed(2)} disabled={computed} onCommit={v => patch(g => { g.gpa = v; })} />
-            <NumField id="gsCr" label={tt('Жиналған кредит', 'Набрано кредитов')} max={1000} value={computed ? st.credits : sim.credits}
-              placeholder={String(S.profile.credits || 60)} disabled={computed} onCommit={v => patch(g => { g.credits = v == null ? null : Math.round(v); })} />
+            <NumField id="gsGpa" label={tt('Жиынтық GPA', 'Накопительный GPA')} decimal max={4} value={computed ? st.gpa : manual.gpa}
+              placeholder={plat.sim.gpa != null ? plat.sim.gpa.toFixed(2) : S.profile.gpa == null ? '3.25' : S.profile.gpa.toFixed(2)} disabled={computed} onCommit={v => patch(g => { g.gpa = v; })} />
+            <NumField id="gsCr" label={tt('Жиналған кредит', 'Набрано кредитов')} max={1000} value={computed ? st.credits : manual.credits}
+              placeholder={String(plat.sim.credits || S.profile.credits || 60)} disabled={computed} onCommit={v => patch(g => { g.credits = v == null ? null : Math.round(v); })} />
           </div>
-          <p className="tiny muted">{computed ? tt('GPA мен кредит төмендегі өткен пәндерден есептелді.', 'GPA и кредиты посчитаны из списка прошлых предметов ниже.') : tt('Бос қалдырсаңыз, профильдегі мән алынады.', 'Если оставить пустым, берётся значение из профиля.')}</p>
+          <p className="tiny muted" id="gsSrc">{computed ? tt('GPA мен кредит төмендегі өткен пәндерден есептелді.', 'GPA и кредиты посчитаны из списка прошлых предметов ниже.')
+            : fromPlat ? tt('Бос өрістер Platonus транскриптінен алынды; өзіңіз жазсаңыз, сіздікі басым.', 'Пустые поля взяты из транскрипта Platonus; то, что вы введёте, главнее.')
+              : tt('Бос қалдырсаңыз, профильдегі мән алынады.', 'Если оставить пустым, берётся значение из профиля.')}</p>
           <div>
             <h4 className="row-title" style={{ margin: '8px 0' }}>{tt('Өткен пәндер (қосымша)', 'Прошлые предметы (необязательно)')}{sim.past.length ? <span className="badge b-sun" style={{ marginInlineStart: 8 }}>{sim.past.length}</span> : null}</h4>
             <div className="group">{sim.past.map((x, i) => (

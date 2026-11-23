@@ -1,0 +1,269 @@
+'use client';
+/* «Platonus» tab of «Бағалар» (Оқу): what the student's university account holds, from the cached snapshots of
+   GET /api/me/platonus/data (a daily and a per-semester sync on the server; «Жаңарту» asks for one now). GPA tiles,
+   transcript, exams, current gradebook, individual plan and academic calendar, plus the certificate flow.
+   No class timetable here: KATU does not keep it in Platonus. Loaded in the browser only (static shell). */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useApp } from '@/components/app';
+import { Empty, Icon } from '@/components/ui';
+import { CertificateSection } from '@/components/views/platonus-cert';
+import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
+import { ApiError, useAccount } from '@/lib/account';
+import { useConfig } from '@/lib/config';
+import { getPlatonusData, syncPlatonus, usePlatonusData } from '@/lib/platonus-data';
+import { gpaTiles, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type GradeSubject, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** an API instant as Almaty wall time, «23.11.2026 14:05» */
+export const stamp = (iso: string) => { const d = almatyWall(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const day = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice(0, 4)}`;
+const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(2));
+const todayAlmaty = () => { const d = almatyWall(new Date().toISOString()); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+
+/** the newest fetch time among the snapshots, else the last sync */
+function lastUpdate(d: PlatonusData): string | null {
+  const times = Object.values(d.data).map(s => s?.fetchedAt).filter((x): x is string => !!x);
+  if (d.sync.dailyAt) times.push(d.sync.dailyAt);
+  if (d.sync.semesterAt) times.push(d.sync.semesterAt);
+  return times.length ? times.reduce((a, b) => (a > b ? a : b)) : null;
+}
+
+function Sec({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className="section" id={id} aria-labelledby={`${id}H`}>
+      <div className="section-head"><h2 id={`${id}H`}>{title}</h2></div>
+      {children}
+    </section>
+  );
+}
+
+export function PlatonusScreen() {
+  const { tt, lang, go } = useApp();
+  const cfg = useConfig();
+  const acc = useAccount();
+  const { data, loading, error, reload } = usePlatonusData(lang);
+  if (!cfg.platonusConnect) return <Empty icon="search">{tt('Platonus байланысы қосылмаған.', 'Подключение Platonus не включено.')}</Empty>;
+  if (!acc.loaded) return <Loading />;
+  if (!hasAccount(acc)) return <SignInCard text={tt('Platonus деректерін көру үшін аккаунтқа кіріңіз.', 'Войдите, чтобы увидеть данные Platonus.')} />;
+  if (loading) return <Loading />;
+  if (error && !data) return error.status === 404
+    ? <Empty icon="search">{tt('Platonus байланысы қосылмаған.', 'Подключение Platonus не включено.')}</Empty>
+    : <ErrorState kind={errKind(error)} err={error.message} retry={reload} />;
+  if (!data) return null;
+  if (data.status === 'none') {
+    return (
+      <section className="section" id="pltOff">
+        <div className="card">
+          <b>{tt('Platonus қосылмаған', 'Platonus не подключён')}</b>
+          <p className="small">{tt('Platonus-ты қосыңыз: бағалар, транскрипт, емтихандар және анықтама осында шығады.', 'Подключите Platonus: оценки, транскрипт, экзамены и справка появятся здесь.')}</p>
+          <button className="btn" type="button" id="pltConnect" onClick={() => go('settings')}>{tt('Platonus-ты қосу', 'Подключить Platonus')}</button>
+        </div>
+      </section>
+    );
+  }
+  return <Connected data={data} reload={reload} />;
+}
+
+function Connected({ data, reload }: { data: PlatonusData; reload: () => void }) {
+  const { tt, lang, go, toast } = useApp();
+  const expired = data.status === 'expired';
+  const [syncing, setSyncing] = useState(false);
+  const [err, setErr] = useState('');
+  const started = useRef(0);
+  const running = data.sync.running;
+  const hasData = Object.keys(data.data).length > 0;
+  const first = !hasData && !expired;
+
+  // while a refresh (or the first import) runs, look at the data every 3 s, at most a minute
+  useEffect(() => {
+    if (!syncing && !(running && !expired)) return;
+    if (!started.current) started.current = Date.now();
+    const t = setInterval(() => {
+      if (Date.now() - started.current > 60_000) { clearInterval(t); started.current = 0; setSyncing(false); return; }
+      void getPlatonusData(lang).then(d => { if (!d.sync.running && Date.now() - started.current >= 2500) { started.current = 0; setSyncing(false); } reload(); }, () => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [syncing, running, expired, lang, reload]);
+
+  const refresh = async () => {
+    setErr(''); setSyncing(true); started.current = Date.now();
+    try { await syncPlatonus(lang); toast(tt('Жаңартылуда…', 'Обновляем…')); }
+    catch (e) {
+      setSyncing(false); started.current = 0;
+      if (e instanceof ApiError && e.code === 'platonus_expired') reload();
+      setErr(e instanceof ApiError && e.status === 429
+        ? tt('Жаңартуды 10 минутта бір рет қана жасауға болады. ', 'Обновлять можно раз в 10 минут. ') + (e.message || '')
+        : errText(e, tt('Болмады', 'Не получилось')));
+    }
+  };
+
+  const card = data.data.card?.data;
+  const tr = shapeTranscript(data.data.transcript?.data);
+  const exams = data.data.exams?.data.exams ?? [];
+  const book = data.data.gradebook?.data.subjects ?? [];
+  const iup = (data.data.iup?.data.periods ?? []).filter(p => p.subjects.length > 0);
+  const events = upcomingEvents(data.data.calendar?.data.events, todayAlmaty());
+  const last = lastUpdate(data);
+
+  return (
+    <>
+      <section className="section plt-bar" id="pltBar">
+        {expired ? (
+          <div className="card" id="pltExpired" role="alert">
+            <div className="card-row">
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <b>{tt('Platonus сессиясы аяқталды', 'Сессия Platonus истекла')}</b>
+                <p className="small">{tt('Төменде соңғы сақталған деректер. Жаңарту үшін Platonus-қа қайта кіріңіз.', 'Ниже последние сохранённые данные. Чтобы обновить, войдите в Platonus снова.')}</p>
+              </div>
+              <span className="badge b-sun">{tt('аяқталды', 'истекла')}</span>
+            </div>
+            <button className="btn" type="button" id="pltRelogin" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button>
+          </div>
+        ) : null}
+        <div className="card-row plt-updated">
+          <p className="small" style={{ flex: 1, minWidth: 0 }} id="pltLast" role="status">
+            {last ? <>{tt('Соңғы жаңарту', 'Последнее обновление')}: <span className="num">{stamp(last)}</span></> : tt('Деректер әлі жүктелмеген', 'Данные ещё не загружены')}
+          </p>
+          {expired ? null : (
+            <button className="btn secondary" type="button" id="pltSync" disabled={syncing} onClick={refresh}>
+              <Icon n="sync" s={18} /> {syncing ? tt('Жаңартылуда…', 'Обновляем…') : tt('Жаңарту', 'Обновить')}
+            </button>
+          )}
+        </div>
+        <ErrorLine err={err} />
+        {first ? <p className="muted small" role="status">{tt('Platonus-тан деректер алынып жатыр, бір минутқа дейін созылады.', 'Данные загружаются из Platonus, это до минуты.')}</p> : null}
+      </section>
+
+      {card || tr ? (
+        <Sec id="pltGpa" title="GPA">
+          <div className="plt-tiles">
+            {gpaTiles(card).map(t => (
+              <div key={t.key} className="plt-tile" data-tile={t.key}>
+                <span className="eyebrow">{t.key === 'academic' ? tt('Академиялық', 'Академический') : t.key === 'integral' ? tt('Интегралдық', 'Интегральный') : t.key === 'scientific' ? tt('Ғылыми', 'Научный') : tt('Әлеуметтік', 'Социальный')}</span>
+                <b className="plt-num num">{t.v ? t.v.toFixed(2) : '—'}</b>
+              </div>
+            ))}
+            {tr ? <div className="plt-tile" data-tile="transcript"><span className="eyebrow">{tt('Транскрипт GPA', 'GPA по транскрипту')}</span><b className="plt-num num">{tr.gpa ? tr.gpa.toFixed(2) : '—'}</b></div> : null}
+          </div>
+          {tr ? (
+            <p className="small plt-facts" id="pltFacts">
+              <span>{tt('Кредит', 'Кредиты')}: <b className="num">{num(tr.creditsEarned)}</b> / {num(tr.creditsTotal)}</span>{' · '}
+              <span>ECTS: <b className="num">{num(tr.ectsEarned)}</b> / {num(tr.ectsTotal)}</span>{' · '}
+              <span>{tt('Курс', 'Курс')}: <b className="num">{tr.currentCourse || '—'}</b></span>
+            </p>
+          ) : null}
+        </Sec>
+      ) : null}
+
+      {tr && tr.terms.length ? (
+        <Sec id="pltTranscript" title={tt('Транскрипт', 'Транскрипт')}>
+          <div className="plt-terms">{tr.terms.map((t, i) => <Term key={`${t.course}-${t.sequence}-${i}`} t={t} open={t.state === 'current'} />)}</div>
+        </Sec>
+      ) : null}
+
+      <Sec id="pltExams" title={tt('Емтихан кестесі', 'Расписание экзаменов')}>
+        {exams.length ? <ul className="plt-list">{exams.map((e, i) => <ExamRow key={i} e={e} />)}</ul>
+          : <p className="muted small" id="pltExamsEmpty">{tt('Емтихандар әлі қойылмаған', 'Экзамены ещё не назначены')}</p>}
+      </Sec>
+
+      {book.length ? (
+        <Sec id="pltBook" title={tt('Ағымдағы бағалар', 'Текущие оценки')}>
+          <ul className="plt-list">{book.map(s => <BookRow key={s.name} s={s} />)}</ul>
+        </Sec>
+      ) : null}
+
+      {iup.length ? (
+        <Sec id="pltIup" title={tt('Жеке оқу жоспары (ЖОЖ)', 'Индивидуальный учебный план')}>
+          <div className="plt-terms">{iup.map((p, i) => (
+            <details key={i} className="plt-term">
+              <summary><b>{tt(`${p.course}-курс · ${p.period}-кезең`, `${p.course} курс · период ${p.period}`)}</b>{p.additional ? ` · ${tt('қосымша', 'дополнительный')}` : ''} <span className="tiny muted num">{num(p.totalCredits)} {tt('кредит', 'кр.')}</span></summary>
+              <ul className="plt-list">{p.subjects.map((s, j) => (
+                <li key={j} className="plt-sub"><span className="plt-sub-n">{s.name}{s.elective ? <span className="tiny muted"> · {tt('таңдау', 'по выбору')}</span> : null}</span>
+                  <span className="tiny muted num">{num(s.credits)} {tt('кр.', 'кр.')}{s.control ? ` · ${s.control}` : ''}{s.mark ? ` · ${s.mark}` : ''}</span></li>
+              ))}</ul>
+            </details>
+          ))}</div>
+        </Sec>
+      ) : null}
+
+      <Sec id="pltCal" title={tt('Академиялық күнтізбе', 'Академический календарь')}>
+        {events.length ? <ul className="plt-list">{events.map((e, i) => <EventRow key={i} e={e} />)}</ul>
+          : <p className="muted small" id="pltCalEmpty">{tt('Алдағы оқиғалар жоқ.', 'Предстоящих событий нет.')}</p>}
+      </Sec>
+
+      {expired ? null : <CertificateSection />}
+    </>
+  );
+}
+
+function Term({ t, open }: { t: ShapedTerm; open: boolean }) {
+  const { tt } = useApp();
+  return (
+    <details className="plt-term" open={open} data-state={t.state}>
+      <summary>
+        <b>{t.name}</b>
+        {t.state === 'current' ? <span className="badge b-sun" style={{ marginInlineStart: 8 }}>{tt('ағымдағы семестр', 'текущий семестр')}</span> : null}
+        {t.state === 'ahead' ? <span className="badge b-line" style={{ marginInlineStart: 8 }}>{tt('алда', 'впереди')}</span> : null}
+        <span className="tiny muted num"> {tt(`${t.course}-курс`, `${t.course} курс`)} · {num(t.credits)} {tt('кр.', 'кр.')}{t.state === 'done' && t.gpa ? ` · GPA ${t.gpa.toFixed(2)}` : ''}</span>
+      </summary>
+      <ul className="plt-list">{t.subjects.map((s, i) => (
+        <li key={i} className="plt-sub">
+          <span className="plt-sub-n">{s.name}{s.retake ? <span className="tiny muted"> · {tt('қайта', 'пересдача')}</span> : null}</span>
+          <span className="tiny muted num">{num(s.credits)} {tt('кр.', 'кр.')}</span>
+          <span className="plt-mark num">{s.percentage != null ? `${num(s.percentage)}% · ${s.letter}` : '—'}</span>
+        </li>
+      ))}</ul>
+    </details>
+  );
+}
+
+function ExamRow({ e }: { e: Exam }) {
+  const { tt } = useApp();
+  const when = e.startsAt ? stamp(e.startsAt) : e.when;
+  const where = [e.building, e.room].filter(Boolean).join(', ');
+  return (
+    <li className="plt-item">
+      <b className="row-title">{e.subject}</b>
+      <p className="tiny muted">{[when, e.type, e.online ? tt('онлайн', 'онлайн') : where, e.examiner].filter(Boolean).join(' · ')}</p>
+    </li>
+  );
+}
+
+const MARKS: [keyof GradeSubject, string, string][] = [
+  ['tk1', 'ТК1', 'ТК1'], ['rk1', 'РК1', 'РК1'], ['r1', 'Р1', 'Р1'], ['tk2', 'ТК2', 'ТК2'], ['rk2', 'РК2', 'РК2'], ['r2', 'Р2', 'Р2'],
+  ['admission', 'Жіберілу рейтингі', 'Рейтинг допуска'], ['finalControl', 'Емтихан', 'Экзамен'], ['finalPercent', 'Қорытынды, %', 'Итог, %'], ['finalLetter', 'Әріп', 'Буква'],
+];
+/** the column Platonus names «attendance» (the data has no field of its own for it) */
+const attendanceOf = (s: GradeSubject) => Object.entries(s.columns ?? {}).find(([k, v]) => v && /посещ|attend|қатысу|қатысым/i.test(k));
+
+function BookRow({ s }: { s: GradeSubject }) {
+  const { tt } = useApp();
+  const att = attendanceOf(s);
+  const weeks = s.groups.flatMap(g => Object.entries(g.weeks).filter(([, v]) => v).map(([w, v]) => [Number(w), v] as const)).sort((a, b) => a[0] - b[0]);
+  const marks = MARKS.filter(([k]) => s[k]);
+  return (
+    <li className="plt-item" data-subject={s.name}>
+      <b className="row-title">{s.name}</b>
+      {marks.length || att ? (
+        <dl className="plt-marks">
+          {marks.map(([k, kk, ru]) => <div key={k}><dt>{tt(kk, ru)}</dt><dd className="num">{String(s[k])}</dd></div>)}
+          {att ? <div><dt>{tt('Қатысу', 'Посещаемость')}</dt><dd className="num">{att[1]}</dd></div> : null}
+        </dl>
+      ) : <p className="tiny muted">{tt('Баға әлі қойылмаған', 'Оценок пока нет')}</p>}
+      {weeks.length ? <p className="tiny muted num" aria-label={tt('Апталық бағалар', 'Оценки по неделям')}>{weeks.map(([w, v]) => `${w}: ${v}`).join(' · ')}</p> : null}
+    </li>
+  );
+}
+
+function EventRow({ e }: { e: CalendarEvent }) {
+  const { tt } = useApp();
+  const today = todayAlmaty();
+  const now = !!e.start && e.start <= today;
+  const range = e.start === e.end || !e.end ? day(e.start as string) : `${day(e.start as string)} – ${day(e.end)}`;
+  return (
+    <li className="plt-item">
+      <div className="card-row"><b className="row-title" style={{ flex: 1, minWidth: 0 }}>{e.name}</b>{now ? <span className="badge b-sun">{tt('жүріп жатыр', 'идёт сейчас')}</span> : null}</div>
+      <p className="tiny muted num">{range}{e.semester ? ` · ${e.semester}` : ''}</p>
+    </li>
+  );
+}

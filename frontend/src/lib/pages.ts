@@ -14,6 +14,8 @@ export interface PageTab {
   flags?: FeatureName[];
   /** shown only to a signed-in account */
   account?: boolean;
+  /** shown only while the server offers the Platonus link (config platonusConnect) */
+  platonus?: boolean;
 }
 export interface TabPage {
   id: string;
@@ -39,6 +41,7 @@ export const PAGES: TabPage[] = [
     tabs: [
       { id: 'grades', view: 'grades', label: ['Бағалар', 'Оценки'] },
       { id: 'gpa', view: 'gpa', label: ['GPA калькулятор', 'Калькулятор GPA'] },
+      { id: 'platonus', label: ['Platonus', 'Platonus'], account: true, platonus: true },
     ],
   },
   {
@@ -88,9 +91,9 @@ export function pageOfView(name: string): TabPage | undefined {
 }
 
 /** what a tab needs: the switches and the account */
-export interface TabEnv { features: Partial<Record<FeatureName, boolean>>; signedIn: boolean }
+export interface TabEnv { features: Partial<Record<FeatureName, boolean>>; signedIn: boolean; platonus?: boolean }
 
-export const tabOn = (t: PageTab, e: TabEnv) => (!t.flags || t.flags.every(f => e.features[f])) && (!t.account || e.signedIn);
+export const tabOn = (t: PageTab, e: TabEnv) => (!t.flags || t.flags.every(f => e.features[f])) && (!t.account || e.signedIn) && (!t.platonus || !!e.platonus);
 
 /** the tabs offered */
 export const visiblePageTabs = (p: TabPage, e: TabEnv) => p.tabs.filter(t => tabOn(t, e));

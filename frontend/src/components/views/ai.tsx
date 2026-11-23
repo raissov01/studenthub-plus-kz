@@ -18,6 +18,8 @@ import { ResumePortfolioCheck, usePortfolioLink } from '@/components/views/portf
 import type { IconName } from '@/lib/types';
 import { ScreenLoading } from '@/components/ScreenLoading';
 import { tr, apiLang } from '@/lib/i18n';
+import { parseCertAction } from '@/lib/platonus-view';
+import { CertChatCard } from '@/components/views/platonus-cert';
 import type { Lang } from '@/lib/types';
 
 /* ---------- chat ---------- */
@@ -39,14 +41,16 @@ export async function sendChat(text: string, lang: Lang) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ lang: apiLang(lang), messages: msgs, profile: { spec: p.spec, course: p.course, gpa: p.gpa, en: p.en, skills: p.skills, exp: p.exp } }),
     });
-    const data: { text?: string; error?: { code?: string; message?: string } } = await r.json().catch(() => ({}));
+    const data: { text?: string; action?: unknown; error?: { code?: string; message?: string } } = await r.json().catch(() => ({}));
     if (!r.ok) {
       err = data?.error?.message ? data.error.message
         : r.status === 503 ? tt('ЖИ чат уақытша қолжетімсіз.', 'AI-чат временно недоступен.')
           : tt('Қате: ', 'Ошибка: ') + 'HTTP ' + r.status;
     } else {
       const txt = (data.text || '').trim();
-      update(s => { s.chat.push({ role: 'assistant', content: txt || '…' }); });
+      // an action card (a Platonus certificate draft) rides along; it is only shown, never sent
+      const draft = parseCertAction(data.action);
+      update(s => { s.chat.push({ role: 'assistant', content: txt || '…', ...(draft ? { action: { type: 'platonus_certificate' as const, draft } } : {}) }); });
     }
   } catch {
     err = tt('Байланыс жоқ. Интернетті тексеріңіз.', 'Нет соединения. Проверьте интернет.');
@@ -118,7 +122,15 @@ export function Chat() {
     <>
       <div className="chat" id="chat">
         {msgs.length ? null : <div className="msg ai">{tt(`Сәлем, ${S.profile.name}! Мен SIVA AI-мын. Түйіндеме, сұхбат, оқу немесе мансап туралы сұраңыз.`, `Привет, ${S.profile.name}! Я SIVA AI. Спрашивай про резюме, собеседование, учёбу или карьеру.`)}</div>}
-        {msgs.map((m, i) => <div key={i} className={`msg ${m.role === 'user' ? 'me' : 'ai'}`}>{m.role === 'user' ? m.content : <MdLite s={m.content} />}</div>)}
+        {msgs.map((m, i) => (
+          <div key={i} className={`msg ${m.role === 'user' ? 'me' : 'ai'}`}>
+            {m.role === 'user' ? m.content : <MdLite s={m.content} />}
+            {m.role === 'assistant' && m.action?.type === 'platonus_certificate' ? (
+              <CertChatCard draft={m.action.draft} appId={m.action.appId}
+                onSubmitted={a => upd(s => { const x = s.chat[i]?.action; if (x) { x.done = true; x.appId = a.id; } })} />
+            ) : null}
+          </div>
+        ))}
         {ui.chatBusy ? <div className="msg ai"><span className="typing"><i></i><i></i><i></i></span></div> : null}
         {ui.chatErr ? <div className="msg err">{ui.chatErr}</div> : null}
       </div>

@@ -1,0 +1,44 @@
+/* Platonus data + certificates: the browser side of /api/me/platonus/{data,sync,certificates,regions}
+   (backend internal/platonus/live, docs/PLATONUS.md). Types and shaping: lib/platonus-view.ts. */
+import { useEffect, useState } from 'react';
+import { api, apiDownload, ApiError, useAccount } from '@/lib/account';
+import { useConfig } from '@/lib/config';
+import { certBody, type CertApplication, type CertDraft, type PlatonusData } from '@/lib/platonus-view';
+import type { Lang } from '@/lib/types';
+
+export const getPlatonusData = (lang: Lang, signal?: AbortSignal) => api<PlatonusData>('/api/me/platonus/data', { lang, cache: 'no-store', signal });
+/** a manual refresh: 202 {running}; 429 rate_limited (once per manualEvery seconds), 409 platonus_expired */
+export const syncPlatonus = (lang: Lang) => api<{ running: boolean }>('/api/me/platonus/sync', { method: 'POST', body: {}, lang });
+
+export interface CertList { perDay: number; usedToday: number; institute: string; serviceId: number; cached: boolean; expired?: boolean; items: CertApplication[] }
+export const getCertificates = (lang: Lang, signal?: AbortSignal) => api<CertList>('/api/me/platonus/certificates', { lang, cache: 'no-store', signal });
+export const getRegions = (q: string, lang: Lang, signal?: AbortSignal) => api<{ items: { id: number; name: string }[] }>(`/api/me/platonus/regions?q=${encodeURIComponent(q)}`, { lang, cache: 'no-store', signal });
+/** 201 {application, state}: state "pending" until KATU issues it (a few minutes); only ever called after the student's «Растау» */
+export const createCertificate = (d: CertDraft, lang: Lang) => api<{ application: CertApplication; state: CertApplication['state'] }>('/api/me/platonus/certificates', { method: 'POST', body: certBody(d), lang });
+export const downloadCertificate = (id: number, language: string, lang: Lang) => apiDownload(`/api/me/platonus/certificates/${id}/pdf?lang=${language}`, `spravka-${id}-${language}.pdf`, lang);
+
+/** the seconds a 429 / error says to wait, for the «Жаңарту» button */
+export const retryIn = (e: unknown) => (e instanceof ApiError ? e.retryAfter : 0);
+
+/** polling of the certificate list while one is pending: every 10 s, at most 3 minutes */
+export const POLL_MS = 10_000;
+export const POLL_MAX_MS = 180_000;
+
+/** the cached Platonus snapshots, loaded in the browser when the account has a Platonus link (never in the static
+    shell). `data` is null while loading, without a link or when the endpoint is off. */
+export function usePlatonusData(lang: Lang): { data: PlatonusData | null; loading: boolean; error: ApiError | null; reload: () => void } {
+  const cfg = useConfig();
+  const acc = useAccount();
+  const on = cfg.platonusConnect && !!acc.user && !acc.needsConsent;
+  const [state, setState] = useState<{ data: PlatonusData | null; loading: boolean; error: ApiError | null }>({ data: null, loading: on, error: null });
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const ac = new AbortController();
+    getPlatonusData(lang, ac.signal).then(
+      data => { if (!ac.signal.aborted) setState({ data, loading: false, error: null }); },
+      e => { if (!ac.signal.aborted) setState(s => ({ ...s, loading: false, error: e instanceof ApiError ? e : new ApiError(0, 'unknown', '') })); });
+    return () => ac.abort();
+  }, [on, lang, n]);
+  return on ? { ...state, reload: () => setN(x => x + 1) } : { data: null, loading: false, error: null, reload: () => {} };
+}

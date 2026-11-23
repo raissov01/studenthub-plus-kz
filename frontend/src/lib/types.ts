@@ -206,7 +206,9 @@ export interface Plan { id: string; subject: string; exam: string; lectures: num
 export interface Card { q: string; a: string; src?: string }
 /** `subject`: the «Пәндер» subject id (lib/subjects.ts) a deck made from a note belongs to; older decks link by name */
 export interface Deck { id: string; name: string; cards: Card[]; subject?: string }
-export interface ChatMsg { role: 'user' | 'assistant'; content: string }
+/** an assistant answer's action card: a Platonus certificate draft the student can confirm (never submitted by itself) */
+export interface ChatAction { type: 'platonus_certificate'; draft: { languages: ('kz' | 'ru' | 'en')[]; orgName: string; regionQuery: string; regionId: number; regionName: string }; done?: boolean; appId?: number }
+export interface ChatMsg { role: 'user' | 'assistant'; content: string; action?: ChatAction }
 export interface AppState {
   v: 1;
   lang: Lang;
