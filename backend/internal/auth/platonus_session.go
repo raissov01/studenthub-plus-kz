@@ -228,7 +228,7 @@ func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) 
 	if err != nil {
 		return nil, err
 	}
-	for _, u := range platonusRegistry {
+	for _, u := range PlatonusUniversities() { // a university switched off by PLATONUS_UNIVERSITIES is not used
 		if u.Host() == s.Host {
 			return &PlatonusConn{UserID: userID, uni: u, sid: s.SID, token: s.AuthToken, cookie: cookieHeader(s.Cookies)}, nil
 		}
@@ -384,17 +384,41 @@ func platonusStatus(w http.ResponseWriter, r *http.Request, u *User) {
 	httpx.JSON(w, http.StatusOK, out)
 }
 
-// DELETE /api/me/platonus: forget the stored session. No Platonus logout call: no logout endpoint is known (the
-// session simply times out there). The verified-student link (users.platonus_subject) stays: it is a sign-in
-// method and the student can connect again with the same Platonus account.
+// DELETE /api/me/platonus: forgets the stored session (always) and, when the account has another way in
+// (Telegram, Google, or a verified email with a password), also unlinks Platonus as a sign-in method and clears the
+// verified-student mark. A Platonus-only account keeps the link (it is its only identity): the answer says
+// signInKept. No Platonus logout call: no logout endpoint is known (the session times out there).
 func platonusDisconnect(w http.ResponseWriter, r *http.Request, u *User) {
-	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
-		_, err := tx.Exec(r.Context(), `delete from platonus_links where user_id = $1`, u.ID)
+	ctx := r.Context()
+	kept := false
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from platonus_links where user_id = $1`, u.ID); err != nil {
+			return err
+		}
+		var linked, other bool
+		err := tx.QueryRow(ctx, `select platonus_subject is not null,
+				telegram_id is not null or google_sub is not null
+				or (email is not null and email_verified_at is not null and exists(select 1 from user_passwords p where p.user_id = users.id))
+			from users where id = $1 for update`, u.ID).Scan(&linked, &other)
+		if err != nil || !linked {
+			return err
+		}
+		if !other {
+			kept = true
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `update users set platonus_subject = null, university_verified_id = null,
+				university_verified_via = null, university_verified_at = null, study_group = null, speciality = null,
+				profile_source = null, profile_imported_at = null where id = $1`, u.ID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `insert into audit_log (actor_id, action, target_id, reason, meta)
+			values ($1, 'platonus_unlink', $1, null, '{}'::jsonb)`, u.ID)
 		return err
 	})
 	if err != nil {
 		fail(w, r, "platonus disconnect", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, platonusStatusBody{Status: "none"})
+	httpx.JSON(w, http.StatusOK, map[string]any{"connected": false, "status": "none", "signInKept": kept})
 }

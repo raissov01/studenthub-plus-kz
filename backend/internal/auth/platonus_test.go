@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -67,6 +68,10 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 				w.Write([]byte(`{"login_status":"locked"}`))
 			case strings.HasPrefix(in.Login, "notokens"):
 				w.Write([]byte(`{"login_status":"success"}`))
+			case strings.HasPrefix(in.Login, "nostatus"): // a token without login_status is not a success
+				w.Write([]byte(`{"sid":"sid-x","auth_token":"tok-x"}`))
+			case strings.HasPrefix(in.Login, "onlysid"):
+				w.Write([]byte(`{"login_status":"success","sid":"sid-x"}`))
 			case strings.HasPrefix(in.Login, "down"):
 				w.WriteHeader(http.StatusBadGateway)
 			case in.Password != testPlatonusPass:
@@ -143,7 +148,7 @@ func TestPlatonusLoginProtocol(t *testing.T) {
 	if _, err := platonusLogin(ctx, uni, "redirect-me", testPlatonusPass); !errors.Is(err, errPlatonusDown) || f.trap.Load() != 0 {
 		t.Fatalf("redirect must not be followed: %v trap=%d", err, f.trap.Load())
 	}
-	for _, login := range []string{"html-page", "weird-status"} {
+	for _, login := range []string{"html-page", "weird-status", "notokens-1", "nostatus-1", "onlysid-1"} {
 		if _, err := platonusLogin(ctx, uni, login, testPlatonusPass); !errors.Is(err, errPlatonusUnexpected) {
 			t.Fatalf("%s: want unexpected, got %v", login, err)
 		}
@@ -226,11 +231,18 @@ func TestMaskPlatonusLogin(t *testing.T) {
 
 var tgSeq atomic.Int64
 
+// platonusUser: a signed-in Telegram student who has given the consent.
 func platonusUser(t *testing.T) *http.Cookie {
 	t.Helper()
-	w, _ := loginWebApp(t, 7_100_000+tgSeq.Add(1))
+	w, out := loginWebApp(t, 7_100_000+tgSeq.Add(1))
+	exec(t, `update users set consent_at = now(), is_adult = true where id = $1`, userIDOf(t, out))
 	return sessionCookie(t, w)
 }
+
+func connBodyUni(uni, login, pass string) map[string]any {
+	return map[string]any{"university": uni, "login": login, "password": pass, "import": []string{"session"}}
+}
+func connBody(login, pass string) map[string]any { return connBodyUni("testuni", login, pass) }
 
 func platonusCall(t *testing.T, method, path string, body any, c *http.Cookie) (int, map[string]any) {
 	t.Helper()
@@ -281,7 +293,7 @@ func TestPlatonusConnectStatusDisconnect(t *testing.T) {
 	if code, out := platonusCall(t, "GET", "/api/me/platonus", nil, c); code != 200 || out["connected"] != false || out["status"] != "none" {
 		t.Fatalf("status before: %d %v", code, out)
 	}
-	code, out := platonusCall(t, "POST", "/api/me/platonus", map[string]string{"university": "testuni", "login": login, "password": testPlatonusPass}, c)
+	code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), c)
 	if code != 200 {
 		t.Fatalf("connect: %d %v", code, out)
 	}
@@ -366,7 +378,7 @@ func TestPlatonusConnectStatusDisconnect(t *testing.T) {
 	f.mu.Lock()
 	f.revoked = false
 	f.mu.Unlock()
-	if code, out := platonusCall(t, "POST", "/api/me/platonus", map[string]string{"university": "testuni", "login": login, "password": testPlatonusPass}, c); code != 200 {
+	if code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), c); code != 200 {
 		t.Fatalf("reconnect: %d %v", code, out)
 	}
 	if _, st := platonusCall(t, "GET", "/api/me/platonus", nil, c); st["status"] != "active" {
@@ -410,7 +422,7 @@ func TestPlatonusTakenAndErrors(t *testing.T) {
 	f.use(t)
 	a, b := platonusUser(t), platonusUser(t)
 	login := fmt.Sprintf("shared%d", tgSeq.Load())
-	body := map[string]string{"university": "testuni", "login": login, "password": testPlatonusPass}
+	body := connBody(login, testPlatonusPass)
 	if code, out := platonusCall(t, "POST", "/api/me/platonus", body, a); code != 200 {
 		t.Fatalf("first link: %d %v", code, out)
 	}
@@ -426,13 +438,14 @@ func TestPlatonusTakenAndErrors(t *testing.T) {
 		{"wrong password", "wrongpw1", "nope", "testuni", 401, "platonus_invalid"},
 		{"unexpected html", "html-1", testPlatonusPass, "testuni", 502, "platonus_unexpected"},
 		{"unknown status", "weird-1", testPlatonusPass, "testuni", 502, "platonus_unexpected"},
+		{"token without status", "nostatus-2", testPlatonusPass, "testuni", 502, "platonus_unexpected"},
 		{"no tokens", "notokens-1", testPlatonusPass, "testuni", 502, "platonus_unexpected"},
 		{"unavailable", "down-1", testPlatonusPass, "testuni", 503, "platonus_unavailable"},
 		{"redirect", "redir-1", testPlatonusPass, "testuni", 503, "platonus_unavailable"},
 		{"unknown university", "x1", testPlatonusPass, "nope", 400, "platonus_university"},
 	}
 	for _, tc := range cases {
-		code, out := platonusCall(t, "POST", "/api/me/platonus", map[string]string{"university": tc.uni, "login": tc.login, "password": tc.pass}, b)
+		code, out := platonusCall(t, "POST", "/api/me/platonus", connBodyUni(tc.uni, tc.login, tc.pass), b)
 		if code != tc.code || pErrCode(out) != tc.want {
 			t.Errorf("%s: %d %v", tc.name, code, out)
 		}
@@ -449,7 +462,7 @@ func TestPlatonusMissingKeyAndSwitches(t *testing.T) {
 	c := platonusUser(t)
 	t.Setenv("PLATONUS_SESSION_KEY", "")
 	before := f.logins.Load()
-	code, out := platonusCall(t, "POST", "/api/me/platonus", map[string]string{"university": "testuni", "login": "nokey1", "password": testPlatonusPass}, c)
+	code, out := platonusCall(t, "POST", "/api/me/platonus", connBody("nokey1", testPlatonusPass), c)
 	if code != 503 || pErrCode(out) != "platonus_not_configured" || f.logins.Load() != before {
 		t.Fatalf("missing key: %d %v logins %d->%d (the password must not leave the server)", code, out, before, f.logins.Load())
 	}
@@ -476,7 +489,7 @@ func TestPlatonusPerLoginLimitAndReset(t *testing.T) {
 	f.use(t)
 	c := platonusUser(t)
 	try := func(login, pass string) (int, string) {
-		code, out := platonusCall(t, "POST", "/api/me/platonus", map[string]string{"university": "testuni", "login": login, "password": pass}, c)
+		code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, pass), c)
 		return code, pErrCode(out)
 	}
 	ok := fmt.Sprintf("reset%d", tgSeq.Add(1))
@@ -501,5 +514,261 @@ func TestPlatonusPerLoginLimitAndReset(t *testing.T) {
 	before := f.logins.Load()
 	if code, e := try(locked, testPlatonusPass); code != 429 || e != "rate_limited" || f.logins.Load() != before {
 		t.Fatalf("6th try: %d %s", code, e)
+	}
+}
+
+/* ---------- the review round ---------- */
+
+func uniHits(t *testing.T, key string) int {
+	t.Helper()
+	return count(t, `select coalesce(sum(hits), 0)::int from rate_limits where key = $1`, key)
+}
+
+// A flood on one login must not eat the university's budget: only attempts that reach Platonus bump p:uni:.
+func TestPlatonusLoginFloodDoesNotExhaustUniversity(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	c := platonusUser(t)
+	uniKey := "p:uni:testuni"
+	beforeHits, beforeCalls := uniHits(t, uniKey), f.logins.Load()
+	login := fmt.Sprintf("flood%d", tgSeq.Add(1))
+	limited := 0
+	for i := 0; i < 40; i++ { // each from its own IP (platonusCall uses a fresh one)
+		if code, _ := platonusCall(t, "POST", "/api/me/platonus", connBody(login, "bad"), c); code == 429 {
+			limited++
+		}
+	}
+	if limited != 35 {
+		t.Fatalf("429s: %d, want 35 (5 real tries)", limited)
+	}
+	if d := uniHits(t, uniKey) - beforeHits; d != 5 || f.logins.Load()-beforeCalls != 5 {
+		t.Fatalf("university counter +%d for %d real Platonus calls (want 5 and 5)", d, f.logins.Load()-beforeCalls)
+	}
+}
+
+func TestPlatonusSubjectIsKeyed(t *testing.T) {
+	t.Setenv("SESSION_SECRET", strings.Repeat("k", 48))
+	a, err := PlatonusSubject("platonus.kazatu.kz", "25b0001@kazatu.edu.kz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := sha256.Sum256([]byte("platonus.kazatu.kz:25b0001@kazatu.edu.kz"))
+	if len(a) != 64 || a == hex.EncodeToString(plain[:]) {
+		t.Fatalf("subject must not be the plain sha256: %s", a)
+	}
+	if b, _ := PlatonusSubject("PLATONUS.kazatu.kz", "25b0001@kazatu.edu.kz"); a != b {
+		t.Fatal("host case must not matter")
+	}
+	t.Setenv("PLATONUS_SUBJECT_KEY", testPlatonusKey)
+	if c, _ := PlatonusSubject("platonus.kazatu.kz", "25b0001@kazatu.edu.kz"); c == a {
+		t.Fatal("another key must give another subject")
+	}
+}
+
+func signIn(t *testing.T, login, pass string, kinds ...string) (int, map[string]any, *http.Cookie) {
+	t.Helper()
+	body := connBodyUni("testuni", login, pass)
+	body["import"] = kinds
+	b, _ := json.Marshal(body)
+	r := httptest.NewRequest("POST", "/api/auth/platonus", bytes.NewReader(b))
+	r.Header.Set("Origin", "https://studenthub-plus-kz.vercel.app")
+	r.Host = "studenthub-plus-kz.vercel.app"
+	r.Header.Set("X-Real-Ip", uniqueIP())
+	w := httptest.NewRecorder()
+	mux().ServeHTTP(w, r)
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	var ck *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == CookieName {
+			ck = c
+		}
+	}
+	return w.Code, out, ck
+}
+
+func TestPlatonusSignInSignupRelogin(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	login := fmt.Sprintf("Sign%d@Kazatu.edu.kz", tgSeq.Add(1))
+
+	// wrong password: no account, no cookie
+	if code, out, ck := signIn(t, login, "bad"); code != 401 || ck != nil || pErrCode(out) != "platonus_invalid" {
+		t.Fatalf("wrong password: %d %v", code, out)
+	}
+	// first sign-in = signup, without opt-in nothing is kept
+	code, out, ck := signIn(t, login, testPlatonusPass)
+	if code != 200 || ck == nil || out["needsConsent"] != true || out["platonusImport"] != nil {
+		t.Fatalf("signup: %d %v", code, out)
+	}
+	if !ck.HttpOnly || !ck.Secure {
+		t.Fatalf("cookie flags: %+v", ck)
+	}
+	uid := userIDOf(t, out)
+	u := out["user"].(map[string]any)
+	if u["email"] != nil || u["telegramId"] != nil || u["platonusLinked"] != true || u["universityVerified"] == nil {
+		t.Fatalf("platonus-only account: %v", u)
+	}
+	if whoami(ck) != fmt.Sprint(uid) {
+		t.Fatal("the cookie does not sign in")
+	}
+	if n := count(t, `select count(*) from audit_log where action = 'platonus_signup' and target_id = $1`, uid); n != 1 {
+		t.Fatalf("platonus_signup audit rows: %d", n)
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1`, uid); n != 0 {
+		t.Fatal("no opt-in: nothing may be stored")
+	}
+
+	// the same account again, other case: same id, still no new signup
+	code, out, _ = signIn(t, strings.ToUpper(login), testPlatonusPass)
+	if code != 200 || userIDOf(t, out) != uid {
+		t.Fatalf("re-login: %d %v", code, out)
+	}
+	if n := count(t, `select count(*) from audit_log where action = 'platonus_signup' and target_id = $1`, uid); n != 1 {
+		t.Fatal("a re-login must not sign up again")
+	}
+
+	// opted in but consent not given yet: skipped, nothing stored
+	code, out, _ = signIn(t, login, testPlatonusPass, "session")
+	if imp, _ := out["platonusImport"].(map[string]any); code != 200 || imp["status"] != "skipped" {
+		t.Fatalf("opt-in before consent: %d %v", code, out)
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1`, uid); n != 0 {
+		t.Fatal("session stored before the consent")
+	}
+	// consent given: now the opt-in is honoured; without it still nothing
+	exec(t, `update users set consent_at = now(), is_adult = true where id = $1`, uid)
+	if _, _, _ = signIn(t, login, testPlatonusPass); count(t, `select count(*) from platonus_links where user_id = $1`, uid) != 0 {
+		t.Fatal("no opt-in: nothing may be stored")
+	}
+	code, out, _ = signIn(t, login, testPlatonusPass, "session")
+	if imp, _ := out["platonusImport"].(map[string]any); code != 200 || imp["status"] != "active" {
+		t.Fatalf("opt-in after consent: %d %v", code, out)
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'active'`, uid); n != 1 {
+		t.Fatal("session not stored")
+	}
+
+	// a deleted account stays blocked
+	exec(t, `update users set deleted_at = now() where id = $1`, uid)
+	if code, out, ck := signIn(t, login, testPlatonusPass); code != 403 || ck != nil || pErrCode(out) != "account_blocked" {
+		t.Fatalf("deleted: %d %v", code, out)
+	}
+}
+
+func TestUsersHasIdentityCountsPlatonus(t *testing.T) {
+	testdb.Need(t)
+	err := db.Tx(context.Background(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `insert into users (lang) values ('kk')`)
+		return err
+	})
+	if err == nil {
+		t.Fatal("a user without any identity must be refused")
+	}
+	exec(t, `insert into users (platonus_subject, lang) values (md5(random()::text) || md5(random()::text), 'kk')`)
+}
+
+func TestPlatonusUnlinkRules(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+
+	// a Telegram student: DELETE forgets the session AND unlinks Platonus; they can connect again
+	c := platonusUser(t)
+	login := fmt.Sprintf("unlink%d", tgSeq.Add(1))
+	code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), c)
+	if code != 200 {
+		t.Fatalf("connect: %d %v", code, out)
+	}
+	uid := userIDOf(t, out)
+	if code, out := platonusCall(t, "DELETE", "/api/me/platonus", nil, c); code != 200 || out["signInKept"] != false {
+		t.Fatalf("disconnect: %d %v", code, out)
+	}
+	if n := count(t, `select count(*) from users where id = $1 and platonus_subject is null and university_verified_id is null`, uid); n != 1 {
+		t.Fatal("Platonus must be unlinked")
+	}
+	if code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), c); code != 200 {
+		t.Fatalf("reconnect: %d %v", code, out)
+	}
+
+	// a Platonus-only account: the link is its only identity and stays; the session still goes
+	code, so, ck := signIn(t, fmt.Sprintf("only%d", tgSeq.Add(1)), testPlatonusPass)
+	if code != 200 {
+		t.Fatal(so)
+	}
+	oid := userIDOf(t, so)
+	exec(t, `update users set consent_at = now(), is_adult = true where id = $1`, oid)
+	exec(t, `insert into platonus_links(user_id,host,login_mask,session_ciphertext) values ($1,'x.example','o.***','v1:x:y')`, oid)
+	if code, out := platonusCall(t, "DELETE", "/api/me/platonus", nil, ck); code != 200 || out["signInKept"] != true {
+		t.Fatalf("only identity: %d %v", code, out)
+	}
+	if n := count(t, `select count(*) from users where id = $1 and platonus_subject is not null`, oid); n != 1 {
+		t.Fatal("the only identity must stay")
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1`, oid); n != 0 {
+		t.Fatal("the session must be forgotten")
+	}
+}
+
+func TestPlatonusDisabledUniversityIsNotUsed(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	c := platonusUser(t)
+	_, out := platonusCall(t, "POST", "/api/me/platonus", connBody(fmt.Sprintf("dis%d", tgSeq.Add(1)), testPlatonusPass), c)
+	uid := userIDOf(t, out)
+	if _, err := OpenPlatonusConn(context.Background(), uid); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLATONUS_UNIVERSITIES", "someone-else")
+	if _, err := OpenPlatonusConn(context.Background(), uid); !errors.Is(err, ErrPlatonusNotConnected) {
+		t.Fatalf("a switched-off university must not be used: %v", err)
+	}
+}
+
+func TestPlatonusLinkMetadataReadableCiphertextNot(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	c := platonusUser(t)
+	_, out := platonusCall(t, "POST", "/api/me/platonus", connBody(fmt.Sprintf("meta%d", tgSeq.Add(1)), testPlatonusPass), c)
+	uid := userIDOf(t, out)
+	err := db.WithUser(context.Background(), uid, func(tx pgx.Tx) error {
+		// the exact statement of the data export (me.go "platonusLink")
+		var rows []byte
+		return tx.QueryRow(context.Background(), `select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (select host, login_mask, status, connected_at, last_checked_at, expires_hint from platonus_links where user_id = app_user_id()) t`).Scan(&rows)
+	})
+	if err != nil {
+		t.Fatalf("own metadata: %v", err)
+	}
+	err = db.WithUser(context.Background(), uid, func(tx pgx.Tx) error {
+		var ct string
+		return tx.QueryRow(context.Background(), `select session_ciphertext from platonus_links where user_id = app_user_id()`).Scan(&ct)
+	})
+	if err == nil {
+		t.Fatal("app_user must not read the ciphertext")
+	}
+}
+
+func TestGoogleUnlinkCountsPlatonusAsAnotherWayIn(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	t.Setenv("FEATURE_GOOGLE_LOGIN", "true")
+	t.Setenv("GOOGLE_CLIENT_ID", "x.apps.googleusercontent.com")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "s")
+	code, out, ck := signIn(t, fmt.Sprintf("gl%d", tgSeq.Add(1)), testPlatonusPass)
+	if code != 200 {
+		t.Fatal(out)
+	}
+	uid := userIDOf(t, out)
+	exec(t, `update users set google_sub = 'g-' || id::text where id = $1`, uid)
+	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 {
+		t.Fatalf("unlink Google with Platonus as the other way in: %d %v", code, out)
+	}
+	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 {
+		t.Fatalf("second unlink is a no-op: %d %v", code, out)
 	}
 }

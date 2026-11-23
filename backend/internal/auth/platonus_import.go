@@ -3,6 +3,7 @@ package auth
 import (
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
@@ -40,11 +41,23 @@ func platonusKeyed(h Handler) Handler {
 	}
 }
 
-// platonusImportAfterLogin keeps the session right after a successful sign-in or link; the answer goes into the
-// response as "platonusImport": {"status": "active"} (or "error"). Nil while the import switch is off.
-func platonusImportAfterLogin(r *http.Request, u *User, uni PlatonusUniversity, sess platonusSession, _ []string) any {
-	if !platonusImportOn() {
+// platonusKeepKind is the opt-in in the request body ("import": ["session"]): the student asked to keep the session.
+const platonusKeepKind = "session"
+
+// wantsSessionKept: the import switch is on and this request opted in.
+func wantsSessionKept(kinds []string) bool {
+	return platonusImportOn() && slices.Contains(kinds, platonusKeepKind)
+}
+
+// platonusImportAfterLogin keeps the session after a successful sign-in or link, only when the student opted in
+// and has given the consent (a brand-new Platonus account has not yet: it connects later from Settings). The
+// answer goes into the response as "platonusImport": {"status": "active" | "skipped" | "error"}. Nil without opt-in.
+func platonusImportAfterLogin(r *http.Request, u *User, uni PlatonusUniversity, sess platonusSession, kinds []string) any {
+	if !wantsSessionKept(kinds) {
 		return nil
+	}
+	if u.NeedsConsent() {
+		return map[string]any{"status": "skipped", "reason": "consent"}
 	}
 	if err := storePlatonusSession(r.Context(), u.ID, uni, sess); err != nil {
 		log.Printf("auth: platonus: keep session for user %d: %v", u.ID, err) // the error carries no token or ciphertext

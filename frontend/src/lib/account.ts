@@ -22,6 +22,8 @@ export interface AccountUser {
   emailVerified: boolean;
   /** a Google account is linked («Sign in with Google», docs/GOOGLE_LOGIN.md); absent from old replies */
   googleLinked?: boolean;
+  /** a Platonus account is linked (a sign-in method; may be the only one) */
+  platonusLinked?: boolean;
   username: string | null;
   name: string | null;
   lang: Lang;
@@ -398,11 +400,19 @@ export type PlatonusStatus = {
 export const getPlatonusStatus = (lang: Lang, signal?: AbortSignal) => api<PlatonusStatus>('/api/me/platonus', { lang, signal });
 /** POST /api/me/platonus: the password goes to the university's Platonus once and is not kept; only the session is.
     Answers the refreshed user, which carries the verified-student mark. */
-export async function connectPlatonus(body: { university: string; login: string; password: string }, lang: Lang): Promise<void> {
-  const r = await api<MeResp>('/api/me/platonus', { method: 'POST', body, lang });
+export async function connectPlatonus(body: { university: string; login: string; password: string }, lang: Lang): Promise<'active' | 'skipped' | 'error'> {
+  // import: ["session"] is the student's explicit choice to keep the session (without it the server stores nothing)
+  const r = await api<MeResp & { platonusImport?: { status?: string } }>('/api/me/platonus', { method: 'POST', body: { ...body, import: ['session'] }, lang });
   apply({ ...r, needsConsent: state.needsConsent });
+  const s = r.platonusImport?.status;
+  return s === 'active' ? 'active' : s === 'skipped' ? 'skipped' : 'error';
 }
-export const disconnectPlatonus = (lang: Lang) => api<PlatonusStatus>('/api/me/platonus', { method: 'DELETE', lang });
+/** forgets the stored session; with another sign-in method the Platonus link goes too, so the user is reloaded */
+export async function disconnectPlatonus(lang: Lang): Promise<PlatonusStatus> {
+  const r = await api<PlatonusStatus>('/api/me/platonus', { method: 'DELETE', lang });
+  await loadMe(true);
+  return r;
+}
 
 export async function signOut(all: boolean, lang: Lang): Promise<void> {
   await api('/api/auth/logout', { method: 'POST', body: { all }, lang });

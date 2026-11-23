@@ -89,7 +89,7 @@ func blockExempt(r *http.Request) bool {
 	p := r.URL.Path
 	switch {
 	case strings.HasPrefix(p, "/api/auth/"), p == "/api/me/password", p == "/api/me/email", p == "/api/me/email/confirm", p == "/api/me/google",
-		p == "/api/me/platonus", p == "/api/me/platonus/import":
+		p == "/api/me/platonus":
 		return true
 	case r.Method == http.MethodDelete && p == "/api/me":
 		return true

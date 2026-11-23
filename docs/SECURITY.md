@@ -73,7 +73,7 @@ Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS.md) is an unofficial bri
 OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
 university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
 redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
-sha256(host:login), the login itself is not kept. Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
+HMAC-SHA256(server key, host:login), the login itself is not kept (a plain hash would be enumerable). Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
 With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token, not the password) is kept in platonus_links,
 AES-256-GCM under PLATONUS_SESSION_KEY with the user id as AAD; app_user has no grant on the table (docs/PLATONUS.md).
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey
@@ -115,7 +115,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
-| DELETE | `/api/me/platonus` | signed-in (own stored session only) | yes | no (no input) | platonus |
+| DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists) | yes | no (no input) | platonus |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |

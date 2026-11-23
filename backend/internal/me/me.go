@@ -77,6 +77,10 @@ func init() {
 	RegisterExport("botEvents", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return Rows(ctx, tx, "select * from bot_events where user_id = app_user_id() order by at")
 	})
+	// the Platonus connection's metadata; the session itself (ciphertext) is not readable by app_user
+	RegisterExport("platonusLink", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return Rows(ctx, tx, "select host, login_mask, status, connected_at, last_checked_at, expires_hint from platonus_links where user_id = app_user_id()")
+	})
 	RegisterExport("auditLog", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return Rows(ctx, tx, `select id, action, reason, created_at,
 			actor_id = app_user_id() as by_me, target_id = app_user_id() as about_me
