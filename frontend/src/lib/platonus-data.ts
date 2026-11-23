@@ -10,13 +10,13 @@ export const getPlatonusData = (lang: Lang, signal?: AbortSignal) => api<Platonu
 /** a manual refresh: 202 {running}; 429 rate_limited (once per manualEvery seconds), 409 platonus_expired */
 export const syncPlatonus = (lang: Lang) => api<{ running: boolean }>('/api/me/platonus/sync', { method: 'POST', body: {}, lang });
 
-export interface CertList { perDay: number; usedToday: number; institute: string; serviceId: number; cached: boolean; expired?: boolean; items: CertApplication[] }
+export interface CertList { perDay: number; usedToday: number; institute: string; serviceId: number; instituteSource?: 'platonus' | 'profile' | ''; profileInstitute?: string; cached: boolean; expired?: boolean; items: CertApplication[] }
 export const getCertificates = (lang: Lang, signal?: AbortSignal) => api<CertList>('/api/me/platonus/certificates', { lang, cache: 'no-store', signal });
 export const getRegions = (q: string, lang: Lang, signal?: AbortSignal) => api<{ items: { id: number; name: string }[] }>(`/api/me/platonus/regions?q=${encodeURIComponent(q)}`, { lang, cache: 'no-store', signal });
 /** 201 {application, state}: state "pending" until KATU issues it (a few minutes); only ever called after the student's «Растау» */
 export interface CertCreated { application?: CertApplication; applicationId?: number; state: CertState }
-/** `key`: one per «Растау» click, reused when the same click is retried (idempotency; field name per the contract) */
-export const createCertificate = (d: CertDraft, key: string, lang: Lang) => api<CertCreated>('/api/me/platonus/certificates', { method: 'POST', body: { ...certBody(d), idempotencyKey: key }, lang });
+/** `key` (Idempotency-Key header, 8-64 of [A-Za-z0-9_-]): one per confirmed form, reused when the same request is retried */
+export const createCertificate = (d: CertDraft, key: string, lang: Lang) => api<CertCreated>('/api/me/platonus/certificates', { method: 'POST', body: certBody(d), headers: { 'idempotency-key': key }, lang });
 export const downloadCertificate = (id: number, language: string, lang: Lang) => apiDownload(`/api/me/platonus/certificates/${id}/pdf?lang=${language}`, `spravka-${id}-${language}.pdf`, lang);
 
 /** the seconds a 429 / error says to wait, for the «Жаңарту» button */

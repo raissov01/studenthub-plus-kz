@@ -142,8 +142,8 @@ function renew(r: Response) {
 }
 
 /** fetch against our API with the session (cookie, or the in-memory Mini App token) and the UI language */
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; lang?: Lang; cache?: RequestCache; signal?: AbortSignal } = {}): Promise<T> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; lang?: Lang; cache?: RequestCache; signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
+  const headers: Record<string, string> = { accept: 'application/json', ...opts.headers };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
   if (opts.lang) headers['accept-language'] = apiLang(opts.lang);

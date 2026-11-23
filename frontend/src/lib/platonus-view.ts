@@ -36,7 +36,7 @@ export interface CalendarEvent { semester: string; section: string; name: string
 export interface PlatonusCalendar { title: string; yearFrom: number; yearTo: number; events: CalendarEvent[] }
 export type CertState = 'pending' | 'ready' | 'failed' | 'unknown';
 export interface CertApplication {
-  id: number; serviceId: number; service: string; created: string; statusId: number; status: string; state: 'pending' | 'ready' | 'failed';
+  id: number; serviceId: number; service: string; created: string; statusId: number; status: string; state: 'pending' | 'ready' | 'failed' | 'unknown';
   languages: number[]; certificate: boolean; downloadable: boolean;
 }
 

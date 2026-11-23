@@ -80,10 +80,12 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   await mock(page, lang);
   let items: Record<string, unknown>[] = [];
   const posts: unknown[] = [];
+  const keys: string[] = [];
   const app = (state: string) => ({ id: 900777, serviceId: 73, service: 'СПРАВКА', created: '23-11-2026 10:11', statusId: state === 'ready' ? 5 : 4, status: '', state, languages: [2], certificate: true, downloadable: state === 'ready' });
   await page.route('**/api/me/platonus/certificates', async route => {
     if (route.request().method() === 'POST') {
       posts.push(route.request().postDataJSON());
+      keys.push(route.request().headers()['idempotency-key'] ?? '');
       items = [app('pending')];
       return route.fulfill({ status: 201, json: { application: app('pending'), state: 'pending' } });
     }
@@ -112,7 +114,8 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   expect(posts, 'nothing is sent before «Растау»').toEqual([]);
   await review.locator('#certConfirm').click();
   await expect(page.locator('.plt-cert[data-state="pending"]')).toBeVisible();
-  expect(posts).toEqual([{ languages: ['kz'], orgName: 'Halyk Bank', regionCatoID: 1889, regionName: '710000000 г.Астана', confirm: true, idempotencyKey: expect.any(String) }]);
+  expect(posts).toEqual([{ languages: ['kz'], orgName: 'Halyk Bank', regionCatoID: 1889, regionName: '710000000 г.Астана', confirm: true }]);
+  expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
   // KATU issued it: the next poll (20 s) shows «Дайын» and the PDF button
   items = [app('ready')];
   await page.clock.runFor(20_500);

@@ -32,8 +32,13 @@ export function useCertList(enabled: boolean) {
   const load = useCallback(async () => {
     try { setList(await getCertificates(lang)); setErr(null); } catch (e) { setErr(e instanceof ApiError ? e : null); }
   }, [lang]);
-  useEffect(() => { if (enabled) void load(); }, [enabled, load]);
-  const pending = !!list?.items.some(a => a.certificate && a.state === 'pending');
+  useEffect(() => {
+    if (!enabled) return;
+    let off = false;
+    getCertificates(lang).then(l => { if (!off) { setList(l); setErr(null); } }, e => { if (!off) setErr(e instanceof ApiError ? e : null); });
+    return () => { off = true; };
+  }, [enabled, lang]);
+  const pending = !!list?.items.some(a => a.certificate && (a.state === 'pending' || a.state === 'unknown'));
   useEffect(() => {
     if (!pending || timedOut) { if (!pending) since.current = null; return; }
     since.current ??= Date.now();
@@ -49,9 +54,9 @@ export function useCertList(enabled: boolean) {
 }
 
 const STATE_LABEL: Record<CertApplication['state'], [string, string]> = {
-  pending: ['Дайындалуда', 'Готовится'], ready: ['Дайын', 'Готово'], failed: ['Қабылданбады', 'Отклонена'],
+  pending: ['Дайындалуда', 'Готовится'], ready: ['Дайын', 'Готово'], failed: ['Қабылданбады', 'Отклонена'], unknown: ['Күйі белгісіз', 'Статус неизвестен'],
 };
-const STATE_TONE: Record<CertApplication['state'], string> = { pending: 'b-sky', ready: 'b-ok', failed: 'b-bad' };
+const STATE_TONE: Record<CertApplication['state'], string> = { pending: 'b-sky', ready: 'b-ok', failed: 'b-bad', unknown: 'b-line' };
 
 /** one application: status, languages and the PDF buttons when it is ready */
 export function CertRow({ a }: { a: CertApplication }) {
@@ -71,6 +76,7 @@ export function CertRow({ a }: { a: CertApplication }) {
         </div>
         <span className={`badge ${STATE_TONE[a.state]}`}>{tt(...STATE_LABEL[a.state])}</span>
       </div>
+      {a.state === 'unknown' ? <p className="tiny muted" role="status">{tt('Өтініш жасалды, бірақ жіберу расталмады. Күйі жаңарады.', 'Заявка создана, но отправка не подтвердилась. Статус обновится.')}</p> : null}
       {a.state === 'pending' ? <p className="tiny muted" role="status">{tt('ҚАТУ әдетте 2 минутта береді. Бет өздігінен жаңарады.', 'КАТУ обычно выдаёт за 2 минуты. Страница обновится сама.')}</p> : null}
       {a.state === 'ready' && a.downloadable ? (
         <div className="btn-row">
@@ -88,7 +94,7 @@ export function CertRow({ a }: { a: CertApplication }) {
 /** the form: where it goes (typed by the student), the place (CATO search), the languages; `direct` (the chat card)
     confirms from the form itself, otherwise there is a summary step first */
 export function CertForm(props: {
-  initial?: Partial<CertDraft>; direct?: boolean; institute?: string; onSubmitted: (r: { app: CertApplication | null; id: number | null; state: CertState }) => void; onCancel?: () => void;
+  initial?: Partial<CertDraft>; direct?: boolean; institute?: string; profileInstitute?: string; onSubmitted: (r: { app: CertApplication | null; id: number | null; state: CertState }) => void; onCancel?: () => void;
 }) {
   const { initial, direct = false, onSubmitted, onCancel } = props;
   const { tt, lang, go } = useApp();
@@ -102,6 +108,7 @@ export function CertForm(props: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [expired, setExpired] = useState(false);
+  const [noInst, setNoInst] = useState(false);
   const lastQ = useRef('');
   // one key per «Растау» click; kept when the same request is retried, renewed when the student changes the draft
   const key = useRef('');
@@ -110,7 +117,7 @@ export function CertForm(props: {
   // debounced region search: 2+ letters, 350 ms after the last key
   useEffect(() => {
     const term = q.trim();
-    if (d.regionId > 0 || term.length < 2 || term === lastQ.current) { if (term.length < 2) setFound(null); return; }
+    if (d.regionId > 0 || term.length < 2 || term === lastQ.current) return;
     const ac = new AbortController();
     const t = setTimeout(() => {
       lastQ.current = term;
@@ -136,6 +143,7 @@ export function CertForm(props: {
       if (errCode(e) === 'platonus_expired') setExpired(true);
       // a request already running for this student: the list will show it, a retry would only repeat it
       if (errCode(e) === 'cert_in_progress') onSubmitted({ app: null, id: null, state: 'unknown' });
+      if (errCode(e) === 'institute_required') setNoInst(true);
       setErr(errText(e, tt('Болмады', 'Не получилось')));
     } finally { setBusy(false); }
   };
@@ -147,7 +155,8 @@ export function CertForm(props: {
         <h3>{tt('Тексеріңіз', 'Проверьте')}</h3>
         <dl className="plt-sum">
           <div><dt>{tt('Анықтама қайда беріледі', 'Куда предоставляется')}</dt><dd className="plt-org" id="certOrgShown">{d.orgName}</dd></div>
-          {inst ? <div><dt>{tt('Анықтаманы береді', 'Справку выдаёт')}</dt><dd>{instituteName(inst, lang)}</dd></div> : null}
+          {inst ? <div><dt>{tt('Анықтаманы береді', 'Справку выдаёт')}</dt><dd>{instituteName(inst, lang)}</dd>
+            {props.profileInstitute && props.profileInstitute !== inst ? <dd className="tiny muted" style={{ fontWeight: 400 }}>{tt('Platonus деректері бойынша; профильде басқа институт көрсетілген.', 'По данным Platonus; в профиле указан другой институт.')}</dd> : null}</div> : null}
           <div><dt>{tt('Аймақ', 'Регион')}</dt><dd>{regionLabel}</dd></div>
           <div><dt>{tt('Тілдері', 'Языки')}</dt><dd>{d.languages.map(l => tt(...LANG_NAME[l])).join(', ')}</dd></div>
         </dl>
@@ -155,6 +164,7 @@ export function CertForm(props: {
         <CertDisclaimer />
         <ErrorLine err={err} />
         {expired ? <button className="link-btn" type="button" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button> : null}
+        {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
         <div className="btn-row">
           <button className="btn ghost" type="button" disabled={busy} onClick={() => setStep('edit')}>{tt('Өзгерту', 'Изменить')}</button>
           <button className="btn" type="button" id="certConfirm" disabled={busy} onClick={confirm}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')}</button>
@@ -180,7 +190,7 @@ export function CertForm(props: {
           onChange={e => { edit(); setQ(e.target.value); setD(x => ({ ...x, regionId: 0, regionName: '' })); }} />
         {d.regionId > 0 ? <p className="tiny" role="status"><span className="badge b-ok">{tt('Таңдалды', 'Выбрано')}</span> {d.regionName}</p> : null}
         {d.regionId === 0 && searching ? <p className="tiny muted" role="status">{tt('Іздеу…', 'Ищем…')}</p> : null}
-        {d.regionId === 0 && found ? (
+        {d.regionId === 0 && q.trim().length >= 2 && found ? (
           found.length ? (
             <ul className="plt-regions" aria-label={tt('Аймақ нәтижелері', 'Результаты поиска региона')}>
               {found.map(r => (
@@ -203,6 +213,7 @@ export function CertForm(props: {
       <CertDisclaimer />
       <ErrorLine err={err} />
       {expired ? <button className="link-btn" type="button" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button> : null}
+        {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
       <div className="btn-row">
         {onCancel ? <button className="btn ghost" type="button" disabled={busy} onClick={onCancel}>{tt('Бас тарту', 'Отмена')}</button> : null}
         <button className="btn" type="submit" id={direct ? 'certConfirm' : 'certNext'} disabled={!ready || busy}>
@@ -225,7 +236,7 @@ export function CertificateSection() {
     <section className="section" id="pltCerts" aria-labelledby="pltCertsH">
       <div className="section-head"><h2 id="pltCertsH">{tt('Анықтамалар', 'Справки')}</h2></div>
       {open ? (
-        <CertForm onCancel={() => setOpen(false)} institute={c.list?.institute} onSubmitted={({ state }) => {
+        <CertForm onCancel={() => setOpen(false)} institute={c.list?.institute} profileInstitute={c.list?.profileInstitute} onSubmitted={({ state }) => {
           setOpen(false); c.restart();
           toast(state === 'ready' ? tt('Анықтама дайын', 'Справка готова') : state === 'unknown' ? tt('Күйі әзірге белгісіз: төмендегі тізімді қараңыз', 'Статус пока неизвестен: смотрите список ниже') : tt('Өтінім жіберілді', 'Заявка отправлена'));
         }} />

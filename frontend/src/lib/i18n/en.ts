@@ -5225,4 +5225,13 @@ export const EN: Record<string, string> = {
   "Р2": "R2",
   "Жіберілу рейтингі": "Admission rating",
   "Қорытынды, %": "Final, %",
+  "Күйі белгісіз": "Status unknown",
+  "Өтініш жасалды, бірақ жіберу расталмады. Күйі жаңарады.": "The request was created but sending was not confirmed. The status will update.",
+  "Профильде институтты көрсету": "Set your institute in the profile",
+  "Platonus деректері бойынша; профильде басқа институт көрсетілген.": "Per Platonus; the profile lists a different institute.",
+  "Анықтаманы береді": "Issued by",
+  "Дәл осылай жіберіледі": "This exact text will be sent",
+  "— жазылмаған —": "— not entered —",
+  "Күйі әзірге белгісіз: төмендегі тізімді қараңыз": "Status unknown for now: see the list below",
+  "Күй тексерілуде… Нәтиже «Бағалар → Platonus» бөлімінде де көрінеді.": "Checking status… The result also shows in “Grades → Platonus”.",
 };

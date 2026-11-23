@@ -76,7 +76,7 @@ test('calendar: upcoming = not over yet; running first, then by start; undated l
 
 test('chat action: a certificate draft in ids or codes, junk dropped', () => {
   const d = parseCertAction({ type: 'platonus_certificate', draft: { languages: [2, 'ru', 'kk', 9, 'xx'], orgName: '  Банк   ЦентрКредит ', orgType: 3, regionQuery: 'Астана', institute: 'eng' } });
-  assert.deepEqual(d, { languages: ['kz', 'ru'], orgName: 'Банк ЦентрКредит', regionQuery: 'Астана', regionId: 0, regionName: '' });
+  assert.deepEqual(d, { languages: ['kz', 'ru'], orgName: 'Банк ЦентрКредит', regionQuery: 'Астана', regionId: 0, regionName: '', institute: 'eng' });
   assert.equal(certDraftReady(d!), false, 'no region chosen yet');
   const ok = parseCertAction({ type: 'platonus_certificate', draft: { languages: ['en'], orgName: 'X', regionCatoID: 1889, regionName: 'г.Астана' } });
   assert.equal(certDraftReady(ok!), true);
