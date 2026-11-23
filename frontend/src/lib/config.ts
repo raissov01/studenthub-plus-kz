@@ -18,6 +18,8 @@ export interface Config {
   /** the student can connect their Platonus account and the server keeps the encrypted session (FEATURE_PLATONUS_LOGIN +
       FEATURE_PLATONUS_IMPORT + PLATONUS_SESSION_KEY, docs/PLATONUS.md): the card in Settings → Аккаунт */
   platonusConnect: boolean;
+  /** «Platonus арқылы кіру» is offered on the sign-in screen (FEATURE_PLATONUS_LOGIN) */
+  platonusLogin: boolean;
   /** universities whose Platonus may be connected: id + short name (the addresses stay on the server) */
   platonusUniversities: { id: string; name: string; names: Partial<Record<'kk' | 'ru' | 'en', string>> }[];
   /** Web Push (FEATURE_WEBPUSH + VAPID keys on the server): «Браузер хабарламалары» in settings, docs/PUSH.md */
@@ -95,6 +97,7 @@ export const CONFIG: Config = {
   emailAuth: false,
   googleLogin: false,
   platonusConnect: false,
+  platonusLogin: false,
   platonusUniversities: [],
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
@@ -170,6 +173,7 @@ export async function loadConfig(): Promise<void> {
       emailAuth: j.emailAuth === true,
       googleLogin: j.googleLogin === true,
       platonusConnect: j.platonusConnect === true,
+      platonusLogin: j.platonusLogin === true,
       platonusUniversities: platonusUniversities(j.platonusUniversities),
       webPush: webPush(j.webPush),
       sampleShops: j.sampleShops === true,

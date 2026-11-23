@@ -26,6 +26,7 @@ import { pathOf } from '@/lib/routes';
 import { buildScheduleIcs } from '@/lib/ics';
 import type { ClassItem, IconName } from '@/lib/types';
 import { HomeReviewDue } from '@/components/views/review';
+import { PlatonusNudge } from '@/components/views/platonus-signin';
 import { HomeDesk, QuickActions } from '@/components/views/home-desk';
 import { useDesktop } from '@/lib/desktop';
 
@@ -144,6 +145,7 @@ export function Home() {
           onChange={e => setUi({ sq: e.target.value })} />
       </form>
 
+      <PlatonusNudge surface="home" />
       <CafeShortcut />
       <CampusShortcut on={campusOn} />
 

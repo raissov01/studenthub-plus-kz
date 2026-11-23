@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   absenceState, admission, admissionShortfall, cleanScores, emptyEntry, fillGpa, final, GRADING, letter, needFor,
-  needTable, nextReachable, parseScore, scoreState, type ScoreEntry,
+  needTable, nextReachable, parseScore, scoreState, mergeGradebook, plScore, type ScoreEntry,
 } from './scores';
 
 const e = (p: Partial<ScoreEntry>): ScoreEntry => ({ ...emptyEntry('s1', 'Экология', 1), ...p });
@@ -81,4 +81,80 @@ test('GPA fill sets letters for subjects with finals and leaves the others alone
   assert.deepEqual(r.plan, [{ n: 'Экология', cr: 5, g: 'B' }, { n: 'Философия', cr: 3, g: 'A' }, { n: 'Тарих', cr: 5, g: 'A-' }]);
   assert.equal(r.changed, 2);
   assert.deepEqual(plan[0], { n: 'Экология', cr: 5, g: 'C' }, 'input not mutated');
+});
+
+/* ---------- Platonus gradebook → scores ---------- */
+const idOf = (n: string) => 'p:' + n.toLowerCase();
+const row = (name: string, rk1 = '', rk2 = '', finalControl = '') => ({ name, rk1, rk2, finalControl });
+
+test('plScore: only plain 0-100 numbers count', () => {
+  assert.equal(plScore('88'), 88);
+  assert.equal(plScore('88,5'), 88.5);
+  assert.equal(plScore('н.п.'), null);
+  assert.equal(plScore('недоп.'), null);
+  assert.equal(plScore(''), null);
+  assert.equal(plScore('120'), null);
+});
+
+test('gradebook: adds a missing subject with the marks Platonus has, nothing else', () => {
+  const r = mergeGradebook([], [row('Математика', '90', '', ''), row('Физика')], [], idOf, 5);
+  assert.equal(r.changed, true);
+  assert.equal(r.scores.length, 2);
+  const m = r.scores.find(x => x.subject === 'p:математика')!;
+  assert.deepEqual([m.rk1, m.rk2, m.exam, m.name, m.source], [90, null, null, 'Математика', 'self']);
+  assert.deepEqual(m.pl, { rk1: 90, rk2: null, exam: null });
+  assert.equal(r.scores.find(x => x.subject === 'p:физика')!.rk1, null);
+});
+
+test('gradebook: never deletes or renames rows the gradebook does not mention', () => {
+  const own = e({ subject: 'c1', name: 'Моя пән', rk1: 70 });
+  const r = mergeGradebook([own], [row('Математика', '90')], [{ id: 'c1', names: ['Моя пән'] }], idOf);
+  assert.ok(r.scores.some(x => x.subject === 'c1' && x.rk1 === 70 && x.name === 'Моя пән'));
+  assert.equal(r.scores.length, 2);
+});
+
+test('gradebook: a subject already known by name keeps its id (no duplicate)', () => {
+  const own = e({ subject: 'c1', name: 'Экология', rk1: null });
+  const r = mergeGradebook([own], [row('экология', '77')], [{ id: 'c1', names: ['Экология'] }], idOf);
+  assert.equal(r.scores.length, 1);
+  assert.equal(r.scores[0].rk1, 77);
+});
+
+test('gradebook: a manual entry that differs is kept, the Platonus value sits beside it', () => {
+  const typed = e({ subject: 'c1', name: 'Экология', rk1: 60 });
+  const r = mergeGradebook([typed], [row('Экология', '88', '75')], [{ id: 'c1', names: ['Экология'] }], idOf);
+  const x = r.scores[0];
+  assert.equal(x.rk1, 60, 'what the student typed stays');
+  assert.equal(x.rk2, 75, 'an empty field takes Platonus');
+  assert.deepEqual(x.pl, { rk1: 88, rk2: 75, exam: null });
+});
+
+test('gradebook: a Platonus-driven field follows Platonus, a later manual edit stops it', () => {
+  const known = [{ id: 'p:экология', names: ['Экология'] }];
+  let s = mergeGradebook([], [row('Экология', '70')], known, idOf).scores;
+  assert.equal(s[0].rk1, 70);
+  s = mergeGradebook(s, [row('Экология', '72')], known, idOf).scores;
+  assert.equal(s[0].rk1, 72, 'untouched field updated');
+  s = s.map(x => ({ ...x, rk1: 50 }));
+  s = mergeGradebook(s, [row('Экология', '80')], known, idOf).scores;
+  assert.equal(s[0].rk1, 50, 'manual value wins');
+  assert.equal(s[0].pl?.rk1, 80);
+});
+
+test('gradebook: a non-number mark never clears a value, and a second run changes nothing', () => {
+  const known = [{ id: 'p:экология', names: ['Экология'] }];
+  const a = mergeGradebook([], [row('Экология', '70', '', '80')], known, idOf, 1);
+  const b = mergeGradebook(a.scores, [row('Экология', 'н.п.', '', '')], known, idOf, 2);
+  assert.equal(b.changed, false);
+  assert.deepEqual([b.scores[0].rk1, b.scores[0].exam], [70, 80]);
+  const c = mergeGradebook(a.scores, [row('Экология', '70', '', '80')], known, idOf, 3);
+  assert.equal(c.changed, false);
+  assert.equal(c.scores, a.scores);
+});
+
+test('gradebook marks feed the existing «what do I need» maths and survive cleanScores', () => {
+  const r = mergeGradebook([], [row('Экология', '78', '85')], [], idOf);
+  assert.equal(admission(r.scores[0]), 81.5);
+  assert.ok(needFor(r.scores[0], 'B') != null);
+  assert.deepEqual(cleanScores(JSON.parse(JSON.stringify(r.scores)))[0].pl, { rk1: 78, rk2: 85, exam: null });
 });
