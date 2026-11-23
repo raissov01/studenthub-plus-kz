@@ -15,6 +15,7 @@ import { api, useAccount } from '@/lib/account';
 import { BUILDINGS } from '@/lib/data/campus';
 import { useOnline } from '@/lib/pwa';
 import type { DbEvent } from '@/lib/events';
+import { facultyLabel } from '@/lib/data/katu';
 import {
   clubAbout, clubLeader, clubName, clubSchedule, clubSummary, directionOf, DIRECTIONS, filterClubs, NO_FILTER, postBody, safeSocial,
   usedBuildings, usedDirections, type AdminClub, type Club, type ClubDetail, type ClubFilter, type ClubMember,
@@ -330,7 +331,7 @@ function MembersSheet({ clubId, onChange }: { clubId: number; onChange: () => vo
     } catch (e) { toast(errText(e)); } finally { setBusy(0); }
   };
   const who = (m: ClubMember) => [m.name || tt('Атсыз', 'Без имени'), m.username ? '@' + m.username : ''].filter(Boolean).join(' ');
-  const info = (m: ClubMember) => [m.faculty, m.course ? tt(`${m.course}-курс`, `${m.course} курс`) : ''].filter(Boolean).join(', ');
+  const info = (m: ClubMember) => [facultyLabel(m.faculty, lang), m.course ? tt(`${m.course}-курс`, `${m.course} курс`) : ''].filter(Boolean).join(', ');
   if (q.err) return <ErrorLine err={q.err} />;
   if (!q.data) return <Loading />;
   const pending = q.data.members.filter(m => m.status === 'pending'), members = q.data.members.filter(m => m.status === 'member');

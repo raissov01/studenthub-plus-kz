@@ -181,7 +181,11 @@ export interface NearPlace {
 /* ---------- device-local state (localStorage "studenthub.v1") ---------- */
 export interface Profile {
   name: string;
+  /** matching category: one of the old specialty keys (static.ts SPECS), derived from the programme (data/katu.ts specCategory) */
   spec: string;
+  /** KATU institute key (data/katu.ts) and programme code, absent on profiles saved before the structure existed */
+  institute?: string;
+  programme?: string;
   course: number;
   gpa: number | null;
   credits: number;

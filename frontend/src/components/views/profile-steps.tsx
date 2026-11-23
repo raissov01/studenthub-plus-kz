@@ -14,6 +14,7 @@ import { moduleById } from '@/lib/nav';
 import { awardText, pointsChanged, type PointsReply } from '@/lib/points';
 import { SETUP_STEPS, SETUP_XP, ringDash, setupCount, setupDone, type SetupStep } from '@/lib/setup';
 import { SEIFULLIN } from '@/lib/universities';
+import { facultyValue, studyLabel } from '@/lib/data/katu';
 
 const CLAIMED_KEY = 'studenthub.setupxp';
 const readClaimed = () => { try { return window.localStorage.getItem(CLAIMED_KEY) || ''; } catch { return ''; } };
@@ -42,7 +43,7 @@ export function ProfileChecklist() {
     const p = S.profile;
     setBusy(true);
     try {
-      await syncProfile({ name: p.name.trim(), lang: S.lang, university: SEIFULLIN, faculty: SPECS[p.spec] ? L(SPECS[p.spec]) : '', course: p.course, city: CITIES[p.city] ? L(CITIES[p.city]) : '' }, S.lang);
+      await syncProfile({ name: p.name.trim(), lang: S.lang, university: SEIFULLIN, faculty: facultyValue(p) || (SPECS[p.spec] && p.spec !== 'other' ? L(SPECS[p.spec]) : ''), course: p.course, city: CITIES[p.city] ? L(CITIES[p.city]) : '' }, S.lang);
       toast(tt('Аккаунтқа жазылды', 'Сохранено в аккаунте'));
     } catch (e) { toast(errText(e, tt('Болмады', 'Не получилось'))); } finally { setBusy(false); }
   };
@@ -63,7 +64,7 @@ export function ProfileChecklist() {
     },
     study: {
       title: tt('Факультет пен курс', 'Факультет и курс'),
-      sub: [SPECS[S.profile.spec] ? L(SPECS[S.profile.spec]) : '', S.profile.course ? tt(`${S.profile.course}-курс`, `${S.profile.course} курс`) : ''].filter(Boolean).join(' · ') || tt('Профильде таңдаңыз', 'Выберите в профиле'),
+      sub: [studyLabel(S.profile, S.lang), S.profile.course ? tt(`${S.profile.course}-курс`, `${S.profile.course} курс`) : ''].filter(Boolean).join(' · ') || tt('Профильде таңдаңыз', 'Выберите в профиле'),
       // the account learns them with the same sync as the university
       act: !S.profile.spec || !S.profile.course ? () => go('edit') : signedIn ? sync : signIn,
       actLabel: !S.profile.spec || !S.profile.course ? tt('Таңдау', 'Выбрать') : signedIn ? tt('Жазу', 'Сохранить') : tt('Кіру', 'Войти'),

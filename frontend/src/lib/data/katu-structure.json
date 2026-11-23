@@ -1,0 +1,1009 @@
+{
+ "source": "Platonus platonus.kazatu.kz rest/applicant/allProfessions (ru/kz/en), 2026-11-23; institute mapping filled by hand 2026-11-23 (not from Platonus) — verify with the university",
+ "institutes": {
+  "energy": {
+   "sscServiceID": 72,
+   "ru": "Институт энергетики",
+   "kk": "Энергетика институты",
+   "en": "Institute of Energy"
+  },
+  "business": {
+   "sscServiceID": 73,
+   "ru": "Институт бизнеса и цифровых технологий",
+   "kk": "Бизнес және цифрлық технологиялар институты",
+   "en": "Institute of Business and Digital Technologies"
+  },
+  "humanities": {
+   "sscServiceID": 74,
+   "ru": "Институт гуманитарных и педагогических наук",
+   "kk": "Гуманитарлық және педагогикалық ғылымдар институты",
+   "en": "Institute of Humanities and Pedagogical Sciences"
+  },
+  "land": {
+   "sscServiceID": 75,
+   "ru": "Институт земельных ресурсов и архитектуры",
+   "kk": "Жер ресурстары және сәулет институты",
+   "en": "Institute of Land Resources and Architecture"
+  },
+  "agro": {
+   "sscServiceID": 76,
+   "ru": "Институт сельского и лесного хозяйства",
+   "kk": "Ауыл және орман шаруашылығы институты",
+   "en": "Institute of Agriculture and Forestry"
+  },
+  "vet": {
+   "sscServiceID": 77,
+   "ru": "Институт науки о животных и ветеринарии",
+   "kk": "Жануартану ғылымдары және ветеринария институты",
+   "en": "Institute of Animal Science and Veterinary Medicine"
+  },
+  "eng": {
+   "sscServiceID": 78,
+   "ru": "Институт инжиниринга и пищевых технологий",
+   "kk": "Инжиниринг және тамақ технологиялары институты",
+   "en": "Institute of Engineering and Food Technologies"
+  }
+ },
+ "programmes": [
+  {
+   "platonusID": 453,
+   "code": "B007",
+   "classifierID": 2,
+   "ru": "Подготовка учителей художественного труда и черчения",
+   "kk": "Көркем еңбек және сызу мұғалімдерін даярлау",
+   "en": "Training of teachers of art work and drawing",
+   "institute": "humanities",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 454,
+   "code": "B031",
+   "classifierID": 2,
+   "ru": "Мода, дизайн интерьера и промышленный дизайн",
+   "kk": "Сән, интерьер дизайны және өнеркәсіптік дизайн",
+   "en": "Fashion, interior design and industrial design",
+   "institute": "land",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 455,
+   "code": "B044",
+   "classifierID": 2,
+   "ru": "Менеджмент и управление",
+   "kk": "Менеджмент және басқару",
+   "en": "Management and administration",
+   "institute": "business",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 456,
+   "code": "B045",
+   "classifierID": 2,
+   "ru": "Аудит и налогообложение",
+   "kk": "Аудит және салық салу",
+   "en": "Audit and taxation",
+   "institute": "business",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 458,
+   "code": "B046",
+   "classifierID": 2,
+   "ru": "Финансы, экономика, банковское и страховое дело",
+   "kk": "Қаржы, экономика, банк және сақтандыру ісі",
+   "en": "Finance, economics, banking and insurance",
+   "institute": "business",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 461,
+   "code": "B047",
+   "classifierID": 2,
+   "ru": "Маркетинг и реклама",
+   "kk": "Маркетинг және жарнама",
+   "en": "Marketing and advertising",
+   "institute": "business",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 462,
+   "code": "B050",
+   "classifierID": 2,
+   "ru": "Биологические и смежные науки",
+   "kk": "Биологиялық және сабақтас ғылымдар",
+   "en": "Biological and related sciences",
+   "institute": "agro",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 463,
+   "code": "B051",
+   "classifierID": 2,
+   "ru": "Окружающая среда",
+   "kk": "Қоршаған орта",
+   "en": "Environment",
+   "institute": "agro",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 465,
+   "code": "B057",
+   "classifierID": 2,
+   "ru": "Информационные технологии",
+   "kk": "Ақпараттық технологиялар",
+   "en": "Information technology",
+   "institute": "business",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 467,
+   "code": "B059",
+   "classifierID": 2,
+   "ru": "Коммуникации и коммуникационные технологии",
+   "kk": "Коммуникациялар және коммуникациялық технологиялар",
+   "en": "Communications and communication technologies",
+   "institute": "energy",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 457,
+   "code": "B062",
+   "classifierID": 2,
+   "ru": "Электротехника и электроэнергетика",
+   "kk": "Электр техникасы және электроэнергетика",
+   "en": "Electrical engineering and Electrical power engineering",
+   "institute": "energy",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 536,
+   "code": "B063",
+   "classifierID": 2,
+   "ru": "Электротехника и автоматизация",
+   "kk": "Электр техникасы және автоматтандыру",
+   "en": "Electrical engineering and automation",
+   "institute": "energy",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 460,
+   "code": "B064",
+   "classifierID": 2,
+   "ru": "Механика и металлообработка",
+   "kk": "Механика және металды өңдеу",
+   "en": "Mechanics and metal working",
+   "institute": "eng",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 464,
+   "code": "B065",
+   "classifierID": 2,
+   "ru": "Транспортная техника и технологии",
+   "kk": "Көлік техникасы мен технологиялары",
+   "en": "Vehicles",
+   "institute": "eng",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 466,
+   "code": "B068",
+   "classifierID": 2,
+   "ru": "Производство продуктов питания",
+   "kk": "Азық-түлік өнімдерінің өндірісі",
+   "en": "Food technology",
+   "institute": "eng",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 468,
+   "code": "B073",
+   "classifierID": 2,
+   "ru": "Архитектура",
+   "kk": "Сәулет",
+   "en": "Architecture",
+   "institute": "land",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 470,
+   "code": "B074",
+   "classifierID": 2,
+   "ru": "Градостроительство, строительные работы и гражданское строительство",
+   "kk": "Қала құрылысы, құрылыс жұмыстары және азаматтық құрылыс",
+   "en": "Urban planning, construction and civil engineering",
+   "institute": "land",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 473,
+   "code": "B075",
+   "classifierID": 2,
+   "ru": "Кадастр и землеустройство",
+   "kk": "Кадастр және жерге орналастыру",
+   "en": "Cadastre and land management",
+   "institute": "land",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 469,
+   "code": "B076",
+   "classifierID": 2,
+   "ru": "Стандартизация, сертификация и метрология (по отраслям)",
+   "kk": "Стандарттау, сертификаттау және метрология (сала бойынша)",
+   "en": "Standardization, certification and metrology (by industry)",
+   "institute": "eng",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 471,
+   "code": "B077",
+   "classifierID": 2,
+   "ru": "Растениеводство",
+   "kk": "Өсімдік шаруашылығы",
+   "en": "Plant growing",
+   "institute": "agro",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 452,
+   "code": "B078",
+   "classifierID": 2,
+   "ru": "Животноводство",
+   "kk": "Мал шаруашылығы",
+   "en": "Animal breeding",
+   "institute": "vet",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 472,
+   "code": "B079",
+   "classifierID": 2,
+   "ru": "Лесное хозяйство",
+   "kk": "Орман шаруашылығы",
+   "en": "Forestry",
+   "institute": "agro",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 474,
+   "code": "B080",
+   "classifierID": 2,
+   "ru": "Рыбное хозяйство",
+   "kk": "Балық шаруашылығы",
+   "en": "Fish industry",
+   "institute": "vet",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 475,
+   "code": "B081",
+   "classifierID": 2,
+   "ru": "Землеустройство",
+   "kk": "Жерге орналастыру",
+   "en": "Land management",
+   "institute": "land",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 554,
+   "code": "B082",
+   "classifierID": 2,
+   "ru": "Водные ресурсы и водопользования",
+   "kk": "Су ресурстары және суды пайдалану",
+   "en": "Water resources and water use",
+   "institute": "agro",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 476,
+   "code": "B083",
+   "classifierID": 2,
+   "ru": "Ветеринария",
+   "kk": "Ветеринария",
+   "en": "Veterinary science",
+   "institute": "vet",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 477,
+   "code": "B095",
+   "classifierID": 2,
+   "ru": "Транспортные услуги",
+   "kk": "Көлік қызметтері",
+   "en": "Transportation Services",
+   "institute": "eng",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 556,
+   "code": "B120",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов профессионального обучения (по профилю)",
+   "kk": "Кәсіптік оқыту педагогтерін даярлау (саласы бойынша)",
+   "en": "Training of Teachers of Vocational Education (According to the Profile)",
+   "institute": "humanities",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 537,
+   "code": "B162",
+   "classifierID": 2,
+   "ru": "Теплоэнергетика",
+   "kk": "Жылу энергетикасы",
+   "en": "Heat power engineering",
+   "institute": "energy",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 539,
+   "code": "B174",
+   "classifierID": 2,
+   "ru": "Геодезия и картография",
+   "kk": "Геодезия және картография",
+   "en": "Geodesy and cartography",
+   "institute": "land",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 540,
+   "code": "B179",
+   "classifierID": 2,
+   "ru": "Охотоведение и звероводство",
+   "kk": "Аңшылықтану және аң шаруашылығы",
+   "en": "Hunting and Fur farming",
+   "institute": "vet",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 538,
+   "code": "B183",
+   "classifierID": 2,
+   "ru": "Агроинженерия",
+   "kk": "Агроинженерия",
+   "en": "Agroengineering",
+   "institute": "eng",
+   "level": "bachelor"
+  },
+  {
+   "platonusID": 560,
+   "code": "D007",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов  художественного труда, графики и проектирования",
+   "kk": "Көркем еңбек, графика және жобалау педагогтерін даярлау",
+   "en": "Teacher training in artistic production, graphics and design",
+   "institute": "humanities",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 506,
+   "code": "D008",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов профессионального образования",
+   "kk": "Кәсіптік білім беру педагогтарын даярлау",
+   "en": "Training of teachers of vocational education",
+   "institute": "humanities",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 508,
+   "code": "D070",
+   "classifierID": 2,
+   "ru": "Экономика",
+   "kk": "Экономика",
+   "en": "Economy",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 507,
+   "code": "D072",
+   "classifierID": 2,
+   "ru": "Менеджмент и управление",
+   "kk": "Менеджмент және басқару",
+   "en": "Management and administration",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 509,
+   "code": "D073",
+   "classifierID": 2,
+   "ru": "Аудит и налогообложение",
+   "kk": "Аудит және салық салу",
+   "en": "Audit and taxation",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 510,
+   "code": "D074",
+   "classifierID": 2,
+   "ru": "Финансы, банковское и страховое дело",
+   "kk": "Қаржы, банктік және сақтандыру ісі",
+   "en": "Finance, banking and insurance",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 532,
+   "code": "D075",
+   "classifierID": 2,
+   "ru": "Маркетинг и реклама",
+   "kk": "Маркетинг және жарнама",
+   "en": "Marketing and advertising",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 529,
+   "code": "D077",
+   "classifierID": 2,
+   "ru": "Оценка",
+   "kk": "Бағалау",
+   "en": "Assessment",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 541,
+   "code": "D082",
+   "classifierID": 2,
+   "ru": "Биотехнология",
+   "kk": "Биотехнология",
+   "en": "Biotechnology",
+   "institute": "agro",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 551,
+   "code": "D087",
+   "classifierID": 2,
+   "ru": "Технология охраны окружающей среды",
+   "kk": "Қоршаған ортаны қорғау технологиясы",
+   "en": "Environmental Protection Technology",
+   "institute": "agro",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 513,
+   "code": "D094",
+   "classifierID": 2,
+   "ru": "Информационные технологии",
+   "kk": "Ақпараттық технологиялар",
+   "en": "Information technology",
+   "institute": "business",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 542,
+   "code": "D096",
+   "classifierID": 2,
+   "ru": "Коммуникации и коммуникационные технологии",
+   "kk": "Коммуникациялар және коммуникациялық технологиялар",
+   "en": "Communications and communication technologies",
+   "institute": "energy",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 514,
+   "code": "D098",
+   "classifierID": 2,
+   "ru": "Теплоэнергетика",
+   "kk": "Жылу энергетикасы",
+   "en": "Heat power engineering",
+   "institute": "energy",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 515,
+   "code": "D099",
+   "classifierID": 2,
+   "ru": "Энергетика и электротехника",
+   "kk": "Энергетика және электр техникасы",
+   "en": "Electrical and power engineering",
+   "institute": "energy",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 535,
+   "code": "D100",
+   "classifierID": 2,
+   "ru": "Автоматизация и управление",
+   "kk": "Автоматтандыру және басқару",
+   "en": "Automation and management",
+   "institute": "energy",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 516,
+   "code": "D103",
+   "classifierID": 2,
+   "ru": "Механика и металлообработка",
+   "kk": "Механика және металл өңдеу",
+   "en": "Mechanics and metal working",
+   "institute": "eng",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 517,
+   "code": "D104",
+   "classifierID": 2,
+   "ru": "Транспорт, транспортная техника и технологии",
+   "kk": "Көлік, көліктік техника және технологиялар",
+   "en": "Transport, transport equipment and technologies",
+   "institute": "eng",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 518,
+   "code": "D111",
+   "classifierID": 2,
+   "ru": "Производство продуктов питания",
+   "kk": "Азық-түлік өнімдерінің өндірісі",
+   "en": "Food production",
+   "institute": "eng",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 519,
+   "code": "D122",
+   "classifierID": 2,
+   "ru": "Архитектура",
+   "kk": "Сәулет",
+   "en": "Architecture",
+   "institute": "land",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 520,
+   "code": "D123",
+   "classifierID": 2,
+   "ru": "Геодезия",
+   "kk": "Геодезия",
+   "en": "Geodesy",
+   "institute": "land",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 521,
+   "code": "D128",
+   "classifierID": 2,
+   "ru": "Землеустройство",
+   "kk": "Жерге орналастыру",
+   "en": "Land management",
+   "institute": "land",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 522,
+   "code": "D130",
+   "classifierID": 2,
+   "ru": "Стандартизация,  сертификация и метрология (по отраслям)",
+   "kk": "Стандарттау, сертификаттау және метрология (сала бойынша)",
+   "en": "Standardization, certification and metrology (by industry)",
+   "institute": "eng",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 523,
+   "code": "D131",
+   "classifierID": 2,
+   "ru": "Растениеводство",
+   "kk": "Өсімдік шаруашылығы",
+   "en": "Plant growing",
+   "institute": "agro",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 524,
+   "code": "D132",
+   "classifierID": 2,
+   "ru": "Животноводство",
+   "kk": "Мал шаруашылығы",
+   "en": "Animal breeding",
+   "institute": "vet",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 525,
+   "code": "D133",
+   "classifierID": 2,
+   "ru": "Лесное хозяйство",
+   "kk": "Орман шаруашылығы",
+   "en": "Forestry",
+   "institute": "agro",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 545,
+   "code": "D134",
+   "classifierID": 2,
+   "ru": "Рыбное хозяйство",
+   "kk": "Балық шаруашылығы",
+   "en": "Fish industry",
+   "institute": "vet",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 527,
+   "code": "D135",
+   "classifierID": 2,
+   "ru": "Энергообеспечение сельского хозяйства",
+   "kk": "Ауыл шаруашылығын энергиямен қамтамасыз ету",
+   "en": "Energy supply for agriculture",
+   "institute": "energy",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 526,
+   "code": "D136",
+   "classifierID": 2,
+   "ru": "Автотранспортные средства",
+   "kk": "Автокөлік құралдары",
+   "en": "Motor vehicles",
+   "institute": "eng",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 528,
+   "code": "D138",
+   "classifierID": 2,
+   "ru": "Ветеринария",
+   "kk": "Ветеринария",
+   "en": "Veterinary science",
+   "institute": "vet",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 558,
+   "code": "D200",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов профессионального обучения (по профилю)",
+   "kk": "Кәсіптік оқыту педагогтерін даярлау (саласы бойынша)",
+   "en": "Training of teachers of vocational training (according to the profile)",
+   "institute": "humanities",
+   "level": "doctoral"
+  },
+  {
+   "platonusID": 559,
+   "code": "M007",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов художественного труда, графики и проектирования",
+   "kk": "Көркем еңбек, графика және жобалау педагогтерін даярлау",
+   "en": "Teacher training in arts, graphics and design",
+   "institute": "humanities",
+   "level": "master"
+  },
+  {
+   "platonusID": 478,
+   "code": "M008",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов профессионального образования",
+   "kk": "Кәсіптік білім беру педагогтарын даярлау",
+   "en": "Training of teachers of vocational education",
+   "institute": "humanities",
+   "level": "master"
+  },
+  {
+   "platonusID": 479,
+   "code": "M035",
+   "classifierID": 2,
+   "ru": "Мода, дизайн",
+   "kk": "Сән, дизайн",
+   "en": "Fashion, design",
+   "institute": "land",
+   "level": "master"
+  },
+  {
+   "platonusID": 533,
+   "code": "M070",
+   "classifierID": 2,
+   "ru": "Экономика",
+   "kk": "Экономика",
+   "en": "Economy",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 480,
+   "code": "M072",
+   "classifierID": 2,
+   "ru": "Менеджмент и управление",
+   "kk": "Менеджмент және басқару",
+   "en": "Management and administration",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 482,
+   "code": "M073",
+   "classifierID": 2,
+   "ru": "Аудит и налогообложение",
+   "kk": "Аудит және салық салу",
+   "en": "Audit and taxation",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 483,
+   "code": "M074",
+   "classifierID": 2,
+   "ru": "Финансы, банковское и страховое дело",
+   "kk": "Қаржы, банктік және сақтандыру ісі",
+   "en": "Finance, banking and insurance",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 531,
+   "code": "M075",
+   "classifierID": 2,
+   "ru": "Маркетинг и реклама",
+   "kk": "Маркетинг және жарнама",
+   "en": "Marketing and advertising",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 530,
+   "code": "M077",
+   "classifierID": 2,
+   "ru": "Оценка",
+   "kk": "Бағалау",
+   "en": "Assessment",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 544,
+   "code": "M080",
+   "classifierID": 2,
+   "ru": "Биологические и смежные науки",
+   "kk": "Биологиялық және сабақтас ғылымдар",
+   "en": "Biological and related sciences",
+   "institute": "agro",
+   "level": "master"
+  },
+  {
+   "platonusID": 486,
+   "code": "M082",
+   "classifierID": 2,
+   "ru": "Биотехнология",
+   "kk": "Биотехнология",
+   "en": "Biotechnology",
+   "institute": "agro",
+   "level": "master"
+  },
+  {
+   "platonusID": 543,
+   "code": "M087",
+   "classifierID": 2,
+   "ru": "Технология охраны окружающей среды",
+   "kk": "Қоршаған ортаны қорғау технологиясы",
+   "en": "Environmental protection technology",
+   "institute": "agro",
+   "level": "master"
+  },
+  {
+   "platonusID": 487,
+   "code": "M094",
+   "classifierID": 2,
+   "ru": "Информационные технологии",
+   "kk": "Ақпараттық технологиялар",
+   "en": "Information technology",
+   "institute": "business",
+   "level": "master"
+  },
+  {
+   "platonusID": 488,
+   "code": "M096",
+   "classifierID": 2,
+   "ru": "Коммуникации и коммуникационные технологии",
+   "kk": "Коммуникациялар және коммуникациялық технологиялар",
+   "en": "Communications and communication technologies",
+   "institute": "energy",
+   "level": "master"
+  },
+  {
+   "platonusID": 489,
+   "code": "M098",
+   "classifierID": 2,
+   "ru": "Теплоэнергетика",
+   "kk": "Жылу энергетикасы",
+   "en": "Heat power engineering",
+   "institute": "energy",
+   "level": "master"
+  },
+  {
+   "platonusID": 490,
+   "code": "M099",
+   "classifierID": 2,
+   "ru": "Энергетика и электротехника",
+   "kk": "Энергетика және электр техникасы",
+   "en": "Electrical and power engineering",
+   "institute": "energy",
+   "level": "master"
+  },
+  {
+   "platonusID": 534,
+   "code": "M100",
+   "classifierID": 2,
+   "ru": "Автоматизация и управление",
+   "kk": "Автоматтандыру және басқару",
+   "en": "Automation and management",
+   "institute": "energy",
+   "level": "master"
+  },
+  {
+   "platonusID": 491,
+   "code": "M103",
+   "classifierID": 2,
+   "ru": "Механика и металлообработка",
+   "kk": "Механика және металл өңдеу",
+   "en": "Mechanics and metal working",
+   "institute": "eng",
+   "level": "master"
+  },
+  {
+   "platonusID": 492,
+   "code": "M104",
+   "classifierID": 2,
+   "ru": "Транспорт, транспортная техника и технологии",
+   "kk": "Көлік, көліктік техника және технологиялар",
+   "en": "Transport, transport equipment and technologies",
+   "institute": "eng",
+   "level": "master"
+  },
+  {
+   "platonusID": 493,
+   "code": "M111",
+   "classifierID": 2,
+   "ru": "Производство продуктов питания",
+   "kk": "Азық-түлік өнімдерінің өндірісі",
+   "en": "Food production",
+   "institute": "eng",
+   "level": "master"
+  },
+  {
+   "platonusID": 494,
+   "code": "M122",
+   "classifierID": 2,
+   "ru": "Архитектура",
+   "kk": "Сәулет",
+   "en": "Architecture",
+   "institute": "land",
+   "level": "master"
+  },
+  {
+   "platonusID": 495,
+   "code": "M123",
+   "classifierID": 2,
+   "ru": "Геодезия",
+   "kk": "Геодезия",
+   "en": "Geodesy",
+   "institute": "land",
+   "level": "master"
+  },
+  {
+   "platonusID": 561,
+   "code": "M124",
+   "classifierID": 2,
+   "ru": "Строительство",
+   "kk": "Құрылыс",
+   "en": "Construction",
+   "institute": "land",
+   "level": "master"
+  },
+  {
+   "platonusID": 496,
+   "code": "M128",
+   "classifierID": 2,
+   "ru": "Землеустройство",
+   "kk": "Жерге орналастыру",
+   "en": "Land management",
+   "institute": "land",
+   "level": "master"
+  },
+  {
+   "platonusID": 497,
+   "code": "M130",
+   "classifierID": 2,
+   "ru": "Стандартизация,  сертификация и метрология (по отраслям)",
+   "kk": "Стандарттау, сертификаттау және метрология (сала бойынша)",
+   "en": "Standardization, certification and metrology (by industry)",
+   "institute": "eng",
+   "level": "master"
+  },
+  {
+   "platonusID": 498,
+   "code": "M131",
+   "classifierID": 2,
+   "ru": "Растениеводство",
+   "kk": "Өсімдік шаруашылығы",
+   "en": "Plant growing",
+   "institute": "agro",
+   "level": "master"
+  },
+  {
+   "platonusID": 499,
+   "code": "M132",
+   "classifierID": 2,
+   "ru": "Животноводство",
+   "kk": "Мал шаруашылығы",
+   "en": "Animal breeding",
+   "institute": "vet",
+   "level": "master"
+  },
+  {
+   "platonusID": 500,
+   "code": "M133",
+   "classifierID": 2,
+   "ru": "Лесное хозяйство",
+   "kk": "Орман шаруашылығы",
+   "en": "Forestry",
+   "institute": "agro",
+   "level": "master"
+  },
+  {
+   "platonusID": 501,
+   "code": "M134",
+   "classifierID": 2,
+   "ru": "Рыбное хозяйство",
+   "kk": "Балық шаруашылығы",
+   "en": "Fish industry",
+   "institute": "vet",
+   "level": "master"
+  },
+  {
+   "platonusID": 503,
+   "code": "M135",
+   "classifierID": 2,
+   "ru": "Энергообеспечение сельского хозяйства",
+   "kk": "Ауыл шаруашылығын энергиямен қамтамасыз ету",
+   "en": "Energy supply for agriculture",
+   "institute": "energy",
+   "level": "master"
+  },
+  {
+   "platonusID": 502,
+   "code": "M136",
+   "classifierID": 2,
+   "ru": "Аграрная техника и технологии",
+   "kk": "Аграрлық техника және технологиясы",
+   "en": "Agricultural machinery and technologies",
+   "institute": "eng",
+   "level": "master"
+  },
+  {
+   "platonusID": 555,
+   "code": "M137",
+   "classifierID": 2,
+   "ru": "Водные ресурсы и водопользования",
+   "kk": "Су ресурстары және суды пайдалану",
+   "en": "Water resources and water use",
+   "institute": "agro",
+   "level": "master"
+  },
+  {
+   "platonusID": 504,
+   "code": "M138",
+   "classifierID": 2,
+   "ru": "Ветеринария",
+   "kk": "Ветеринария",
+   "en": "Veterinary science",
+   "institute": "vet",
+   "level": "master"
+  },
+  {
+   "platonusID": 557,
+   "code": "M200",
+   "classifierID": 2,
+   "ru": "Подготовка педагогов профессионального обучения (по профилю)",
+   "kk": "Кәсіптік оқыту педагогтерін даярлау (саласы бойынша)",
+   "en": "Training of teachers of vocational training (according to the profile)",
+   "institute": "humanities",
+   "level": "master"
+  }
+ ]
+}

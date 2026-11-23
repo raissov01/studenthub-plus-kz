@@ -8,6 +8,7 @@ import { useApp } from '@/components/app';
 import { Empty, Icon, Qr, Row, SectionHead } from '@/components/ui';
 import { ErrorLine, errCode, errText, Feature, hasAccount, hhmm, Loading, SignInCard, useFeature, useLoad } from '@/components/views/common';
 import { api, useAccount } from '@/lib/account';
+import { facultyLabel } from '@/lib/data/katu';
 
 export interface Exhibitor { employerId: number; name: string; booth: string; openJobs: number; token?: string; url?: string; checkins?: number }
 export interface MyBooth { employerId: number; company: string; booth: string; openJobs: number; at: string; shared: string[] }
@@ -297,7 +298,7 @@ function EmployerFairs_() {
 }
 
 function VisitorsSheet({ id }: { id: number }) {
-  const { tt, closeSheet } = useApp();
+  const { tt, lang, closeSheet } = useApp();
   const r = useLoad<{ total: number; anonymous: number; visitors: Visitor[] }>(`/api/employer/fairs/${id}/checkins`);
   return (
     <>
@@ -307,7 +308,7 @@ function VisitorsSheet({ id }: { id: number }) {
           <p className="small num">{tt(`Барлығы: ${r.data.total}. Байланысын бөліспегендер: ${r.data.anonymous}.`, `Всего: ${r.data.total}. Не поделились контактами: ${r.data.anonymous}.`)}</p>
           <div className="group">{r.data.visitors.length ? r.data.visitors.map((v, i) => (
             <Row key={i} icon="user" chev={false} title={v.name || tt('Аты көрсетілмеген', 'Имя не указано')}
-              sub={[hhmm(v.at), v.course ? tt(`${v.course}-курс`, `${v.course} курс`) : '', v.faculty ?? '', v.telegram ? '@' + v.telegram : ''].filter(Boolean).join(' · ')} />
+              sub={[hhmm(v.at), v.course ? tt(`${v.course}-курс`, `${v.course} курс`) : '', facultyLabel(v.faculty, lang), v.telegram ? '@' + v.telegram : ''].filter(Boolean).join(' · ')} />
           )) : <div className="empty">{tt('Әзірге ешкім байланысын бөліспеді.', 'Пока никто не поделился контактами.')}</div>}</div>
         </>
       )}

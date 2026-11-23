@@ -20,6 +20,7 @@ import {
 } from '@/lib/voice';
 import { tr } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
+import { INSTITUTES, LEGACY_SPEC_INSTITUTE, instituteByKey, instituteName } from '@/lib/data/katu';
 
 type TT = (kk: string, ru: string) => string;
 const ls = () => (typeof window === 'undefined' ? null : window.localStorage);
@@ -673,7 +674,7 @@ function SurveyEditor({ s, admin, done }: { s: Survey | null; admin: boolean; do
   const [anon, setAnon] = useState(s?.anonymous ?? true);
   const [closes, setCloses] = useState(day(s?.closesAt));
   const [qs, setQs] = useState<Question[]>(s?.questions ?? []);
-  const [fac, setFac] = useState<string[]>(s?.audience.faculties ?? []);
+  const [fac, setFac] = useState<string[]>([...new Set((s?.audience.faculties ?? []).map(k => LEGACY_SPEC_INSTITUTE[k] ?? k))]);
   const [courses, setCourses] = useState<number[]>(s?.audience.courses ?? []);
   const [groups, setGroups] = useState((s?.audience.groups ?? []).join(', '));
   const [err, setErr] = useState('');
@@ -710,8 +711,8 @@ function SurveyEditor({ s, admin, done }: { s: Survey | null; admin: boolean; do
         <div className="field"><label htmlFor="svI">{tt('Кіріспе (міндетті емес)', 'Вступление (необязательно)')}</label><textarea className="input" id="svI" rows={3} maxLength={1000} value={intro} onChange={e => setIntro(e.target.value)} /></div>
         <label className="check"><input type="checkbox" checked={anon} onChange={e => setAnon(e.target.checked)} /><span className="small">{tt('Анонимді (ұсынылады): жауаптар атсыз сақталады', 'Анонимный (рекомендуется): ответы хранятся без имени')}</span></label>
         <div className="field"><label htmlFor="svC">{tt('Жабылу күні (міндетті емес)', 'Дата закрытия (необязательно)')}</label><input className="input" id="svC" type="date" value={closes} onChange={e => setCloses(e.target.value)} /></div>
-        <fieldset className="field"><legend>{tt('Кімге: факультет (бос — бәріне)', 'Кому: факультет (пусто — всем)')}</legend>
-          <div className="chips wrap">{Object.keys(SPECS).filter(k => k !== 'other').map(k => <button key={k} type="button" className="chip" aria-pressed={fac.includes(k)} onClick={() => setFac(f => f.includes(k) ? f.filter(x => x !== k) : [...f, k])}>{tr(lang as Lang, SPECS[k].kk, SPECS[k].ru)}</button>)}</div>
+        <fieldset className="field"><legend>{tt('Кімге: институт (бос — бәріне)', 'Кому: институт (пусто — всем)')}</legend>
+          <div className="chips wrap">{INSTITUTES.map(({ key: k }) => <button key={k} type="button" className="chip" aria-pressed={fac.includes(k)} onClick={() => setFac(f => f.includes(k) ? f.filter(x => x !== k) : [...f, k])}>{instituteName(k, lang as Lang)}</button>)}</div>
         </fieldset>
         <fieldset className="field"><legend>{tt('Курс (бос — бәріне)', 'Курс (пусто — всем)')}</legend>
           <div className="chips">{[1, 2, 3, 4, 5, 6].map(c => <button key={c} type="button" className="chip" aria-pressed={courses.includes(c)} onClick={() => setCourses(f => f.includes(c) ? f.filter(x => x !== c) : [...f, c])}>{c}</button>)}</div>
@@ -779,7 +780,7 @@ function Results({ s, back }: { s: Survey; back: () => void }) {
   const [by, setBy] = useState('');
   const { data, err } = useLoad<SurveyResults>(`/api/staff/surveys/${s.id}/results${by ? '?by=' + by : ''}`);
   const [dlErr, setDlErr] = useState('');
-  const segName = (k: string) => k === 'other' ? tt('Басқалары', 'Остальные') : by === 'faculty' ? (SPECS[k] ? tr(lang as Lang, SPECS[k].kk, SPECS[k].ru) : k) : tt(`${k}-курс`, `${k} курс`);
+  const segName = (k: string) => k === 'other' ? tt('Басқалары', 'Остальные') : by === 'faculty' ? (instituteByKey(k) ? instituteName(k, lang as Lang) : SPECS[k] ? tr(lang as Lang, SPECS[k].kk, SPECS[k].ru) : k) : tt(`${k}-курс`, `${k} курс`);
   return (
     <div className="stack">
       <button className="btn ghost" type="button" onClick={back}><Icon n="back" s={18} /> {tt('Тізімге', 'К списку')}</button>

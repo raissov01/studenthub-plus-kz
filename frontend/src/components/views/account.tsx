@@ -16,6 +16,7 @@ import { useConfig } from '@/lib/config';
 import { CITIES, SPECS } from '@/lib/data/static';
 import { requestWriteAccess, useTelegram } from '@/lib/telegram';
 import { SEIFULLIN } from '@/lib/universities';
+import { facultyValue } from '@/lib/data/katu';
 
 declare global { interface Window { onTelegramAuth?: (user: Record<string, unknown>) => void } }
 
@@ -357,7 +358,7 @@ export function AccountSection() {
   const p = S.profile;
   const sync = () => run('sync', () => syncProfile({
     name: p.name.trim(), lang: S.lang, university: SEIFULLIN,
-    faculty: SPECS[p.spec] ? L(SPECS[p.spec]) : '', course: p.course, city: CITIES[p.city] ? L(CITIES[p.city]) : '',
+    faculty: facultyValue(p) || (SPECS[p.spec] && p.spec !== 'other' ? L(SPECS[p.spec]) : ''), course: p.course, city: CITIES[p.city] ? L(CITIES[p.city]) : '',
   }, S.lang), tt('Аккаунтпен синхрондалды', 'Синхронизировано с аккаунтом'));
   return (
     <>

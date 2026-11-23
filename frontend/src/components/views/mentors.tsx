@@ -14,6 +14,7 @@ import {
   type AdminPair, type Candidate, type Mentor, type MentorStats, type MentorSummary, type Pair, type WaitingRequest,
 } from '@/lib/mentors';
 import { openTelegramLink } from '@/lib/telegram';
+import { facultyLabel } from '@/lib/data/katu';
 
 export function Mentors({ prm }: { prm: string }) {
   return (
@@ -241,7 +242,7 @@ function PairCard({ p, onChange }: { p: Pair; onChange: () => void }) {
         <div className="row-main">
           <span className="eyebrow">{p.role === 'mentor' ? tt('Сіздің ментиіңіз', 'Ваш менти') : tt('Сіздің менторыңыз', 'Ваш ментор')}</span>
           <span className="row-title">{p.partner.name}</span>
-          <span className="row-sub">{[p.partner.faculty, p.partner.university, L(NEEDS[p.need])].filter(Boolean).join(' · ')}</span>
+          <span className="row-sub">{[facultyLabel(p.partner.faculty, lang), p.partner.university, L(NEEDS[p.need])].filter(Boolean).join(' · ')}</span>
           <span className="tiny muted">{tt(`${ymd(p.startedAt)} бастап`, `с ${ymd(p.startedAt)}`)}{p.endedAt ? tt(` · ${ymd(p.endedAt)} жабылды`, ` · закрыта ${ymd(p.endedAt)}`) : ''}</span>
         </div>
       </div>
@@ -381,7 +382,7 @@ function MatchBoard({ base, admin }: { base: string; admin?: boolean }) {
             <button key={r.id} className="row" type="button" aria-pressed={sel === r.id} onClick={() => setSel(r.id)}>
               <span className="row-main">
                 <span className="row-title">{r.name}</span>
-                <span className="row-sub">{[r.faculty, r.course ? tt(`${r.course}-курс`, `${r.course} курс`) : '', L(NEEDS[r.need])].filter(Boolean).join(' · ')}</span>
+                <span className="row-sub">{[facultyLabel(r.faculty, lang), r.course ? tt(`${r.course}-курс`, `${r.course} курс`) : '', L(NEEDS[r.need])].filter(Boolean).join(' · ')}</span>
                 {r.goal ? <span className="row-sub" style={{ overflowWrap: 'anywhere' }}>{r.goal}</span> : null}
                 <span className="badges"><span className="badge b-line num">{tt(`${r.waitingDays} күн`, `${r.waitingDays} дн.`)}</span>
                   {r.groupOnly ? <span className="badge b-sun">{tt('Тек топтық', 'Только группа')}</span> : null}
@@ -398,7 +399,7 @@ function MatchBoard({ base, admin }: { base: string; admin?: boolean }) {
                   <div key={c.userId} className="row">
                     <span className="row-main">
                       <span className="row-title">{c.name}</span>
-                      <span className="row-sub">{[c.faculty, c.alumni ? tt('түлек', 'выпускник') : c.course ? tt(`${c.course}-курс`, `${c.course} курс`) : '', c.areas.map(a => L(NEEDS[a])).join(', ')].filter(Boolean).join(' · ')}</span>
+                      <span className="row-sub">{[facultyLabel(c.faculty, lang), c.alumni ? tt('түлек', 'выпускник') : c.course ? tt(`${c.course}-курс`, `${c.course} курс`) : '', c.areas.map(a => L(NEEDS[a])).join(', ')].filter(Boolean).join(' · ')}</span>
                       <span className="badges">
                         {c.reasons.areaMatch ? <span className="badge b-ok">{tt('Бағыты сай', 'Совпадает направление')}</span> : null}
                         {c.reasons.sameFaculty ? <span className="badge b-ok">{tt('Бір факультет', 'Тот же факультет')}</span> : null}
