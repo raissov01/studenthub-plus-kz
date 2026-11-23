@@ -1,0 +1,823 @@
+package live
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
+)
+
+func TestMain(m *testing.M) {
+	os.Setenv("SESSION_SECRET", strings.Repeat("p", 48))
+	os.Setenv("RATE_WRITE_PER_MIN", "10000")
+	os.Setenv("FEATURE_PLATONUS_LOGIN", "true")
+	os.Setenv("FEATURE_PLATONUS_IMPORT", "true")
+	os.Setenv("PLATONUS_SESSION_KEY", strings.Repeat("ab", 32))
+	os.Setenv("CRON_SECRET", "cron-test-secret")
+	Pause, UserPause, CertPoll, CertWait = 0, 0, 10*time.Millisecond, 300*time.Millisecond
+	RunInBackground = func(fn func()) { fn() }
+	os.Exit(testdb.Main(m, "platonuslive"))
+}
+
+func ctx() context.Context { return context.Background() }
+
+/* ---------- mini-Platonus ---------- */
+
+type mini struct {
+	t                              *testing.T
+	srv                            *httptest.Server
+	expired                        atomic.Bool // every call answers 401
+	jspLogin                       atomic.Bool // JSP pages show the login form (REST still works)
+	gradebook                      atomic.Value
+	creates, submits, regionsCalls atomic.Int32
+	statusAfterSubmit              atomic.Int32
+	createReply                    atomic.Value
+	mu                             sync.Mutex
+	paths                          []string
+}
+
+func fixture(t *testing.T, rel string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func newMini(t *testing.T) *mini {
+	m := &mini{t: t}
+	m.gradebook.Store(fixture(t, "legacy/testdata/current_progress_gradebook_student.html"))
+	m.createReply.Store("")
+	const p = "/rest/student_service_centre/ssc_application_card/"
+	draft := func(status int) []byte {
+		var top map[string]any
+		_ = json.Unmarshal(fixture(t, "ssc/testdata/application_issued.json"), &top)
+		app := top["application"].(map[string]any)
+		app["applicationID"], app["currentStatus"] = 900777, status
+		app["cryptApplicationID"] = "FAKEcryptNew=="
+		app["selectedLanguagesIssuedDocument"] = []any{}
+		b, _ := json.Marshal(top)
+		return b
+	}
+	m.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.mu.Lock()
+		m.paths = append(m.paths, r.Method+" "+r.URL.Path)
+		m.mu.Unlock()
+		if m.expired.Load() {
+			w.WriteHeader(401)
+			return
+		}
+		jsp := func(b []byte) {
+			if m.jspLogin.Load() {
+				w.Write([]byte(`<html><body><form><input type="password" name="password"></form></body></html>`))
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(b)
+		}
+		switch {
+		case r.URL.Path == "/rest/api/person/personID":
+			w.Write(fixture(t, "client/testdata/person.json"))
+		case r.URL.Path == "/rest/integralGpa/selfStudentCard/ru":
+			w.Write(fixture(t, "client/testdata/gpa_card.json"))
+		case r.URL.Path == "/rest/api/studentTranscript/ru":
+			w.Write(fixture(t, "client/testdata/transcript.json"))
+		case strings.HasPrefix(r.URL.Path, "/rest/schedule/userSchedule/student/exam/initial/"):
+			w.Write(fixture(t, "client/testdata/exam_initial.json"))
+		case strings.HasPrefix(r.URL.Path, "/rest/schedule/"):
+			t.Errorf("the class timetable must not be fetched: %s", r.URL.Path)
+			w.WriteHeader(500)
+		case r.URL.Path == "/current_progress_gradebook_student":
+			jsp(m.gradebook.Load().([]byte))
+		case r.URL.Path == "/indcur":
+			jsp(fixture(t, "legacy/testdata/indcur.html"))
+		case r.URL.Path == "/calendarview":
+			jsp(fixture(t, "legacy/testdata/calendarview.html"))
+		case r.URL.Path == p+"ru/applications":
+			var top map[string]any
+			_ = json.Unmarshal(fixture(t, "ssc/testdata/applications.json"), &top)
+			if m.submits.Load() > 0 {
+				apps := top["applications"].([]any)
+				row := map[string]any{"id": 900777, "cryptID": "FAKEcryptNew==", "service_id": 73, "service_name": "СПРАВКА", "created": "23-11-2026 10:11",
+					"status_id": m.statusAfterSubmit.Load(), "status": "Выполнена", "allowGetReadyDocOnline": true, "selectedLanguagesIssuedDocument": []int{2}}
+				top["applications"] = append([]any{row}, apps...)
+			}
+			b, _ := json.Marshal(top)
+			w.Write(b)
+		case r.Method == "POST" && r.URL.Path == p+"application/ru/create":
+			m.creates.Add(1)
+			if s := m.createReply.Load().(string); s != "" {
+				w.Write([]byte(s))
+				return
+			}
+			w.Write([]byte(`{"application_id":900777,"message":{"message":"ok","messageType":4}}`))
+		case r.Method == "GET" && r.URL.Path == p+"application/ru":
+			switch r.URL.Query().Get("application_id") {
+			case "900001":
+				w.Write(fixture(t, "ssc/testdata/application_issued.json"))
+			case "900777":
+				w.Write(draft(1))
+			default:
+				w.WriteHeader(404)
+			}
+		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
+			m.submits.Add(1)
+			w.Write([]byte(`{"message":{"message":"Заявка подана","messageType":4}}`))
+		case strings.HasPrefix(r.URL.Path, p+"downloadReadyDoc/"):
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write([]byte("%PDF-1.4 test certificate"))
+		case r.URL.Path == "/AutoCompleteServlet":
+			m.regionsCalls.Add(1)
+			w.Write([]byte(`[{"label":"710000000 г.Астана","value":"1889"},{"label":"750000000 г.Алматы","value":1890}]`))
+		default:
+			w.WriteHeader(403)
+			w.Write([]byte("<html><center>404 nginx</center></html>"))
+		}
+	}))
+	t.Cleanup(m.srv.Close)
+	cl := m.srv.Client()
+	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	Open = func(_ context.Context, userID int64) (Session, error) {
+		var st string
+		err := db.Tx(ctx(), func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx(), `select status from platonus_links where user_id = $1`, userID).Scan(&st)
+		})
+		if err == pgx.ErrNoRows {
+			return nil, auth.ErrPlatonusNotConnected
+		}
+		if err != nil {
+			return nil, err
+		}
+		if st != "active" {
+			return nil, auth.ErrSessionExpired
+		}
+		return fakeSession{base: m.srv.URL, cl: cl}, nil
+	}
+	return m
+}
+
+func (m *mini) count(prefix string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, p := range m.paths {
+		if strings.HasPrefix(p, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// fakeSession behaves like auth.PlatonusConn: 401 means the session is gone.
+type fakeSession struct {
+	base string
+	cl   *http.Client
+}
+
+func (f fakeSession) Base() string { return f.base }
+func (f fakeSession) Do(r *http.Request) (*http.Response, error) {
+	resp, err := f.cl.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == 401 {
+		resp.Body.Close()
+		return nil, auth.ErrSessionExpired
+	}
+	return resp, nil
+}
+
+/* ---------- fixtures ---------- */
+
+var seq atomic.Int64
+
+type sent struct {
+	user      int64
+	text, key string
+}
+
+var (
+	notesMu sync.Mutex
+	notes   []sent
+)
+
+func init() {
+	Notify = func(_ context.Context, userID int64, text, key string) error {
+		notesMu.Lock()
+		notes = append(notes, sent{userID, text, key})
+		notesMu.Unlock()
+		return nil
+	}
+}
+
+func notesFor(uid int64) []sent {
+	notesMu.Lock()
+	defer notesMu.Unlock()
+	var out []sent
+	for _, n := range notes {
+		if n.user == uid {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if err := db.Tx(ctx(), func(tx pgx.Tx) error { _, err := tx.Exec(ctx(), sql, args...); return err }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func scalar[T any](t *testing.T, sql string, args ...any) T {
+	t.Helper()
+	var v T
+	if err := db.Tx(ctx(), func(tx pgx.Tx) error { return tx.QueryRow(ctx(), sql, args...).Scan(&v) }); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return v
+}
+
+// student: a consented KATU student; linked adds an active Platonus link.
+func student(t *testing.T, linked bool, faculty string) int64 {
+	t.Helper()
+	testdb.Need(t)
+	var fac any
+	if faculty != "" {
+		fac = faculty
+	}
+	id := scalar[int64](t, `insert into users (telegram_id, name, consent_at, role, university, faculty, lang) values ($1, 'Айжан', now(), 'student', 'Сейфуллин университеті', $2, 'kk') returning id`,
+		770000+seq.Add(1), fac)
+	if linked {
+		exec(t, `insert into platonus_links (user_id, host, login_mask, session_ciphertext) values ($1, 'platonus.kazatu.kz', 'b.***li', 'v1:x:y')`, id)
+	}
+	return id
+}
+
+type resp struct{ *httptest.ResponseRecorder }
+
+func (r resp) json(t *testing.T) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(r.Body.Bytes(), &m); err != nil {
+		t.Fatalf("json: %v %s", err, r.Body)
+	}
+	return m
+}
+
+func (r resp) code() string {
+	var m struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &m)
+	return m.Error.Code
+}
+
+func call(t *testing.T, method, path string, uid int64, body any, hdr ...string) resp {
+	t.Helper()
+	var b []byte
+	if body != nil {
+		b, _ = json.Marshal(body)
+	}
+	r := httptest.NewRequest(method, path, bytes.NewReader(b))
+	r.Header.Set("Origin", "https://studenthub-plus-kz.vercel.app")
+	r.Header.Set("Content-Type", "application/json")
+	for i := 0; i+1 < len(hdr); i += 2 {
+		if hdr[i+1] == "" {
+			r.Header.Del(hdr[i])
+		} else {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+	}
+	if uid != 0 {
+		tok, err := auth.Sign(auth.Claims{UserID: uid, Version: 1, Exp: time.Now().Add(time.Hour).Unix()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: tok})
+	}
+	mux := http.NewServeMux()
+	Routes(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	return resp{w}
+}
+
+func kinds(t *testing.T, uid int64) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	err := db.Tx(ctx(), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx(), `select kind from platonus_snapshots where user_id = $1`, uid)
+		if err != nil {
+			return err
+		}
+		ks, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		for _, k := range ks {
+			out[k] = true
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+/* ---------- sync ---------- */
+
+func TestInitialSyncStoresEverythingButTheTimetable(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "")
+	res, err := Sync(ctx(), uid, ModeInitial)
+	if err != nil {
+		t.Fatalf("sync: %v %+v", err, res)
+	}
+	if res.Status != "ok" {
+		t.Fatalf("status %+v", res)
+	}
+	got := kinds(t, uid)
+	for _, k := range Kinds {
+		if !got[k] {
+			t.Errorf("missing snapshot %s", k)
+		}
+	}
+	if m.count("POST /rest/schedule/userSchedule/student/initial") != 0 {
+		t.Fatal("timetable fetched")
+	}
+	if len(notesFor(uid)) != 0 {
+		t.Fatal("the first sync must not announce marks")
+	}
+	// profile: course from the transcript (the card says 0/2, the transcript's current course wins), institute
+	// from the student's earlier certificate application (service 73)
+	course := scalar[int16](t, `select course from users where id = $1`, uid)
+	fac := scalar[string](t, `select faculty from users where id = $1`, uid)
+	if fac != "business" || course < 1 {
+		t.Fatalf("profile fill: course %d faculty %q", course, fac)
+	}
+	// the stored card never has the student's name
+	if strings.Contains(scalar[string](t, `select data::text from platonus_snapshots where user_id = $1 and kind = 'card'`, uid), "Тестов") {
+		t.Fatal("card kept the name")
+	}
+	st, _ := loadState(ctx(), uid)
+	if st.DailyAt == nil || st.SemesterAt == nil || st.SemesterKey == nil || *st.SemesterKey != "2026-1" || st.Running {
+		t.Fatalf("state %+v", st)
+	}
+}
+
+func TestDailySyncAnnouncesOnlyEnteredMarksAndSkipsSemesterKinds(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "")
+	if _, err := Sync(ctx(), uid, ModeInitial); err != nil {
+		t.Fatal(err)
+	}
+	// pretend the last sync had not seen one weekly mark and one computed rating yet
+	var g Gradebook
+	if _, err := loadOne(ctx(), uid, KindGradebook, &g); err != nil {
+		t.Fatal(err)
+	}
+	subj, week, mark := "", "", ""
+	for si := range g.Subjects {
+		for gi := range g.Subjects[si].Groups {
+			for w, v := range g.Subjects[si].Groups[gi].Weeks {
+				if markOf(v).Kind == "number" && subj == "" {
+					subj, week, mark = g.Subjects[si].Name, w, v
+					g.Subjects[si].Groups[gi].Weeks[w] = ""
+				}
+			}
+		}
+		if g.Subjects[si].R1 != "" {
+			g.Subjects[si].R1 = "" // derived: must not be announced
+		}
+	}
+	if subj == "" {
+		t.Fatal("fixture has no weekly number mark")
+	}
+	if err := saveSnapshot(ctx(), uid, KindGradebook, g, ""); err != nil {
+		t.Fatal(err)
+	}
+	iupBefore := m.count("GET /indcur")
+	res, err := Sync(ctx(), uid, ModeDaily)
+	if err != nil {
+		t.Fatalf("daily: %v", err)
+	}
+	if res.NewMarks != 1 {
+		t.Fatalf("new marks %d (week %s)", res.NewMarks, week)
+	}
+	n := notesFor(uid)
+	if len(n) != 1 || !strings.HasPrefix(n[0].text, "Platonus: 1 жаңа баға — ") || !strings.Contains(n[0].text, strings.TrimSpace(subj)+" "+mark) {
+		t.Fatalf("notification %+v", n)
+	}
+	if m.count("GET /indcur") != iupBefore {
+		t.Fatal("IUP fetched again in the same semester")
+	}
+	// the same gradebook again: nothing new
+	if res, _ := Sync(ctx(), uid, ModeDaily); res.NewMarks != 0 || len(notesFor(uid)) != 1 {
+		t.Fatal("repeated announcement")
+	}
+	// a semester older than SemesterMaxAge is fetched again
+	exec(t, `update platonus_snapshots set fetched_at = now() - interval '200 days' where user_id = $1 and kind = 'iup'`, uid)
+	if _, err := Sync(ctx(), uid, ModeDaily); err != nil {
+		t.Fatal(err)
+	}
+	if m.count("GET /indcur") != iupBefore+1 {
+		t.Fatal("old IUP not refreshed")
+	}
+}
+
+func TestExpiredSessionStopsAndMarksTheLink(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "")
+	m.expired.Store(true)
+	res, err := Sync(ctx(), uid, ModeDaily)
+	if err != ErrExpired || res.Status != "expired" {
+		t.Fatalf("got %v %+v", err, res)
+	}
+	if scalar[string](t, `select status from platonus_links where user_id = $1`, uid) != "expired" {
+		t.Fatal("link not expired")
+	}
+	if calls := m.count("GET /"); calls > 3 {
+		t.Fatalf("kept calling Platonus after the rejection: %d calls", calls)
+	}
+	w := call(t, "POST", "/api/me/platonus/sync", uid, nil)
+	if w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("sync on expired: %d %s", w.Code, w.Body)
+	}
+	// cached data is still served, marked expired
+	d := call(t, "GET", "/api/me/platonus/data", uid, nil)
+	if d.Code != 200 || d.json(t)["status"] != "expired" {
+		t.Fatalf("data: %d %s", d.Code, d.Body)
+	}
+}
+
+func TestJSPLoginPageIsNotAnExpiredLinkWhileRESTWorks(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "")
+	m.jspLogin.Store(true)
+	res, err := Sync(ctx(), uid, ModeInitial)
+	if err != nil || res.Status != "partial" {
+		t.Fatalf("got %v %+v", err, res)
+	}
+	if scalar[string](t, `select status from platonus_links where user_id = $1`, uid) != "active" {
+		t.Fatal("link expired by a JSP login page")
+	}
+	if !strings.Contains(strings.Join(res.Errors, ","), "gradebook_login") {
+		t.Fatalf("errors %v", res.Errors)
+	}
+}
+
+func TestProfileFillNeverOverwritesTheStudentsEdit(t *testing.T) {
+	newMini(t)
+	uid := student(t, true, "")
+	if _, err := Sync(ctx(), uid, ModeInitial); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, `update users set course = 4, faculty = 'agro' where id = $1`, uid) // the student's own edit
+	if _, err := Sync(ctx(), uid, ModeManual); err != nil {
+		t.Fatal(err)
+	}
+	if c, f := scalar[int16](t, `select course from users where id = $1`, uid), scalar[string](t, `select faculty from users where id = $1`, uid); c != 4 || f != "agro" {
+		t.Fatalf("overwritten: %d %s", c, f)
+	}
+	// a field set by hand before any sync is not taken over either
+	uid2 := student(t, true, "vet")
+	if _, err := Sync(ctx(), uid2, ModeInitial); err != nil {
+		t.Fatal(err)
+	}
+	if scalar[string](t, `select faculty from users where id = $1`, uid2) != "vet" {
+		t.Fatal("manual institute replaced")
+	}
+}
+
+func TestCronSyncsDueStudentsOnly(t *testing.T) {
+	newMini(t)
+	a, b, c := student(t, true, ""), student(t, true, ""), student(t, true, "")
+	exec(t, `update platonus_links set status = 'expired' where user_id = $1`, c)
+	if _, err := Sync(ctx(), b, ModeInitial); err != nil { // b ran today
+		t.Fatal(err)
+	}
+	if w := call(t, "GET", "/api/cron/platonus", 0, nil); w.Code != 401 {
+		t.Fatalf("cron without secret: %d", w.Code)
+	}
+	exec(t, `update platonus_sync set daily_at = now() where user_id <> $1`, b) // other tests' students are not due
+	exec(t, `delete from platonus_sync where user_id = $1`, a)
+	w := call(t, "GET", "/api/cron/platonus", 0, nil, "Authorization", "Bearer cron-test-secret")
+	if w.Code != 200 {
+		t.Fatalf("cron: %d %s", w.Code, w.Body)
+	}
+	body := w.json(t)
+	if body["synced"].(float64) != 1 || body["due"].(float64) != 1 {
+		t.Fatalf("cron result %v", body)
+	}
+	if !kinds(t, a)[KindTranscript] || len(kinds(t, c)) != 0 {
+		t.Fatal("wrong students synced")
+	}
+}
+
+/* ---------- endpoints ---------- */
+
+func TestEndpointsNeedSignInSameOriginAndTheSwitch(t *testing.T) {
+	newMini(t)
+	uid := student(t, true, "")
+	for _, rt := range []string{"GET /api/me/platonus/data", "POST /api/me/platonus/sync", "GET /api/me/platonus/certificates",
+		"POST /api/me/platonus/certificates", "GET /api/me/platonus/certificates/1/pdf", "GET /api/me/platonus/regions?q=Ast"} {
+		method, path, _ := strings.Cut(rt, " ")
+		if w := call(t, method, path, 0, map[string]any{}); w.Code != 401 {
+			t.Errorf("%s anonymous: %d", rt, w.Code)
+		}
+	}
+	for _, rt := range []string{"POST /api/me/platonus/sync", "POST /api/me/platonus/certificates"} {
+		method, path, _ := strings.Cut(rt, " ")
+		if w := call(t, method, path, uid, map[string]any{"confirm": true}, "Origin", "https://evil.example"); w.Code != 403 || w.code() != "bad_origin" {
+			t.Errorf("%s cross-site: %d %s", rt, w.Code, w.Body)
+		}
+	}
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "false")
+	if w := call(t, "GET", "/api/me/platonus/data", uid, nil); w.Code != 404 {
+		t.Fatalf("switch off: %d", w.Code)
+	}
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "true")
+	t.Setenv("PLATONUS_SESSION_KEY", "")
+	if w := call(t, "GET", "/api/me/platonus/data", uid, nil); w.Code != 503 {
+		t.Fatalf("no key: %d", w.Code)
+	}
+}
+
+func TestDataAndManualSync(t *testing.T) {
+	newMini(t)
+	uid := student(t, true, "")
+	none := student(t, false, "")
+	if w := call(t, "GET", "/api/me/platonus/data", none, nil); w.Code != 200 || w.json(t)["status"] != "none" {
+		t.Fatalf("not connected: %d %s", w.Code, w.Body)
+	}
+	if w := call(t, "POST", "/api/me/platonus/sync", none, nil); w.Code != 409 || w.code() != "platonus_not_connected" {
+		t.Fatalf("sync not connected: %d %s", w.Code, w.Body)
+	}
+	if w := call(t, "POST", "/api/me/platonus/sync", uid, nil); w.Code != 202 {
+		t.Fatalf("sync: %d %s", w.Code, w.Body)
+	}
+	if w := call(t, "POST", "/api/me/platonus/sync", uid, nil); w.Code != 429 {
+		t.Fatalf("second sync within 10 min: %d", w.Code)
+	}
+	w := call(t, "GET", "/api/me/platonus/data", uid, nil)
+	data := w.json(t)["data"].(map[string]any)
+	tr, ok := data["transcript"].(map[string]any)
+	if w.Code != 200 || !ok || tr["fetchedAt"] == nil || tr["data"].(map[string]any)["courses"] == nil {
+		t.Fatalf("data: %d %s", w.Code, w.Body)
+	}
+	if _, ok := data["schedule"]; ok {
+		t.Fatal("timetable in data")
+	}
+}
+
+/* ---------- certificates ---------- */
+
+func certBodyOK() map[string]any {
+	return map[string]any{"languages": []string{"kz"}, "regionCatoID": 1889, "regionName": "710000000 г.Астана", "orgName": "ТОО Тест", "confirm": true}
+}
+
+func TestCertificateFlow(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := student(t, true, "business")
+	if _, err := Sync(ctx(), uid, ModeInitial); err != nil {
+		t.Fatal(err)
+	}
+	// no confirm: nothing reaches Platonus
+	b := certBodyOK()
+	delete(b, "confirm")
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, b); w.Code != 400 || w.code() != "confirm_required" {
+		t.Fatalf("no confirm: %d %s", w.Code, w.Body)
+	}
+	b["confirm"] = false
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, b); w.Code != 400 {
+		t.Fatalf("confirm false: %d", w.Code)
+	}
+	for _, bad := range []map[string]any{
+		{"languages": []string{"de"}, "regionCatoID": 1889, "orgName": "x", "confirm": true},
+		{"languages": []string{"kz"}, "regionCatoID": 0, "orgName": "x", "confirm": true},
+		{"languages": []string{"kz"}, "regionCatoID": 1889, "orgName": " ", "confirm": true},
+		{"languages": []string{"kz"}, "regionCatoID": 1889, "orgName": "x", "orgType": 1, "confirm": true},
+	} {
+		if w := call(t, "POST", "/api/me/platonus/certificates", uid, bad); w.Code != 400 {
+			t.Errorf("bad %v: %d", bad, w.Code)
+		}
+	}
+	if m.creates.Load() != 0 {
+		t.Fatal("Platonus called for an unconfirmed or invalid request")
+	}
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("creates %d submits %d", m.creates.Load(), m.submits.Load())
+	}
+	if st := w.json(t)["state"]; st != "ready" {
+		t.Fatalf("state %v", st)
+	}
+	// audited, without the organisation name
+	meta := scalar[string](t, `select meta::text from audit_log where actor_id = $1 and action = 'platonus_certificate'`, uid)
+	if strings.Contains(meta, "ТОО") || !strings.Contains(meta, `"service": 73`) {
+		t.Fatalf("audit meta %s", meta)
+	}
+	// daily cap: 3 in 24 hours, the 4th never reaches Platonus
+	for i := 0; i < 2; i++ {
+		if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 201 {
+			t.Fatalf("create %d: %d", i+2, w.Code)
+		}
+	}
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 429 || w.code() != "cert_daily_limit" {
+		t.Fatalf("4th: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 3 {
+		t.Fatalf("creates %d", m.creates.Load())
+	}
+	// list
+	l := call(t, "GET", "/api/me/platonus/certificates", uid, nil)
+	if l.Code != 200 || l.json(t)["usedToday"].(float64) != 3 {
+		t.Fatalf("list: %d %s", l.Code, l.Body)
+	}
+	// PDF of an issued one, streamed
+	p := call(t, "GET", "/api/me/platonus/certificates/900001/pdf?lang=en", uid, nil)
+	if p.Code != 200 || p.Header().Get("Content-Type") != "application/pdf" || !bytes.HasPrefix(p.Body.Bytes(), []byte("%PDF")) {
+		t.Fatalf("pdf: %d %s", p.Code, p.Header())
+	}
+	if w := call(t, "GET", "/api/me/platonus/certificates/900001/pdf?lang=kz", uid, nil); w.Code != 400 {
+		t.Fatalf("pdf in a language not ordered: %d", w.Code)
+	}
+	if w := call(t, "GET", "/api/me/platonus/certificates/12345/pdf", uid, nil); w.Code != 404 {
+		t.Fatalf("pdf unknown: %d", w.Code)
+	}
+}
+
+func TestCertificateNeedsInstituteAndCard(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "")
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "institute_required" {
+		t.Fatalf("no institute: %d %s", w.Code, w.Body)
+	}
+	exec(t, `update users set faculty = 'vet' where id = $1`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "platonus_card_missing" {
+		t.Fatalf("no card: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 0 {
+		t.Fatal("created without the ids")
+	}
+}
+
+func TestCertificatePlatonusRejectionIsNotRetried(t *testing.T) {
+	m := newMini(t)
+	m.createReply.Store(`{"application_id":0,"message":{"message":"У вас уже есть заявка","messageType":1}}`)
+	uid := student(t, true, "business")
+	if _, err := Sync(ctx(), uid, ModeInitial); err != nil {
+		t.Fatal(err)
+	}
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 422 || w.code() != "platonus_rejected" || m.creates.Load() != 1 || m.submits.Load() != 0 {
+		t.Fatalf("rejected: %d %s creates %d", w.Code, w.Body, m.creates.Load())
+	}
+}
+
+func TestRegions(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "")
+	if w := call(t, "GET", "/api/me/platonus/regions?q=A", uid, nil); w.Code != 400 || m.regionsCalls.Load() != 0 {
+		t.Fatalf("short query: %d", w.Code)
+	}
+	w := call(t, "GET", "/api/me/platonus/regions?q=%D0%90%D1%81%D1%82", uid, nil)
+	items, _ := w.json(t)["items"].([]any)
+	if w.Code != 200 || len(items) != 2 {
+		t.Fatalf("regions: %d %s", w.Code, w.Body)
+	}
+}
+
+/* ---------- AI draft ---------- */
+
+func TestDraftFromToolNeverSubmits(t *testing.T) {
+	m := newMini(t)
+	uid := student(t, true, "business")
+	u := &auth.User{ID: uid, Faculty: ptr("business")}
+	d, err := DraftFromTool(u, json.RawMessage(`{"languages":["kz","ru","kz","de"],"orgName":"  Halyk  Bank ","region":"Астана"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(d.Languages) != "[2 1]" || d.OrgName != "Halyk Bank" || d.RegionQuery != "Астана" || d.OrgType != OrgTypeOther || d.Institute != "business" {
+		t.Fatalf("draft %+v", d)
+	}
+	if m.creates.Load() != 0 || m.count("") != 0 {
+		t.Fatal("the draft talked to Platonus")
+	}
+	active, linked := ToolState(ctx(), u)
+	if !active || !linked {
+		t.Fatal("tool state")
+	}
+	exec(t, `update platonus_links set status = 'expired' where user_id = $1`, uid)
+	if active, linked := ToolState(ctx(), u); active || !linked {
+		t.Fatal("expired tool state")
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+/* ---------- pure ---------- */
+
+func TestGradesTextGroupsAndPlurals(t *testing.T) {
+	ch := func(n int) []legacy.Change {
+		var out []legacy.Change
+		for i := 0; i < n; i++ {
+			out = append(out, legacy.Change{Subject: fmt.Sprintf("Пән%d", i), New: "90"})
+		}
+		return out
+	}
+	if got := gradesText("kk", ch(2)); got != "Platonus: 2 жаңа баға — Пән0 90, Пән1 90" {
+		t.Fatal(got)
+	}
+	if got := gradesText("ru", ch(1)); got != "Platonus: 1 новая оценка — Пән0 90" {
+		t.Fatal(got)
+	}
+	if got := gradesText("ru", ch(6)); !strings.HasPrefix(got, "Platonus: 6 новых оценок — ") || !strings.HasSuffix(got, "ещё 2") {
+		t.Fatal(got)
+	}
+}
+
+func TestSemesterKey(t *testing.T) {
+	d := func(s string) time.Time { v, _ := time.Parse("2006-01-02", s); return v.Add(12 * time.Hour) }
+	for in, want := range map[string]string{"2026-11-23": "2026-1", "2027-01-10": "2026-1", "2027-03-01": "2026-2", "2026-08-31": "2025-2"} {
+		if got := semesterKey(nil, nil, d(in)); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+}
+
+func TestInstituteServicesMatchKATUData(t *testing.T) {
+	b, err := os.ReadFile("../../../../frontend/src/lib/data/katu-structure.json")
+	if err != nil {
+		t.Skip("frontend data not present:", err)
+	}
+	var v struct {
+		Institutes map[string]struct {
+			SSC int `json:"sscServiceID"`
+		} `json:"institutes"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Institutes) != len(InstituteService) {
+		t.Fatalf("%d institutes in the JSON, %d here", len(v.Institutes), len(InstituteService))
+	}
+	for k, x := range v.Institutes {
+		if InstituteService[k] != x.SSC {
+			t.Errorf("%s: %d vs %d", k, InstituteService[k], x.SSC)
+		}
+	}
+}
+
+func TestOwnRowsReadableAsAppUserOnly(t *testing.T) {
+	newMini(t)
+	a, b := student(t, true, ""), student(t, true, "")
+	for _, id := range []int64{a, b} {
+		if _, err := Sync(ctx(), id, ModeInitial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tbl := range []string{"platonus_snapshots", "platonus_sync", "platonus_profile_fill"} {
+		var own, all int
+		err := db.WithUser(ctx(), a, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx(), "select count(*) from "+tbl+" where user_id = app_user_id()").Scan(&own); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx(), "select count(*) from "+tbl).Scan(&all)
+		})
+		if err != nil || own == 0 || own != all {
+			t.Fatalf("%s: own %d all %d %v", tbl, own, all, err)
+		}
+		err = db.WithUser(ctx(), a, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx(), "delete from "+tbl+" where user_id = app_user_id()")
+			return err
+		})
+		if err == nil {
+			t.Fatalf("%s: app_user may write", tbl)
+		}
+	}
+	// disconnecting Platonus removes the cached data with the session
+	exec(t, `delete from platonus_links where user_id = $1`, a)
+	if len(kinds(t, a)) != 0 || len(kinds(t, b)) == 0 {
+		t.Fatal("cascade from platonus_links")
+	}
+}

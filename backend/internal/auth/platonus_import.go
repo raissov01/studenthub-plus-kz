@@ -9,7 +9,7 @@ import (
 )
 
 // Phase 2 (FEATURE_PLATONUS_IMPORT, docs/PLATONUS.md): keeping the Platonus session, encrypted
-// (platonus_session.go). Fetching the timetable and grades is not built yet (their endpoints are unknown).
+// (platonus_session.go). The data itself (transcript, grades, certificates) is internal/platonus/live.
 //
 //	GET    /api/me/platonus  -> {connected, status, university, loginMask, connectedAt, lastCheckedAt}
 //	DELETE /api/me/platonus  -> forgets the stored session
@@ -41,6 +41,10 @@ func platonusKeyed(h Handler) Handler {
 	}
 }
 
+// OnPlatonusSessionStored runs after a session was kept (internal/platonus/live starts the first full sync in the
+// background). Set from init only; nil in packages that do not import live.
+var OnPlatonusSessionStored func(userID int64)
+
 // platonusKeepKind is the opt-in in the request body ("import": ["session"]): the student asked to keep the session.
 const platonusKeepKind = "session"
 
@@ -62,6 +66,9 @@ func platonusImportAfterLogin(r *http.Request, u *User, uni PlatonusUniversity, 
 	if err := storePlatonusSession(r.Context(), u.ID, uni, sess); err != nil {
 		log.Printf("auth: platonus: keep session for user %d: %v", u.ID, err) // the error carries no token or ciphertext
 		return map[string]any{"status": "error"}
+	}
+	if OnPlatonusSessionStored != nil {
+		OnPlatonusSessionStored(u.ID)
 	}
 	return map[string]any{"status": "active", "loginMask": maskPlatonusLogin(sess.login)}
 }
