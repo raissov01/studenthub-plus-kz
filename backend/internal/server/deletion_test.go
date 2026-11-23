@@ -195,6 +195,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`update users set email='launch-delete@example.kz', email_verified_at=now(), google_sub='launch-delete-google-sub',
 			platonus_subject=repeat('ab',32), university_verified_id='kazatu', university_verified_via='platonus', university_verified_at=now(),
 			study_group='ИС-21', speciality='Информатика', profile_source='platonus', profile_imported_at=now() where id=$1`, uid)
+		exec(`insert into platonus_links(user_id,host,login_mask,session_ciphertext) values ($1,'platonus.kazatu.kz','b.***li','v1:x:y')`, uid)
 		exec(`insert into user_passwords(user_id,hash) values ($1,'$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA')`, uid)
 		exec(`insert into auth_codes(user_id,purpose,email,code_hash,expires_at) values ($1,'reset_password','launch-delete@example.kz','\x00',now()+interval '15 minutes')`, uid)
 		qz := id(`insert into quizzes(user_id,title,share_code) values ($1,'fixture','launchquiz') returning id`, uid)

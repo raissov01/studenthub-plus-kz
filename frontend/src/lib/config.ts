@@ -15,6 +15,11 @@ export interface Config {
   emailAuth: boolean;
   /** «Sign in with Google» is offered (FEATURE_GOOGLE_LOGIN and the OAuth client on the server, docs/GOOGLE_LOGIN.md) */
   googleLogin: boolean;
+  /** the student can connect their Platonus account and the server keeps the encrypted session (FEATURE_PLATONUS_LOGIN +
+      FEATURE_PLATONUS_IMPORT + PLATONUS_SESSION_KEY, docs/PLATONUS.md): the card in Settings → Аккаунт */
+  platonusConnect: boolean;
+  /** universities whose Platonus may be connected: id + short name (the addresses stay on the server) */
+  platonusUniversities: { id: string; name: string }[];
   /** Web Push (FEATURE_WEBPUSH + VAPID keys on the server): «Браузер хабарламалары» in settings, docs/PUSH.md */
   webPush: { enabled: boolean; publicKey: string };
   /** sample («Демо») cafés and print shops are listed (SHOW_SAMPLE_SHOPS on the server, a demo build only); otherwise
@@ -89,6 +94,8 @@ export const CONFIG: Config = {
   marketSeason: null,
   emailAuth: false,
   googleLogin: false,
+  platonusConnect: false,
+  platonusUniversities: [],
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
   features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true },
@@ -106,6 +113,15 @@ let snapshot: Config = CONFIG;
 
 const str = (v: unknown, fb: string) => (typeof v === 'string' ? v : fb);
 const markReady = () => { if (!ready) { ready = true; listeners.forEach(l => l()); } };
+function platonusUniversities(v: unknown): { id: string; name: string }[] {
+  if (!Array.isArray(v)) return [];
+  const out: { id: string; name: string }[] = [];
+  for (const x of v) {
+    const o = x as { id?: unknown; name?: unknown } | null;
+    if (o && typeof o.id === 'string' && /^[a-z0-9_-]{1,32}$/.test(o.id) && typeof o.name === 'string') out.push({ id: o.id, name: o.name.slice(0, 60) });
+  }
+  return out;
+}
 function season(v: unknown): Config['marketSeason'] {
   if (!v || typeof v !== 'object') return null;
   const s = v as Record<string, unknown>;
@@ -150,6 +166,8 @@ export async function loadConfig(): Promise<void> {
       marketSeason: season(j.marketSeason),
       emailAuth: j.emailAuth === true,
       googleLogin: j.googleLogin === true,
+      platonusConnect: j.platonusConnect === true,
+      platonusUniversities: platonusUniversities(j.platonusUniversities),
       webPush: webPush(j.webPush),
       sampleShops: j.sampleShops === true,
       features,

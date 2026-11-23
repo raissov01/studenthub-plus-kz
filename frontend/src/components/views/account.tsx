@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, Row, Seg } from '@/components/ui';
+import { PlatonusCard } from '@/components/views/platonus';
 import { Addr, EmailSheet, EmailSignIn, PasswordSheet } from '@/components/views/account-email';
 import {
   ApiError, deleteAccount, downloadExport, getAccount, giveConsent, googleStartUrl, loadMe, signInWebApp, signInWidget,
@@ -359,6 +360,7 @@ export function AccountSection() {
     faculty: SPECS[p.spec] ? L(SPECS[p.spec]) : '', course: p.course, city: CITIES[p.city] ? L(CITIES[p.city]) : '',
   }, S.lang), tt('Аккаунтпен синхрондалды', 'Синхронизировано с аккаунтом'));
   return (
+    <>
     <section className="section"><h2>{tt('Аккаунт', 'Аккаунт')}</h2>
       <div className="group">
         <Row icon="user" title={u.name || (u.username ? '@' + u.username : u.email ? <Addr email={u.email} /> : 'Telegram')} sub={[u.username ? '@' + u.username : '', roleLabel(u.role, tt)].filter(Boolean).join(' · ')} chev={false} />
@@ -392,5 +394,7 @@ export function AccountSection() {
         <Row onClick={() => openSheet(<DeleteSheet />)} icon="trash" tone="bad" title={tt('Аккаунтты өшіру', 'Удалить аккаунт')} sub={tt('Сервердегі деректер толық өшеді', 'Данные на сервере удалятся полностью')} chev={false} />
       </div>
     </section>
+    {!acc.needsConsent ? <PlatonusCard /> : null}
+    </>
   );
 }

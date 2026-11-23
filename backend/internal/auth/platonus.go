@@ -1,6 +1,6 @@
 package auth
 
-// «Platonus арқылы кіру» (docs/PLATONUS_LOGIN.md): sign in with the university's Platonus account.
+// «Platonus арқылы кіру» (docs/PLATONUS.md): sign in with the university's Platonus account.
 //
 //	POST /api/auth/platonus {university, login, password, lang?, ref?} -> {user, needsConsent} + session cookie
 //	POST /api/me/platonus   {university, login, password}              -> {user}: link Platonus to the signed-in account
@@ -112,6 +112,14 @@ var (
 		KK: "Platonus арқылы кіру әрекеті тым көп. 15 минуттан кейін қайталаңыз.",
 		RU: "Слишком много попыток входа через Platonus. Повторите через 15 минут.",
 	}
+	MsgPlatonusUnexpected = httpx.Msg{
+		KK: "Platonus күтпеген жауап қайтарды. Біраздан кейін қайталаңыз.",
+		RU: "Platonus вернул неожиданный ответ. Попробуйте чуть позже.",
+	}
+	MsgPlatonusNotConfigured = httpx.Msg{
+		KK: "Platonus-ты қосу бұл серверде бапталмаған.",
+		RU: "Подключение Platonus на этом сервере не настроено.",
+	}
 	MsgPlatonusUni = httpx.Msg{
 		KK: "Бұл университет үшін Platonus арқылы кіру әлі қосылмаған.",
 		RU: "Для этого университета вход через Platonus пока не подключён.",
@@ -185,13 +193,20 @@ func platonusOnly(h http.HandlerFunc) http.HandlerFunc {
 var (
 	errPlatonusCreds = errors.New("platonus: wrong login or password")
 	errPlatonusDown  = errors.New("platonus: unavailable")
+	// errPlatonusUnexpected: Platonus answered, but not in a way we know (not JSON, a new login_status, a 4xx
+	// other than "wrong password", no session tokens). Never taken for a success.
+	errPlatonusUnexpected = errors.New("platonus: unexpected answer")
 )
 
-// platonusSession is what a successful login hands back: the session, for the same request only (phase 2 import).
-// It is never stored, logged or returned to the browser.
+// platonusSession is what a successful login hands back. It is never logged or returned to the browser; with
+// FEATURE_PLATONUS_IMPORT and PLATONUS_SESSION_KEY the sid and authToken are stored encrypted
+// (platonus_session.go), nothing else is kept.
 type platonusSession struct {
-	token   string
-	cookies []*http.Cookie
+	token     string // whichever token field the answer had (the sign-in itself needs none)
+	sid       string
+	authToken string
+	login     string // normalized login, in memory only: for the masked display and the account key
+	cookies   []*http.Cookie
 }
 
 // NormalizePlatonusLogin trims and lower-cases a login and checks it: 1–120 characters, no spaces or control
@@ -243,23 +258,26 @@ func platonusLogin(ctx context.Context, uni PlatonusUniversity, login, password 
 		return platonusSession{}, fmt.Errorf("%w: %s redirected (%d), not followed", errPlatonusDown, uni.Host(), resp.StatusCode)
 	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized:
 		return platonusSession{}, errPlatonusCreds
-	case resp.StatusCode != http.StatusOK:
+	case resp.StatusCode >= 500:
 		return platonusSession{}, fmt.Errorf("%w: %s answered %d", errPlatonusDown, uni.Host(), resp.StatusCode)
+	case resp.StatusCode != http.StatusOK: // e.g. 406 (Accept) or 404 (not Platonus at all)
+		return platonusSession{}, fmt.Errorf("%w: %s answered %d", errPlatonusUnexpected, uni.Host(), resp.StatusCode)
 	}
 	var payload map[string]any
 	if json.Unmarshal(raw, &payload) != nil {
-		return platonusSession{}, fmt.Errorf("%w: %s: not JSON", errPlatonusDown, uni.Host())
+		return platonusSession{}, fmt.Errorf("%w: %s: not JSON", errPlatonusUnexpected, uni.Host())
 	}
 	status := strings.ToLower(pickString(payload, "login_status", "loginStatus", "status"))
 	token := pickString(payload, "auth_token", "authToken", "sid", "sessionId", "session_id", "token")
 	switch {
 	case status == "success" || (status == "" && token != ""):
-		return platonusSession{token: token, cookies: resp.Cookies()}, nil
+		return platonusSession{token: token, sid: pickString(payload, "sid"),
+			authToken: pickString(payload, "auth_token", "authToken"), login: login, cookies: resp.Cookies()}, nil
 	case status == "invalid" || status == "error" || status == "fail" || status == "failed":
 		return platonusSession{}, errPlatonusCreds
 	}
 	// an unknown status: Platonus may have changed; never take it for a success
-	return platonusSession{}, fmt.Errorf("%w: %s: unknown login_status", errPlatonusDown, uni.Host())
+	return platonusSession{}, fmt.Errorf("%w: %s: unknown login_status", errPlatonusUnexpected, uni.Host())
 }
 
 func allowLimit(ctx context.Context, key string, l limit) (bool, time.Duration) {
@@ -333,6 +351,11 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		httpx.Error(w, r, http.StatusServiceUnavailable, "auth_off", MsgOff)
 		return body, uni, "", platonusSession{}, false
 	}
+	if platonusImportOn() && PlatonusSessionKey() == nil {
+		// the student asked for a connection we could not keep: refuse before the password leaves the server
+		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_not_configured", MsgPlatonusNotConfigured)
+		return body, uni, "", platonusSession{}, false
+	}
 	// Three counters; the login is keyed by an HMAC so rate_limits does not hold Platonus logins in clear.
 	for _, c := range []struct {
 		key string
@@ -353,11 +376,22 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 	case errors.Is(err, errPlatonusCreds):
 		httpx.Error(w, r, http.StatusUnauthorized, "platonus_invalid", MsgPlatonusCreds)
 		return body, uni, "", platonusSession{}, false
+	case errors.Is(err, errPlatonusUnexpected):
+		log.Printf("auth: platonus: %v", err)
+		httpx.Error(w, r, http.StatusBadGateway, "platonus_unexpected", MsgPlatonusUnexpected)
+		return body, uni, "", platonusSession{}, false
 	case err != nil:
 		log.Printf("auth: platonus: %v", err) // host + class only (platonusLogin)
 		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_unavailable", MsgPlatonusDown)
 		return body, uni, "", platonusSession{}, false
 	}
+	if platonusImportOn() && (sess.sid == "" || sess.authToken == "") {
+		log.Printf("auth: platonus: %v", fmt.Errorf("%w: %s: no sid/auth_token in a success answer", errPlatonusUnexpected, uni.Host()))
+		httpx.Error(w, r, http.StatusBadGateway, "platonus_unexpected", MsgPlatonusUnexpected)
+		return body, uni, "", platonusSession{}, false
+	}
+	// a correct login clears the per-account counter (the wrong tries before it must not lock the student out)
+	ratelimit.Reset(r.Context(), "p:login:"+uni.ID+":"+emailKey(uni.Host()+":"+login))
 	return body, uni, PlatonusSubject(uni.Host(), login), sess, true
 }
 

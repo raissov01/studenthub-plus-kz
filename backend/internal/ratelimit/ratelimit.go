@@ -5,6 +5,7 @@ package ratelimit
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,4 +44,19 @@ func memAllow(key string, start time.Time, limit int, window time.Duration) bool
 	k := key + "|" + start.Format(time.RFC3339)
 	mem[k]++
 	return mem[k] <= limit
+}
+
+// Reset forgets the counters of key (a successful login clears the per-account counter, so a student who
+// mistyped twice and then got in is not locked out of the next attempt).
+func Reset(ctx context.Context, key string) {
+	mu.Lock()
+	for k := range mem {
+		if strings.HasPrefix(k, key+"|") {
+			delete(mem, k)
+		}
+	}
+	mu.Unlock()
+	if p, err := db.Pool(ctx); err == nil {
+		_, _ = p.Exec(ctx, `delete from rate_limits where key = $1`, key)
+	}
 }

@@ -385,6 +385,25 @@ export async function unlinkGoogle(lang: Lang): Promise<void> {
   apply({ ...(await api<MeResp>('/api/me/google', { method: 'DELETE', lang })), needsConsent: state.needsConsent });
 }
 
+/* ---------- Platonus (docs/PLATONUS.md): the stored session of the student's university account ---------- */
+export type PlatonusStatus = {
+  connected: boolean;
+  status: 'none' | 'active' | 'expired';
+  university?: string;
+  /** masked login, like «b.***li»; the login and the password are never shown or kept */
+  loginMask?: string;
+  connectedAt: string | null;
+  lastCheckedAt: string | null;
+};
+export const getPlatonusStatus = (lang: Lang, signal?: AbortSignal) => api<PlatonusStatus>('/api/me/platonus', { lang, signal });
+/** POST /api/me/platonus: the password goes to the university's Platonus once and is not kept; only the session is.
+    Answers the refreshed user, which carries the verified-student mark. */
+export async function connectPlatonus(body: { university: string; login: string; password: string }, lang: Lang): Promise<void> {
+  const r = await api<MeResp>('/api/me/platonus', { method: 'POST', body, lang });
+  apply({ ...r, needsConsent: state.needsConsent });
+}
+export const disconnectPlatonus = (lang: Lang) => api<PlatonusStatus>('/api/me/platonus', { method: 'DELETE', lang });
+
 export async function signOut(all: boolean, lang: Lang): Promise<void> {
   await api('/api/auth/logout', { method: 'POST', body: { all }, lang });
   token = '';

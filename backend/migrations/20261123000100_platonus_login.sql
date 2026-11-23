@@ -1,4 +1,4 @@
--- «Platonus арқылы кіру» (internal/auth/platonus.go, docs/PLATONUS_LOGIN.md).
+-- «Platonus арқылы кіру» (internal/auth/platonus.go, docs/PLATONUS.md).
 --
 -- * users.platonus_subject = hex sha256("<platonus host>:<lower-cased login>"): the Platonus account linked to the
 --   row. Neither the login nor the password is stored; the hash is the only trace. One row per Platonus account
@@ -8,7 +8,7 @@
 --   is drawn from these columns, so editing the profile cannot fake (or lose) a verification.
 -- * study_group / speciality / profile_source / profile_imported_at: profile data imported from Platonus with the
 --   student's tick (FEATURE_PLATONUS_IMPORT); DELETE /api/me/platonus/import clears them. Timetable, grades and
---   the transcript are never stored server-side: they go to the device (docs/PLATONUS_LOGIN.md).
+--   the transcript are never stored server-side: they go to the device (docs/PLATONUS.md).
 -- * Only the server writes any of these: app_user keeps its column grants from 20261028000002 (no update on the
 --   new columns) and reads them only on its own row through users_self_read, like google_sub. The data export
 --   (select * from users) carries them; DELETE /api/me deletes the row, so nothing else to clean up.

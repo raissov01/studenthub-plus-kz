@@ -69,11 +69,13 @@ authorization-code flow with PKCE (S256), state and nonce kept only in a 10-minu
 used once; the ID token is verified locally (RS256 against Google's cached JWKS, iss, aud, exp, nonce) and only
 an email Google marks verified is used, to sign in to the account holding it or to create one. The return path
 is a same-origin path (no open redirect). DELETE /api/me/google refuses to remove the last sign-in method.
-Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS_LOGIN.md) is an unofficial bridge: Platonus has no
+Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS.md) is an unofficial bridge: Platonus has no
 OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
 university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
 redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
 sha256(host:login), the login itself is not kept. Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
+With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token, not the password) is kept in platonus_links,
+AES-256-GCM under PLATONUS_SESSION_KEY with the user id as AAD; app_user has no grant on the table (docs/PLATONUS.md).
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey
 answers have no user column and no timestamp; double voting is stopped by an HMAC(user id) marker
 keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates with every group
@@ -113,6 +115,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
+| DELETE | `/api/me/platonus` | signed-in (own stored session only) | yes | no (no input) | platonus |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
@@ -251,6 +254,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
+| GET | `/api/me/platonus` | signed-in (own link only; never the ciphertext or tokens) | yes | no (no input) | platonus |
 | GET | `/api/me/saved-searches` | signed-in (own rows, RLS) | no | no (no input) | alerts |
 | GET | `/api/me/verification` | signed-in (own row, RLS) | no | no (no input) | verify |
 | GET | `/api/mentors/me` | signed-in | no | no (no input) | mentors |
@@ -490,7 +494,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/me/email/confirm` | signed-in | yes (+ per-user code throttle, 5 tries per code) | yes | — |
 | POST | `/api/me/inbox/read` | signed-in (own rows only, RLS) | yes | yes | — |
 | POST | `/api/me/password` | signed-in | yes (+ per-user throttle) | yes | — |
-| POST | `/api/me/platonus` | signed-in (Platonus login + password; links and verifies, never stored or logged) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
+| POST | `/api/me/platonus` | signed-in (Platonus login + password; links and verifies; only the encrypted session is kept, never the password) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/me/push` | signed-in | yes | yes (https endpoint, P-256 p256dh, 16-byte auth) | webpush |
 | POST | `/api/me/push/test` | signed-in (own subscriptions) | yes (+ 5 per user per 10 min) | no (no input) | webpush |
 | POST | `/api/me/saved-searches` | signed-in (consented); at most 10 per account, no duplicates | yes (+ 30/user/hour) | yes | alerts |
