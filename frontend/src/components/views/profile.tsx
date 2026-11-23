@@ -28,23 +28,59 @@ import { ProfileCommunity } from '@/components/views/entries';
 import { VerifiedAttendance } from '@/components/views/events';
 import { PublicPortfolioSection } from '@/components/views/portfolio';
 import type { Profile as ProfileT } from '@/lib/types';
+import { INSTITUTES, LEVEL_NAME, OTHER, instituteName, instituteOfProfile, programmeByCode, programmeGroups, programmeLabel, specCategory, studyLabel } from '@/lib/data/katu';
+
+/** the study fields of the live preview from the two selects (an empty institute keeps the saved ones) */
+function studyOf(inst: string, prog: string, p: ProfileT) {
+  if (!inst) return { spec: p.spec, institute: p.institute, programme: p.programme };
+  const programme = prog && prog !== OTHER ? prog : undefined;
+  return { spec: specCategory(inst, programme), institute: inst, programme };
+}
 import { useFeature } from '@/components/views/common';
 import { FillGpaButton } from '@/components/views/grades';
 
 /* ---------- profile form (edit page and onboarding) ---------- */
+/** KATU institute, then the programme of that institute grouped by level (data/katu.ts). The two selects are read by id
+    (fInst, fProg) in readProfileForm; "Басқа / Другое" stays in both. A profile saved before the structure has no
+    institute: the one its old specialty certainly means is preselected, otherwise nothing is. */
+function StudyPicker({ blank }: { blank?: boolean }) {
+  const { S, tt, lang } = useApp();
+  const p = S.profile;
+  const [inst, setInst] = useState(blank ? '' : instituteOfProfile(p) || (p.spec === 'other' ? OTHER : ''));
+  const [prog, setProg] = useState(blank ? '' : p.programme && programmeByCode(p.programme)?.institute === inst ? p.programme : '');
+  const legacy = !blank && !p.institute && !!p.spec && !inst && p.spec !== 'other' ? studyLabel(p, lang) : '';
+  return (
+    <>
+      <div className="field"><label htmlFor="fInst">{tt('Институт', 'Институт')}</label>
+        <select className="input" id="fInst" value={inst} onChange={e => { setInst(e.target.value); setProg(''); }}>
+          {/* optional: nothing is preselected for a profile without a faculty */}
+          <option value="">{legacy ? tt(`Таңдаңыз (қазір: ${legacy})`, `Выберите (сейчас: ${legacy})`) : tt('Таңдаңыз', 'Выберите')}</option>
+          {INSTITUTES.map(i => <option key={i.key} value={i.key}>{instituteName(i.key, lang)}</option>)}
+          <option value={OTHER}>{tt('Басқа', 'Другое')}</option>
+        </select></div>
+      {inst && inst !== OTHER ? (
+        <div className="field"><label htmlFor="fProg">{tt('Білім беру бағдарламасы', 'Образовательная программа')}</label>
+          <select className="input" id="fProg" value={prog} onChange={e => setProg(e.target.value)}>
+            <option value="">{tt('Таңдаңыз', 'Выберите')}</option>
+            {programmeGroups(inst).map(g => (
+              <optgroup key={g.level} label={LEVEL_NAME[g.level][lang]}>
+                {g.items.map(x => <option key={x.code} value={x.code}>{programmeLabel(x, lang)}</option>)}
+              </optgroup>
+            ))}
+            <option value={OTHER}>{tt('Басқа', 'Другое')}</option>
+          </select></div>
+      ) : null}
+    </>
+  );
+}
+
+
 function ProfileFields({ compact, blank, grouped }: { compact?: boolean; blank?: boolean; grouped?: boolean }) {
   const { S, tt, L } = useApp();
   const p = S.profile;
   const [skills, setSkills] = useState<string[]>(p.skills);
   const name = <div className="field"><label htmlFor="fName">{tt('Аты-жөні', 'Имя и фамилия')}</label><input className="input" id="fName" defaultValue={blank ? '' : p.name} placeholder={tt('Атыңыз бен тегіңіз', 'Ваше имя и фамилия')} autoComplete="name" required={!blank} /></div>;
-  const spec = (
-    <div className="field"><label htmlFor="fSpec">{tt('Факультет / мамандық', 'Факультет / специальность')}</label>
-      <select className="input" id="fSpec" defaultValue={blank ? '' : p.spec}>
-        {/* optional: nothing is preselected for a profile without a faculty */}
-        <option value="">{tt('Таңдаңыз', 'Выберите')}</option>
-        {Object.entries(SPECS).map(([k, s]) => <option key={k} value={k}>{L(s)}</option>)}
-      </select></div>
-  );
+  const spec = <StudyPicker blank={blank} />;
   const courseGpa = (
     <div className="grid-2">
       <div className="field"><label htmlFor="fCourse">{tt('Курс', 'Курс')}</label><select className="input" id="fCourse" defaultValue={p.course ? String(p.course) : ''}><option value="">{tt('Таңдаңыз', 'Выберите')}</option>{[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}</select></div>
@@ -108,7 +144,14 @@ function readProfileForm(root: HTMLElement) {
   update(s => {
     const p: ProfileT = s.profile;
     p.name = (v('fName') || '').trim() || p.name;
-    p.spec = v('fSpec') || p.spec;
+    if (has('fInst')) {
+      const inst = v('fInst') || '';
+      const prog = has('fProg') ? v('fProg') || '' : '';
+      if (inst) { // an empty choice keeps what was saved
+        p.institute = inst; p.programme = prog && prog !== OTHER ? prog : undefined;
+        p.spec = specCategory(inst, p.programme);
+      }
+    }
     p.course = parseInt(v('fCourse') || '', 10) || p.course;
     const g = parseFloat(String(v('fGpa')).replace(',', '.'));
     p.gpa = Number.isFinite(g) ? Math.max(0, Math.min(4, g)) : null;
@@ -126,10 +169,10 @@ function readProfileForm(root: HTMLElement) {
 }
 
 export function Edit() {
-  const { S, tt, L, toast, back } = useApp();
+  const { S, tt, L, lang, toast, back } = useApp();
   const desktop = useDesktop();
   const p = S.profile;
-  const [pv, setPv] = useState({ name: p.name, spec: p.spec, course: String(p.course || ''), gpa: p.gpa == null ? '' : String(p.gpa), city: p.city });
+  const [pv, setPv] = useState({ name: p.name, spec: p.spec, institute: p.institute, programme: p.programme, course: String(p.course || ''), gpa: p.gpa == null ? '' : String(p.gpa), city: p.city });
   const pickPhoto = usePhotoPicker();
   const save = (f: HTMLFormElement) => { readProfileForm(f); toast(tt('Профиль сақталды', 'Профиль сохранён')); back(); };
   if (!desktop) return (
@@ -141,7 +184,7 @@ export function Edit() {
   // a laptop: the fields in groups on the left; a live profile card (with the photo) on the right; saving stays in reach
   const read = (f: HTMLFormElement) => {
     const v = (id: string) => f.querySelector<HTMLInputElement | HTMLSelectElement>('#' + id)?.value ?? '';
-    setPv({ name: v('fName'), spec: v('fSpec'), course: v('fCourse'), gpa: v('fGpa'), city: v('fCity') });
+    setPv({ name: v('fName'), ...studyOf(v('fInst'), v('fProg'), p), course: v('fCourse'), gpa: v('fGpa'), city: v('fCity') });
   };
   const gpa = parseFloat(pv.gpa.replace(',', '.'));
   return (
@@ -158,7 +201,7 @@ export function Edit() {
             <input type="file" accept="image/*" aria-label={tt('Профиль суретін таңдау', 'Выбрать фото профиля')} onChange={e => { pickPhoto(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
           {pv.name.trim() ? <b className="edit-name">{pv.name}</b> : <b className="edit-name muted">{tt('Аты көрсетілмеген', 'Имя не указано')}</b>}
-          <span className="small muted">{[SPECS[pv.spec] ? L(SPECS[pv.spec]) : '', pv.course ? tt(`${pv.course}-курс`, `${pv.course} курс`) : '', pv.city && CITIES[pv.city] ? L(CITIES[pv.city]) : ''].filter(Boolean).join(' · ')}</span>
+          <span className="small muted">{[studyLabel(pv, lang), pv.course ? tt(`${pv.course}-курс`, `${pv.course} курс`) : '', pv.city && CITIES[pv.city] ? L(CITIES[pv.city]) : ''].filter(Boolean).join(' · ')}</span>
           <span className="small">GPA {Number.isFinite(gpa) ? Math.max(0, Math.min(4, gpa)).toFixed(2) : tt('көрсетілмеген', 'не указан')}</span>
           <p className="tiny muted">{tt('Профиль, GPA мен телефон осы құрылғыда сақталады.', 'Профиль, GPA и телефон хранятся на этом устройстве.')}</p>
         </div>
@@ -229,7 +272,7 @@ export function Onboarding() {
 
 /* ---------- profile ---------- */
 export function Profile() {
-  const { S, tt, L, I, toast, go } = useApp();
+  const { S, tt, I, lang, toast, go } = useApp();
   const p = S.profile, fill = profileFill(S, I);
   const onPhoto = usePhotoPicker();
   return (
@@ -244,7 +287,7 @@ export function Profile() {
         {p.name.trim() ? <h2 className="me-name">{p.name}</h2> : <h2 className="me-name me-noname">{tt('Аты көрсетілмеген', 'Имя не указано')}</h2>}
         <p className="muted">{tt('Студент · Сейфуллин университеті', 'Студент · Университет им. С. Сейфуллина')}</p>
         <p className="muted small">{[
-          SPECS[p.spec] ? L(SPECS[p.spec]) : '',
+          studyLabel(p, lang),
           p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : '',
           p.gpa == null ? '' : `GPA ${p.gpa.toFixed(2)}`,
         ].filter(Boolean).join(' · ') || <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Факультет пен курсты көрсету', 'Указать факультет и курс')}</button>}</p>

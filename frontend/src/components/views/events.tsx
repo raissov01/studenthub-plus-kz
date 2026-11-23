@@ -19,6 +19,7 @@ import { BUILDINGS } from '@/lib/data/campus';
 import { CalendarActions, eventPinTarget } from '@/components/views/calendar';
 import { awardText, pointsChanged } from '@/lib/points';
 import { FairSection } from '@/components/views/fairs';
+import { facultyLabel } from '@/lib/data/katu';
 import {
   ALL_EVENT_CATS, canCreateEvents, isPast, CHECKIN_KEY, checkinToken, CLAIM_KEY, evDesc, evTitle,
   type Attendance, type CheckinResult, type DbEvent, type FeedbackSummary, type LiveView, type RegRow, type RegsResp,
@@ -228,11 +229,11 @@ function DbEvent_({ id }: { id: string }) {
 }
 
 function AttendeesSheet({ list }: { list: { name: string; faculty: string | null }[] }) {
-  const { tt, closeSheet } = useApp();
+  const { tt, lang, closeSheet } = useApp();
   return (
     <>
       <h2>{tt('Кім барады', 'Кто идёт')}</h2>
-      <div className="group">{list.length ? list.map((a, i) => <Row key={i} icon="user" title={a.name || '—'} sub={a.faculty || ''} chev={false} />) : <div className="empty">{tt('Әзірге ешкім', 'Пока никого')}</div>}</div>
+      <div className="group">{list.length ? list.map((a, i) => <Row key={i} icon="user" title={a.name || '—'} sub={facultyLabel(a.faculty, lang)} chev={false} />) : <div className="empty">{tt('Әзірге ешкім', 'Пока никого')}</div>}</div>
       <button className="btn ghost block" type="button" onClick={closeSheet}>{tt('Жабу', 'Закрыть')}</button>
     </>
   );
@@ -657,7 +658,7 @@ function ManageEvent({ id }: { id: string }) {
 }
 
 function RegLine({ r, active, busy, onIn, onRevoke }: { r: RegRow; active: boolean; busy: boolean; onIn: () => void; onRevoke: () => void }) {
-  const { tt } = useApp();
+  const { tt, lang } = useApp();
   const status = r.checked_in_at && !r.checkin_revoked ? <span className="badge b-ok"><Icon n="check" s={12} /> {tt('Келді', 'Пришёл')}{r.team_no ? ` · ${r.team_no}` : ''}</span>
     : r.checkin_revoked ? <span className="badge b-bad">{tt('Расталмады', 'Не подтверждено')}</span>
       : r.status === 'waitlist' ? <span className="badge b-line">{tt('Күту', 'Ожидание')}</span> : null;
@@ -665,7 +666,7 @@ function RegLine({ r, active, busy, onIn, onRevoke }: { r: RegRow; active: boole
     <div className="row">
       <span className="row-main">
         <span className="row-title">{r.name || (r.username ? '@' + r.username : '#' + r.user_id)}</span>
-        <span className="row-sub">{[r.faculty, r.course ? tt(`${r.course}-курс`, `${r.course} курс`) : '', r.ticket_short.toUpperCase()].filter(Boolean).join(' · ')}</span>
+        <span className="row-sub">{[facultyLabel(r.faculty, lang), r.course ? tt(`${r.course}-курс`, `${r.course} курс`) : '', r.ticket_short.toUpperCase()].filter(Boolean).join(' · ')}</span>
         {status ? <span className="badges">{status}</span> : null}
       </span>
       {active && r.status === 'registered' ? (

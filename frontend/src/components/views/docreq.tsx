@@ -6,6 +6,7 @@ import { useApp } from '@/components/app';
 import { Empty, Icon, SectionHead } from '@/components/ui';
 import { ErrorLine, Feature, Loading, SignInCard, almatyWall, errText, hasAccount, useFeature } from '@/components/views/common';
 import { useAccount } from '@/lib/account';
+import { facultyLabel } from '@/lib/data/katu';
 import {
   cancelDocRequest, codeFor, createDocRequest, docTitle, getDocTypes, getMine, getQueue, isOpen, moveDocRequest, NEXT, putDocTypes,
   STATUS_LABEL, STATUS_TONE, STEPS, stepOf, validTypes, type DocRequest, type DocStatus, type DocType, type MineResp,
@@ -208,7 +209,7 @@ function DocQueue_() {
                 <span className="row-title">{docTitle(r, lang)}</span>
                 <StatusBadge s={r.status} />
               </div>
-              <p className="small"><b>{r.name || tt('Аты көрсетілмеген', 'Имя не указано')}</b>{[r.faculty, r.course ? tt(`${r.course}-курс`, `${r.course} курс`) : ''].filter(Boolean).map(x => ' · ' + x).join('')}</p>
+              <p className="small"><b>{r.name || tt('Аты көрсетілмеген', 'Имя не указано')}</b>{[facultyLabel(r.faculty, lang), r.course ? tt(`${r.course}-курс`, `${r.course} курс`) : ''].filter(Boolean).map(x => ' · ' + x).join('')}</p>
               <p className="small muted">{[r.purpose, tt(`${r.copies} дана`, `${r.copies} экз.`), fDateY(new Date(r.createdAt))].filter(Boolean).join(' · ')}</p>
               {r.pickup ? <p className="tiny">{tt('Алу: ', 'Где забрать: ')}{r.pickup}</p> : null}
               {r.reason ? <p className="tiny urgent">{tt('Себебі: ', 'Причина: ')}{r.reason}</p> : null}

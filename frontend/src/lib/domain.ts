@@ -2,6 +2,7 @@
 import { COURSES, CITIES, DEAL_CATS, FEED_CATS, LEVELS, OPP_TYPES, SKILLS, SPECS } from '@/lib/data/static';
 import { DAY, T0, dOff, daysToYmd, diffDays, money, type I18n } from '@/lib/format';
 import type { AppState, Content, Deck, IconName, Job, LText, Opportunity, Plan, PlanItem, Profile } from '@/lib/types';
+import { studyName } from '@/lib/data/katu';
 
 export const lvl = (l: string) => LEVELS.indexOf(l);
 
@@ -156,7 +157,7 @@ export function resumeText(lang: 'kk' | 'ru' | 'en', S: AppState, I: I18n) {
     ru: ['О СЕБЕ', 'ОБРАЗОВАНИЕ', 'ОПЫТ', 'НАВЫКИ', 'ЯЗЫКИ', 'СЕРТИФИКАТЫ', 'ОБЩЕСТВЕННАЯ АКТИВНОСТЬ'],
     en: ['SUMMARY', 'EDUCATION', 'EXPERIENCE', 'SKILLS', 'LANGUAGES', 'CERTIFICATES', 'ACTIVITIES'],
   }[lang];
-  const spec = l(SPECS[p.spec] || SPECS.other);
+  const spec = studyName(p, lang) || l(SPECS.other);
   const headline = { kk: `${spec} мамандығының ${p.course}-курс студенті`, ru: `Студент(ка) ${p.course} курса, специальность «${spec}»`, en: `${p.course}${['st', 'nd', 'rd'][p.course - 1] || 'th'}-year ${spec} student` }[lang];
   const about = p.about && p.about.trim() ? p.about.trim() : {
     kk: `${spec} саласында тәжірибе жинауға ұмтыламын. Жауапкершілігім жоғары, жаңа нәрсені тез үйренемін, командада жұмыс істей аламын.`,

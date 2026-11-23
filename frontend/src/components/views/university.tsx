@@ -12,6 +12,7 @@ import type { Count, UniversityPost, UniversityStats } from '@/lib/b2b';
 import { CITIES, HOME_CITIES, OPP_TYPES } from '@/lib/data/static';
 import { isoLocal, T0 } from '@/lib/format';
 import type { LText } from '@/lib/types';
+import { facultyLabel } from '@/lib/data/katu';
 
 export function UniversityCabinet() {
   return <Feature name="b2b"><Gate /></Feature>;
@@ -222,7 +223,7 @@ function Stats() {
             <Stat v={s.data.mentorRequests} l={tt('Ментор сұраныстары', 'Запросы на ментора')} />
             <Stat v={s.data.mentorPairs} l={tt('Ментор жұптары', 'Пары с ментором')} />
           </div>
-          <Breakdown title={tt('Факультет бойынша', 'По факультетам')} rows={s.data.byFaculty} label={k => k || tt('Көрсетілмеген', 'Не указан')} />
+          <Breakdown title={tt('Факультет бойынша', 'По факультетам')} rows={s.data.byFaculty} label={k => facultyLabel(k, lang) || tt('Көрсетілмеген', 'Не указан')} />
           <Breakdown title={tt('Курс бойынша', 'По курсам')} rows={s.data.byCourse} label={k => (/^\d+$/.test(k) ? tt(`${k}-курс`, `${k} курс`) : k || tt('Көрсетілмеген', 'Не указан'))} />
           <button className="btn ghost" type="button" disabled={busy} onClick={async () => {
             setBusy(true);

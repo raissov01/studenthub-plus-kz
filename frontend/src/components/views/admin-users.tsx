@@ -11,6 +11,7 @@ import { RoleSheet, ROLES, Stat, type UserRow } from '@/components/views/admin';
 import { roleLabel } from '@/components/views/account';
 import { api, apiDownload, useAccount, type Role } from '@/lib/account';
 import { AUDIT_ACTIONS, query, reasonOk, who } from '@/lib/console';
+import { facultyLabel } from '@/lib/data/katu';
 
 interface ListRow extends UserRow { email: string | null; lastActive: string | null; blocked: boolean; scopes: string[] }
 interface ListResp { users: ListRow[]; total: number; page: number; limit: number; universities: { name: string; count: number }[] }
@@ -264,7 +265,7 @@ function UserDetail({ id }: { id: number }) {
           ['id', <span key="id" className="num">{u.id}</span>],
           ['Telegram', u.telegramId ? <span key="tg" className="num">{u.telegramId}{u.username ? ' · @' + u.username : ''}{u.botInactive ? ' · ' + tt('ботты бұғаттаған', 'бот заблокирован') : ''}</span> : '—'],
           ['Email', u.email ? `${u.email}${u.emailVerified ? '' : ' (' + tt('расталмаған', 'не подтверждён') + ')'}` : '—'],
-          [tt('Университет', 'Университет'), [u.university, u.faculty, u.course ? tt(`${u.course}-курс`, `${u.course} курс`) : '', u.city].filter(Boolean).join(' · ') || '—'],
+          [tt('Университет', 'Университет'), [u.university, facultyLabel(u.faculty, lang), u.course ? tt(`${u.course}-курс`, `${u.course} курс`) : '', u.city].filter(Boolean).join(' · ') || '—'],
           [tt('Тіркелген', 'Создан'), ymd(u.createdAt)],
           [tt('Келісім', 'Согласие'), u.consentAt ? ymd(u.consentAt) : '—'],
           [tt('Соңғы кіру', 'Последний вход'), u.lastSignIn ? ymd(u.lastSignIn) : '—'],

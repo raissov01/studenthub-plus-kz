@@ -8,10 +8,11 @@ import { api, ApiError, useAccount } from '@/lib/account';
 import { Icon, Qr, Row } from '@/components/ui';
 import { LiveCardQr, useLiveCard } from '@/components/views/verify';
 import { reportHref } from '@/lib/config';
-import { CITIES, COURSES, DEAL_CATS, DEAL_VERIFY, SKILLS, SPECS } from '@/lib/data/static';
+import { CITIES, COURSES, DEAL_CATS, DEAL_VERIFY, SKILLS } from '@/lib/data/static';
 import { studentCode } from '@/lib/domain';
 import { parseYmd, plural } from '@/lib/format';
 import type { Discount, Provenance } from '@/lib/types';
+import { studyLabel } from '@/lib/data/katu';
 
 /** a perk of an online service (city 'remote'): no QR for the till; a deal with a signup link in a real city keeps its QR */
 export const isOnlineDeal = (d: Pick<Discount, 'city'>) => d.city === 'remote';
@@ -108,7 +109,7 @@ export function useStudentVerified(): boolean {
 }
 
 export function StudentQrSheet() {
-  const { S, tt, L } = useApp();
+  const { S, tt, lang } = useApp();
   const verified = useStudentVerified();
   const p = S.profile;
   const live = useLiveCard();
@@ -117,7 +118,7 @@ export function StudentQrSheet() {
       <>
         <span className="eyebrow">{tt('Студент картасы', 'Студенческая карта')}</span>
         <h2>{p.name}</h2>
-        <p className="muted small">{[SPECS[p.spec] ? L(SPECS[p.spec]) : '', p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p>
+        <p className="muted small">{[studyLabel(p, lang), p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p>
         <LiveCardQr />
         <p className="tiny muted">{tt('Кассир не ұйымдастырушы QR-ды телефон камерасымен сканерлейді: атыңыз бен тегіңіздің бас әрпі, университет және «расталған» белгісі ғана көрінеді.', 'Кассир или организатор сканирует QR камерой телефона: видны только имя, первая буква фамилии, университет и отметка «подтверждён».')}</p>
       </>
@@ -127,7 +128,7 @@ export function StudentQrSheet() {
     <>
       <span className="eyebrow">{tt('Цифрлық студенттік', 'Цифровой студенческий')}</span>
       <h2>{p.name}</h2>
-      <p className="muted small">{[tt('Сейфуллин университеті', 'Университет им. С. Сейфуллина'), SPECS[p.spec] ? L(SPECS[p.spec]) : '', p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p>
+      <p className="muted small">{[tt('Сейфуллин университеті', 'Университет им. С. Сейфуллина'), studyLabel(p, lang), p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : ''].filter(Boolean).join(' · ')}</p>
       {verified ? (
         <>
           <Qr text={`STUDENTHUB-STUDENT|${studentCode(p)}|${p.name}|${p.spec}|${p.course}`} />

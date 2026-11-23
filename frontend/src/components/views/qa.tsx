@@ -14,6 +14,7 @@ import { agoDays, ErrorLine, errText, Feature, hasAccount, Loading, NotFound, Si
 import { ReportLink, RuleWarning } from '@/components/views/community-ui';
 import { useQueryId, useSubjects } from '@/components/views/subjects';
 import { api, useAccount } from '@/lib/account';
+import { facultyLabel } from '@/lib/data/katu';
 import {
   hasPhoneOrHandle, parseQaRoute, parseTags, QA_LIMITS, qaBoard, type QAAnswer, type QADetail, type QAList, type QAQuestion,
 } from '@/lib/community';
@@ -144,7 +145,7 @@ function QAAsk({ subject: initial }: { subject: string }) {
         <input className="input" id="qaTags" maxLength={140} value={f.tags} onChange={e => setF(x => ({ ...x, tags: e.target.value }))} placeholder={tt('туынды, емтихан', 'производная, экзамен')} /></div>
       {acc.user?.faculty ? (
         <label className="check"><input type="checkbox" checked={f.faculty} onChange={e => setF(x => ({ ...x, faculty: e.target.checked }))} />
-          <span>{tt(`Тек менің факультетім (${acc.user.faculty})`, `Только мой факультет (${acc.user.faculty})`)}</span></label>
+          <span>{tt(`Тек менің факультетім (${facultyLabel(acc.user.faculty, lang)})`, `Только мой факультет (${facultyLabel(acc.user.faculty, lang)})`)}</span></label>
       ) : null}
       <label className="check"><input type="checkbox" checked={f.anonymous} onChange={e => setF(x => ({ ...x, anonymous: e.target.checked }))} />
         <span>{tt('Курстастарға атымды көрсетпеу (модераторлар көреді)', 'Не показывать имя однокурсникам (модераторы видят)')}</span></label>

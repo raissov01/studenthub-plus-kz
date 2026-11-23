@@ -15,6 +15,7 @@ import {
 import { SKILLS } from '@/lib/data/static';
 import { parseYmd } from '@/lib/format';
 import type { Job, Opportunity } from '@/lib/types';
+import { facultyLabel } from '@/lib/data/katu';
 
 /* ---------- my applications: one shared copy for the job rows, the job page and «Менің тізімім» ---------- */
 let mine: { uid: number; list: MyApplication[] } | null = null;
@@ -209,7 +210,7 @@ function ApplySheet({ j, onDone }: { j: Job; onDone: () => void }) {
   const u = acc.user;
   const skills = S.profile.skills.filter(k => SKILLS[k]).map(k => cut(L(SKILLS[k]), 40)).slice(0, APPLY_LIMITS.skills);
   const exps = (S.profile.exp || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, APPLY_LIMITS.experience).map(t => ({ title: cut(t, 120), org: '', period: '' }));
-  const courseText = [u?.course ? tt(`${u.course}-курс`, `${u.course} курс`) : '', u?.faculty || ''].filter(Boolean).join(', ');
+  const courseText = [u?.course ? tt(`${u.course}-курс`, `${u.course} курс`) : '', facultyLabel(u?.faculty, lang)].filter(Boolean).join(', ');
   const [f, setF] = useState({ name: !!u?.name, course: !!courseText, telegram: !!u?.username, skills: skills.length > 0, exp: exps.length > 0, phone: false });
   const [phone, setPhone] = useState(S.profile.phone || '');
   const [letter, setLetter] = useState('');

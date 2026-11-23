@@ -10,6 +10,7 @@ import { Icon, Qr, Row, UniversitySelect } from '@/components/ui';
 import { api, apiBlob, apiUpload, googleStartUrl, refreshMe, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { SEIFULLIN } from '@/lib/universities';
+import { facultyLabel } from '@/lib/data/katu';
 import {
   cancelVerification, cardLive, cardUrlFor, checkCard, confirmVerifyCode, domainAllowed, getCardToken, getVerification,
   requestVerification, secondsLeft, sendVerifyCode, tokenFromSearch, validCode,
@@ -327,7 +328,7 @@ function VerifyQueue_() {
       {items.map(it => (
         <div className="card verify-item" key={it.id}>
           <p><b>{it.name || tt('Аты көрсетілмеген', 'Имя не указано')}</b> · {it.university}</p>
-          <p className="small muted">{[it.faculty, it.course ? tt(`${it.course}-курс`, `${it.course} курс`) : '', fDateY(new Date(it.createdAt))].filter(Boolean).join(' · ')}</p>
+          <p className="small muted">{[facultyLabel(it.faculty, lang), it.course ? tt(`${it.course}-курс`, `${it.course} курс`) : '', fDateY(new Date(it.createdAt))].filter(Boolean).join(' · ')}</p>
           {it.note ? <p className="small">{it.note}</p> : null}
           {it.hasPhoto ? (photo[it.id]
             // eslint-disable-next-line @next/next/no-img-element -- a private blob: URL fetched with the session

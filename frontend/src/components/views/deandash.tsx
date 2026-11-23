@@ -8,6 +8,7 @@ import { useApp } from '@/components/app';
 import { Chip, Empty, Icon, SectionHead } from '@/components/ui';
 import { ErrorState, errCode, errKind, errText, Feature, hasAccount, Loading, NotFound, SignInCard } from '@/components/views/common';
 import { apiDownload, useAccount } from '@/lib/account';
+import { facultyLabel } from '@/lib/data/katu';
 import {
   csvHref, fmtCell, fmtHours, fmtRate, getDashboard, isEmpty, rowShare, shortDay, weekBars, WEEK_CHOICES,
   type BreakRow, type Cell, type Dashboard, type Share, type Week,
@@ -182,7 +183,7 @@ function BreakTable({ rows, title, label, id }: { rows: BreakRow[]; title: strin
 /* ---------- sections ---------- */
 
 function Engagement({ d }: { d: Dashboard }) {
-  const { tt } = useApp();
+  const { tt, lang } = useApp();
   const e = d.engagement;
   const other = tt('Басқа (5-тен аз топтар)', 'Другие (группы меньше 5)');
   const unknown = tt('Көрсетілмеген', 'Не указан');
@@ -202,7 +203,7 @@ function Engagement({ d }: { d: Dashboard }) {
         <WeekChart id="ddChartWps" weeks={d.weekly} pick={w => w.planners} title={tt('Апта сайын жоспарлайтын студенттер', 'Планирующие студенты по неделям')} />
         <WeekChart id="ddChartActive" weeks={d.weekly} pick={w => w.active} title={tt('Аптасына белсенді студенттер', 'Активные студенты по неделям')} />
       </div>
-      <BreakTable id="ddByFaculty" rows={e.byFaculty} title={tt('Факультет', 'Факультет')} label={k => (k === 'other' ? other : k === '—' ? unknown : k)} />
+      <BreakTable id="ddByFaculty" rows={e.byFaculty} title={tt('Факультет', 'Факультет')} label={k => (k === 'other' ? other : k === '—' ? unknown : facultyLabel(k, lang))} />
       <BreakTable id="ddByCourse" rows={e.byCourse} title={tt('Курс', 'Курс')} label={k => (k === 'other' ? other : k === '—' ? unknown : tt(`${k}-курс`, `${k} курс`))} />
     </section>
   );

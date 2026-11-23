@@ -71,7 +71,7 @@ export async function onboard(page: Page, lang: Lang, course = '2') {
   await expect(page.locator('body')).not.toContainText(/Құралай|Куралай/);
   if (lang === 'ru') await dialog.getByRole('tab', { name: 'Русский', exact: true }).click();
   await dialog.locator('#fName').fill('Аружан Тест');
-  await dialog.locator('#fSpec').selectOption('econ');
+  await dialog.locator('#fInst').selectOption('business');
   await dialog.locator('#fCourse').selectOption(course);
   await expect(dialog.locator('#fGpa')).not.toHaveAttribute('required');
   await dialog.getByRole('button', { name: label(lang, 'Бастау', 'Начать'), exact: true }).click();

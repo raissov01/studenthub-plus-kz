@@ -59,7 +59,7 @@ test('switch to English: home, search, calendar and profile have no Kazakh UI st
   await expect(dialog.getByRole('heading', { name: en('Қош келдіңіз!') })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await dialog.locator('#fName').fill('Aruzhan Test');
-  await dialog.locator('#fSpec').selectOption('econ');
+  await dialog.locator('#fInst').selectOption('business');
   await dialog.locator('#fCourse').selectOption('2');
   await dialog.getByRole('button', { name: en('Бастау'), exact: true }).click();
   await expect(dialog).not.toBeVisible();

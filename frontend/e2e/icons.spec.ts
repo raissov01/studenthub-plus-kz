@@ -53,7 +53,7 @@ test('screens with icons: tab bar, hamburger menu, profile at 390×844', async (
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await dialog.locator('#fName').fill('Аружан Тест');
-  await dialog.locator('#fSpec').selectOption('econ');
+  await dialog.locator('#fInst').selectOption('business');
   await dialog.locator('#fCourse').selectOption('2');
   await dialog.getByRole('button', { name: 'Бастау', exact: true }).click();
   await expect(dialog).not.toBeVisible();
