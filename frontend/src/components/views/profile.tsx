@@ -14,6 +14,8 @@ import { VerifySection } from '@/components/views/verify';
 import { MyDocs } from '@/components/views/docreq';
 import { CertificatesSection } from '@/components/views/cert-files';
 import { ADMISSION, CITIES, DOCS, GRADES, HOME_CITIES, LEVELS, SKILLS, SPECS } from '@/lib/data/static';
+import { GpaSimulator, GradeInput } from '@/components/views/gpa-sim';
+import { currentStanding, pointsOf, project } from '@/lib/gpa-sim';
 import { certificates, profileFill, studentCode } from '@/lib/domain';
 import { LANG_NAMES, LANG_SHORT, LANGS } from '@/lib/i18n';
 import { getState, resetState, update } from '@/lib/store';
@@ -331,19 +333,11 @@ export function StudentCardHero() {
 }
 
 export function Gpa() {
-  const { S, ui, tt, setUi } = useApp();
-  const p = S.profile;
-  const pts = (g: string) => (GRADES.find(x => x[0] === g) || ['', 0])[1];
+  const { S, tt } = useApp();
+  const st = currentStanding(S.gpaSim, S.profile);
   const plan = S.gpaPlan;
-  const addCr = plan.reduce((s, x) => s + (+x.cr || 0), 0);
-  const addPts = plan.reduce((s, x) => s + (+x.cr || 0) * pts(x.g), 0);
-  const proj = ((p.gpa ?? 0) * p.credits + addPts) / Math.max(1, p.credits + addCr);
-  const risk = plan.filter(x => pts(x.g) < 2.67);
-  const target = ui.target || 3.5, nextCr = ui.nextCr || 60;
-  const need = (target * (p.credits + nextCr) - (p.gpa ?? 0) * p.credits) / nextCr;
-  const needLetter = need <= 4 ? (GRADES.slice().reverse().find(x => x[1] >= need - 1e-9) || GRADES[0])[0] : null;
-  // inputs keep what the student types; the numbers recompute when the field is committed (legacy: on change)
-  const [draft, setDraft] = useState<{ target: string; next: string }>({ target: String(target), next: String(nextCr) });
+  const pr = project(st, plan.map(x => ({ cr: x.cr, g: x.g })));
+  const risk = plan.filter(x => (pointsOf(x.g) ?? 0) < 2.67);
   const setRow = (i: number, f: 'n' | 'cr' | 'g', value: string) => update(s => {
     const r = s.gpaPlan[i];
     if (!r) return;
@@ -354,10 +348,10 @@ export function Gpa() {
     <>
       <div className="card">
         <div className="card-row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <div><span className="eyebrow">{tt('Ағымдағы GPA', 'Текущий GPA')}</span><div className="big-num">{p.gpa == null ? '—' : p.gpa.toFixed(2)}</div></div>
-          <div style={{ textAlign: 'right' }}><span className="eyebrow">{tt('Сессиядан кейін', 'После сессии')}</span><div className="big-num" style={{ color: 'var(--sky)' }}>{p.gpa == null ? '—' : proj.toFixed(2)}</div></div>
+          <div><span className="eyebrow">{tt('Ағымдағы GPA', 'Текущий GPA')}</span><div className="big-num">{st.gpa == null ? '—' : st.gpa.toFixed(2)}</div></div>
+          <div style={{ textAlign: 'right' }}><span className="eyebrow">{tt('Сессиядан кейін', 'После сессии')}</span><div className="big-num" style={{ color: 'var(--sky)' }}>{pr.newGpa == null || st.gpa == null ? '—' : pr.newGpa.toFixed(2)}</div></div>
         </div>
-        <span className="tiny muted num">{p.credits} {tt('кредит жиналды', 'кредитов набрано')} · {tt('4.0 шкаласы', 'шкала 4.0')}</span>
+        <span className="tiny muted num">{st.credits} {tt('кредит жиналды', 'кредитов набрано')} · {tt('4.0 шкаласы', 'шкала 4.0')}</span>
       </div>
       <section className="section">
         <SectionHead title={tt('Осы сессиядағы пәндер', 'Дисциплины этой сессии')} more={<button className="link-btn" type="button" onClick={() => update(s => { s.gpaPlan.push({ n: '', cr: 5, g: 'B' }); })}>+ {tt('Пән қосу', 'Добавить')}</button>} />
@@ -370,7 +364,7 @@ export function Gpa() {
           <div key={i} className="row" style={{ gap: 8 }}>
             <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label={tt('Пән', 'Дисциплина')} placeholder={tt('Пән атауы', 'Название предмета')} value={x.n} onChange={e => setRow(i, 'n', e.target.value)} />
             <input className="input num" style={{ width: 64, flex: 'none' }} type="number" min="1" max="15" aria-label={tt('Кредит', 'Кредиты')} value={x.cr} onChange={e => setRow(i, 'cr', e.target.value)} />
-            <select className="input" style={{ width: 78, flex: 'none' }} aria-label={tt('Баға', 'Оценка')} value={x.g} onChange={e => setRow(i, 'g', e.target.value)}>{GRADES.map(gr => <option key={gr[0]}>{gr[0]}</option>)}</select>
+            <GradeInput value={x.g} label={tt('Баға (әріп немесе балл)', 'Оценка (буква или балл)')} onCommit={l => setRow(i, 'g', l)} />
             <button className="icon-btn" type="button" style={{ color: 'var(--muted)', flex: 'none' }} aria-label={tt('Жою', 'Удалить')} onClick={() => update(s => { s.gpaPlan.splice(i, 1); })}><Icon n="x" s={18} /></button>
           </div>
         ))}</div>
@@ -382,22 +376,7 @@ export function Gpa() {
           `Назар аударыңыз: ${riskNames} — C немесе одан төмен баға. Әдетте мемлекеттік шәкіртақы «өте жақсы» және «жақсы» бағалармен (B− және жоғары) жабылған сессияға беріледі. Ережені университеттен нақтылаңыз.`,
           `Внимание: ${riskNames} — оценка C или ниже. Обычно госстипендия назначается за сессию, закрытую на «отлично» и «хорошо» (B− и выше). Уточните правила в университете.`)}</span></div>
       ) : null}
-      <section className="card">
-        <h2>{tt('Мақсатты GPA', 'Целевой GPA')}</h2>
-        <div className="grid-2">
-          <div className="field"><label htmlFor="gTarget">{tt('Мақсат', 'Цель')}</label>
-            <input className="input num" id="gTarget" type="text" inputMode="decimal" value={draft.target}
-              onChange={e => setDraft(d => ({ ...d, target: e.target.value }))}
-              onBlur={e => { const v = parseFloat(e.target.value.replace(',', '.')); if (!isNaN(v)) setUi({ target: Math.max(0, Math.min(4, v)) }); }} /></div>
-          <div className="field"><label htmlFor="gNext">{tt('Алдағы кредиттер', 'Предстоящие кредиты')}</label>
-            <input className="input num" id="gNext" type="number" min="1" max="200" value={draft.next}
-              onChange={e => setDraft(d => ({ ...d, next: e.target.value }))}
-              onBlur={e => { const v = parseInt(e.target.value, 10); if (v > 0) setUi({ nextCr: v }); }} /></div>
-        </div>
-        <p>{p.gpa == null ? tt('Болжамды есептеу үшін GPA-ды профильде көрсетуге болады. Бұл міндетті емес.', 'Для расчёта прогноза можно указать GPA в профиле. Это необязательно.') : need <= 0 ? tt('Мақсатқа жеттіңіз — қазіргі деңгейді сақтаңыз.', 'Цель уже достигнута — держите уровень.')
-          : need > 4 ? tt(`${nextCr} кредитте ${target.toFixed(2)}-ге жету мүмкін емес. Кредит санын көбейтіп көріңіз.`, `За ${nextCr} кредитов достичь ${target.toFixed(2)} невозможно. Попробуйте больше кредитов.`)
-            : <>{tt(`Алдағы ${nextCr} кредитте орташа `, `В следующих ${nextCr} кредитах нужен средний балл `)}<b className="num">{need.toFixed(2)}</b>{tt(' алу керек — шамамен ', ' — примерно ')}<b>{needLetter}</b>{tt(' және жоғары.', ' и выше.')}</>}</p>
-      </section>
+      <GpaSimulator />
       <section className="section"><h2>{tt('Бағалау шкаласы', 'Шкала оценок')}</h2>
         <div className="group table-wrap"><table><thead><tr><th>{tt('Әріп', 'Буква')}</th><th className="r">{tt('Балл', 'Балл')}</th><th className="r">%</th></tr></thead>
           <tbody>{GRADES.map(g => <tr key={g[0]}><td><b>{g[0]}</b></td><td className="r">{g[1].toFixed(2)}</td><td className="r">{g[2]}</td></tr>)}</tbody></table></div>

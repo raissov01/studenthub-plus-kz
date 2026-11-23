@@ -1,5 +1,6 @@
 /* Default device state and transient UI state. No React here, so server code can use it too. */
 import { emptyRoadmap } from '@/features/roadmap/logic';
+import { emptyGpaSim } from '@/lib/gpa-sim';
 import { cleanTimetable } from '@/lib/timetable';
 import type { AppState, Lang } from '@/lib/types';
 
@@ -15,6 +16,7 @@ export function defaults(lang?: Lang): AppState {
     plans: [], decks: [],
     chat: [],
     gpaPlan: [],
+    gpaSim: emptyGpaSim(),
     roadmap: emptyRoadmap(),
     deadlines: [],
     calendarPins: [],

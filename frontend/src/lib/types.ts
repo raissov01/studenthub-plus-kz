@@ -2,6 +2,7 @@ import type { RoadmapState } from '@/features/roadmap/logic';
 import type { CalPin, OwnDeadline } from '@/lib/calendar';
 import type { IconName } from '@/lib/icons';
 import type { ScoreEntry } from '@/lib/scores';
+import type { GpaSim } from '@/lib/gpa-sim';
 import type { TrackedApp } from '@/lib/applications';
 
 export type { IconName };
@@ -227,6 +228,8 @@ export interface AppState {
   decks: Deck[];
   chat: ChatMsg[];
   gpaPlan: { n: string; cr: number; g: string }[];
+  /** «Симулятор» in the GPA calculator (lib/gpa-sim.ts): standing, past subjects, own threshold, retake; device-only, load() cleans it */
+  gpaSim: GpaSim;
   photo?: string;
   /** «Даму жоспары» (features/roadmap); added later, so load() fills it in for older stored data */
   roadmap: RoadmapState;
