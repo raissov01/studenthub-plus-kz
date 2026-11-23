@@ -47,6 +47,9 @@ type mini struct {
 	creates, submits, regionsCalls atomic.Int32
 	statusAfterSubmit              atomic.Int32
 	createReply                    atomic.Value
+	createDelay                    atomic.Int64 // ms
+	submitFail, personDown         atomic.Bool
+	appGets                        atomic.Int32
 	mu                             sync.Mutex
 	paths                          []string
 }
@@ -92,6 +95,8 @@ func newMini(t *testing.T) *mini {
 			w.Write(b)
 		}
 		switch {
+		case r.URL.Path == "/rest/api/person/personID" && m.personDown.Load():
+			w.WriteHeader(503)
 		case r.URL.Path == "/rest/api/person/personID":
 			w.Write(fixture(t, "client/testdata/person.json"))
 		case r.URL.Path == "/rest/integralGpa/selfStudentCard/ru":
@@ -122,22 +127,30 @@ func newMini(t *testing.T) *mini {
 			w.Write(b)
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/create":
 			m.creates.Add(1)
+			time.Sleep(time.Duration(m.createDelay.Load()) * time.Millisecond)
 			if s := m.createReply.Load().(string); s != "" {
 				w.Write([]byte(s))
 				return
 			}
 			w.Write([]byte(`{"application_id":900777,"message":{"message":"ok","messageType":4}}`))
 		case r.Method == "GET" && r.URL.Path == p+"application/ru":
+			m.appGets.Add(1)
 			switch r.URL.Query().Get("application_id") {
 			case "900001":
 				w.Write(fixture(t, "ssc/testdata/application_issued.json"))
 			case "900777":
 				w.Write(draft(1))
+			case "900888": // someone else's issued certificate: served if asked, but not in the caller's list
+				w.Write(bytes.Replace(fixture(t, "ssc/testdata/application_issued.json"), []byte("900001"), []byte("900888"), -1))
 			default:
 				w.WriteHeader(404)
 			}
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
 			m.submits.Add(1)
+			if m.submitFail.Load() {
+				w.WriteHeader(502)
+				return
+			}
 			w.Write([]byte(`{"message":{"message":"Заявка подана","messageType":4}}`))
 		case strings.HasPrefix(r.URL.Path, p+"downloadReadyDoc/"):
 			w.Header().Set("Content-Type", "application/pdf")
@@ -819,5 +832,204 @@ func TestOwnRowsReadableAsAppUserOnly(t *testing.T) {
 	exec(t, `delete from platonus_links where user_id = $1`, a)
 	if len(kinds(t, a)) != 0 || len(kinds(t, b)) == 0 {
 		t.Fatal("cascade from platonus_links")
+	}
+}
+
+/* ---------- review fixes ---------- */
+
+func readyStudent(t *testing.T, m *mini, faculty string) int64 {
+	t.Helper()
+	uid := student(t, true, faculty)
+	if _, err := Sync(ctx(), uid, ModeInitial); err != nil {
+		t.Fatal(err)
+	}
+	return uid
+}
+
+func TestConcurrentCertificatePostsCreateOnce(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	m.createDelay.Store(300)
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i] = call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()).Code
+		}(i)
+	}
+	wg.Wait()
+	if m.creates.Load() != 1 {
+		t.Fatalf("creates %d, codes %v", m.creates.Load(), codes)
+	}
+	if !((codes[0] == 201 && codes[1] == 409) || (codes[0] == 409 && codes[1] == 201)) {
+		t.Fatalf("codes %v", codes)
+	}
+	if n := scalar[int](t, `select count(*) from platonus_cert_requests where user_id = $1`, uid); n != 1 {
+		t.Fatalf("reservations %d", n)
+	}
+}
+
+func TestIdempotencyKeyReplays(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	a := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK(), "Idempotency-Key", "tab-1-abcdef")
+	b := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK(), "Idempotency-Key", "tab-1-abcdef")
+	if a.Code != 201 || b.Code != 201 || b.Header().Get("Idempotent-Replay") != "true" || fmt.Sprint(a.json(t)) != fmt.Sprint(b.json(t)) {
+		t.Fatalf("replay: %d %d %s / %s", a.Code, b.Code, a.Body, b.Body)
+	}
+	if m.creates.Load() != 1 {
+		t.Fatalf("creates %d", m.creates.Load())
+	}
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK(), "Idempotency-Key", "bad key!"); w.Code != 400 {
+		t.Fatalf("bad key: %d", w.Code)
+	}
+	// a reservation still waiting for Platonus blocks another request
+	exec(t, `insert into platonus_cert_requests (user_id, service_id, languages) values ($1, 73, '{2}')`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "cert_in_progress" {
+		t.Fatalf("pending reservation: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestSubmitFailureAfterCreateIsUnknownNot502(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.submitFail.Store(true)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 202 || w.json(t)["state"] != "unknown" || w.json(t)["applicationId"].(float64) != 900777 {
+		t.Fatalf("unknown: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatal("retried")
+	}
+	if st := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); st != "unknown" {
+		t.Fatal(st)
+	}
+}
+
+func TestCreateSurvivesClientDisconnect(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	m.createDelay.Store(150)
+	b, _ := json.Marshal(certBodyOK())
+	rctx, cancel := context.WithCancel(ctx())
+	r := httptest.NewRequest("POST", "/api/me/platonus/certificates", bytes.NewReader(b)).WithContext(rctx)
+	r.Header.Set("Origin", "https://studenthub-plus-kz.vercel.app")
+	tok, _ := auth.Sign(auth.Claims{UserID: uid, Version: 1, Exp: time.Now().Add(time.Hour).Unix()})
+	r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: tok})
+	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
+	mux := http.NewServeMux()
+	Routes(mux)
+	mux.ServeHTTP(httptest.NewRecorder(), r)
+	if m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("half-made draft: creates %d submits %d", m.creates.Load(), m.submits.Load())
+	}
+}
+
+func TestPDFOnlyForTheCallersOwnApplication(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	before := m.appGets.Load()
+	if w := call(t, "GET", "/api/me/platonus/certificates/900888/pdf?lang=en", uid, nil); w.Code != 404 {
+		t.Fatalf("foreign id: %d %s", w.Code, w.Body)
+	}
+	if m.appGets.Load() != before {
+		t.Fatal("a foreign application was fetched")
+	}
+	// a non-certificate service of the student's own list is refused too (900004 is service 27)
+	if w := call(t, "GET", "/api/me/platonus/certificates/900004/pdf", uid, nil); w.Code != 404 {
+		t.Fatalf("other service: %d", w.Code)
+	}
+}
+
+func TestCertificateListIsRateLimited(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	lists := func() int { return m.count("GET /rest/student_service_centre/ssc_application_card/ru/applications") }
+	n0 := lists()
+	a := call(t, "GET", "/api/me/platonus/certificates", uid, nil)
+	b := call(t, "GET", "/api/me/platonus/certificates", uid, nil)
+	if a.json(t)["cached"] != false || b.json(t)["cached"] != true || lists() != n0+1 {
+		t.Fatalf("live list calls %d, cached %v %v", lists()-n0, a.json(t)["cached"], b.json(t)["cached"])
+	}
+}
+
+func TestServiceComesFromPlatonusNotTheProfile(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "")
+	exec(t, `update users set faculty = 'vet' where id = $1`, uid) // the profile says vet, Platonus shows business (73)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	in, _ := w.json(t)["institute"].(map[string]any)
+	if w.Code != 201 || in["institute"] != "business" || in["instituteSource"] != "platonus" || in["profileInstitute"] != "vet" {
+		t.Fatalf("institute: %d %s", w.Code, w.Body)
+	}
+	if svc := scalar[int](t, `select service_id from platonus_cert_requests where user_id = $1`, uid); svc != 73 {
+		t.Fatalf("service %d", svc)
+	}
+}
+
+func TestCronLockAndBreaker(t *testing.T) {
+	m := newMini(t)
+	exec(t, `update platonus_links set status = 'expired'`) // only this test's students are due
+	ids := []int64{student(t, true, ""), student(t, true, ""), student(t, true, ""), student(t, true, "")}
+	locked, release, err := sessionLock(ctx(), "platonus-cron")
+	if err != nil || !locked {
+		t.Fatal("lock", err)
+	}
+	w := call(t, "GET", "/api/cron/platonus", 0, nil, "Authorization", "Bearer cron-test-secret")
+	release()
+	if w.Code != 200 || w.json(t)["busy"] != true {
+		t.Fatalf("concurrent run: %d %s", w.Code, w.Body)
+	}
+	m.personDown.Store(true)
+	res, err := RunCron(ctx())
+	if err != nil || !res.Stopped || res.Left != 1 || res.Synced != 0 {
+		t.Fatalf("breaker: %+v %v", res, err)
+	}
+	if n := m.count("GET /rest/api/person/personID"); n != 3 {
+		t.Fatalf("Platonus called %d times while down", n)
+	}
+	_ = ids
+}
+
+func TestKATUFacultyMigrationIsScopedAndRewritesSurveyAudiences(t *testing.T) {
+	testdb.Need(t)
+	sqlText, err := os.ReadFile("../../../migrations/20261123000300_katu_faculty_keys.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	katu := student(t, false, "Экономика")
+	other := student(t, false, "Экономика")
+	exec(t, `update users set university = 'Л.Н. Гумилев атындағы ЕҰУ' where id = $1`, other)
+	exec(t, `insert into mentors (user_id, university, faculty, areas) values ($1, 'Сейфуллин университеті', 'Агрономия', '{study}'), ($2, 'Л.Н. Гумилев атындағы ЕҰУ', 'Агрономия', '{study}')`, katu, other)
+	sid := scalar[int64](t, `insert into surveys (university, title, questions, audience, marker_salt) values
+		('Сейфуллин университеті', 'Сауалнама', '[]', '{"faculties":["Экономика","business","Ветеринария","Құрылыс және инженерия"],"courses":[1]}', decode(repeat('ab', 32), 'hex')) returning id`)
+	oid := scalar[int64](t, `insert into surveys (university, title, questions, audience, marker_salt) values
+		('Л.Н. Гумилев атындағы ЕҰУ', 'Сауалнама', '[]', '{"faculties":["Экономика"]}', decode(repeat('ab', 32), 'hex')) returning id`)
+	for i := 0; i < 2; i++ { // idempotent
+		exec(t, string(sqlText))
+	}
+	if f := scalar[string](t, `select faculty from users where id = $1`, katu); f != "business" {
+		t.Fatalf("KATU user: %s", f)
+	}
+	if f := scalar[string](t, `select faculty from users where id = $1`, other); f != "Экономика" {
+		t.Fatalf("other university's user changed: %s", f)
+	}
+	if f := scalar[string](t, `select faculty from mentors where user_id = $1`, other); f != "Агрономия" {
+		t.Fatalf("other mentor changed: %s", f)
+	}
+	if a := scalar[string](t, `select (audience->'faculties')::text from surveys where id = $1`, sid); a != `["business", "vet", "Құрылыс және инженерия"]` {
+		t.Fatalf("KATU survey audience: %s", a)
+	}
+	if c := scalar[string](t, `select (audience->'courses')::text from surveys where id = $1`, sid); c != "[1]" {
+		t.Fatalf("other audience keys touched: %s", c)
+	}
+	if a := scalar[string](t, `select (audience->'faculties')::text from surveys where id = $1`, oid); a != `["Экономика"]` {
+		t.Fatalf("other university's survey changed: %s", a)
 	}
 }

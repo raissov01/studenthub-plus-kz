@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
@@ -159,7 +160,36 @@ func errClass(err error) string {
 	if errors.As(err, &se) {
 		return "ssc HTTP " + strconv.Itoa(se.Status)
 	}
+	var pe *ssc.PlatonusError
+	switch {
+	case errors.As(err, &pe):
+		return "platonus message"
+	case errors.Is(err, ErrDown):
+		return ErrDown.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return "db " + pg.Code
+	}
+	if strings.HasPrefix(err.Error(), "platonus") {
+		return "platonus other" // its text may quote a Platonus message: never logged
+	}
 	return "error"
+}
+
+// ErrDown: Platonus did not answer the first call of a run (network, 5xx, 429, timeout); the cron counts these for
+// its circuit breaker.
+var ErrDown = errors.New("platonus: unavailable")
+
+// isDown classifies a transport-level failure.
+func isDown(err error) bool {
+	var se *ssc.HTTPError
+	return errors.Is(err, client.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) ||
+		(errors.As(err, &se) && (se.Status >= 500 || se.Status == 429))
 }
 
 func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
@@ -175,6 +205,9 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return false, "", ErrExpired
 		}
 		r.res.Errors = append(r.res.Errors, "person")
+		if isDown(err) {
+			return false, "", ErrDown
+		}
 		return false, "", fmt.Errorf("platonus: person id: %s", errClass(err))
 	}
 
