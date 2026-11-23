@@ -5,16 +5,23 @@
    labelled default (lib/scores.ts GRADING); the student can adjust the exam weight and pass mark for their faculty. */
 import { DeskDetail } from '@/components/desk';
 import { useDesktop } from '@/lib/desktop';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useApp, type App } from '@/components/app';
 import { Empty, Icon, Row, SectionHead } from '@/components/ui';
 import { useQueryId, useSubjects } from '@/components/views/subjects';
 import { saveSubject } from '@/lib/studydb';
 import {
   absenceState, admission, admissionPartial, admissionShortfall, emptyEntry, examOf, fillGpa, final, fmtScore, GRADING,
-  letter, needTable, nextReachable, parseScore, scoreState, type Grading, type ScoreEntry,
+  letter, mergeGradebook, needTable, nextReachable, parseScore, scoreState, type Grading, type ScoreEntry,
 } from '@/lib/scores';
-import type { Subject } from '@/lib/subjects';
+import { subjectId, type Subject } from '@/lib/subjects';
+import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
+import { hasAccount } from '@/components/views/common';
+import { useAccount } from '@/lib/account';
+import { useConfig } from '@/lib/config';
+import { usePlatonusData } from '@/lib/platonus-data';
+import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
+import type { GradeSubject } from '@/lib/platonus-view';
 
 type TT = App['tt'];
 
@@ -66,13 +73,41 @@ function summary(e: ScoreEntry | undefined, g: Grading, tt: TT): string {
   return parts.join(' · ') || tt('Балл енгізілмеген', 'Баллы не введены');
 }
 
-export function GradesScreen() {
-  const id = useQueryId();
-  return id ? <GradeSheet id={id} /> : <GradeList />;
+/** the Platonus side of the screen: link status and the current term's gradebook, loaded in the browser */
+function useGradesPlatonus() {
+  const { S } = useApp();
+  const cfg = useConfig();
+  const acc = useAccount();
+  const pl = usePlatonusData(S.lang);
+  const subjects: GradeSubject[] = pl.data?.data.gradebook?.data.subjects ?? [];
+  return {
+    loading: pl.loading, status: pl.data?.status ?? null, subjects,
+    signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
+  };
+}
+type GradesPlatonus = ReturnType<typeof useGradesPlatonus>;
+
+/** the gradebook's subjects become rows of the sheet and its marks fill РК1/РК2/exam (lib/scores.ts mergeGradebook:
+    adds, never deletes, never overwrites what the student typed) */
+function useGradebookSync(book: GradeSubject[], list: { id: string; names: string[] }[], ready: boolean) {
+  const { S, update } = useApp();
+  useEffect(() => {
+    if (!ready || !book.length) return;
+    const r = mergeGradebook(S.scores, book, list, subjectId);
+    if (r.changed) update(st => { st.scores = r.scores; });
+  }, [ready, book, list, S.scores, update]);
 }
 
-function GradeList() {
-  const { S, tt, go, toast } = useApp();
+export function GradesScreen() {
+  const id = useQueryId();
+  const gp = useGradesPlatonus();
+  const { list, ready } = useGradeSubjects();
+  useGradebookSync(gp.subjects, list, ready);
+  return id ? <GradeSheet id={id} /> : <GradeList gp={gp} />;
+}
+
+function GradeList({ gp }: { gp: GradesPlatonus }) {
+  const { S, tt, go, toast, openSheet } = useApp();
   const desktop = useDesktop();
   const g = useGrading();
   const { list, ready } = useGradeSubjects();
@@ -87,6 +122,8 @@ function GradeList() {
     setName('');
     toast(tt('Пән қосылды', 'Предмет добавлен'));
   };
+  const emptyKind = gradesEmptyKind({ offered: gp.offered, signedIn: gp.signedIn, status: gp.status, gradebookSubjects: gp.subjects.length });
+  const nudge = <PlatonusNudge surface="grades" />;
   const intro = (
       <p className="small muted">{tt('Аралық бақылау (АБ), емтихан мен қорытынды балл және сабақтан қалғаныңыз — өз есебіңіз. Деректер тек осы құрылғыда.',
         'Рубежные контроли (РК), экзамен, итог и пропуски — ваш личный учёт. Данные только на этом устройстве.')}</p>
@@ -98,10 +135,17 @@ function GradeList() {
           {list.map(s => {
             const e = S.scores.find(x => x.subject === s.id);
             const abs = e ? absenceState(e) : 'none';
-            return <Row key={s.id} go={'grades:' + s.id} icon="grades" tone={abs === 'limit' ? 'bad' : ''} title={s.name} sub={summary(e, g, tt)} />;
+            return <Row key={s.id} go={'grades:' + s.id} icon="grades" tone={abs === 'limit' ? 'bad' : ''} title={s.name} sub={summary(e, g, tt)}
+              end={e?.pl && (e.pl.rk1 != null || e.pl.rk2 != null || e.pl.exam != null) ? <span className="badge b-sky">Platonus</span> : undefined} />;
           })}
         </div>
-      ) : <Empty icon="grades">{tt('Пәндер сабақ кестесінен алынады. Кесте әлі жоқ болса, пәнді төменде өзіңіз қосыңыз.', 'Предметы берутся из расписания. Если его пока нет, добавьте предмет ниже.')}</Empty>}
+      ) : gp.loading ? <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p> : emptyKind === 'gradebook-empty' ? (
+        <Empty icon="grades"><span id="gradeEmptyPlt">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</span></Empty>
+      ) : emptyKind === 'connect' ? (
+        <Empty icon="grades" action={<button className="btn" type="button" id="gradeEmptyConnect" onClick={() => openSheet(<PlatonusConnectSheet />)}>{tt('Platonus-ты қосу', 'Подключить Platonus')}</button>}>
+          <span id="gradeEmptyPlt">{tt('Platonus-ты қоссаңыз, пәндер мен бағалар өзі түседі', 'Если подключить Platonus, предметы и оценки появятся сами')}</span>
+        </Empty>
+      ) : <Empty icon="grades">{tt('Пәнді төменнен өзіңіз қосыңыз: оған аралық бақылау мен емтихан баллдарын енгізесіз.', 'Добавьте предмет ниже сами: для него вы введёте баллы РК и экзамена.')}</Empty>}
     </>
   );
   const side = (
@@ -119,8 +163,8 @@ function GradeList() {
     </>
   );
   // a laptop: the subjects' scores as tiles; adding a subject, the formula and GPA on the right
-  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{intro}{listEl}</>} rail={side} />;
-  return <>{intro}{listEl}{side}</>;
+  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{intro}{listEl}</>} rail={side} />;
+  return <>{nudge}{intro}{listEl}{side}</>;
 }
 
 function FormulaCard({ g }: { g: Grading }) {
@@ -158,10 +202,13 @@ function FormulaCard({ g }: { g: Grading }) {
   );
 }
 
-function ScoreField({ id, label, value, onSave, disabled }: { id: string; label: string; value: number | null; onSave: (v: number | null) => void; disabled?: boolean }) {
+function ScoreField({ id, label, value, onSave, disabled, platonus }: { id: string; label: string; value: number | null; onSave: (v: number | null) => void; disabled?: boolean; platonus?: number | null }) {
   const { tt } = useApp();
   const [text, setText] = useState(value == null ? '' : String(value));
   const [bad, setBad] = useState(false);
+  // a value that arrives from outside (the Platonus gradebook, «Platonus мәнін қолдану») shows up in the field
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) { setSeen(value); if (parseScore(text) !== value) setText(value == null ? '' : String(value)); }
   const commit = (raw: string) => {
     const v = parseScore(raw);
     if (v === 'invalid') { setBad(true); return; }
@@ -175,6 +222,11 @@ function ScoreField({ id, label, value, onSave, disabled }: { id: string; label:
         aria-describedby={bad ? id + 'Err' : undefined}
         onChange={e => { setText(e.target.value); commit(e.target.value); }} onBlur={e => commit(e.target.value)} />
       {bad ? <span className="tiny urgent" id={id + 'Err'} role="alert">{tt('0–100, бір ондық таңбаға дейін', 'От 0 до 100, не больше одного знака после запятой')}</span> : null}
+      {platonus != null ? (
+        platonus === value
+          ? <span className="tiny muted" id={id + 'Pl'}>{tt('Platonus-тан', 'Из Platonus')}</span>
+          : <span className="tiny muted" id={id + 'Pl'}>{tt(`Platonus: ${fmtScore(platonus)}`, `Platonus: ${fmtScore(platonus)}`)} <button className="link-btn" type="button" disabled={disabled} onClick={() => onSave(platonus)}>{tt('Қолдану', 'Применить')}</button></span>
+      ) : null}
     </div>
   );
 }
@@ -213,9 +265,9 @@ function GradeSheet({ id }: { id: string }) {
         <SectionHead title={<span id="gradeScores">{tt('Баллдар', 'Баллы')}</span>} />
         <div className="card">
           <div className="grid-2">
-            <ScoreField id="gRk1" label={tt('АБ1 (РК1)', 'РК1')} value={e.rk1} disabled={ro} onSave={v => set({ rk1: v })} />
-            <ScoreField id="gRk2" label={tt('АБ2 (РК2)', 'РК2')} value={e.rk2} disabled={ro} onSave={v => set({ rk2: v })} />
-            <ScoreField id="gExam" label={tt('Емтихан', 'Экзамен')} value={e.exam} disabled={ro} onSave={v => set({ exam: v })} />
+            <ScoreField id="gRk1" label={tt('АБ1 (РК1)', 'РК1')} value={e.rk1} disabled={ro} platonus={e.pl?.rk1} onSave={v => set({ rk1: v })} />
+            <ScoreField id="gRk2" label={tt('АБ2 (РК2)', 'РК2')} value={e.rk2} disabled={ro} platonus={e.pl?.rk2} onSave={v => set({ rk2: v })} />
+            <ScoreField id="gExam" label={tt('Емтихан', 'Экзамен')} value={e.exam} disabled={ro} platonus={e.pl?.exam} onSave={v => set({ exam: v })} />
             <ScoreField id="gRetake" label={tt('Қайта тапсыру (FX)', 'Пересдача (FX)')} value={e.retake ?? null} disabled={ro} onSave={v => set({ retake: v })} />
           </div>
           <p className="tiny muted">{tt('Әр балл 0–100. Қайта тапсырсаңыз, соңғы нәтиже есептеледі.', 'Каждый балл 0–100. При пересдаче считается последний результат.')}</p>

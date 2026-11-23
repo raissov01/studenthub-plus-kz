@@ -410,6 +410,20 @@ export async function connectPlatonus(body: { university: string; login: string;
   const s = r.platonusImport?.status;
   return s === 'active' ? 'active' : s === 'skipped' ? 'skipped' : 'error';
 }
+/** POST /api/auth/platonus: the first successful sign-in is the registration. `keep` is the student's tick «connect my
+    Platonus data»: it sends import ["session"], which the server honours only for an account that already gave consent
+    (a new account answers needsConsent and `imported: 'skipped'`). The password is only in this call's body. */
+export async function platonusSignIn(body: { university: string; login: string; password: string; keep: boolean }, lang: Lang): Promise<{ needsConsent: boolean; imported: 'none' | 'active' | 'skipped' | 'error' }> {
+  const ref = refParam();
+  const r = await api<MeResp & { platonusImport?: { status?: string } }>('/api/auth/platonus', {
+    method: 'POST', lang,
+    body: { university: body.university, login: body.login, password: body.password, lang: apiLang(lang), ...(ref ? { ref } : {}), ...(body.keep ? { import: ['session'] } : {}) },
+  });
+  token = ''; // a stale Mini App token must not shadow the new cookie session
+  apply(r);
+  const s = r.platonusImport?.status;
+  return { needsConsent: state.needsConsent, imported: s === 'active' ? 'active' : s === 'skipped' ? 'skipped' : s ? 'error' : 'none' };
+}
 /** forgets the stored session; with another sign-in method the Platonus link goes too, so the user is reloaded */
 export async function disconnectPlatonus(lang: Lang): Promise<PlatonusStatus> {
   const r = await api<PlatonusStatus>('/api/me/platonus', { method: 'DELETE', lang });

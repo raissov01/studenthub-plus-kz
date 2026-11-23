@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, Row, Seg } from '@/components/ui';
 import { PlatonusCard } from '@/components/views/platonus';
+import { PlatonusReenterSheet, PlatonusSignInButton, PlatonusSignInForm, type PlatonusPending } from '@/components/views/platonus-signin';
 import { Addr, EmailSheet, EmailSignIn, PasswordSheet } from '@/components/views/account-email';
 import {
   ApiError, deleteAccount, downloadExport, getAccount, giveConsent, googleStartUrl, loadMe, signInWebApp, signInWidget,
@@ -195,21 +196,28 @@ export function SignInSheet() {
   // inside the Mini App Telegram stays the default; the Email tab exists only when the server can deliver codes
   const [tab, setTab] = useState<'tg' | 'email'>('tg');
   const [deep, setDeep] = useState(false);
-  const after = (needsConsent: boolean, note?: string) => {
-    if (needsConsent) { openSheet(<ConsentSheet />); if (note) toast(note); }
+  const [view, setView] = useState<'main' | 'platonus'>('main');
+  const after = (needsConsent: boolean, note?: string, pltPending?: PlatonusPending) => {
+    if (needsConsent) { openSheet(<ConsentSheet pltPending={pltPending} />); if (note) toast(note); }
     else { closeSheet(); toast(note || tt('Кірдіңіз', 'Вы вошли')); }
   };
   const email = cfg.emailAuth && tab === 'email';
   const google = cfg.googleLogin && !tg.app;
+  // a plain form: it works in the Mini App too, unlike Google
+  const platonus = cfg.platonusLogin && cfg.platonusUniversities.length > 0;
+  if (view === 'platonus' && platonus) return <PlatonusSignInForm onBack={() => setView('main')} onDone={after} />;
   return (
     <>
-      <h2>{cfg.emailAuth || google ? tt('Аккаунтқа кіру', 'Вход в аккаунт') : tt('Telegram арқылы кіру', 'Вход через Telegram')}</h2>
+      <h2>{cfg.emailAuth || google || platonus ? tt('Аккаунтқа кіру', 'Вход в аккаунт') : tt('Telegram арқылы кіру', 'Вход через Telegram')}</h2>
       {deep && email ? null : <p className="small muted">{tt(
         'Кіру міндетті емес: профиль, жоспарлар мен сақталғандар осы құрылғыда кірмей-ақ жұмыс істейді. Аккаунт тек ортақ деректер керек әрекеттерге қажет.',
         'Вход необязателен: профиль, планы и сохранённое работают на этом устройстве и без него. Аккаунт нужен только для действий с общими данными.')}</p>}
-      {google && !(deep && email)
+      {(google || platonus) && !(deep && email)
         ? <>
-          <GoogleButton />
+          <div className="sign-alt">
+            {google ? <GoogleButton /> : null}
+            {platonus ? <PlatonusSignInButton onClick={() => setView('platonus')} /> : null}
+          </div>
           <p className="or-line" aria-hidden="true"><span>{tt('немесе', 'или')}</span></p>
         </>
         : null}
@@ -239,8 +247,8 @@ export function LinkTelegramSheet() {
 }
 
 /* ---------- consent ---------- */
-export function ConsentSheet() {
-  const { tt, S, toast, closeSheet, go } = useApp();
+export function ConsentSheet({ pltPending }: { pltPending?: PlatonusPending } = {}) {
+  const { tt, S, toast, closeSheet, openSheet, go } = useApp();
   const acc = useAccount();
   const tg = useTelegram();
   const [agree, setAgree] = useState(false);
@@ -252,8 +260,9 @@ export function ConsentSheet() {
     try {
       await giveConsent(adult === '' ? null : adult === 'yes', S.lang);
       if (tg.app) requestWriteAccess();
-      closeSheet();
       toast(tt('Келісім сақталды', 'Согласие сохранено'));
+      // a new Platonus account that asked to connect its data: the session was not kept before consent, so the password is asked once more
+      if (pltPending) openSheet(<PlatonusReenterSheet pending={pltPending} />); else closeSheet();
     } catch (e) { setErr(errText(e, '')); } finally { setBusy(false); }
   };
   return (
@@ -263,6 +272,7 @@ export function ConsentSheet() {
         <h3>{tt('Не сақталады', 'Что хранится')}</h3>
         {acc.user?.email ? <p className="small">{tt('Email адресіңіз және құпиясөздің хэші (құпиясөздің өзі сақталмайды).', 'Ваш email и хэш пароля (сам пароль не хранится).')}</p> : null}
         {acc.user?.googleLinked ? <p className="small">{tt('Google аккаунтыңыздың тұрақты идентификаторы, расталған email және аты: Google-дан тек осылар алынады, кіру Google серверлері (АҚШ) арқылы өтеді.', 'Постоянный идентификатор вашего аккаунта Google, подтверждённый email и имя: от Google берутся только они, вход идёт через серверы Google (США).')}</p> : null}
+        {acc.user?.platonusLinked ? <p className="small">{tt('Platonus аккаунтыңыздың қайтымсыз хэші (логин сақталмайды, құпиясөз ешқашан сақталмайды). Қосуды таңдасаңыз: Platonus сессиясы шифрланып сақталады, сондай-ақ транскрипт, бағалар, емтихандар мен анықтамалар көшірмесі; Баптаулардан кез келген уақытта ажыратуға болады.', 'Необратимый хэш вашего аккаунта Platonus (логин не хранится, пароль не хранится никогда). Если вы выберете подключение: сессия Platonus хранится в зашифрованном виде, а также копия транскрипта, оценок, экзаменов и справок; отключить можно в настройках в любой момент.')}</p> : null}
         <p className="small">{tt(
           'Telegram id, username және аты; тіл; өзіңіз жіберсеңіз — университет, факультет, курс, қала; рөліңіз, келісім уақыты, соңғы кіру уақыты; ботқа қойған еске салуларыңыз. Сессия студентке 90 күн (қолданған сайын ұзарады), қызметкер рөлдеріне 14 күн; «Шығу» сессияны серверде де жабады.',
           'Telegram id, username и имя; язык; если вы сами отправите — вуз, факультет, курс, город; ваша роль, время согласия и последнего входа; напоминания, которые вы поставили в боте. Сессия студенту 90 дней (продлевается при использовании), служебным ролям 14 дней; «Выйти» закрывает сессию и на сервере.')}</p>

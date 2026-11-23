@@ -22,6 +22,9 @@ export interface ScoreEntry {
   updated: number;
   /** 'import' rows (a future university journal) are read-only */
   source: 'self' | 'import';
+  /** what the Platonus gradebook last said (lib/scores.ts mergeGradebook): a field still equal to it is Platonus-driven and
+      follows it; a field the student changed stays theirs and the Platonus value is shown next to it */
+  pl?: { rk1: number | null; rk2: number | null; exam: number | null };
 }
 
 export interface Grading {
@@ -154,12 +157,55 @@ export function cleanScores(raw: unknown): ScoreEntry[] {
       rk1: score(r.rk1), rk2: score(r.rk2), exam: score(r.exam), retake: score(r.retake),
       absences: abs, absenceLimit: lim, updated: typeof r.updated === 'number' ? r.updated : 0,
       source: r.source === 'import' ? 'import' : 'self',
+      ...(r.pl && typeof r.pl === 'object' ? { pl: { rk1: score(r.pl.rk1), rk2: score(r.pl.rk2), exam: score(r.pl.exam) } } : {}),
     });
   }
   return out;
 }
 
 const fold = (s: string) => s.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
+
+/* ---------- Platonus gradebook → the score sheet ---------- */
+/** the slice of a Platonus gradebook subject the sheet uses (lib/platonus-view.ts GradeSubject): the marks are Platonus'
+    own text, «85», «н.п.», «» */
+export interface GradebookRow { name: string; rk1: string; rk2: string; finalControl: string }
+/** a Platonus mark as a score: only a plain number 0–100 counts («н.п.», «недоп.», empty → null) */
+export function plScore(raw: string | undefined): number | null {
+  const v = parseScore(raw ?? '');
+  return v === 'invalid' ? null : v;
+}
+
+/** The current term's subjects from the Platonus gradebook go into the sheet.
+    - a subject the sheet has no row for (matched by id, then by name against `known`) gets a new row;
+    - a row is never deleted or renamed, whatever the gradebook says;
+    - per field (РК1, РК2, exam): an empty field or one still equal to what Platonus said last time takes the new Platonus
+      value; a field the student typed something else into is left alone (`pl` keeps the Platonus value for the screen);
+    - a Platonus mark that is not a number never clears anything.
+    Idempotent: running it again on its own result changes nothing. */
+export function mergeGradebook(scores: ScoreEntry[], book: GradebookRow[], known: { id: string; names: string[] }[], idOf: (name: string) => string, now = Date.now()): { scores: ScoreEntry[]; changed: boolean } {
+  const out = scores.map(e => ({ ...e }));
+  let changed = false;
+  for (const row of book) {
+    const name = row.name.trim();
+    if (!name) continue;
+    const hit = known.find(k => k.names.some(n => fold(n) === fold(name)));
+    const id = hit?.id ?? idOf(name);
+    const pl = { rk1: plScore(row.rk1), rk2: plScore(row.rk2), exam: plScore(row.finalControl) };
+    let i = out.findIndex(e => e.subject === id);
+    if (i < 0) { out.push(emptyEntry(id, name, now)); i = out.length - 1; changed = true; }
+    const e = out[i];
+    const prev = e.pl;
+    const next: ScoreEntry = { ...e, pl: { rk1: pl.rk1, rk2: pl.rk2, exam: pl.exam } };
+    for (const f of ['rk1', 'rk2', 'exam'] as const) {
+      if (pl[f] == null) { next.pl![f] = prev?.[f] ?? null; continue; } // nothing new: keep what we knew
+      if (e[f] == null || e[f] === (prev?.[f] ?? null)) next[f] = pl[f];
+    }
+    if (next.rk1 !== e.rk1 || next.rk2 !== e.rk2 || next.exam !== e.exam || next.pl!.rk1 !== prev?.rk1 || next.pl!.rk2 !== prev?.rk2 || next.pl!.exam !== prev?.exam || !prev) {
+      next.updated = now; out[i] = next; changed = true;
+    }
+  }
+  return { scores: changed ? out : scores, changed };
+}
 
 /** GPA «Бағалардан толтыру»: every subject with a final sets the expected letter of its GPA row (matched by name),
     a subject without a row gets one; rows without a final are left as they are */

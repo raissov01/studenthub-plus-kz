@@ -17,6 +17,7 @@ import { noteTitle, TEMPLATE_LABEL } from '@/lib/notes';
 import { dueQueue } from '@/lib/srs';
 import { saveSubject, useStudy, type StudySnap } from '@/lib/studydb';
 import { useFeature } from '@/components/views/common';
+import { usePlatonusData } from '@/lib/platonus-data';
 import { qaBoard } from '@/lib/community';
 import { belongs, mentions, nextSlot, subjectsFrom, type Subject } from '@/lib/subjects';
 import { AssignmentRow, AssignmentSheet } from '@/components/views/assignments';
@@ -60,6 +61,8 @@ function SubjectList() {
   const { S, tt, go, toast } = useApp();
   const desktop = useDesktop();
   const { list, study } = useSubjects();
+  const pl = usePlatonusData(S.lang);
+  const connected = pl.data?.status === 'active' || pl.data?.status === 'expired';
   const [name, setName] = useState('');
   const add = () => {
     const n = name.trim().slice(0, 120);
@@ -75,7 +78,9 @@ function SubjectList() {
         ? <p className="small muted">{tt('Пәндер сіздің сабақ кестеңізден алынды. Әр пәннің бетінде сабақ, дедлайн, конспект, карточка, емтихан мен баға бір жерде.', 'Предметы взяты из вашего расписания. На странице предмета — пары, дедлайны, конспекты, карточки, экзамен и оценка в одном месте.')}</p>
         : (
           <Empty icon="timetable" action={<button className="btn secondary" type="button" id="subjAddTimetable" onClick={() => go('timetable')}><Icon n="plus" s={18} /> {tt('Кестені қосу', 'Добавить расписание')}</button>}>
-            {tt('Сабақ кестеңізді қосыңыз — пәндер одан өздігінен шығады. Немесе пәнді төменнен қолмен қосыңыз.', 'Добавьте своё расписание — предметы появятся из него сами. Или добавьте предмет вручную ниже.')}
+            {connected
+              ? tt('Platonus журналындағы пәндер мен бағалар «Бағалар» бөлімінде. Мұнда пәнді сабақ кестесінен не қолмен қосыңыз.', 'Предметы и оценки из журнала Platonus — в разделе «Оценки». Здесь добавьте предмет из расписания или вручную.')
+              : tt('Пәнді төменнен қолмен қосыңыз немесе сабақ кестеңізді қосыңыз — пәндер одан да шығады.', 'Добавьте предмет вручную ниже или внесите расписание — предметы появятся и из него.')}
           </Empty>
         );
   const listEl = (
