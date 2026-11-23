@@ -34,6 +34,7 @@ export interface IupPeriod { course: number; studyYear: string; period: number; 
 export interface Iup { warnings: string[]; periods: IupPeriod[] }
 export interface CalendarEvent { semester: string; section: string; name: string; kind: string; number?: number; raw: string; start?: string; end?: string; weeks?: number }
 export interface PlatonusCalendar { title: string; yearFrom: number; yearTo: number; events: CalendarEvent[] }
+export type CertState = 'pending' | 'ready' | 'failed' | 'unknown';
 export interface CertApplication {
   id: number; serviceId: number; service: string; created: string; statusId: number; status: string; state: 'pending' | 'ready' | 'failed';
   languages: number[]; certificate: boolean; downloadable: boolean;
@@ -130,7 +131,7 @@ export const gpaTiles = (c: Card | null | undefined): { key: 'academic' | 'integ
 /* ---------- AI chat action ---------- */
 
 /** a certificate request the student has not confirmed yet (the form's state and the chat card's) */
-export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string }
+export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string; /** institute key the certificate is issued by (shown, not sent) */ institute?: string }
 export const emptyCertDraft = (): CertDraft => ({ languages: [], orgName: '', regionQuery: '', regionId: 0, regionName: '' });
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -148,7 +149,7 @@ export function parseCertAction(action: unknown): CertDraft | null {
     if (code && !langs.includes(code)) langs.push(code);
   }
   const id = typeof d.regionCatoID === 'number' && Number.isInteger(d.regionCatoID) && d.regionCatoID > 0 ? d.regionCatoID : 0;
-  return { languages: langs, orgName: text(d.orgName, 200), regionQuery: text(d.regionQuery ?? d.region, 60), regionId: id, regionName: text(d.regionName, 200) };
+  return { languages: langs, orgName: text(d.orgName, 200), regionQuery: text(d.regionQuery ?? d.region, 60), regionId: id, regionName: text(d.regionName, 200), ...(text(d.institute, 40) ? { institute: text(d.institute, 40) } : {}) };
 }
 
 /** the draft can be confirmed: where it goes, at least one language and a chosen region */

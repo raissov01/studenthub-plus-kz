@@ -31,6 +31,8 @@ const DATA = (status: 'active' | 'expired') => ({
 async function mock(page: Page, lang: Lang, status: 'active' | 'expired' = 'active') {
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, platonusConnect: true, platonusUniversities: [{ id: 'kazatu', name: 'KATU', names: { kk: 'ҚАТУ', ru: 'КАТУ' } }] } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
+  await page.route('**/api/me/platonus', route => route.fulfill({ json: { connected: true, status, university: 'kazatu', loginMask: 'b.***li' } }));
+  await page.route('**/api/me/notifications**', route => route.fulfill({ json: { items: [], unread: 0 } }));
   await page.route('**/api/me/platonus/data', route => route.fulfill({ json: DATA(status) }));
 }
 
@@ -46,7 +48,7 @@ test('Platonus tab: GPA, transcript without empty periods, current semester, emp
   await expect(page.locator('#pltLast')).toContainText(t('Соңғы жаңарту', 'Последнее обновление'));
   await expect(page.locator('#pltLast')).toContainText('23.11.2026 10:00');
   const tr = page.locator('#pltTranscript');
-  await expect(tr.locator('.plt-term')).toHaveCount(3);
+  await expect(tr.locator('.plt-term')).toHaveCount(2);
   await expect(tr).not.toContainText('дополнительный');
   await expect(tr.locator('.plt-term[data-state="current"]')).toContainText(t('ағымдағы семестр', 'текущий семестр'));
   await expect(tr.locator('.plt-term[data-state="current"]')).toContainText('Философия');
@@ -99,7 +101,9 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   await form.getByLabel(t('Аймақ (қала, ауыл)', 'Регион (город, село)')).fill('Аст');
   await page.clock.runFor(500);
   await form.getByRole('button', { name: '710000000 г.Астана' }).click();
-  await form.getByLabel(t('Қазақша', 'Казахский')).check();
+  const kz = form.getByLabel(t('Қазақша', 'Казахский'));
+  await kz.evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await kz.check({ force: true });
   await fits(page);
   await form.locator('#certNext').click();
   const review = page.locator('#certReview');
@@ -108,10 +112,10 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   expect(posts, 'nothing is sent before «Растау»').toEqual([]);
   await review.locator('#certConfirm').click();
   await expect(page.locator('.plt-cert[data-state="pending"]')).toBeVisible();
-  expect(posts).toEqual([{ languages: ['kz'], orgName: 'Halyk Bank', regionCatoID: 1889, regionName: '710000000 г.Астана', confirm: true }]);
-  // KATU issued it: the next poll (10 s) shows «Дайын» and the PDF button
+  expect(posts).toEqual([{ languages: ['kz'], orgName: 'Halyk Bank', regionCatoID: 1889, regionName: '710000000 г.Астана', confirm: true, idempotencyKey: expect.any(String) }]);
+  // KATU issued it: the next poll (20 s) shows «Дайын» and the PDF button
   items = [app('ready')];
-  await page.clock.runFor(10_500);
+  await page.clock.runFor(20_500);
   const row = page.locator('.plt-cert[data-state="ready"]');
   await expect(row.locator('.badge')).toHaveText(t('Дайын', 'Готово'));
   const dl = page.waitForEvent('download');

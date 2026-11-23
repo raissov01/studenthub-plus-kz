@@ -2437,7 +2437,8 @@ a.drawer-item, a.side-item { color: inherit; text-decoration: none; }
 .plt-regions button { width: 100%; text-align: start; min-height: 44px; padding: 8px 12px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .plt-sum { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .plt-sum dt { font-size: var(--fs-sm); color: var(--muted); }
-.plt-sum dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.plt-sum dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
 .plt-certs { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .plt-cert { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 @media (min-width: 900px) { .plt-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.plt-org { margin: 0; font-weight: 600; font-size: var(--fs-body); overflow-wrap: anywhere; white-space: pre-wrap; }
