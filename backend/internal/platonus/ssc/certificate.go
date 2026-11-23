@@ -1,0 +1,181 @@
+package ssc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+// Certificate service ids: «СПРАВКА по месту требования» per institute (observed 2026-11).
+const (
+	ServiceEnergy      = 72 // Институт энергетики
+	ServiceBusinessIT  = 73 // Институт бизнеса и цифровых технологий
+	ServiceHumanities  = 74 // Институт гуманитарных и педагогических наук
+	ServiceLand        = 75 // Институт земельных ресурсов и архитектуры
+	ServiceAgro        = 76 // Институт сельского и лесного хозяйства
+	ServiceVet         = 77 // Институт науки о животных и ветеринарии
+	ServiceEngineering = 78 // Институт инжиниринга и пищевых технологий
+)
+
+// IsCertificateService reports whether id is one of the allowed automatic certificate services.
+func IsCertificateService(id int) bool { return id >= ServiceEnergy && id <= ServiceEngineering }
+
+// CertificateRequest describes a "справка по месту требования".
+type CertificateRequest struct {
+	ServiceID int   // 72..78, per the student's institute
+	Languages []int // document languages: LangRU/LangKZ/LangEN
+
+	RegionCatoID int    // CATO id from Regions()
+	RegionCato   string // label from Regions() (documentForRegionCato); optional but recommended
+	OrgType      int    // documentForRegionOrgType - UNVERIFIED enum, only 3 was observed
+	OrgName      string // where the certificate goes (free text)
+
+	// From the student card (/rest/integralGpa/selfStudentCard): what the UI copies into the application.
+	FacultyID    int
+	CafedraID    int
+	ProfessionID int
+
+	// SubmitReason is optional free text for services with applicationSubmitReasonMode 3/1
+	// ("В связи с тем, что ..."). When set it is written to applicationSubmitReason and the RU/KZ/EN
+	// variants. UNVERIFIED: the service observed (73) works with the server default.
+	SubmitReason string
+}
+
+// Validate checks the request before anything is created in Platonus.
+func (r CertificateRequest) Validate() error {
+	switch {
+	case !IsCertificateService(r.ServiceID):
+		return fmt.Errorf("platonus ssc: serviceID %d is not an automatic certificate service (72-78)", r.ServiceID)
+	case len(r.Languages) == 0:
+		return errors.New("platonus ssc: at least one document language is required")
+	case r.RegionCatoID <= 0:
+		return errors.New("platonus ssc: region (CATO id) is required")
+	case strings.TrimSpace(r.OrgName) == "":
+		return errors.New("platonus ssc: organisation name is required")
+	case r.OrgType <= 0:
+		return errors.New("platonus ssc: organisation type is required")
+	case r.FacultyID <= 0 || r.CafedraID <= 0 || r.ProfessionID <= 0:
+		return errors.New("platonus ssc: faculty/cafedra/profession ids from the student card are required")
+	}
+	seen := map[int]bool{}
+	for _, l := range r.Languages {
+		if l < LangRU || l > LangEN {
+			return fmt.Errorf("platonus ssc: unsupported document language %d", l)
+		}
+		if seen[l] {
+			return fmt.Errorf("platonus ssc: duplicate document language %d", l)
+		}
+		seen[l] = true
+	}
+	return nil
+}
+
+// CertificateResult is the outcome of CreateCertificate. ApplicationID is non-zero as soon as the
+// application was created, even if a later step failed (the draft then exists in Platonus and the
+// caller can inspect or delete it; this package never creates a second one).
+type CertificateResult struct {
+	ApplicationID int
+	StatusID      int
+	Status        string
+	Message       string
+}
+
+// CreateCertificate creates exactly one application, fills it and submits it. No step is retried.
+// Platonus error messages are returned as *PlatonusError.
+func (c *Client) CreateCertificate(ctx context.Context, req CertificateRequest) (CertificateResult, error) {
+	var res CertificateResult
+	if err := req.Validate(); err != nil {
+		return res, err
+	}
+
+	// 1. create
+	createBody, _ := json.Marshal(map[string]int{"serviceID": req.ServiceID})
+	body, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/create", nil, createBody)
+	if err != nil {
+		return res, err
+	}
+	var cr struct {
+		ApplicationID int `json:"application_id"`
+	}
+	if err := json.Unmarshal(body, &cr); err != nil {
+		return res, fmt.Errorf("platonus ssc: decode create response: %w", err)
+	}
+	if cr.ApplicationID <= 0 {
+		m := parseMessage(body)
+		return res, &PlatonusError{Text: m.Text, Raw: snippet(body)}
+	}
+	res.ApplicationID = cr.ApplicationID
+
+	// 2. load the object
+	d, err := c.GetApplication(ctx, cr.ApplicationID)
+	if err != nil {
+		return res, fmt.Errorf("application %d created but could not be loaded: %w", cr.ApplicationID, err)
+	}
+
+	// 3. fill, exactly like the UI form does
+	langs := append([]int(nil), req.Languages...)
+	sets := []struct {
+		k string
+		v any
+	}{
+		{"selectedLanguagesIssuedDocument", langs},
+		{"documentForRegionCatoId", req.RegionCatoID},
+		{"documentForRegionOrgType", req.OrgType},
+		{"documentForRegionOrgName", strings.TrimSpace(req.OrgName)},
+		{"facultyID", req.FacultyID},
+		{"cafedraID", req.CafedraID},
+		{"professionID", req.ProfessionID},
+	}
+	if req.RegionCato != "" {
+		sets = append(sets, struct {
+			k string
+			v any
+		}{"documentForRegionCato", req.RegionCato})
+	}
+	if r := strings.TrimSpace(req.SubmitReason); r != "" {
+		for _, k := range []string{"applicationSubmitReason", "applicationSubmitReasonRU", "applicationSubmitReasonKZ", "applicationSubmitReasonEN"} {
+			sets = append(sets, struct {
+				k string
+				v any
+			}{k, r})
+		}
+	}
+	for _, s := range sets {
+		if err := d.Set(s.k, s.v); err != nil {
+			return res, err
+		}
+	}
+	obj, err := d.ObjectJSON()
+	if err != nil {
+		return res, err
+	}
+
+	// 4. submit (acknowledged=false; never auto-acknowledge companion prompts)
+	sbody, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/submit",
+		url.Values{"acknowledged": {"false"}}, obj)
+	if err != nil {
+		return res, fmt.Errorf("application %d created but submit failed: %w", cr.ApplicationID, err)
+	}
+	var sr struct {
+		CompanionRequiresAck bool `json:"companionRequiresAck"`
+	}
+	_ = json.Unmarshal(sbody, &sr)
+	m := parseMessage(sbody)
+	res.Message = m.Text
+	if sr.CompanionRequiresAck || m.IsError() {
+		text := m.Text
+		if sr.CompanionRequiresAck && text == "" {
+			text = "companion service requires acknowledgement"
+		}
+		return res, &PlatonusError{Text: text, Raw: snippet(sbody)}
+	}
+
+	// 5. best-effort status
+	if nd, err := c.GetApplication(ctx, cr.ApplicationID); err == nil {
+		res.StatusID, res.Status = nd.StatusID, nd.Status
+	}
+	return res, nil
+}

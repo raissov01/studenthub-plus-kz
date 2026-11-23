@@ -1,0 +1,188 @@
+{
+ "applications_count": 5,
+ "applications": [
+  {
+   "requestEdsForSignatureIssuedDocument": false,
+   "last_status_date": "09-11-2026 13:56",
+   "uploadDocRequired": false,
+   "cryptID": "FAKEcryptApp000003==",
+   "service_name": "СПРАВКА по месту требования Институт бизнеса и цифровых технологий",
+   "created": "09-11-2026 13:56",
+   "completedDocument": true,
+   "sign": {
+    "id": 0,
+    "personID": 0,
+    "personType": 0,
+    "signType": 0,
+    "applicationID": 0,
+    "fileID": 0
+   },
+   "student_id": 1001,
+   "selectedLanguagesIssuedDocument": [],
+   "submit_type": {
+    "ID": "1",
+    "name": "Онлайн",
+    "id": "1"
+   },
+   "status_id": 1,
+   "scans": [],
+   "allowGetReadyDocOnline": true,
+   "service_id": 73,
+   "id": 900002,
+   "planned_date": "09-11-2026 13:56",
+   "status": "Сохранена",
+   "show_delete_button": true
+  },
+  {
+   "requestEdsForSignatureIssuedDocument": false,
+   "last_status_date": "09-11-2026 10:13",
+   "uploadDocRequired": false,
+   "cryptID": "FAKEcryptAppIssued01==",
+   "service_name": "СПРАВКА по месту требования Институт бизнеса и цифровых технологий",
+   "created": "09-11-2026 10:11",
+   "completedDocument": true,
+   "sign": {
+    "id": 0,
+    "personID": 0,
+    "personType": 0,
+    "signType": 0,
+    "applicationID": 0,
+    "fileID": 0
+   },
+   "student_id": 1001,
+   "selectedLanguagesIssuedDocument": [
+    3
+   ],
+   "submit_type": {
+    "ID": "1",
+    "name": "Онлайн",
+    "id": "1"
+   },
+   "status_id": 6,
+   "scans": [],
+   "allowGetReadyDocOnline": true,
+   "service_id": 73,
+   "id": 900001,
+   "planned_date": "09-11-2026 10:12",
+   "status": "Выдана"
+  },
+  {
+   "requestEdsForSignatureIssuedDocument": false,
+   "last_status_date": "06-08-2026 00:47",
+   "uploadDocRequired": false,
+   "cryptID": "FAKEcryptApp000002==",
+   "service_name": "СПРАВКА по месту требования Институт бизнеса и цифровых технологий",
+   "created": "06-08-2026 00:45",
+   "completedDocument": true,
+   "sign": {
+    "id": 0,
+    "personID": 0,
+    "personType": 0,
+    "signType": 0,
+    "applicationID": 0,
+    "fileID": 0
+   },
+   "student_id": 1001,
+   "selectedLanguagesIssuedDocument": [
+    1,
+    2,
+    3
+   ],
+   "submit_type": {
+    "ID": "1",
+    "name": "Онлайн",
+    "id": "1"
+   },
+   "status_id": 6,
+   "scans": [],
+   "allowGetReadyDocOnline": true,
+   "service_id": 73,
+   "id": 900003,
+   "planned_date": "06-08-2026 00:47",
+   "status": "Выдана"
+  },
+  {
+   "requestEdsForSignatureIssuedDocument": true,
+   "last_status_date": "24-10-2025 15:11",
+   "uploadDocRequired": false,
+   "cryptID": "FAKEcryptApp000005==",
+   "service_name": "Договор оказания образовательных услуг (ГРАНТ для абитуриентов)",
+   "created": "29-08-2025 16:50",
+   "completedDocument": true,
+   "sign": {
+    "id": 0,
+    "personID": 0,
+    "personType": 0,
+    "signType": 0,
+    "applicationID": 0,
+    "fileID": 0
+   },
+   "student_id": 1001,
+   "selectedLanguagesIssuedDocument": [
+    1,
+    2
+   ],
+   "submit_type": {
+    "ID": "1",
+    "name": "Онлайн",
+    "id": "1"
+   },
+   "status_id": 5,
+   "scans": [
+    {
+     "cryptID": "FAKEscan001==",
+     "docLang": 1,
+     "registrationNumber": 1,
+     "name": "Тест_документ",
+     "id": 4858068
+    },
+    {
+     "cryptID": "FAKEscan002==",
+     "docLang": 2,
+     "registrationNumber": 1,
+     "name": "Тест_документ",
+     "id": 4858106
+    }
+   ],
+   "allowGetReadyDocOnline": true,
+   "service_id": 27,
+   "id": 900004,
+   "planned_date": "01-09-2025 13:08",
+   "status": "Выполнена"
+  },
+  {
+   "requestEdsForSignatureIssuedDocument": true,
+   "last_status_date": "28-08-2025 12:23",
+   "uploadDocRequired": false,
+   "cryptID": "FAKEcryptApp000006==",
+   "service_name": "Договор оказания образовательных услуг (ГРАНТ для абитуриентов)",
+   "created": "21-08-2025 14:43",
+   "completedDocument": true,
+   "sign": {
+    "id": 0,
+    "personID": 0,
+    "personType": 0,
+    "signType": 0,
+    "applicationID": 0,
+    "fileID": 0
+   },
+   "student_id": 1001,
+   "selectedLanguagesIssuedDocument": [
+    1,
+    2
+   ],
+   "submit_type": {
+    "ID": "1",
+    "name": "Онлайн",
+    "id": "1"
+   },
+   "status_id": 4,
+   "scans": [],
+   "allowGetReadyDocOnline": true,
+   "service_id": 27,
+   "id": 900005,
+   "planned_date": "28-08-2025 12:23",
+   "status": "В работе"
+  }
+ ]
+}

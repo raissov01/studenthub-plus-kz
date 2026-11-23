@@ -1,0 +1,410 @@
+package ssc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type authDoer struct{ calls atomic.Int32 }
+
+func (a *authDoer) Do(r *http.Request) (*http.Response, error) {
+	a.calls.Add(1)
+	r.Header.Set("sid", "SID")
+	r.Header.Set("token", "TOKEN")
+	return http.DefaultClient.Do(r)
+}
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// draftFixture turns the issued sample into a freshly created draft.
+func draftFixture(t *testing.T, id int) []byte {
+	t.Helper()
+	var top map[string]any
+	if err := json.Unmarshal(fixture(t, "application_issued.json"), &top); err != nil {
+		t.Fatal(err)
+	}
+	app := top["application"].(map[string]any)
+	app["applicationID"] = id
+	app["currentStatus"] = 1
+	app["currentStatusName"] = "Сохранена"
+	app["selectedLanguagesIssuedDocument"] = []any{}
+	app["documentForRegionCatoId"] = 0
+	app["documentForRegionCato"] = ""
+	app["documentForRegionOrgType"] = 0
+	app["documentForRegionOrgName"] = ""
+	b, _ := json.Marshal(top)
+	return b
+}
+
+func TestListApplications(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/student_service_centre/ssc_application_card/ru/applications" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		if r.Header.Get("sid") != "SID" || r.Header.Get("token") != "TOKEN" {
+			t.Error("auth headers from Doer missing")
+		}
+		w.Write(fixture(t, "applications.json"))
+	}))
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL)
+	apps, err := c.ListApplications(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(apps) != 5 {
+		t.Fatalf("got %d apps", len(apps))
+	}
+	a := apps[1]
+	if a.ID != 900001 || a.CryptID != "FAKEcryptAppIssued01==" || a.ServiceID != 73 || a.StatusID != StatusIssued ||
+		a.Status != "Выдана" || !a.OnlineDownloadAllowed || len(a.Languages) != 1 || a.Languages[0] != LangEN || !a.Done() {
+		t.Fatalf("bad row %+v", a)
+	}
+	if apps[0].Done() || len(apps[3].Scans) != 2 || apps[3].Scans[1].DocLang != 2 {
+		t.Fatalf("bad rows %+v %+v", apps[0], apps[3])
+	}
+	if tm, err := ParsePlatTime(a.Created); err != nil || tm.Hour() != 10 || tm.Minute() != 11 {
+		t.Fatalf("time %v %v", tm, err)
+	}
+}
+
+func TestGetApplicationKeepsRawObject(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/student_service_centre/ssc_application_card/application/ru" || r.URL.Query().Get("application_id") != "900001" {
+			t.Errorf("url %s", r.URL)
+		}
+		w.Write(fixture(t, "application_issued.json"))
+	}))
+	defer srv.Close()
+	d, err := New(&authDoer{}, srv.URL).GetApplication(context.Background(), 900001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ID != 900001 || d.StatusID != StatusIssued || d.CryptID != "FAKEcryptAppIssued01==" || d.RegionCatoID != 1889 ||
+		d.RegionOrgType != 3 || !d.ServiceAutomatic || len(d.Templates) != 3 || len(d.History) == 0 || d.Student.FacultyID != 3 {
+		t.Fatalf("typed view %+v", d)
+	}
+	// every field of the inner object must survive a round trip
+	var orig struct{ Application map[string]json.RawMessage }
+	_ = json.Unmarshal(fixture(t, "application_issued.json"), &orig)
+	out, _ := d.ObjectJSON()
+	var back map[string]json.RawMessage
+	_ = json.Unmarshal(out, &back)
+	if len(back) != len(orig.Application) || len(back) < 100 {
+		t.Fatalf("round trip lost fields: %d vs %d", len(back), len(orig.Application))
+	}
+	if tpl, ok := d.TemplateFor(LangKZ); !ok || tpl.CryptFileID != "FAKEtplKZ__slash__000001==" {
+		t.Fatalf("kz template %+v", tpl)
+	}
+}
+
+type fakeServer struct {
+	t                      *testing.T
+	creates, submits, gets atomic.Int32
+	submitReply            string
+	submitted              map[string]json.RawMessage
+	submitQuery            string
+	createReply            string
+	statusAfterSubmit      int
+	lastCreateBody         string
+}
+
+func (f *fakeServer) handler() http.Handler {
+	const p = "/rest/student_service_centre/ssc_application_card/"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == p+"application/ru/create":
+			f.creates.Add(1)
+			b, _ := io.ReadAll(r.Body)
+			f.lastCreateBody = string(b)
+			if f.createReply != "" {
+				w.Write([]byte(f.createReply))
+				return
+			}
+			w.Write([]byte(`{"application_id":900777,"message":{"message":"ok","messageType":4}}`))
+		case r.Method == "GET" && r.URL.Path == p+"application/ru":
+			f.gets.Add(1)
+			if f.submits.Load() > 0 && f.statusAfterSubmit != 0 {
+				var top map[string]any
+				_ = json.Unmarshal(draftFixture(f.t, 900777), &top)
+				top["application"].(map[string]any)["currentStatus"] = f.statusAfterSubmit
+				top["application"].(map[string]any)["currentStatusName"] = "Выполнена"
+				b, _ := json.Marshal(top)
+				w.Write(b)
+				return
+			}
+			w.Write(draftFixture(f.t, 900777))
+		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
+			f.submits.Add(1)
+			f.submitQuery = r.URL.RawQuery
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &f.submitted)
+			w.Write([]byte(f.submitReply))
+		default:
+			f.t.Errorf("unexpected %s %s", r.Method, r.URL)
+			w.WriteHeader(404)
+		}
+	})
+}
+
+func goodReq() CertificateRequest {
+	return CertificateRequest{
+		ServiceID: ServiceBusinessIT, Languages: []int{LangRU, LangEN},
+		RegionCatoID: 1889, RegionCato: "710000000 г.Астана", OrgType: 3, OrgName: "  Тестовая организация ",
+		FacultyID: 3, CafedraID: 46, ProfessionID: 465,
+	}
+}
+
+func TestCreateCertificateFlow(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"message":"Заявка подана","messageType":4}}`, statusAfterSubmit: StatusCompleted}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	res, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), goodReq())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.creates.Load() != 1 || f.submits.Load() != 1 {
+		t.Fatalf("creates=%d submits=%d", f.creates.Load(), f.submits.Load())
+	}
+	if f.lastCreateBody != `{"serviceID":73}` {
+		t.Fatalf("create body %s", f.lastCreateBody)
+	}
+	if f.submitQuery != "acknowledged=false" {
+		t.Fatalf("query %q", f.submitQuery)
+	}
+	if res.ApplicationID != 900777 || res.StatusID != StatusCompleted || res.Message != "Заявка подана" {
+		t.Fatalf("result %+v", res)
+	}
+	s := f.submitted
+	eq := func(k, want string) {
+		t.Helper()
+		if got := string(s[k]); got != want {
+			t.Errorf("%s = %s, want %s", k, got, want)
+		}
+	}
+	eq("selectedLanguagesIssuedDocument", "[1,3]")
+	eq("documentForRegionCatoId", "1889")
+	eq("documentForRegionCato", `"710000000 г.Астана"`)
+	eq("documentForRegionOrgType", "3")
+	eq("documentForRegionOrgName", `"Тестовая организация"`)
+	eq("facultyID", "3")
+	eq("cafedraID", "46")
+	eq("professionID", "465")
+	eq("applicationID", "900777")
+	if len(s) < 100 {
+		t.Errorf("submit body is not the whole object: %d fields", len(s))
+	}
+}
+
+func TestCreateCertificateSubmitErrorNoRetry(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"message":"Нельзя подавать более одной справки","messageType":1}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	res, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), goodReq())
+	var pe *PlatonusError
+	if !errors.As(err, &pe) || pe.Text != "Нельзя подавать более одной справки" {
+		t.Fatalf("err = %v", err)
+	}
+	if res.ApplicationID != 900777 {
+		t.Errorf("draft id must be reported: %+v", res)
+	}
+	if f.creates.Load() != 1 || f.submits.Load() != 1 {
+		t.Fatalf("creates=%d submits=%d (no retry allowed)", f.creates.Load(), f.submits.Load())
+	}
+}
+
+func TestCreateCertificateCreateRejected(t *testing.T) {
+	f := &fakeServer{t: t, createReply: `{"application_id":0,"message":{"message":"Услуга недоступна","messageType":1}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	_, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), goodReq())
+	var pe *PlatonusError
+	if !errors.As(err, &pe) || pe.Text != "Услуга недоступна" {
+		t.Fatalf("err = %v", err)
+	}
+	if f.creates.Load() != 1 || f.submits.Load() != 0 {
+		t.Fatalf("creates=%d submits=%d", f.creates.Load(), f.submits.Load())
+	}
+}
+
+func TestCreateCertificateHTTPErrorNoRetry(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		w.WriteHeader(500)
+	}))
+	defer srv.Close()
+	_, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), goodReq())
+	var he *HTTPError
+	if !errors.As(err, &he) || he.Status != 500 || n.Load() != 1 {
+		t.Fatalf("err=%v calls=%d", err, n.Load())
+	}
+}
+
+func TestCreateCertificateValidationMakesNoRequests(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n.Add(1) }))
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL)
+	bad := []func(*CertificateRequest){
+		func(r *CertificateRequest) { r.ServiceID = 8 },
+		func(r *CertificateRequest) { r.ServiceID = 27 },
+		func(r *CertificateRequest) { r.Languages = nil },
+		func(r *CertificateRequest) { r.Languages = []int{4} },
+		func(r *CertificateRequest) { r.Languages = []int{1, 1} },
+		func(r *CertificateRequest) { r.RegionCatoID = 0 },
+		func(r *CertificateRequest) { r.OrgName = "  " },
+		func(r *CertificateRequest) { r.OrgType = 0 },
+		func(r *CertificateRequest) { r.FacultyID = 0 },
+	}
+	for i, mut := range bad {
+		r := goodReq()
+		mut(&r)
+		if _, err := c.CreateCertificate(context.Background(), r); err == nil {
+			t.Errorf("case %d: expected validation error", i)
+		}
+	}
+	if n.Load() != 0 {
+		t.Fatalf("%d requests were made for invalid input", n.Load())
+	}
+}
+
+func TestWaitIssued(t *testing.T) {
+	var polls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := polls.Add(1)
+		st := 4
+		if n >= 3 {
+			st = 6
+		}
+		_, _ = w.Write([]byte(`{"applications":[{"id":5,"status_id":` + string(rune('0'+st)) + `,"status":"x"}]}`))
+	}))
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL, WithPollInterval(5*time.Millisecond))
+	a, err := c.WaitIssued(context.Background(), 5, 2*time.Second)
+	if err != nil || a.StatusID != StatusIssued || polls.Load() != 3 {
+		t.Fatalf("a=%+v err=%v polls=%d", a, err, polls.Load())
+	}
+}
+
+func TestWaitIssuedTimeoutAndRejected(t *testing.T) {
+	status := atomic.Int32{}
+	status.Store(4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"applications":[{"id":5,"status_id":` + string(rune('0'+status.Load())) + `}]}`))
+	}))
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL, WithPollInterval(5*time.Millisecond))
+	if _, err := c.WaitIssued(context.Background(), 5, 40*time.Millisecond); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("want timeout, got %v", err)
+	}
+	status.Store(7)
+	if _, err := c.WaitIssued(context.Background(), 5, time.Second); !errors.Is(err, ErrApplicationFailed) {
+		t.Fatalf("want failed, got %v", err)
+	}
+}
+
+func TestDownloadReadyDoc(t *testing.T) {
+	pdf := []byte("%PDF-1.7\nfake")
+	var gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.EscapedPath(), r.URL.RawQuery
+		if strings.Contains(r.URL.Path, "FAKEtplEN") {
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Disposition", `attachment; filename="spravka.pdf"`)
+			w.Write(pdf)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<html>login</html>"))
+	}))
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL)
+	d, err := parseDetail(fixture(t, "application_issued.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := c.DownloadReadyDoc(context.Background(), d, LangEN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/rest/student_service_centre/ssc_application_card/downloadReadyDoc/FAKEcryptAppIssued01==/FAKEtplEN0000003==" ||
+		gotQuery != "docLang=3" {
+		t.Fatalf("url %s?%s", gotPath, gotQuery)
+	}
+	if doc.Filename != "spravka.pdf" || string(doc.Data) != string(pdf) || doc.Lang != LangEN {
+		t.Fatalf("doc %+v", doc)
+	}
+	// only language 3 was selected for this application
+	if _, err := c.DownloadReadyDoc(context.Background(), d, LangRU); !errors.Is(err, ErrLanguageNotIssued) {
+		t.Fatalf("want ErrLanguageNotIssued, got %v", err)
+	}
+	// non-PDF body is rejected
+	d.Languages = []int{LangKZ}
+	if _, err := c.DownloadReadyDoc(context.Background(), d, LangKZ); !errors.Is(err, ErrNotPDF) {
+		t.Fatalf("want ErrNotPDF, got %v", err)
+	}
+	// scan wins over template
+	d.Languages = nil
+	d.Scans = []Scan{{CryptID: "FAKEtplEN0000003==", DocLang: LangKZ}}
+	if doc, err := c.DownloadReadyDoc(context.Background(), d, LangKZ); err != nil || doc.Filename != "spravka.pdf" {
+		t.Fatalf("scan source: %v %+v", err, doc)
+	}
+	d.Templates, d.Scans = nil, nil
+	if _, err := c.DownloadReadyDoc(context.Background(), d, LangKZ); !errors.Is(err, ErrNoDocSource) {
+		t.Fatalf("want ErrNoDocSource, got %v", err)
+	}
+}
+
+func TestRegions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/AutoCompleteServlet" || r.URL.Query().Get("term") != "астана" {
+			t.Errorf("url %s", r.URL)
+		}
+		w.Write([]byte(`[{"label":"710000000 г.Астана","value":"1889"},{"label":"x","value":1890},{"label":"bad","value":"abc"}]`))
+	}))
+	defer srv.Close()
+	got, err := New(&authDoer{}, srv.URL).Regions(context.Background(), " астана ")
+	if err != nil || len(got) != 2 || got[0].ID != 1889 || got[1].ID != 1890 || got[0].Name != "710000000 г.Астана" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := New(&authDoer{}, srv.URL).Regions(context.Background(), " "); err == nil {
+		t.Fatal("empty query must fail")
+	}
+}
+
+func TestLangMapping(t *testing.T) {
+	if LangID("ru") != 1 || LangID("kz") != 2 || LangID("en") != 3 || LangCode(2) != "kz" || LangID("zz") != 0 {
+		t.Fatal("mapping")
+	}
+}
+
+func TestParseMessageShapes(t *testing.T) {
+	cases := map[string]Message{
+		`{"message":{"message":"a","messageHeader":"h","messageType":1}}`: {Text: "a", Header: "h", Type: 1},
+		`{"message":"plain","messageType":4}`:                             {Text: "plain", Type: 4},
+		`{"message":"x"}`:                                                 {Text: "x"},
+		`not json`:                                                        {Text: "not json"},
+	}
+	for in, want := range cases {
+		if got := parseMessage([]byte(in)); got != want {
+			t.Errorf("%s: got %+v want %+v", in, got, want)
+		}
+	}
+}
