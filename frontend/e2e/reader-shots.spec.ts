@@ -8,7 +8,8 @@ import { test, expect } from './fixtures';
 const BOOKS = process.env.READER_BOOKS || '';
 const TEXT = process.env.READER_TEXT || '';
 const SHOTS = process.env.READER_SHOTS || '.';
-const SAMPLES: [string, number][] = [['147', 10], ['148', 3], ['337', 2]];
+const ONLY = (process.env.READER_IDS || '').split(',').filter(Boolean);
+const SAMPLES = ([['147', 10], ['148', 3], ['337', 2]] as [string, number][]).filter(([id]) => !ONLY.length || ONLY.includes(id));
 
 test.skip(!BOOKS || !TEXT, 'READER_BOOKS / READER_TEXT not set');
 

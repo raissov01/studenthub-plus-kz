@@ -101,8 +101,8 @@ test('merged pages: tab in the URL, every old address opens its tab, switched-of
   const env = { features: ALL_ON.features, signedIn: true };
   const off = { features: {}, signedIn: false };
   const tools = PAGES.find(p => p.id === 'tools')!;
-  assert.deepEqual(visiblePageTabs(tools, env).map(t => t.id), ['notes', 'cards', 'review', 'files', 'materials']);
-  assert.deepEqual(visiblePageTabs(tools, off).map(t => t.id), ['notes', 'cards', 'review', 'materials'], 'files need studyai + quiz');
+  assert.deepEqual(visiblePageTabs(tools, env).map(t => t.id), ['notes', 'cards', 'review', 'files', 'materials', 'books']);
+  assert.deepEqual(visiblePageTabs(tools, off).map(t => t.id), ['notes', 'cards', 'review', 'materials'], 'files need studyai + quiz, «Менің кітаптарым» the reader');
   // old addresses -> the page and the tab
   for (const [name, page, tab] of [['notes', 'tools', 'notes'], ['cards', 'tools', 'cards'], ['review', 'tools', 'review'], ['materials', 'tools', 'materials'], ['tools', 'tools', 'notes'],
     ['gpa', 'grades', 'gpa'], ['grades', 'grades', 'grades'], ['alerts', 'applications', 'alerts'], ['surveys', 'feedback', 'surveys'], ['points', 'portfolio', 'points'],

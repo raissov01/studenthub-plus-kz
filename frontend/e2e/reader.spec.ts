@@ -249,3 +249,25 @@ test('text mode: SIVA typography, a highlight made in the text shows on the PDF 
   await expect(page.locator('.rd-page[data-page="1"] .rd-hl i[data-c="yellow"]').first()).toBeVisible({ timeout: 20_000 });
   await fits(page);
 });
+
+test('no text version served: page mode only, no toggle and no error; «Менің кітаптарым» in Оқу құралдары', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await page.route('**/files/swr/**', route => route.fulfill({ status: 200, contentType: 'application/pdf', body: pdfBytes, headers: { 'content-length': String(pdfBytes.length) } }));
+  let asked = 0;
+  await page.route('**/files/swr-text/**', route => { asked++; return route.fulfill({ status: 404, body: 'not found' }); });
+  await onboard(page, lang);
+  // «Менің кітаптарым» before any book: how to start
+  await page.goto('/tools?t=books');
+  await expect(page.locator('#myBooksOpenLib')).toBeVisible();
+  await openBook(page);
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await expect(page.locator('#rdMode')).toHaveCount(0);
+  await expect(page.locator('.rd-state')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: t('Артқа', 'Назад') }).first()).toBeVisible();
+  await fits(page);
+  // the book is now listed under Оқу құралдары → Менің кітаптарым, and opens again
+  await page.goto('/tools?t=books');
+  await expect(page.locator('#myBooks')).toContainText('IELTS WRITING COLLOCATIONS');
+  await page.locator(`#myBooks a[href="/read/${BOOK}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/read/${BOOK}$`));
+});

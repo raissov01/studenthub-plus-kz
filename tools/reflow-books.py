@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Text mode («Мәтін режимі») for the library's books: PDF -> structured blocks, run on the laptop, never on the server.
 
-    python3 -I tools/reflow-books.py [--src DIR] [--out DIR] [--chunk 20] [--model gemini-3-flash-preview] \
+    python3 tools/reflow-books.py [--src DIR] [--out DIR] [--chunk 20] [--model gemini-3-flash-preview] \
         [--figures] [--index frontend/src/features/reader/reflow-index.ts] FILE.pdf ...
 
 Converter: Google Gemini (gemini-3-flash-preview by default; gemini-2.5-flash-lite when that model's daily free quota is
