@@ -136,7 +136,8 @@ func (t *tracked) sscClient(lang string, opts ...ssc.Option) *ssc.Client {
 func markExpired(ctx context.Context, userID int64) {
 	ctx = context.WithoutCancel(ctx)
 	_ = db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update platonus_links set status = 'expired', last_checked_at = now() where user_id = $1 and status <> 'expired'`, userID)
+		_, err := tx.Exec(ctx, `update platonus_links set status = 'expired', last_checked_at = now(), expired_reason = coalesce(expired_reason, 'session')
+			where user_id = $1 and status <> 'expired'`, userID)
 		return err
 	})
 }

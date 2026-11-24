@@ -79,7 +79,7 @@ func init() {
 	})
 	// the Platonus connection's metadata; the session itself (ciphertext) is not readable by app_user
 	RegisterExport("platonusLink", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
-		return Rows(ctx, tx, "select host, login_mask, status, connected_at, last_checked_at, expires_hint from platonus_links where user_id = app_user_id()")
+		return Rows(ctx, tx, "select host, login_mask, status, connected_at, last_checked_at, expires_hint, expired_reason, relogin_at from platonus_links where user_id = app_user_id()")
 	})
 	RegisterExport("auditLog", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return Rows(ctx, tx, `select id, action, reason, created_at,

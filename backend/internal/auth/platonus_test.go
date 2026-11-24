@@ -38,6 +38,10 @@ type fakePlatonus struct {
 	acceptSeen []string
 	revoked    bool // /rest/probe answers 401 while set
 	sidSeq     atomic.Int64
+	// expireBelow: sessions numbered below it are expired (a token that ran out); newer logins work
+	expireBelow atomic.Int64
+	// newPass: the student changed the Platonus password to this (empty = testPlatonusPass)
+	newPass atomic.Value
 }
 
 func newPlatonus(t *testing.T) *fakePlatonus {
@@ -74,7 +78,7 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 				w.Write([]byte(`{"login_status":"success","sid":"sid-x"}`))
 			case strings.HasPrefix(in.Login, "down"):
 				w.WriteHeader(http.StatusBadGateway)
-			case in.Password != testPlatonusPass:
+			case in.Password != f.pass():
 				w.WriteHeader(http.StatusBadRequest)
 				w.Write([]byte(`{"login_status":"invalid"}`))
 			default:
@@ -89,7 +93,9 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 			f.mu.Lock()
 			revoked := f.revoked
 			f.mu.Unlock()
-			if revoked || r.Header.Get("sid") == "" || r.Header.Get("token") == "" ||
+			var n int64
+			fmt.Sscanf(r.Header.Get("token"), "tok-%d-SECRET", &n)
+			if revoked || n < f.expireBelow.Load() || r.Header.Get("sid") == "" || r.Header.Get("token") == "" ||
 				!strings.Contains(r.Header.Get("Cookie"), "JSESSIONID=js-SECRET") || !strings.Contains(r.Header.Get("Cookie"), "plt_auth_cookie=pa-SECRET") ||
 				strings.Contains(r.Header.Get("Cookie"), "plt_lang") {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -103,6 +109,13 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+func (f *fakePlatonus) pass() string {
+	if p, _ := f.newPass.Load().(string); p != "" {
+		return p
+	}
+	return testPlatonusPass
 }
 
 // use points the bridge at the fake (id "testuni") and restores everything afterwards.
@@ -332,7 +345,8 @@ func TestPlatonusConnectStatusDisconnect(t *testing.T) {
 		t.Fatalf("log leaks a secret: %s", logs.String())
 	}
 
-	// the Client: the session is attached, then Platonus drops it -> expired, no silent re-login
+	// the Client: the session is attached, then Platonus drops every session -> one automatic re-login, still refused
+	// -> expired
 	conn, err := OpenPlatonusConn(context.Background(), uid)
 	if err != nil {
 		t.Fatal(err)
@@ -364,8 +378,8 @@ func TestPlatonusConnectStatusDisconnect(t *testing.T) {
 	if _, err := conn.Do(known); !errors.Is(err, ErrSessionExpired) {
 		t.Fatalf("want ErrSessionExpired, got %v", err)
 	}
-	if f.logins.Load() != logins {
-		t.Fatal("silent re-login happened")
+	if f.logins.Load() != logins+1 {
+		t.Fatalf("automatic re-logins: %d, want exactly 1", f.logins.Load()-logins)
 	}
 	if _, st := platonusCall(t, "GET", "/api/me/platonus", nil, c); st["status"] != "expired" || st["connected"] != false {
 		t.Fatalf("status after 401: %v", st)
@@ -598,9 +612,9 @@ func TestPlatonusSignInSignupRelogin(t *testing.T) {
 	if code, out, ck := signIn(t, login, "bad"); code != 401 || ck != nil || pErrCode(out) != "platonus_invalid" {
 		t.Fatalf("wrong password: %d %v", code, out)
 	}
-	// first sign-in = signup, without opt-in nothing is kept
+	// first sign-in = signup: no consent yet, so nothing is kept
 	code, out, ck := signIn(t, login, testPlatonusPass)
-	if code != 200 || ck == nil || out["needsConsent"] != true || out["platonusImport"] != nil {
+	if imp, _ := out["platonusImport"].(map[string]any); code != 200 || ck == nil || out["needsConsent"] != true || imp["status"] != "skipped" {
 		t.Fatalf("signup: %d %v", code, out)
 	}
 	if !ck.HttpOnly || !ck.Secure {
@@ -618,7 +632,7 @@ func TestPlatonusSignInSignupRelogin(t *testing.T) {
 		t.Fatalf("platonus_signup audit rows: %d", n)
 	}
 	if n := count(t, `select count(*) from platonus_links where user_id = $1`, uid); n != 0 {
-		t.Fatal("no opt-in: nothing may be stored")
+		t.Fatal("stored before the consent")
 	}
 
 	// the same account again, other case: same id, still no new signup
@@ -638,17 +652,14 @@ func TestPlatonusSignInSignupRelogin(t *testing.T) {
 	if n := count(t, `select count(*) from platonus_links where user_id = $1`, uid); n != 0 {
 		t.Fatal("session stored before the consent")
 	}
-	// consent given: now the opt-in is honoured; without it still nothing
+	// consent given: the session and the encrypted password are kept, with or without the old opt-in field
 	exec(t, `update users set consent_at = now(), is_adult = true where id = $1`, uid)
-	if _, _, _ = signIn(t, login, testPlatonusPass); count(t, `select count(*) from platonus_links where user_id = $1`, uid) != 0 {
-		t.Fatal("no opt-in: nothing may be stored")
-	}
-	code, out, _ = signIn(t, login, testPlatonusPass, "session")
+	code, out, _ = signIn(t, login, testPlatonusPass)
 	if imp, _ := out["platonusImport"].(map[string]any); code != 200 || imp["status"] != "active" {
 		t.Fatalf("opt-in after consent: %d %v", code, out)
 	}
-	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'active'`, uid); n != 1 {
-		t.Fatal("session not stored")
+	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'active' and password_ciphertext like 'pw1:%'`, uid); n != 1 {
+		t.Fatal("session + password not stored")
 	}
 
 	// a deleted account stays blocked
@@ -770,5 +781,142 @@ func TestGoogleUnlinkCountsPlatonusAsAnotherWayIn(t *testing.T) {
 	}
 	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 {
 		t.Fatalf("second unlink is a no-op: %d %v", code, out)
+	}
+}
+
+/* ---------- automatic re-login (stored password) ---------- */
+
+func connected(t *testing.T, f *fakePlatonus) (*http.Cookie, int64, string) {
+	t.Helper()
+	c := platonusUser(t)
+	login := fmt.Sprintf("Relog%d.li", tgSeq.Add(1))
+	code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), c)
+	if code != 200 {
+		t.Fatalf("connect: %d %v", code, out)
+	}
+	return c, userIDOf(t, out), login
+}
+
+func TestPlatonusAutoReloginOnExpiry(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	c, uid, _ := connected(t, f)
+	var oldCT string
+	_ = db.Tx(context.Background(), func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `select session_ciphertext from platonus_links where user_id = $1`, uid).Scan(&oldCT)
+	})
+	conn, err := OpenPlatonusConn(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the token runs out
+	f.expireBelow.Store(f.sidSeq.Load() + 1)
+	logins := f.logins.Load()
+	known, _ := http.NewRequest("GET", conn.URL("/rest/known"), nil)
+	resp, err := conn.Do(known)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("retried call: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	if f.logins.Load() != logins+1 {
+		t.Fatalf("re-logins %d", f.logins.Load()-logins)
+	}
+	var newCT string
+	_ = db.Tx(context.Background(), func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `select session_ciphertext from platonus_links where user_id = $1 and status = 'active' and relogin_at is not null`, uid).Scan(&newCT)
+	})
+	if newCT == "" || newCT == oldCT {
+		t.Fatal("new session not stored")
+	}
+	// another expiry within 10 minutes: no second re-login, the link is expired (password kept for later)
+	f.expireBelow.Store(f.sidSeq.Load() + 1)
+	conn2, err := OpenPlatonusConn(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, _ = http.NewRequest("GET", conn2.URL("/rest/known"), nil)
+	if _, err := conn2.Do(known); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("rate-limited re-login: %v", err)
+	}
+	if f.logins.Load() != logins+1 {
+		t.Fatal("re-login not rate limited")
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'expired' and expired_reason = 'session' and password_ciphertext is not null`, uid); n != 1 {
+		t.Fatal("expired state")
+	}
+	if strings.Contains(logs.String(), testPlatonusPass) || strings.Contains(logs.String(), "SECRET") {
+		t.Fatalf("log leaks: %s", logs.String())
+	}
+	_, st := platonusCall(t, "GET", "/api/me/platonus", nil, c)
+	raw, _ := json.Marshal(st)
+	if strings.Contains(string(raw), testPlatonusPass) || strings.Contains(string(raw), "pw1:") || st["reason"] != "session" {
+		t.Fatalf("status: %s", raw)
+	}
+}
+
+func TestPlatonusChangedPasswordDeletesIt(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	c, uid, _ := connected(t, f)
+	conn, err := OpenPlatonusConn(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.newPass.Store("another-password")
+	t.Cleanup(func() { f.newPass.Store("") })
+	f.expireBelow.Store(f.sidSeq.Load() + 1)
+	if err := conn.Health(context.Background()); !errors.Is(err, ErrPlatonusPasswordChanged) || !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("health: %v", err)
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'expired' and expired_reason = 'password_changed' and password_ciphertext is null`, uid); n != 1 {
+		t.Fatal("password not deleted")
+	}
+	if _, st := platonusCall(t, "GET", "/api/me/platonus", nil, c); st["status"] != "expired" || st["reason"] != "password_changed" {
+		t.Fatalf("status: %v", st)
+	}
+	if _, err := OpenPlatonusConn(context.Background(), uid); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("open: %v", err)
+	}
+	// app_user cannot read the column; disconnect wipes the row
+	err = db.WithUser(context.Background(), uid, func(tx pgx.Tx) error {
+		var s *string
+		return tx.QueryRow(context.Background(), `select password_ciphertext from platonus_links where user_id = app_user_id()`).Scan(&s)
+	})
+	if err == nil {
+		t.Fatal("app_user reads password_ciphertext")
+	}
+	if code, _ := platonusCall(t, "DELETE", "/api/me/platonus", nil, c); code != 200 || count(t, `select count(*) from platonus_links where user_id = $1`, uid) != 0 {
+		t.Fatal("disconnect")
+	}
+}
+
+func TestPlatonusCredsCrypto(t *testing.T) {
+	t.Setenv("PLATONUS_SESSION_KEY", testPlatonusKey)
+	t.Setenv("PLATONUS_PASSWORD_KEY", "")
+	derived := PlatonusPasswordKey()
+	if len(derived) != 32 || bytes.Equal(derived, PlatonusSessionKey()) {
+		t.Fatal("derived key must differ from the session key")
+	}
+	ct, err := encryptPlatonusCreds(7, "25b@kazatu.edu.kz", []byte("p@ss"), derived)
+	if err != nil || strings.Contains(ct, "p@ss") || strings.Contains(ct, "kazatu") {
+		t.Fatalf("ct %q %v", ct, err)
+	}
+	if l, p, err := decryptPlatonusCreds(7, ct, derived); err != nil || l != "25b@kazatu.edu.kz" || string(p) != "p@ss" {
+		t.Fatalf("round trip: %q %q %v", l, p, err)
+	}
+	if _, _, err := decryptPlatonusCreds(8, ct, derived); err == nil {
+		t.Fatal("AAD: another user's row opened")
+	}
+	if _, _, err := decryptPlatonusCreds(7, ct, PlatonusSessionKey()); err == nil {
+		t.Fatal("the session key opened the password")
+	}
+	t.Setenv("PLATONUS_PASSWORD_KEY", strings.Repeat("cd", 32))
+	if bytes.Equal(PlatonusPasswordKey(), derived) {
+		t.Fatal("PLATONUS_PASSWORD_KEY ignored")
 	}
 }

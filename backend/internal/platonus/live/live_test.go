@@ -42,6 +42,7 @@ type mini struct {
 	t                              *testing.T
 	srv                            *httptest.Server
 	expired                        atomic.Bool // every call answers 401
+	tokenExpired                   atomic.Bool // like the real one after the token expires: personID still 200, the rest 401
 	jspLogin                       atomic.Bool // JSP pages show the login form (REST still works)
 	gradebook                      atomic.Value
 	creates, submits, regionsCalls atomic.Int32
@@ -88,6 +89,10 @@ func newMini(t *testing.T) *mini {
 		m.paths = append(m.paths, r.Method+" "+r.URL.Path)
 		m.mu.Unlock()
 		if m.expired.Load() {
+			w.WriteHeader(401)
+			return
+		}
+		if m.tokenExpired.Load() && r.URL.Path != "/rest/api/person/personID" && (strings.HasPrefix(r.URL.Path, "/rest/") || r.URL.Path == "/AutoCompleteServlet") {
 			w.WriteHeader(401)
 			return
 		}
@@ -253,7 +258,8 @@ func (m *mini) count(prefix string) int {
 	return n
 }
 
-// fakeSession behaves like auth.PlatonusConn: 401 means the session is gone.
+// fakeSession behaves like auth.PlatonusConn: a 401/403 runs the health check (the student card); only when that is
+// refused too is the session expired, otherwise the original answer is handed back.
 type fakeSession struct {
 	base string
 	cl   *http.Client
@@ -265,7 +271,16 @@ func (f fakeSession) Do(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == 401 {
+	if resp.StatusCode != 401 && resp.StatusCode != 403 {
+		return resp, nil
+	}
+	hc, _ := http.NewRequestWithContext(r.Context(), "GET", f.base+auth.PlatonusHealthPath, nil)
+	h, herr := f.cl.Do(hc)
+	if herr != nil {
+		return resp, nil
+	}
+	h.Body.Close()
+	if h.StatusCode == 401 || h.StatusCode == 403 {
 		resp.Body.Close()
 		return nil, auth.ErrSessionExpired
 	}
@@ -1248,5 +1263,58 @@ func TestOpenNonEditableApplicationIsReported(t *testing.T) {
 	}
 	if n, _ := certsToday(ctx(), uid); n != 0 {
 		t.Fatalf("counted %d", n)
+	}
+}
+
+/* ---------- personID is public ---------- */
+
+func TestExpiredTokenIsDetectedAlthoughPersonIDAnswers(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.tokenExpired.Store(true)
+	res, err := Sync(ctx(), uid, ModeDaily)
+	if err != ErrExpired || res.Status != "expired" {
+		t.Fatalf("sync: %v %+v", err, res)
+	}
+	if scalar[string](t, `select status from platonus_links where user_id = $1`, uid) != "expired" {
+		t.Fatal("link not expired")
+	}
+	// the certificate endpoints answer 409 platonus_expired, not «Platonus is down»
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	if w := call(t, "GET", "/api/me/platonus/regions?q=Астана", uid, nil); w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("regions: %d %s", w.Code, w.Body)
+	}
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	l := call(t, "GET", "/api/me/platonus/certificates", uid, nil, "X-Real-Ip", "203.0.113.9")
+	if l.Code != 200 || l.json(t)["expired"] != true {
+		t.Fatalf("list: %d %s", l.Code, l.Body)
+	}
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	if w := call(t, "GET", "/api/me/platonus/certificates/900001/pdf?lang=en", uid, nil); w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("pdf: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPasswordChangedReasonReachesTheAPI(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	exec(t, `update platonus_links set status = 'expired', expired_reason = 'password_changed', password_ciphertext = null where user_id = $1`, uid)
+	w := call(t, "POST", "/api/me/platonus/sync", uid, nil)
+	e, _ := w.json(t)["error"].(map[string]any)
+	if w.Code != 409 || e["code"] != "platonus_expired" || e["reason"] != "password_changed" || !strings.Contains(e["message"].(string), "паролі өзгерген") {
+		t.Fatalf("sync: %d %s", w.Code, w.Body)
+	}
+	if d := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t); d["reason"] != "password_changed" {
+		t.Fatalf("data: %v", d["reason"])
+	}
+	// an expired link with a kept password is still tried (the session layer signs in again)
+	exec(t, `update platonus_links set expired_reason = 'session', password_ciphertext = 'pw1:x:y' where user_id = $1`, uid)
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid) // the fake Open has no re-login
+	if w := call(t, "POST", "/api/me/platonus/sync", uid, nil); w.Code != 202 {
+		t.Fatalf("sync with password: %d %s", w.Code, w.Body)
 	}
 }

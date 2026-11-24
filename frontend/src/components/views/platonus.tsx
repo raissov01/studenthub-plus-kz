@@ -79,8 +79,8 @@ export function PlatonusCard() {
           <>
             <div className="card-row">
               <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{tt('Platonus сессиясы аяқталды', 'Сессия Platonus истекла')}</b>
-                <p className="note">{tt('Қайта кіріңіз: сессия студент кірген кезде ғана жаңарады.', 'Войдите снова: сессия обновляется только когда вы входите сами.')}{st.loginMask ? ` ${st.loginMask}` : ''}</p>
+                <b>{st.reason === 'password_changed' ? tt('Platonus паролі өзгерген, қайта кіріңіз', 'Пароль Platonus изменён, войдите снова') : tt('Platonus сессиясы аяқталды', 'Сессия Platonus истекла')}</b>
+                <p className="note">{tt('Қайта кіріңіз: SIVA сессияны қазір өзі жаңарта алмады.', 'Войдите снова: SIVA не смог сейчас сам обновить сессию.')}{st.loginMask ? ` ${st.loginMask}` : ''}</p>
               </div>
               <span className="badge b-sun">{tt('аяқталды', 'истекла')}</span>
             </div>
@@ -109,7 +109,7 @@ export function PlatonusCard() {
                 <input className="input" id="plLogin" ref={loginRef} value={login} onChange={e => setLogin(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} inputMode="email" placeholder="25b…@kazatu.edu.kz" maxLength={120} required /></div>
               <div className="field"><label htmlFor="plPass">{tt('Platonus құпиясөзі', 'Пароль Platonus')}</label>
                 <input className="input" id="plPass" type="password" value={pass} onChange={e => setPass(e.target.value)} autoComplete="off" maxLength={256} required /></div>
-              <p className="note">{tt('SIVA — ресми емес қосымша; пароль сақталмайды, тек бір рет Platonus-қа жіберіледі.', 'SIVA — неофициальное приложение; пароль не хранится, он один раз отправляется в Platonus.')}</p>
+              <p className="note">{tt('SIVA — ресми емес қосымша. Пароль шифрланып сақталады — SIVA Platonus сессиясын өзі жаңартып отырады.', 'SIVA — неофициальное приложение. Пароль хранится в зашифрованном виде — SIVA сам обновляет сессию Platonus.')}</p>
               {err ? <p className="small urgent" role="alert">{err}</p> : null}
               <div className="btn-row">
                 <button className="btn ghost" type="button" disabled={busy} onClick={() => { setForm(false); setPass(''); setErr(''); }}>{tt('Бас тарту', 'Отмена')}</button>
@@ -118,7 +118,7 @@ export function PlatonusCard() {
             </form>
           ) : (
             <>
-              <p className="note">{tt('SIVA — ресми емес қосымша; пароль сақталмайды, тек бір рет Platonus-қа жіберіледі.', 'SIVA — неофициальное приложение; пароль не хранится, он один раз отправляется в Platonus.')}</p>
+              <p className="note">{tt('SIVA — ресми емес қосымша. Пароль шифрланып сақталады — SIVA Platonus сессиясын өзі жаңартып отырады.', 'SIVA — неофициальное приложение. Пароль хранится в зашифрованном виде — SIVA сам обновляет сессию Platonus.')}</p>
               <button className="btn" type="button" onClick={() => setForm(true)}>{tt('Platonus-ты қосу', 'Подключить Platonus')}</button>
             </>
           )

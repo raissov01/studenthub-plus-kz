@@ -413,7 +413,7 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	case st == "none":
 		fail(w, r, "cert", auth.ErrPlatonusNotConnected)
 		return
-	case st == "expired":
+	case st == "expired" && !canRelogin(ctx, u.ID):
 		fail(w, r, "cert", ErrExpired)
 		return
 	}

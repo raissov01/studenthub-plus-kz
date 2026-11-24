@@ -20,7 +20,7 @@ export interface PlatonusPending { university: string; login: string }
 /** the unofficial-bridge notice, the same words as Settings → Аккаунт → Platonus */
 function Disclaimer() {
   const { tt } = useApp();
-  return <p className="note">{tt('SIVA — ресми емес қосымша; пароль сақталмайды, тек бір рет Platonus-қа жіберіледі.', 'SIVA — неофициальное приложение; пароль не хранится, он один раз отправляется в Platonus.')}</p>;
+  return <p className="note">{tt('SIVA — ресми емес қосымша. Пароль шифрланып сақталады — SIVA Platonus сессиясын өзі жаңартып отырады.', 'SIVA — неофициальное приложение. Пароль хранится в зашифрованном виде — SIVA сам обновляет сессию Platonus.')}</p>;
 }
 
 /* ---------- status shared by the nudge and the sheets ---------- */
@@ -261,7 +261,7 @@ export function PlatonusNudge({ surface }: { surface: 'home' | 'grades' }) {
         <div className="plt-nudge-text">
           <h2 id="pltNudgeH" className="plt-nudge-title">{expired ? tt('Platonus сессиясы аяқталды', 'Сессия Platonus истекла') : tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</h2>
           <p className="small">{expired
-            ? tt('Қайта кіріңіз: сессия студент кірген кезде ғана жаңарады.', 'Войдите снова: сессия обновляется только когда вы входите сами.')
+            ? tt('Қайта кіріңіз: SIVA сессияны қазір өзі жаңарта алмады.', 'Войдите снова: SIVA не смог сейчас сам обновить сессию.')
             : tt('Platonus-ты қос: транскрипт, GPA, емтихандар, журнал және анықтама бір батырмамен', 'Подключи Platonus: транскрипт, GPA, экзамены, журнал и справка в одно касание')}</p>
         </div>
       </div>

@@ -33,7 +33,11 @@ var (
 const (
 	maxBody        = 2 << 20 // 2 MB
 	requestTimeout = 15 * time.Second
-	healthPath     = "/rest/api/person/personID"
+	// healthPath: the session check. /rest/api/person/personID answers 200 WITHOUT any session (verified live
+	// 2026-11-24: no sid/token, sid only, a bad token: all 200), so it proves nothing; the student card needs the
+	// token and answers 401 when it is missing or expired.
+	healthPath = "/rest/integralGpa/selfStudentCard/ru"
+	personPath = "/rest/api/person/personID"
 )
 
 // Creds are the values obtained at Platonus login.
@@ -171,19 +175,20 @@ func (c *Client) getJSON(ctx context.Context, method, path string, body, out any
 	}
 }
 
-// Check is the session health check: GET /rest/api/person/personID.
+// Check is the session health check: GET /rest/integralGpa/selfStudentCard/ru (token required).
 // It returns ErrUnauthorized only when that call itself answers 401/403.
 func (c *Client) Check(ctx context.Context) error {
-	_, err := c.PersonID(ctx)
-	return err
+	var v json.RawMessage
+	return c.getJSON(ctx, http.MethodGet, healthPath, nil, &v)
 }
 
-// PersonID returns the Platonus person (student) ID of the session owner.
+// PersonID returns the Platonus person (student) ID of the session owner. The path answers without a session too
+// (then personID may be another value or 0), so it is NOT a session check: use Check.
 func (c *Client) PersonID(ctx context.Context) (int64, error) {
 	var v struct {
 		PersonID int64 `json:"personID"`
 	}
-	if err := c.getJSON(ctx, http.MethodGet, healthPath, nil, &v); err != nil {
+	if err := c.getJSON(ctx, http.MethodGet, personPath, nil, &v); err != nil {
 		return 0, err
 	}
 	if v.PersonID == 0 {
