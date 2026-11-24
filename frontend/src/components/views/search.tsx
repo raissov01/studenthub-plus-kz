@@ -30,7 +30,7 @@ import { plural } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
 import { activeFilters, clearAll, isScope, JOB_FLAGS, matches, SCOPES, scopeOfKind, type FilterCat, type Scope } from '@/lib/search';
 import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, SECTIONS, sectionView, tabCount, viewOfSearchCat, type SectionData, type SectionId, type SectionTab } from '@/lib/sections';
-import { useSectionData } from '@/components/NavDrawer';
+import { useSectionData } from '@/components/views/hub';
 import type { App } from '@/components/app';
 import type { UiState } from '@/lib/defaults';
 import type { Discount } from '@/lib/types';

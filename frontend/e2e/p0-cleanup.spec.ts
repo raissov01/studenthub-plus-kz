@@ -23,10 +23,10 @@ test('only sample shops: no «Демо», no café promo, «coming soon» with a
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await shopsOn(page);
   await onboard(page, lang);
-  await expect(page.locator('#homeQuick')).toBeVisible();
+  await expect(page.locator('#homePins')).toBeVisible();
   await expect(page.locator('#cafeShortcut')).toHaveCount(0);
-  await expect(page.locator('#homeQuick')).not.toContainText(t('Кофехана', 'Кофейня'));
-  await expect(page.locator('#homeQuick')).not.toContainText(t('Полиграфия', 'Полиграфия'));
+  await expect(page.locator('#homePins')).not.toContainText(t('Кофехана', 'Кофейня'));
+  await expect(page.locator('#homePins')).not.toContainText(t('Полиграфия', 'Полиграфия'));
   for (const [path, id] of [['/cafe', 'cafe'], ['/print', 'print']]) {
     await page.goto(path);
     await expect(page.locator(`#${id}Soon`)).toBeVisible();
@@ -74,12 +74,13 @@ test('prod-like feed: empty sections and sub-tabs are not offered, counts are sh
   await expect(page.locator('#sList')).not.toContainText(contestOpp.title[lang]);
   await page.goto('/internships');
   await expect(page.locator('#sList')).not.toContainText(hack.title[lang]);
-  // home: no «Жұмыс» tile while there are no jobs, the carousel is named for what it shows
+  // a module with nothing in it right now is not offered as a tile: no «Жұмыс» in «Барлығы» while there are no jobs
+  // (the pins of «Бүгін» follow the same rule)
   await page.goto('/');
-  await expect(page.locator('#homeQuick')).not.toContainText(t('Жұмыс', 'Работа'));
-  await expect(page.locator('#homeQuick')).toContainText(t('Іс-шаралар', 'Мероприятия'));
-  await expect(page.locator('#homeNews h2')).toHaveText(t('Мүмкіндіктер мен іс-шаралар', 'Возможности и события'));
-  await expect(page.locator('#homeNews')).not.toContainText(t('Жаңалықтар', 'Новости'));
+  await expect(page.locator('#homePins [data-mod="timetable"]')).toBeVisible();
+  await page.goto('/all');
+  await expect(page.locator('#all-cat-opportunities [data-mod="jobs"]')).toHaveCount(0);
+  await expect(page.locator('#all-cat-opportunities [data-mod="events"]')).toHaveCount(1);
   await fits(page);
 });
 
@@ -114,9 +115,13 @@ test('digital student card: «Расталмаған» until verified, no valid-
 test('home tiles: no word broken in two at phone widths; deadline checkboxes are 24px with a label', async ({ page, lang }) => {
   await withContent(page, { opportunities: [{ ...opportunity, deadline: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }] });
   await onboard(page, lang);
+  // the deadline shows on home once the student asks for a reminder (pinned to the calendar)
+  await page.goto('/internships');
+  await page.getByRole('button', { name: label(lang, 'Күнтізбеге қосу: ', 'Добавить в календарь: ') + opportunity.title[lang] }).click();
+  await page.goto('/');
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const labels = page.locator('#homeQuick .hq-label');
+    const labels = page.locator('#homePins .svc-label');
     await expect(labels.first()).toBeVisible();
     // a label wraps only between words: no line is wider than its tile, i.e. no word had to be cut
     const over = await labels.evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().width > (e.parentElement!.clientWidth)).map(e => e.textContent));

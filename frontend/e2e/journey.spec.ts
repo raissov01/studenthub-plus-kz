@@ -68,11 +68,11 @@ test('home block for the 2nd year -> guide page: facts, a ticked step shared wit
   await expect(page).toHaveURL(/\/journey\/internship$/);
 });
 
-test('«Студенттік жол» is a primary entry of the «Оқу» hub; the plan is still reachable', async ({ page, lang }) => {
+test('«Студенттік жол» is a tile of the «Оқу» tab; the plan is still reachable', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   await page.locator('nav.tabbar #tab-learn').click();
-  const row = page.locator('.hub-sec:not(.hub-more) .row', { hasText: t('Студенттік жол', 'Студенческий путь') });
+  const row = page.locator('#hub-learn .svc[data-mod="journey"]');
   await expect(row).toHaveCount(1);
   await row.click();
   await expect(page).toHaveURL(/\/journey$/);
@@ -121,7 +121,7 @@ test('stored v1 plan ticks are moved to the guides\' steps once, by step text', 
 test('switched off: no home block, the journey itself stays', async ({ page, lang }) => {
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, journey: false } } }));
   await onboard(page, lang);
-  await expect(page.locator('#homeNews, #homeClasses').first()).toBeVisible();
+  await expect(page.locator('#homeToday')).toBeVisible();
   await expect(page.locator('#homeStage')).toHaveCount(0);
   await page.goto('/journey');
   await expect(page.locator('#journey')).toBeVisible();

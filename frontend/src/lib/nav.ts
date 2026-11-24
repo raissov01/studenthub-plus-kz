@@ -1,29 +1,46 @@
-/* The information architecture: five tabs — Басты · Мүмкіндіктер · Оқу · Кампус · Мен — and
-   every module of the app filed under exactly one of them, in a segment of that tab's hub page. The phone tab bar,
-   the hub pages, the laptop sidebar, the «Бөлімдер» results of «Іздеу» and the «which tab lights up» rule all read
-   this one list, so a module is never reachable from one place and missing from another.
+/* The information architecture, super-app style (Kaspi, Alipay «Service Center»): four tabs — Бүгін · Оқу · ЖИ ·
+   Барлығы — with the profile («Мен») behind the round avatar in the header, and every module of the app filed under exactly one category of «Барлық қызметтер» (Оқу, Мүмкіндіктер,
+   Кампус, Профиль). The tab bar shows only the five tabs; the long tail lives in the «Барлығы» grid and in search.
+   The phone tab bar, the «Оқу» and «Мен» pages, the «Барлығы» grid, the laptop sidebar, the «Бөлімдер» results of
+   «Іздеу» and the «which tab lights up» rule all read this one list, so a module is never reachable from one place
+   and missing from another.
    A module switched off by its FEATURE_* flag is hidden everywhere; a module with no content right now (no jobs,
-   no discounts) is hidden from the hubs and the sidebar but still found by search. Pure: no React. */
+   no discounts) is hidden from the grids but still found by search. Pure: no React. */
 import type { FeatureName } from '@/lib/config';
 import type { IconName } from '@/lib/icons';
 import { pageOfModule, visiblePageTabs } from '@/lib/pages';
 import { sectionCount, sectionShown, tabCount, visibleTabs, type SectionData, type SectionId } from '@/lib/sections';
 
 export type Pair = [string, string];
-export type HubId = 'home' | 'opportunities' | 'learn' | 'campus-life' | 'profile';
+
+/* ---------- the five tabs of the bottom bar ---------- */
+export type TabId = 'home' | 'learn' | 'ai' | 'all';
+export interface Tab { id: TabId; label: Pair; icon: IconName }
+/** in the bar's order; each id is also the tab's view id (lib/routes.ts); «ЖИ» is the emphasised centre one */
+export const TABS: Tab[] = [
+  { id: 'home', label: ['Бүгін', 'Сегодня'], icon: 'home' },
+  { id: 'learn', label: ['Оқу', 'Учёба'], icon: 'cap' },
+  { id: 'ai', label: ['ЖИ', 'ИИ'], icon: 'spark' },
+  { id: 'all', label: ['Барлығы', 'Все'], icon: 'grid' },
+];
+export const TAB_IDS = TABS.map(t => t.id);
+
+/* ---------- the categories of «Барлық қызметтер» ---------- */
+/** a category; «Оқу» and «Мен» are also tabs, «Мүмкіндіктер» and «Кампус» keep their list pages (/opportunities,
+    /campus-life) reached from the «Барлығы» grid */
+export type HubId = 'learn' | 'opportunities' | 'campus-life' | 'profile';
 
 export interface Hub { id: HubId; label: Pair; icon: IconName }
 
-/** the label of the collapsed group at the end of a hub's list */
+/** the label of the collapsed group at the end of a category's list page */
 export const MORE_LABEL: Pair = ['Тағы', 'Ещё'];
 
-/** the five tabs, in the tab bar's order; each id is also the hub's view id (lib/routes.ts) */
+/** in the «Барлығы» grid's order: academic help first */
 export const HUBS: Hub[] = [
-  { id: 'home', label: ['Басты', 'Главная'], icon: 'home' },
-  { id: 'opportunities', label: ['Мүмкіндіктер', 'Возможности'], icon: 'briefcase' },
   { id: 'learn', label: ['Оқу', 'Учёба'], icon: 'cap' },
+  { id: 'opportunities', label: ['Мүмкіндіктер', 'Возможности'], icon: 'briefcase' },
   { id: 'campus-life', label: ['Кампус', 'Кампус'], icon: 'building' },
-  { id: 'profile', label: ['Мен', 'Я'], icon: 'user' },
+  { id: 'profile', label: ['Профиль', 'Профиль'], icon: 'user' },
 ];
 export const HUB_IDS = HUBS.map(h => h.id);
 export const hubById = (id: string) => HUBS.find(h => h.id === id);
@@ -36,6 +53,8 @@ export interface NavCtx {
   signedIn?: boolean;
   /** the account has an /admin panel (a role, a scoped grant or a staff row) */
   console?: boolean;
+  /** the server offers the Platonus link (config platonusConnect) */
+  platonus?: boolean;
 }
 
 export interface NavModule {
@@ -45,8 +64,11 @@ export interface NavModule {
   view: string;
   icon: IconName;
   label: Pair;
+  /** the 1–2 word name on a grid tile (the screen itself keeps the full label) */
+  short?: Pair;
   desc: Pair;
-  hub: Exclude<HubId, 'home'>;
+  /** its category in «Барлық қызметтер» */
+  hub: HubId;
   /** where it sits in its hub: the primary list (default), the collapsed «Тағы» group, inside another page's tabs
       (found by search, not listed) or apart at the bottom (the admin console) */
   slot?: 'more' | 'sub' | 'console';
@@ -68,6 +90,8 @@ export interface NavModule {
   calView?: 'tasks';
   /** found by search only: the hub page itself already shows it (the verification block on «Мен») */
   searchOnly?: boolean;
+  /** shown only while the server offers the Platonus link (signed out, it leads to sign-in first) */
+  platonus?: boolean;
 }
 
 const m = (x: NavModule) => x;
@@ -76,73 +100,77 @@ export const MODULES: NavModule[] = [
   // Within a hub the order is the menu order: the primary items first (academic help leads), then «Тағы» (slot 'more');
   // slot 'sub' modules live inside another page (tabs, lib/pages.ts) and are found by search only; 'console' sits apart.
   /* ---------- Мүмкіндіктер ---------- */
-  m({ id: 'foryou', view: 'foryou', icon: 'target', hub: 'opportunities', flags: ['feed'], label: ['Сен үшін', 'Для тебя'], desc: ['Академиялық бірінші, мерзімі жақындар жоғары', 'Сначала учёба, ближайшие сроки выше'], keys: 'feed лента для тебя сен үшін foryou' }),
-  m({ id: 'grants', view: 'opps:intern?t=grants', icon: 'award', hub: 'opportunities', section: 'intern', tab: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'], desc: ['Оқу мен зерттеуге қаржы', 'Деньги на учёбу и исследования'], keys: 'grant стипендия scholarship грант' }),
-  m({ id: 'internships', view: 'opps:intern', icon: 'globe', hub: 'opportunities', section: 'intern', label: ['Тағылымдама', 'Стажировки'], desc: ['Компаниялар, ұтқырлық, Work & Travel', 'Компании, мобильность, Work & Travel'], keys: 'internship стажер мобильность обмен exchange' }),
+  m({ id: 'foryou', view: 'foryou', icon: 'target', hub: 'opportunities', flags: ['feed'], label: ['Сен үшін', 'Для тебя'], short: ['Сен үшін', 'Для тебя'], desc: ['Академиялық бірінші, мерзімі жақындар жоғары', 'Сначала учёба, ближайшие сроки выше'], keys: 'feed лента для тебя сен үшін foryou' }),
+  m({ id: 'grants', view: 'opps:intern?t=grants', icon: 'award', hub: 'opportunities', section: 'intern', tab: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'], short: ['Гранттар', 'Гранты'], desc: ['Оқу мен зерттеуге қаржы', 'Деньги на учёбу и исследования'], keys: 'grant стипендия scholarship грант' }),
+  m({ id: 'internships', view: 'opps:intern', icon: 'globe', hub: 'opportunities', section: 'intern', label: ['Тағылымдама', 'Стажировки'], short: ['Тағылымдама', 'Стажировки'], desc: ['Компаниялар, ұтқырлық, Work & Travel', 'Компании, мобильность, Work & Travel'], keys: 'internship стажер мобильность обмен exchange' }),
   m({ id: 'events', view: 'opps:events', icon: 'ticket', hub: 'opportunities', section: 'events', label: ['Іс-шаралар', 'Мероприятия'], desc: ['Байқаулар, конференциялар', 'Конкурсы, конференции'], keys: 'event ивент конкурс конференция форум' }),
   m({ id: 'jobs', view: 'opps:jobs', icon: 'briefcase', hub: 'opportunities', section: 'jobs', label: ['Жұмыс', 'Работа'], desc: ['Қосымша жұмыс, жастар практикасы', 'Подработка, молодёжная практика'], keys: 'вакансия vacancy job подработка' }),
   m({ id: 'courses', view: 'opps:courses', icon: 'course', hub: 'opportunities', label: ['Курстар', 'Курсы'], desc: ['Тегін онлайн курстар', 'Бесплатные онлайн-курсы'], keys: 'course курс сертификат' }),
-  m({ id: 'applications', view: 'applications', icon: 'file', hub: 'opportunities', label: ['Менің өтінімдерім', 'Мои отклики'], desc: ['Қай кезеңде екенін бақылау', 'Этапы и напоминания'], keys: 'өтінім отклик заявка application' }),
+  m({ id: 'applications', view: 'applications', icon: 'file', hub: 'opportunities', label: ['Менің өтінімдерім', 'Мои отклики'], short: ['Өтінімдерім', 'Отклики'], desc: ['Қай кезеңде екенін бақылау', 'Этапы и напоминания'], keys: 'өтінім отклик заявка application' }),
   m({ id: 'mentors', view: 'mentors', icon: 'mentor', hub: 'opportunities', slot: 'more', flags: ['mentors'], label: ['Менторлар', 'Менторы'], desc: ['Тәжірибелі студенттен кеңес', 'Совет от старшекурсника'], keys: 'mentor наставник' }),
   m({ id: 'discounts', view: 'bonus', icon: 'tag', hub: 'opportunities', slot: 'more', section: 'deals', label: ['Жеңілдіктер', 'Скидки'], desc: ['Студенттерге арналған', 'Для студентов'], keys: 'discount скидка жеңілдік промокод' }),
   m({ id: 'ambassador', view: 'ambassador', icon: 'flag', hub: 'opportunities', slot: 'more', flags: ['ambassador'], label: ['Амбассадор', 'Амбассадор'], desc: ['SIVA өкілі болу', 'Стать представителем SIVA'], keys: 'ambassador' }),
-  m({ id: 'masters', view: 'masters', icon: 'cap', hub: 'opportunities', slot: 'more', label: ['Шетелде магистратура', 'Магистратура за рубежом'], desc: ['Стипендиялар, университеттер, мерзімдер', 'Стипендии, университеты, сроки'], keys: 'masters магистратура стипендия scholarship chevening daad bolashak болашақ университет university ielts' }),
-  m({ id: 'gradintern', view: 'grad-internships', icon: 'globe', hub: 'opportunities', slot: 'more', label: ['Шетелде тағылымдама', 'Стажировки за рубежом'], desc: ['Бітіргеннен кейін', 'После выпуска'], keys: 'internship abroad стажировка за рубежом тағылымдама түлек выпускник graduate' }),
-  m({ id: 'suggest', view: 'suggest', icon: 'plus', hub: 'opportunities', slot: 'more', label: ['Мүмкіндік ұсыну', 'Предложить возможность'], desc: ['Байқау не грант таптыңыз ба?', 'Нашли конкурс или грант?'], keys: 'ұсыну предложить suggest' }),
+  m({ id: 'masters', view: 'masters', icon: 'cap', hub: 'opportunities', slot: 'more', label: ['Шетелде магистратура', 'Магистратура за рубежом'], short: ['Магистратура', 'Магистратура'], desc: ['Стипендиялар, университеттер, мерзімдер', 'Стипендии, университеты, сроки'], keys: 'masters магистратура стипендия scholarship chevening daad bolashak болашақ университет university ielts' }),
+  m({ id: 'gradintern', view: 'grad-internships', icon: 'globe', hub: 'opportunities', slot: 'more', label: ['Шетелде тағылымдама', 'Стажировки за рубежом'], short: ['Шетелде тағылымдама', 'Стажировки за рубежом'], desc: ['Бітіргеннен кейін', 'После выпуска'], keys: 'internship abroad стажировка за рубежом тағылымдама түлек выпускник graduate' }),
+  m({ id: 'suggest', view: 'suggest', icon: 'plus', hub: 'opportunities', slot: 'more', label: ['Мүмкіндік ұсыну', 'Предложить возможность'], short: ['Ұсыну', 'Предложить'], desc: ['Байқау не грант таптыңыз ба?', 'Нашли конкурс или грант?'], keys: 'ұсыну предложить suggest' }),
   m({ id: 'alerts', view: 'alerts', icon: 'bell', hub: 'opportunities', slot: 'sub', in: 'applications', flags: ['alerts'], label: ['Сақталған іздеулер', 'Сохранённые поиски'], desc: ['Жаңа сәйкестік туралы хабар', 'Уведомления о новых совпадениях'], keys: 'alert подписка saved search іздеу поиск' }),
   m({ id: 'hackathons', view: 'opps:events?t=hackathons', icon: 'bolt', hub: 'opportunities', slot: 'sub', in: 'events', section: 'events', tab: 'hackathons', label: ['Хакатондар', 'Хакатоны'], desc: ['Командалық жарыстар', 'Командные соревнования'], keys: 'hackathon хакатон' }),
   m({ id: 'fairs', view: 'opps:events?t=conf', icon: 'building', hub: 'opportunities', slot: 'sub', in: 'events', section: 'events', tab: 'conf', flags: ['events', 'fairs'], label: ['Мансап жәрмеңкелері', 'Ярмарки вакансий'], desc: ['Стендтер мен жұмыс берушілер', 'Стенды и работодатели'], keys: 'fair ярмарка жәрмеңке' }),
 
   /* ---------- Оқу ---------- */
-  m({ id: 'timetable', view: 'timetable', icon: 'timetable', hub: 'learn', label: ['Сабақ кестесі', 'Расписание занятий'], desc: ['Апталық сабақтар', 'Пары на неделю'], keys: 'schedule расписание кесте пара' }),
-  m({ id: 'assignments', view: 'calendar', calView: 'tasks', icon: 'check', hub: 'learn', label: ['Тапсырмалар', 'Задания'], desc: ['Үй жұмысы мен мерзімдер', 'Домашка и сроки'], keys: 'assignment task задание задача дедлайн' }),
+  m({ id: 'timetable', view: 'timetable', icon: 'timetable', hub: 'learn', label: ['Сабақ кестесі', 'Расписание занятий'], short: ['Кесте', 'Расписание'], desc: ['Апталық сабақтар', 'Пары на неделю'], keys: 'schedule расписание кесте пара' }),
+  m({ id: 'assignments', view: 'calendar', calView: 'tasks', icon: 'check', hub: 'learn', label: ['Тапсырмалар', 'Задания'], short: ['Тапсырма', 'Задания'], desc: ['Үй жұмысы мен мерзімдер', 'Домашка и сроки'], keys: 'assignment task задание задача дедлайн' }),
   m({ id: 'grades', view: 'grades', icon: 'grades', hub: 'learn', label: ['Бағалар', 'Оценки'], desc: ['РК, емтихан, қатыспау', 'РК, экзамены, пропуски'], keys: 'grade оценка баға рк рейтинг' }),
-  m({ id: 'tools', view: 'tools', icon: 'cards', hub: 'learn', label: ['Оқу құралдары', 'Учебные инструменты'], desc: ['Конспектілер, карточкалар, қайталау, файлдан оқу', 'Конспекты, карточки, повторение, учёба по файлам'], keys: 'tools инструменты құрал конспект карточка повтор материал файл notes cards review flashcard' }),
-  m({ id: 'ai', view: 'ai', icon: 'spark', hub: 'learn', label: ['ЖИ көмекші', 'AI-помощник'], desc: ['Түйіндеме, сұхбат, емтихан', 'Резюме, собеседование, экзамен'], keys: 'ai жи ии чат chat gpt' }),
-  m({ id: 'group', view: 'group', icon: 'users', hub: 'learn', flags: ['groups'], label: ['Менің тобым', 'Моя группа'], desc: ['Топ кестесі мен хабарландырулар', 'Расписание группы и объявления'], keys: 'group группа топ староста' }),
-  m({ id: 'journey', view: 'journey', icon: 'map', hub: 'learn', label: ['Студенттік жол', 'Студенческий путь'], desc: ['1 курстан бітіргенге дейін не істеу керек', 'Что делать с 1 курса до выпуска'], keys: 'journey путь жол roadmap work and travel мобильность магистратура курс' }),
-  m({ id: 'subjects', view: 'subjects', icon: 'book', hub: 'learn', slot: 'more', label: ['Пәндер', 'Предметы'], desc: ['Пән бойынша бәрі бір жерде', 'Всё по предмету в одном месте'], keys: 'subject предмет дисциплина' }),
-  m({ id: 'calendar', view: 'calendar', icon: 'calendar', hub: 'learn', slot: 'more', label: ['Күнтізбе', 'Календарь'], desc: ['Мерзімдер мен іс-шаралар', 'Сроки и события'], keys: 'calendar календарь дедлайн deadline' }),
+  m({ id: 'tools', view: 'tools', icon: 'book', hub: 'learn', label: ['Оқу құралдары', 'Учебные инструменты'], short: ['Оқу құралы', 'Инструменты'], desc: ['Конспектілер, карточкалар, қайталау, файлдан оқу', 'Конспекты, карточки, повторение, учёба по файлам'], keys: 'tools инструменты құрал конспект карточка повтор материал файл notes cards review flashcard' }),
+  m({ id: 'ai', view: 'ai', icon: 'spark', hub: 'learn', label: ['ЖИ көмекші', 'AI-помощник'], short: ['ЖИ көмекші', 'AI-помощник'], desc: ['Түйіндеме, сұхбат, емтихан', 'Резюме, собеседование, экзамен'], keys: 'ai жи ии чат chat gpt' }),
+  m({ id: 'group', view: 'group', icon: 'users', hub: 'learn', flags: ['groups'], label: ['Менің тобым', 'Моя группа'], short: ['Тобым', 'Группа'], desc: ['Топ кестесі мен хабарландырулар', 'Расписание группы и объявления'], keys: 'group группа топ староста' }),
+  m({ id: 'journey', view: 'journey', icon: 'map', hub: 'learn', label: ['Студенттік жол', 'Студенческий путь'], short: ['Студенттік жол', 'Путь студента'], desc: ['1 курстан бітіргенге дейін не істеу керек', 'Что делать с 1 курса до выпуска'], keys: 'journey путь жол roadmap work and travel мобильность магистратура курс' }),
+  m({ id: 'subjects', view: 'subjects', icon: 'book', hub: 'learn', label: ['Пәндер', 'Предметы'], desc: ['Пән бойынша бәрі бір жерде', 'Всё по предмету в одном месте'], keys: 'subject предмет дисциплина' }),
+  m({ id: 'calendar', view: 'calendar', icon: 'calendar', hub: 'learn', label: ['Күнтізбе', 'Календарь'], desc: ['Мерзімдер мен іс-шаралар', 'Сроки и события'], keys: 'calendar календарь дедлайн deadline' }),
   m({ id: 'quiz', view: 'quiz', icon: 'cards', hub: 'learn', slot: 'more', flags: ['quiz'], label: ['Квиздер', 'Квизы'], desc: ['Өзіңді тексер', 'Проверь себя'], keys: 'quiz квиз тест test' }),
   m({ id: 'qa', view: 'qa', icon: 'qa', hub: 'learn', slot: 'more', flags: ['courseqa'], label: ['Сұрақ-жауап', 'Вопросы и ответы'], desc: ['Пән бойынша сұрақтар', 'Вопросы по предметам'], keys: 'question вопрос сұрақ' }),
-  m({ id: 'useful', view: 'useful', icon: 'folder', hub: 'learn', slot: 'more', label: ['Пайдалы материалдар', 'Полезные материалы'], desc: ['IELTS, SAT, түсу, шәкіртақы, құралдар', 'IELTS, SAT, поступление, стипендии, инструменты'], keys: 'useful материал пайдалы полезные ielts sat toefl gre nuet daad erasmus europass scholar материалы resources' }),
+  m({ id: 'useful', view: 'useful', icon: 'folder', hub: 'learn', slot: 'more', label: ['Пайдалы материалдар', 'Полезные материалы'], short: ['Пайдалы', 'Полезное'], desc: ['IELTS, SAT, түсу, шәкіртақы, құралдар', 'IELTS, SAT, поступление, стипендии, инструменты'], keys: 'useful материал пайдалы полезные ielts sat toefl gre nuet daad erasmus europass scholar материалы resources' }),
   m({ id: 'roadmap', view: 'roadmap', icon: 'target', hub: 'learn', slot: 'sub', in: 'journey', label: ['Даму жоспары', 'План развития'], desc: ['Қадамдап мақсатқа', 'Шаг за шагом к цели'], keys: 'roadmap план мақсат' }),
   m({ id: 'gpa', view: 'gpa', icon: 'calc', hub: 'learn', slot: 'sub', in: 'grades', label: ['GPA калькулятор', 'Калькулятор GPA'], desc: ['Сессиядан кейінгі GPA', 'GPA после сессии'], keys: 'gpa калькулятор симулятор what-if что если пересдача цель gpa calculator simulator retake target' }),
   m({ id: 'notes', view: 'notes', icon: 'edit', hub: 'learn', slot: 'sub', in: 'tools', label: ['Конспектілер', 'Конспекты'], desc: ['Дәріс жазбалары', 'Записи лекций'], keys: 'note конспект жазба' }),
   m({ id: 'cards', view: 'cards', icon: 'cards', hub: 'learn', slot: 'sub', in: 'tools', label: ['Карточкалар', 'Карточки'], desc: ['Аралық қайталау', 'Интервальное повторение'], keys: 'flashcard карточка' }),
   m({ id: 'review', view: 'review', icon: 'sync', hub: 'learn', slot: 'sub', in: 'tools', label: ['Қайталау', 'Повторение'], desc: ['Бүгінгі карточкалар', 'Карточки на сегодня'], keys: 'review повтор' }),
-  m({ id: 'studyfiles', view: 'notes?files=1', icon: 'file', hub: 'learn', slot: 'sub', in: 'tools', flags: ['studyai', 'quiz'], label: ['Файлдан оқу', 'Учёба по файлам'], desc: ['Карточка, конспект, квиз файлдан', 'Карточки, конспект, квиз из файла'], keys: 'pdf файл file конспект summary карточка' }),
+  m({ id: 'studyfiles', view: 'notes?files=1', icon: 'file', hub: 'learn', slot: 'sub', in: 'tools', flags: ['studyai', 'quiz'], label: ['Файлдан оқу', 'Учёба по файлам'], short: ['Файлдан оқу', 'По файлам'], desc: ['Карточка, конспект, квиз файлдан', 'Карточки, конспект, квиз из файла'], keys: 'pdf файл file конспект summary карточка' }),
   m({ id: 'materials', view: 'materials', icon: 'folder', hub: 'learn', slot: 'sub', in: 'tools', label: ['Оқу материалдары', 'Учебные материалы'], desc: ['Кітаптар мен сілтемелер', 'Книги и ссылки'], keys: 'material материал кітап книга' }),
 
   /* ---------- Кампус ---------- */
-  m({ id: 'announcements', view: 'announcements', icon: 'bell', hub: 'campus-life', label: ['Ресми хабарландырулар', 'Официальные объявления'], desc: ['Университеттен', 'От университета'], keys: 'announcement объявление хабарландыру' }),
-  m({ id: 'services', view: 'services', icon: 'building', hub: 'campus-life', label: ['Университет қызметтері', 'Услуги университета'], desc: ['Анықтама, оқу ақысы, түсу', 'Справки, оплата, поступление'], keys: 'service услуга анықтама справка' }),
-  m({ id: 'map', view: 'map', icon: 'map', hub: 'campus-life', label: ['Кампус картасы', 'Карта кампуса'], desc: ['Ғимараттар мен аудиториялар', 'Корпуса и аудитории'], keys: 'map карта аудитория корпус' }),
+  m({ id: 'announcements', view: 'announcements', icon: 'bell', hub: 'campus-life', label: ['Ресми хабарландырулар', 'Официальные объявления'], short: ['Ресми хабар', 'Объявления'], desc: ['Университеттен', 'От университета'], keys: 'announcement объявление хабарландыру' }),
+  m({ id: 'services', view: 'services', icon: 'building', hub: 'campus-life', label: ['Университет қызметтері', 'Услуги университета'], short: ['Қызметтер', 'Услуги'], desc: ['Анықтама, оқу ақысы, түсу', 'Справки, оплата, поступление'], keys: 'service услуга анықтама справка' }),
+  m({ id: 'map', view: 'map', icon: 'map', hub: 'campus-life', label: ['Кампус картасы', 'Карта кампуса'], short: ['Карта', 'Карта'], desc: ['Ғимараттар мен аудиториялар', 'Корпуса и аудитории'], keys: 'map карта аудитория корпус' }),
   m({ id: 'clubs', view: 'clubs', icon: 'sport', hub: 'campus-life', flags: ['clubs'], label: ['Клубтар', 'Клубы'], desc: ['Қызығушылық бойынша', 'По интересам'], keys: 'club клуб' }),
-  m({ id: 'campus', view: 'campus', icon: 'megaphone', hub: 'campus-life', flags: ['campus'], label: ['Кампус сұрақтары', 'Вопросы кампуса'], desc: ['Университет ағыны мен сауалнамалар', 'Лента вуза и опросы'], keys: 'feed лента ағын кампус' }),
-  m({ id: 'feedback', view: 'feedback', icon: 'feedback', hub: 'campus-life', flags: ['feedback'], label: ['Ұсыныс және шағым', 'Предложения и жалобы'], desc: ['Анонимді түрде', 'Анонимно'], keys: 'feedback жалоба шағым' }),
+  m({ id: 'campus', view: 'campus', icon: 'megaphone', hub: 'campus-life', flags: ['campus'], label: ['Кампус сұрақтары', 'Вопросы кампуса'], short: ['Кампус сұрақтары', 'Вопросы кампуса'], desc: ['Университет ағыны мен сауалнамалар', 'Лента вуза и опросы'], keys: 'feed лента ағын кампус' }),
+  m({ id: 'feedback', view: 'feedback', icon: 'feedback', hub: 'campus-life', flags: ['feedback'], label: ['Ұсыныс және шағым', 'Предложения и жалобы'], short: ['Ұсыныс, шағым', 'Жалобы'], desc: ['Анонимді түрде', 'Анонимно'], keys: 'feedback жалоба шағым' }),
   m({ id: 'cafe', view: 'cafe', icon: 'cup', hub: 'campus-life', slot: 'more', flags: ['cafe'], label: ['Кофехана', 'Кофейня'], desc: ['Алдын ала тапсырыс', 'Предзаказ'], keys: 'cafe кофе coffee асхана столовая' }),
   m({ id: 'print', view: 'print', icon: 'printer', hub: 'campus-life', slot: 'more', flags: ['print'], label: ['Полиграфия', 'Полиграфия'], desc: ['Басып шығару, көшірме', 'Печать, копии'], keys: 'print печать басып шығару принтер' }),
-  m({ id: 'lostfound', view: 'lostfound', icon: 'lostfound', hub: 'campus-life', slot: 'more', flags: ['lostfound'], label: ['Табылған заттар', 'Бюро находок'], desc: ['Жоғалды не табылды', 'Потеряли или нашли'], keys: 'lost found находка потеря' }),
+  m({ id: 'lostfound', view: 'lostfound', icon: 'lostfound', hub: 'campus-life', slot: 'more', flags: ['lostfound'], label: ['Табылған заттар', 'Бюро находок'], short: ['Табылғандар', 'Находки'], desc: ['Жоғалды не табылды', 'Потеряли или нашли'], keys: 'lost found находка потеря' }),
   m({ id: 'market', view: 'market', icon: 'gift', hub: 'campus-life', slot: 'more', flags: ['market'], label: ['Тегін заттар', 'Отдам даром'], desc: ['Беру және алу', 'Отдать и забрать'], keys: 'market отдам даром тегін free' }),
-  m({ id: 'roommates', view: 'roommates', icon: 'bed', hub: 'campus-life', slot: 'more', flags: ['roommates'], label: ['Пәтерлес', 'Соседи по жилью'], desc: ['Бөлме не көрші іздеу', 'Комната или сосед'], keys: 'roommate сосед пәтер квартира жатақхана общежитие' }),
+  m({ id: 'roommates', view: 'roommates', icon: 'bed', hub: 'campus-life', slot: 'more', flags: ['roommates'], label: ['Пәтерлес', 'Соседи по жилью'], short: ['Пәтерлес', 'Соседи'], desc: ['Бөлме не көрші іздеу', 'Комната или сосед'], keys: 'roommate сосед пәтер квартира жатақхана общежитие' }),
   m({ id: 'wellbeing', view: 'wellbeing', icon: 'health', hub: 'campus-life', slot: 'more', flags: ['wellbeing'], label: ['Әл-ауқат', 'Благополучие'], desc: ['Психолог, қолдау', 'Психолог, поддержка'], keys: 'wellbeing психолог стресс' }),
   m({ id: 'near', view: 'map:near', icon: 'pin', hub: 'campus-life', slot: 'sub', in: 'map', label: ['Жақын маңда', 'Рядом с кампусом'], desc: ['Тамақ, дәріхана, көлік', 'Еда, аптека, транспорт'], keys: 'near рядом жақын' }),
   m({ id: 'surveys', view: 'surveys', icon: 'survey', hub: 'campus-life', slot: 'sub', in: 'feedback', flags: ['surveys'], label: ['Сауалнамалар', 'Опросы'], desc: ['Студент дауысы', 'Голос студентов'], keys: 'survey опрос сауалнама voice дауыс голос' }),
 
   /* ---------- Мен ---------- */
-  m({ id: 'edit', view: 'edit', icon: 'user', hub: 'profile', label: ['Жеке ақпарат', 'Личные данные'], desc: ['Факультет, курс, байланыс', 'Факультет, курс, контакты'], keys: 'profile профиль' }),
+  m({ id: 'edit', view: 'edit', icon: 'user', hub: 'profile', label: ['Жеке ақпарат', 'Личные данные'], short: ['Жеке ақпарат', 'Личные данные'], desc: ['Факультет, курс, байланыс', 'Факультет, курс, контакты'], keys: 'profile профиль' }),
+  m({ id: 'platonus', view: 'grades?t=platonus', icon: 'chart', hub: 'profile', platonus: true, label: ['Platonus', 'Platonus'], desc: ['Ресми бағалар, транскрипт, анықтамалар', 'Официальные оценки, транскрипт, справки'], keys: 'platonus платонус транскрипт transcript' }),
   m({ id: 'portfolio', view: 'portfolio', icon: 'award', hub: 'profile', label: ['Жетістіктер', 'Достижения'], desc: ['Сертификаттар мен портфолио', 'Сертификаты и портфолио'], keys: 'portfolio certificate сертификат портфолио' }),
-  m({ id: 'saved', view: 'saved', icon: 'bookmark', hub: 'profile', label: ['Сақталғандар', 'Сохранённое'], desc: ['Белгіленген мүмкіндіктер', 'Отмеченные возможности'], keys: 'saved сохран избранное' }),
-  m({ id: 'notif', view: 'notif', icon: 'bell', hub: 'profile', label: ['Хабарламалар', 'Уведомления'], desc: ['Мерзімдер мен хаттар', 'Сроки и сообщения'], keys: 'inbox notification уведомление' }),
+  m({ id: 'saved', view: 'saved', icon: 'bookmark', hub: 'profile', label: ['Сақталғандар', 'Сохранённое'], short: ['Сақталған', 'Сохранённое'], desc: ['Белгіленген мүмкіндіктер', 'Отмеченные возможности'], keys: 'saved сохран избранное' }),
+  m({ id: 'notif', view: 'notif', icon: 'bell', hub: 'profile', label: ['Хабарламалар', 'Уведомления'], short: ['Хабарлар', 'Уведомления'], desc: ['Мерзімдер мен хаттар', 'Сроки и сообщения'], keys: 'inbox notification уведомление' }),
   m({ id: 'settings', view: 'settings', icon: 'gear', hub: 'profile', label: ['Параметрлер', 'Параметры'], desc: ['Тіл, тақырып, деректер', 'Язык, тема, данные'], keys: 'settings настройки тіл язык тема' }),
   m({ id: 'points', view: 'points', icon: 'trophy', hub: 'profile', slot: 'sub', in: 'portfolio', flags: ['points'], label: ['Ұпай', 'Баллы'], desc: ['XP, серия, сыйлықтар', 'XP, серия, награды'], keys: 'points xp баллы ұпай streak серия' }),
   m({ id: 'mine', view: 'mine', icon: 'history', hub: 'profile', slot: 'sub', in: 'settings', label: ['Іс-әрекет тарихы', 'История действий'], desc: ['Не істедіңіз', 'Что вы делали'], keys: 'history история' }),
-  m({ id: 'mydocs', view: 'docs', icon: 'file', hub: 'campus-life', slot: 'sub', in: 'services', flags: ['docreq'], label: ['Құжаттарым', 'Мои документы'], desc: ['Анықтамаға өтінім және күйі', 'Заявки на справки и статус'], keys: 'справка анықтама document документ' }),
-  m({ id: 'docs', view: 'docs', unless: 'docreq', icon: 'doc', hub: 'campus-life', slot: 'sub', in: 'services', label: ['Құжаттар мен анықтамалар', 'Документы и справки'], desc: ['Анықтама алу жолы', 'Как получить справку'], keys: 'document документ справка' }),
+  // «Анықтама»: the certificate screen (/certificates: the list and the form, or the Platonus connect prompt; branch
+  // agent-certcard); until that lands the route shows the documents page
+  m({ id: 'certificates', view: 'certificates', icon: 'doc', hub: 'campus-life', slot: 'sub', in: 'services', label: ['Анықтама алу', 'Получить справку'], short: ['Анықтама', 'Справки'], desc: ['Анықтамаға өтінім және оның күйі', 'Заявка на справку и её статус'], keys: 'справка анықтама certificate certificates сертификат' }),
+  m({ id: 'mydocs', view: 'docs', icon: 'file', hub: 'campus-life', slot: 'sub', in: 'services', flags: ['docreq'], label: ['Құжаттарым', 'Мои документы'], short: ['Анықтама', 'Справки'], desc: ['Анықтамаға өтінім және күйі', 'Заявки на справки и статус'], keys: 'справка анықтама document документ' }),
+  m({ id: 'docs', view: 'docs', unless: 'docreq', icon: 'doc', hub: 'campus-life', slot: 'sub', in: 'services', label: ['Құжаттар мен анықтамалар', 'Документы и справки'], short: ['Анықтама', 'Справки'], desc: ['Анықтама алу жолы', 'Как получить справку'], keys: 'document документ справка' }),
   m({ id: 'verify', view: 'profile', icon: 'badge', hub: 'profile', slot: 'sub', in: 'edit', flags: ['verify'], searchOnly: true, label: ['Студент мәртебесі', 'Статус студента'], desc: ['Растау және студент картасы', 'Подтверждение и студенческая карта'], keys: 'verify верификация растау карта card студенттік студенческий' }),
-  m({ id: 'privacy', view: 'privacy', icon: 'shield', hub: 'profile', slot: 'sub', in: 'settings', label: ['Құпиялылық', 'Конфиденциальность'], desc: ['Деректер қалай сақталады', 'Как хранятся данные'], keys: 'privacy приватность' }),
-  m({ id: 'admin', view: 'admin', icon: 'dashboard', hub: 'profile', slot: 'console', console: true, label: ['Басқару панелі', 'Панель управления'], desc: ['Модерация және контент', 'Модерация и контент'], keys: 'admin админ' }),
+  m({ id: 'privacy', view: 'privacy', icon: 'shield', hub: 'profile', label: ['Құпиялылық', 'Конфиденциальность'], desc: ['Деректер қалай сақталады', 'Как хранятся данные'], keys: 'privacy приватность' }),
+  m({ id: 'admin', view: 'admin', icon: 'dashboard', hub: 'profile', slot: 'console', console: true, label: ['Басқару панелі', 'Панель управления'], short: ['Басқару', 'Управление'], desc: ['Модерация және контент', 'Модерация и контент'], keys: 'admin админ' }),
 ];
 
 const byId = new Map(MODULES.map(x => [x.id, x]));
@@ -163,6 +191,7 @@ export function moduleOn(x: NavModule, c: NavCtx): boolean {
   const page = pageOfModule(x.id);
   if (page ? !visiblePageTabs(page, { features: c.features, signedIn: !!c.signedIn }).length : x.flags && !x.flags.every(f => c.features[f])) return false;
   if (x.console && !c.console) return false;
+  if (x.platonus && !c.platonus) return false;
   if (x.unless && c.features[x.unless]) return false;
   return true;
 }
@@ -228,22 +257,71 @@ export function searchModules(q: string, c: NavCtx): NavModule[] {
   return hits.sort((a, b) => a.score - b.score).map(h => h.x);
 }
 
-/** the tab of a view name ('opps' -> Мүмкіндіктер, 'timetable' -> Оқу); '' when the screen belongs to no tab */
-const EXTRA_TAB: Record<string, HubId> = {
-  home: 'home', search: 'home', opportunities: 'opportunities', learn: 'learn', 'campus-life': 'campus-life', profile: 'profile',
-  opps: 'opportunities', bonus: 'opportunities', job: 'opportunities', opp: 'opportunities', event: 'opportunities', suggestions: 'profile',
-  booth: 'opportunities', match: 'opportunities', checkin: 'opportunities', organize: 'profile', certificate: 'profile',
-  chat: 'learn', resume: 'learn', interview: 'learn', exam: 'learn', plan: 'learn', deck: 'learn', study: 'learn',
-  club: 'campus-life', voice: 'campus-life', v: 'campus-life', doc: 'profile', pay: 'campus-life', admission: 'campus-life',
-  employer: 'profile', university: 'profile', admin: 'profile',
+/* ---------- which tab lights up ---------- */
+
+/** the tab a module belongs to: «ЖИ» its own tab, «Оқу» its tab, the profile modules none (they open from the header
+    avatar; the shell keeps the tab they were opened from), the rest «Барлығы» */
+export function tabOfModule(x: NavModule): TabId | '' {
+  if (x.id === 'ai') return 'ai';
+  if (x.hub === 'learn') return 'learn';
+  if (x.hub === 'profile') return '';
+  return 'all';
+}
+
+/** the tab of a view name ('opps' -> Барлығы, 'timetable' -> Оқу); '' when the screen belongs to no tab */
+const EXTRA_TAB: Record<string, TabId> = {
+  home: 'home', search: 'all', opportunities: 'all', 'campus-life': 'all',
+  opps: 'all', bonus: 'all', job: 'all', opp: 'all', event: 'all',
+  booth: 'all', match: 'ai', checkin: 'all',
+  chat: 'ai', resume: 'ai', interview: 'ai', exam: 'ai', plan: 'ai', deck: 'learn', study: 'ai',
+  club: 'all', voice: 'all', v: 'all', doc: 'all', pay: 'all', admission: 'all',
 };
-export function tabOfView(name: string): HubId | '' {
+export function tabOfView(name: string): TabId | '' {
   return moduleTab(name) || EXTRA_TAB[name] || '';
 }
 /** the tab of the module that owns this view name ('timetable' -> Оқу); '' for shared screens (a job, search, AI tools) */
-export function moduleTab(name: string): HubId | '' {
-  if ((HUB_IDS as string[]).includes(name)) return name as HubId;
-  if (name === 'opps' || name === 'bonus') return 'opportunities';
+export function moduleTab(name: string): TabId | '' {
+  if ((TAB_IDS as string[]).includes(name)) return name as TabId;
+  if (name === 'opportunities' || name === 'campus-life' || name === 'opps' || name === 'bonus') return 'all';
+  if (name === 'profile') return '';
   const hit = MODULES.find(x => !x.searchOnly && x.view.split(/[:?]/)[0] === name);
-  return hit ? hit.hub : '';
+  return hit ? tabOfModule(hit) : '';
+}
+
+/* ---------- grids: «Барлығы», «Оқу», pins and recents ---------- */
+
+/** the name on a grid tile */
+export const tileLabel = (x: NavModule): Pair => x.short ?? x.label;
+
+/** «Барлық қызметтер»: every category with the modules it lists (the primary list, «Тағы» and the console entry; a
+    module that lives inside another page is reached through that page and found by search) */
+export function allSections(c: NavCtx): { hub: Hub; items: NavModule[] }[] {
+  return HUBS.map(hub => {
+    const m = hubMenu(hub.id, c);
+    return { hub, items: [...m.primary, ...m.more, ...m.console] };
+  }).filter(s => s.items.length > 0);
+}
+
+/** the «Оқу» tab: the academic core as tiles, the study tools as a row of shortcuts, the rest as a short list.
+    «ЖИ көмекші» is a tab of its own, so it is not repeated here. */
+export const LEARN_MAIN = ['timetable', 'grades', 'assignments', 'tools', 'subjects', 'calendar', 'group', 'journey'];
+export const LEARN_TOOLS = ['notes', 'cards', 'review', 'studyfiles', 'quiz'];
+export function learnLayout(c: NavCtx): { main: NavModule[]; tools: NavModule[]; more: NavModule[] } {
+  const pick = (ids: string[]) => ids.map(id => moduleById(id)).filter((x): x is NavModule => !!x && moduleShown(x, c));
+  const taken = new Set([...LEARN_MAIN, ...LEARN_TOOLS, 'ai']);
+  return {
+    main: pick(LEARN_MAIN),
+    tools: pick(LEARN_TOOLS),
+    more: MODULES.filter(x => x.hub === 'learn' && !x.slot && !taken.has(x.id) && moduleShown(x, c))
+      .concat(MODULES.filter(x => x.hub === 'learn' && x.slot === 'more' && !taken.has(x.id) && moduleShown(x, c))),
+  };
+}
+
+/** the module a screen is (for «Соңғы ашылғандар»): the exact view, the calendar on its tasks view is «Тапсырмалар»;
+    a tab or a screen that is no module gives undefined */
+export function moduleOfView(v: string, calView?: string): NavModule | undefined {
+  const name = v.split(/[:?]/)[0];
+  if ((TAB_IDS as string[]).includes(name) || name === 'profile' || name === 'opportunities' || name === 'campus-life') return undefined;
+  if (name === 'calendar') return moduleById(calView === 'tasks' ? 'assignments' : 'calendar');
+  return MODULES.find(x => !x.searchOnly && x.view === v) ?? MODULES.find(x => !x.searchOnly && x.view === name);
 }

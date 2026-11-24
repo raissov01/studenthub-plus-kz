@@ -1,12 +1,12 @@
 'use client';
-/* Page frame: sticky header (back / title / search / bell), the screen, the five-tab bar, the bottom sheet and the toast.
+/* Page frame: sticky header (on a tab: search field / bell / avatar; elsewhere: back / title), the screen, the four-tab bar
+   (Бүгін · Оқу · ЖИ · Барлығы; the profile is the header avatar), the bottom sheet and the toast.
    Screens render only after hydration: they depend on the device's data, date and clock, which the server cannot know. */
 import { Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SheetScope, useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
 import { Boot } from '@/components/Boot';
-import { NavDrawer, OPEN_MENU } from '@/components/NavDrawer';
 import { SideNav } from '@/components/SideNav';
 import { useDesktop } from '@/lib/desktop';
 import { ConsentSheet, SignInSheet } from '@/components/views/account';
@@ -21,11 +21,13 @@ import { unreadCount } from '@/lib/domain';
 import { IC, type IconName } from '@/lib/icons';
 import { CHECKIN_KEY } from '@/lib/events';
 import { ROOTS, viewOfLegacyHash, viewOfPath } from '@/lib/routes';
-import { HUBS, moduleTab, tabOfView } from '@/lib/nav';
+import { moduleOfView, moduleTab, tabOfView, TABS } from '@/lib/nav';
+import { noteRecent } from '@/components/pins';
 import { useGuestXp } from '@/components/views/guestxp';
 import { screenMeta, sectionTabTitle } from '@/lib/screens';
 import { getState, useHydrated } from '@/lib/store';
 import { useTelegram } from '@/lib/telegram';
+import { initialOf } from '@/lib/format';
 
 /** the header title: the screen's, or the active sub-tab's on a section (useSearchParams needs its own Suspense) */
 function SectionTabTitle({ v, base, onTitle }: { v: string; base: string; onTitle: (t: string) => void }) {
@@ -55,12 +57,18 @@ export function Shell({ children }: { children: ReactNode }) {
   const from = hydrated ? fromOf(pathname) : '';
   const tabRoot = root ? name : moduleTab(name) || (ROOTS.includes(from) && from) || tabOfView(name) || '';
   useEffect(() => { setActiveTab(tabRoot); }, [tabRoot, setActiveTab]);
+  // «Соңғы ашылғандар» of «Барлығы»: every module screen opened, however it was reached (a tile, search, a link)
+  useEffect(() => {
+    if (!hydrated) return;
+    const x = moduleOfView(v, ui.calView);
+    if (x) noteRecent(x.id);
+  }, [hydrated, v, ui.calView]);
 
   // the five tabs (and search) are fetched ahead, so a tap shows the next screen (or its loading state) at once
   const router = useRouter();
   useEffect(() => {
     if (!hydrated) return;
-    const id = setTimeout(() => { ['/', '/opportunities', '/learn', '/campus-life', '/profile', '/search'].forEach(h => router.prefetch(h)); }, 1500);
+    const id = setTimeout(() => { ['/', '/learn', '/ai', '/all', '/profile', '/search'].forEach(h => router.prefetch(h)); }, 1500);
     return () => clearTimeout(id);
   }, [hydrated, router]);
 
@@ -117,15 +125,6 @@ export function Shell({ children }: { children: ReactNode }) {
     on();
     window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
-  }, []);
-
-  // the hamburger menu (also opened by the home «Барлығы» tile)
-  const [menu, setMenu] = useState(false);
-  const closeMenu = useCallback(() => setMenu(false), []);
-  useEffect(() => {
-    const on = () => setMenu(true);
-    window.addEventListener(OPEN_MENU, on);
-    return () => window.removeEventListener(OPEN_MENU, on);
   }, []);
 
   // first visit: the onboarding sheet, only on the home screen (never over a deep link) and only once a load;
@@ -185,8 +184,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const badge = badgeText(unread);
   // guest XP on this device, claimed into the account once after sign-in (lib/guestxp.ts)
   useGuestXp();
-  // the five tabs (lib/nav.ts HUBS); notifications open from the header bell
-  const tabs: [string, IconName, string][] = HUBS.map(h => [h.id, h.icon, tt(...h.label)]);
+  // the four tabs (lib/nav.ts TABS); notifications open from the header bell, the profile from the avatar
+  const tabs: [string, IconName, string][] = TABS.map(h => [h.id, h.icon, tt(...h.label)]);
 
   return (
     <>
@@ -198,37 +197,43 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
           {(() => {
             const Title = pageH1 ? 'div' : 'h1';
+            // a tab on a phone: the header is a search field (the page keeps its name for screen readers); «Барлығы» has
+            // its own service search, so it keeps its title instead of a second field
+            const field = root && !desktop && name !== 'all';
             return (
-              <Title className="top-title" id="title">
-                {name === 'home'
-                  ? desktop && hydrated ? tt('Басты бет', 'Главная') : <span className="brand"><Logo />SIVA</span>
-                  : <Suspense fallback={meta.title}><SectionTabTitle v={v} base={meta.title} onTitle={setTabTitle} /></Suspense>}
-              </Title>
+              <>
+                <Title className={field ? 'top-title sr-only' : 'top-title'} id="title">
+                  {name === 'home'
+                    ? hydrated ? tt('Бүгін', 'Сегодня') : <span className="brand"><Logo />SIVA</span>
+                    : <Suspense fallback={meta.title}><SectionTabTitle v={v} base={meta.title} onTitle={setTabTitle} /></Suspense>}
+                </Title>
+                {field ? (
+                  <button type="button" className="top-search" id="topSearch" onClick={() => { setUi({ sqFocus: true }); go('search'); }}>
+                    <Icon n="search" s={18} /><span>{tt('Не іздейсің?', 'Что ищешь?')}</span>
+                  </button>
+                ) : null}
+              </>
             );
           })()}
-          {/* signed out: one «Кіру» (it opens the sign-in sheet); on a laptop it lives in the sidebar instead */}
-          {hydrated && acc.loaded && !hasAccount(acc) && root && !desktop ? (
-            <button className="btn top-signin" id="signin-btn" type="button" onClick={() => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />)}>
-              {tt('Кіру', 'Вход')}
-            </button>
-          ) : null}
-          <button className="icon-btn" id="search-btn" type="button" hidden={!root || name === 'home'} onClick={() => go('search')}
-            aria-label={tt('Іздеу', 'Поиск')}>
-            <Icon n="search" s={22} />
-          </button>
-          {/* the bell stays the bell on every tab (settings is a row of «Мен») */}
-          <button className="icon-btn" id="mine-btn" type="button" hidden={!root}
+          {/* the bell: unread personal notifications only; on every tab, and on every screen of a laptop */}
+          <button className="icon-btn" id="mine-btn" type="button" hidden={!root && !desktop}
             onClick={() => go('notif')}
             aria-label={badge ? tt(`Хабарламалар, ${unread} оқылмаған`, `Уведомления, ${unread} непрочитанных`) : tt('Хабарламалар', 'Уведомления')}>
             <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
               dangerouslySetInnerHTML={{ __html: IC.bell }} />
             <span className="count" id="mine-count" aria-hidden="true" hidden={!badge}>{badge}</span>
           </button>
+          {/* «Мен»: the profile hub, behind a round avatar (the photo, else the initial) */}
+          <button className="top-avatar" id="me-btn" type="button" hidden={!root && !desktop} onClick={() => go('profile')}
+            aria-current={name === 'profile' ? 'page' : undefined} aria-label={tt('Профиль', 'Профиль')}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local data: URL from this device */}
+            {hydrated && S.photo ? <img src={S.photo} alt="" /> : <span aria-hidden="true">{hydrated ? initialOf(S.profile.name || acc.user?.name || '', tt('Студент', 'Студент')) : ''}</span>}
+          </button>
         </div>
       </header>
       <aside className="sidenav" aria-label={tt('Бөлімдер', 'Разделы')}>
         {hydrated && desktop ? (
-          <SideNav v={v} tabRoot={tabRoot} unread={unread} badge={badge}
+          <SideNav v={v} tabRoot={tabRoot}
             onSignIn={acc.loaded && !hasAccount(acc) ? () => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />) : undefined} />
         ) : null}
       </aside>
@@ -237,7 +242,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav className="tabbar" aria-label="SIVA">
         <div className="tabbar-in">
           {tabs.map(([k, i, l]) => (
-            <button key={k} className="tab" type="button" id={`tab-${k}`} aria-current={k === tabRoot ? (k === name ? 'page' : 'true') : undefined} onClick={() => go(k)}>
+            <button key={k} className={k === 'ai' ? 'tab tab-ai' : 'tab'} type="button" id={`tab-${k}`} aria-current={k === tabRoot ? (k === name ? 'page' : 'true') : undefined} onClick={() => go(k)}>
               <span className="pill"><Icon n={i} s={22} /></span><span>{l}</span>
             </button>
           ))}
@@ -249,7 +254,6 @@ export function Shell({ children }: { children: ReactNode }) {
           <SheetDialog layer onClose={closeRelogin} closeLabel={tt('Жабу', 'Закрыть')} fallbackLabel={tt('Терезе', 'Окно')}>{relogin}</SheetDialog>
         </SheetScope>
       ) : null}
-      <NavDrawer open={menu} onClose={closeMenu} />
       <UpdateBar />
       {toastMsg ? (
         <div className={`toast${toastMsg.action ? ' toast-act' : ''}`} role="status" key={toastMsg.key}>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG, type FeatureName } from './config';
-import { HUBS, HUB_IDS, LEGACY_DESTINATIONS, MODULES, hubMenu, hubSections, menuModule, moduleById, moduleCount, moduleShown, moduleTab, searchModules, tabOfView, type NavCtx } from './nav';
+import { HUBS, HUB_IDS, LEARN_MAIN, LEGACY_DESTINATIONS, MODULES, TAB_IDS, TABS, allSections, hubMenu, hubSections, learnLayout, menuModule, moduleById, moduleCount, moduleOfView, moduleShown, moduleTab, searchModules, tabOfModule, tabOfView, tileLabel, type NavCtx } from './nav';
 import { PAGES, pageOfView, pickPageTab, pageTabView, visiblePageTabs } from './pages';
 import { PLAIN, ROOTS, pathOf, viewOfPath } from './routes';
 import type { SectionData } from './sections';
@@ -15,26 +15,34 @@ const FULL: SectionData = {
 
 const ALL_ON: NavCtx = {
   features: Object.fromEntries(Object.keys(CONFIG.features).map(k => [k, true])) as Record<FeatureName, boolean>,
-  sections: FULL, signedIn: true, console: true,
+  sections: FULL, signedIn: true, console: true, platonus: true,
 };
 const ALL_OFF: NavCtx = { features: {}, sections: { ...FULL, clubs: false, market: false } };
 
-test('five tabs in order; each is a root screen with a path of its own', () => {
-  assert.deepEqual(HUB_IDS, ['home', 'opportunities', 'learn', 'campus-life', 'profile']);
-  assert.deepEqual(ROOTS, HUB_IDS);
-  for (const h of HUB_IDS) {
+test('four tabs in order (Бүгін · Оқу · ЖИ · Барлығы); each is a root screen with a path of its own; the profile is not a tab', () => {
+  assert.deepEqual(TAB_IDS, ['home', 'learn', 'ai', 'all']);
+  assert.deepEqual(TABS.map(t => t.label[0]), ['Бүгін', 'Оқу', 'ЖИ', 'Барлығы']);
+  assert.ok(!(ROOTS as string[]).includes('profile'), 'the profile (header avatar) has a back button');
+  assert.equal(viewOfPath(pathOf('profile')), 'profile');
+  assert.deepEqual(ROOTS, TAB_IDS);
+  for (const h of TAB_IDS) {
     const p = pathOf(h);
     assert.equal(viewOfPath(p), h, `${h} -> ${p} round-trips`);
   }
-  assert.equal(pathOf('opportunities'), '/opportunities');
-  assert.equal(pathOf('learn'), '/learn');
-  assert.equal(pathOf('campus-life'), '/campus-life');
-  for (const h of ['opportunities', 'learn', 'campus-life']) assert.ok((PLAIN as readonly string[]).includes(h));
+  assert.equal(pathOf('all'), '/all');
+  assert.equal(pathOf('ai'), '/ai');
+  // the category pages stay at their addresses (opened from «Барлығы», with a back button)
+  assert.deepEqual(HUB_IDS, ['learn', 'opportunities', 'campus-life', 'profile']);
+  for (const h of ['opportunities', 'campus-life']) {
+    assert.ok((PLAIN as readonly string[]).includes(h));
+    assert.equal(viewOfPath(pathOf(h)), h);
+    assert.ok(!(ROOTS as string[]).includes(h));
+  }
 });
 
 /** modules that live inside a page which is not a tab page: the map's own «Жақын маңда» switch, the sub-tabs of
     «Іс-шаралар», the rows of «Университет қызметтері» and the verification block of the «Мен» page */
-const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'verify', 'roadmap'];
+const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'certificates', 'verify', 'roadmap'];
 
 test('every former menu destination and every orphan module is still reachable: in a hub (primary or «Тағы») or inside its page, and found by search', () => {
   for (const v of LEGACY_DESTINATIONS) {
@@ -44,6 +52,8 @@ test('every former menu destination and every orphan module is still reachable: 
     if (mod.slot === 'console') { assert.ok(hubMenu(mod.hub, ALL_ON).console.includes(mod), `${v}: not in the console slot`); continue; }
     const owner = menuModule(mod);
     assert.ok(hubSections(owner.hub, ALL_ON).some(s => s.items.includes(owner)), `${v}: not in the ${owner.hub} hub`);
+    // and a tile of «Барлық қызметтер»
+    assert.ok(allSections(ALL_ON).some(s => s.items.includes(owner)), `${v}: not in «Барлығы»`);
     // the Kazakh and the Russian name both find it
     for (const name of mod.label) assert.ok(searchModules(name, ALL_ON).includes(mod), `${v}: search «${name}» misses it`);
     // the old URL still resolves to the same screen
@@ -66,15 +76,26 @@ test('every module is listed once: primary, «Тағы», inside another page (f
   }
 });
 
-test('every hub: at most six primary entries, academic help first, rarely used ones in «Тағы»', () => {
+test('the category lists: academic first, rarely used ones in «Тағы»; «Оқу» as tiles', () => {
   const ids = (hub: Parameters<typeof hubMenu>[0], c: NavCtx = ALL_ON) => { const m = hubMenu(hub, c); return { primary: m.primary.map(x => x.id), more: m.more.map(x => x.id), console: m.console.map(x => x.id) }; };
-  // six primary entries; «Мүмкіндіктер» with FEATURE_FEED on has «Сен үшін» as a seventh, first one; «Оқу» has «Студенттік жол» as a seventh, last one
-  for (const h of HUB_IDS.filter(h => h !== 'home')) assert.ok(ids(h).primary.length <= (h === 'opportunities' || h === 'learn' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
+  for (const h of ['opportunities', 'campus-life'] as const) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
   assert.deepEqual(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary, ['grants', 'internships', 'events', 'jobs', 'courses', 'applications']);
-  assert.deepEqual(ids('learn'), { primary: ['timetable', 'assignments', 'grades', 'tools', 'ai', 'group', 'journey'], more: ['subjects', 'calendar', 'quiz', 'qa', 'useful'], console: [] });
   assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'masters', 'gradintern', 'suggest'], console: [] });
   assert.deepEqual(ids('campus-life'), { primary: ['announcements', 'services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
-  assert.deepEqual(ids('profile'), { primary: ['edit', 'portfolio', 'saved', 'notif', 'settings'], more: [], console: ['admin'] });
+  // «Мен»: Platonus only while the server offers it to a signed-in account; «Хабарламалар» lives here (and the bell)
+  assert.deepEqual(ids('profile'), { primary: ['edit', 'platonus', 'portfolio', 'saved', 'notif', 'settings', 'privacy'], more: [], console: ['admin'] });
+  assert.ok(!ids('profile', { ...ALL_ON, platonus: false }).primary.includes('platonus'));
+  // the «Оқу» tab: the academic core as tiles, the study tools as shortcuts, «ЖИ» not repeated (it is a tab)
+  const l = learnLayout(ALL_ON);
+  assert.deepEqual(l.main.map(x => x.id), LEARN_MAIN);
+  assert.deepEqual(l.tools.map(x => x.id), ['notes', 'cards', 'review', 'studyfiles', 'quiz']);
+  assert.deepEqual(l.more.map(x => x.id), ['qa', 'useful']);
+  assert.ok(![...l.main, ...l.tools, ...l.more].some(x => x.id === 'ai'));
+  // every learn module is somewhere on the «Оқу» tab (or is the «ЖИ» tab, or lives inside one of the tiles' pages)
+  for (const x of MODULES.filter(y => y.hub === 'learn' && y.slot !== 'sub' && moduleShown(y, ALL_ON))) {
+    assert.ok(x.id === 'ai' || [...l.main, ...l.tools, ...l.more].includes(x), `${x.id} missing from «Оқу»`);
+  }
+  assert.deepEqual(learnLayout(ALL_OFF).main.map(x => x.id), LEARN_MAIN.filter(id => id !== 'group'), 'switched-off modules are not tiles');
   // the console entry needs a console and never sits in the list of «Мен»
   assert.deepEqual(ids('profile', { ...ALL_ON, console: false }).console, []);
   assert.ok(!hubSections('profile', ALL_ON).flatMap(s => s.items).some(i => i.id === 'admin'));
@@ -83,6 +104,30 @@ test('every hub: at most six primary entries, academic help first, rarely used o
   for (const x of [...m.primary, ...m.more]) assert.ok(moduleShown(x, ALL_OFF), `${x.id} listed while off`);
   assert.ok(!m.more.some(x => ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'].includes(x.id)));
   assert.equal(hubMenu('campus-life', { ...ALL_OFF, features: { cafe: true } }).more[0].id, 'cafe');
+});
+
+test('«Барлық қызметтер»: four categories, every listed module once, switched-off ones left out, short tile names', () => {
+  const secs = allSections(ALL_ON);
+  assert.deepEqual(secs.map(s => s.hub.id), ['learn', 'opportunities', 'campus-life', 'profile']);
+  const all = secs.flatMap(s => s.items.map(x => x.id));
+  assert.equal(new Set(all).size, all.length, 'a module in two categories');
+  // everything a menu lists is a tile: the primary lists, «Тағы» and the console entry
+  for (const x of MODULES.filter(y => !y.searchOnly && y.slot !== 'sub' && moduleShown(y, ALL_ON))) assert.ok(all.includes(x.id), `${x.id} not in «Барлығы»`);
+  assert.ok(!allSections(ALL_OFF).flatMap(s => s.items).some(x => x.id === 'cafe' || x.id === 'admin'));
+  // a tile name is 1–2 words and fits a 4-column phone grid
+  for (const x of MODULES) for (const n of tileLabel(x)) assert.ok(n.split(/\s+/).length <= 3 && n.length <= 24, `${x.id}: tile name «${n}» is too long`);
+});
+
+test('«Соңғы ашылғандар»: the module a screen is', () => {
+  assert.equal(moduleOfView('timetable')?.id, 'timetable');
+  assert.equal(moduleOfView('opps:intern')?.id, 'internships');
+  assert.equal(moduleOfView('map:near')?.id, 'near');
+  assert.equal(moduleOfView('calendar', 'tasks')?.id, 'assignments');
+  assert.equal(moduleOfView('calendar', 'month')?.id, 'calendar');
+  assert.equal(moduleOfView('notes')?.id, 'notes');
+  assert.equal(moduleOfView('cafe')?.id, 'cafe');
+  for (const v of ['home', 'learn', 'ai', 'all', 'profile', 'opportunities', 'campus-life', 'job:j1', 'search']) assert.equal(moduleOfView(v), undefined, v);
+  assert.equal(moduleOfView('docs')?.view, 'docs');
 });
 
 test('a page with tabs is in the menu while any of its tabs is on: surveys without feedback', () => {
@@ -190,18 +235,29 @@ test('search: both languages and keywords, the best name match first, empty quer
 
 test('the tab that lights up', () => {
   assert.equal(tabOfView('timetable'), 'learn');
-  assert.equal(tabOfView('opps'), 'opportunities');
-  assert.equal(tabOfView('bonus'), 'opportunities');
-  assert.equal(tabOfView('cafe'), 'campus-life');
-  assert.equal(tabOfView('campus'), 'campus-life');
-  assert.equal(tabOfView('points'), 'profile');
-  assert.equal(tabOfView('club'), 'campus-life');
   assert.equal(tabOfView('tools'), 'learn');
   assert.equal(tabOfView('gpa'), 'learn');
-  assert.equal(tabOfView('privacy'), 'profile');
-  assert.equal(tabOfView('job'), 'opportunities');
+  assert.equal(tabOfView('ai'), 'ai');
+  assert.equal(tabOfView('chat'), 'ai');
+  assert.equal(tabOfView('resume'), 'ai');
+  assert.equal(tabOfView('opps'), 'all');
+  assert.equal(tabOfView('bonus'), 'all');
+  assert.equal(tabOfView('cafe'), 'all');
+  assert.equal(tabOfView('campus'), 'all');
+  assert.equal(tabOfView('club'), 'all');
+  assert.equal(tabOfView('job'), 'all');
+  assert.equal(tabOfView('opportunities'), 'all');
+  assert.equal(tabOfView('campus-life'), 'all');
+  assert.equal(tabOfView('search'), 'all');
+  // the profile modules belong to no tab (the header avatar): the shell keeps the tab they were opened from
+  assert.equal(tabOfView('points'), '');
+  assert.equal(tabOfView('privacy'), '');
+  assert.equal(tabOfView('notif'), '');
+  assert.equal(tabOfView('profile'), '');
+  assert.equal(tabOfModule(moduleById('ai')!), 'ai');
   // shared screens belong to no module: the shell keeps the tab they were opened from
   assert.equal(moduleTab('job'), '');
   assert.equal(moduleTab('search'), '');
   assert.equal(moduleTab('learn'), 'learn');
+  assert.equal(moduleTab('all'), 'all');
 });

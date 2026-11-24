@@ -1,32 +1,30 @@
 'use client';
 /* Shell screens: home, notifications, saved, the search result row, and the two hubs reached from home tiles. */
 import { StageBlock } from '@/components/views/journey';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { trackDaily } from '@/features/analytics/track';
 import { useApp } from '@/components/app';
-import { NewsCarousel } from '@/components/views/news-carousel';
 import { Chip, Empty, Heart, Icon, Row, SectionHead } from '@/components/ui';
 import { ServicesCommunity } from '@/components/views/entries';
-import { hasAccount, useFeature, useLoad } from '@/components/views/common';
-import { clubName, recruitingPick, type Club } from '@/lib/clubs';
+import { hasAccount, useFeature } from '@/components/views/common';
 import { InboxSection } from '@/components/views/inbox';
 import { PointsChip } from '@/components/views/points';
 import { CafeShortcut } from '@/components/views/cafe';
 import { CampusShortcut } from '@/components/views/campus-feed';
-import { PinButton, saveFile, UpcomingDeadlines } from '@/components/views/calendar';
+import { PinButton, saveFile } from '@/components/views/calendar';
 import { useAccount } from '@/lib/account';
 import { CourseSheet, DealSheet } from '@/components/views/sheets';
 import { classWhere } from '@/lib/campus';
 import { classesForDate, nextOf, ymdOf, type DayClass } from '@/lib/groups';
 import { useMyGroups } from '@/lib/groupstore';
 import { kindLabel } from '@/components/views/group';
-import { hue, notifs, OPP_KINDS, oppLeft, plainOrg, searchItems, type Notif, type SearchItem } from '@/lib/domain';
-import { dOff } from '@/lib/format';
+import { hue, notifs, OPP_KINDS, plainOrg, searchItems, type Notif, type SearchItem } from '@/lib/domain';
 import { pathOf } from '@/lib/routes';
 import { buildScheduleIcs } from '@/lib/ics';
-import type { ClassItem, IconName } from '@/lib/types';
+import type { ClassItem } from '@/lib/types';
 import { HomeReviewDue } from '@/components/views/review';
-import { HomeDesk, QuickActions } from '@/components/views/home-desk';
+import { HomeDesk } from '@/components/views/home-desk';
+import { AddTimetablePrompt, HomeActions, HomeBanner, TodayDeadlines, TodayGrades, TodayPins, TodayRecent } from '@/components/views/today';
 import { useDesktop } from '@/lib/desktop';
 
 const Mark = ({ id, label }: { id: string; label: string }) => (
@@ -35,19 +33,11 @@ const Mark = ({ id, label }: { id: string; label: string }) => (
 const agoTxt = (h: number, tt: (a: string, b: string) => string) =>
   (h < 24 ? tt(`${h} сағ бұрын`, `${h} ч назад`) : tt(`${Math.round(h / 24)} күн бұрын`, `${Math.round(h / 24)} дн. назад`));
 
-/* ---------- home ---------- */
-/** no timetable yet: the one next step instead of a placeholder schedule */
-function AddTimetableCard() {
-  const { tt, go } = useApp();
-  return (
-    <div className="card next-class" id="addTimetable">
-      <span className="row-title">{tt('Кестеңізді қосыңыз', 'Добавьте своё расписание')}</span>
-      <span className="row-sub">{tt('Сабақтарыңызды бір рет енгізіңіз: мұнда келесі сабақ, күнтізбеде апталық кесте, «Пәндер» бөлімінде әр пәннің беті шығады. Кесте тек осы құрылғыда сақталады.', 'Внесите пары один раз: здесь появится следующая пара, в календаре — недельное расписание, в «Предметах» — страница каждого предмета. Расписание хранится только на этом устройстве.')}</span>
-      <button className="btn" type="button" onClick={() => go('timetable')}><Icon n="plus" s={18} /> {tt('Кестені қосу', 'Добавить расписание')}</button>
-    </div>
-  );
-}
-
+/* ---------- home = «Бүгін» (owner's Kaspi-style layout) ----------
+   Top to bottom: one banner card (connect Platonus, else the most urgent reminded deadline), the 2×4 grid of pinned
+   services, 2×2 quick actions, the «Бүгін» block (next class · reminded deadlines · new grades: lib/today.ts — never
+   the whole catalogue), «Соңғы ашылғандар»; the contextual cards (points, journey stage, review due, café, campus)
+   after that. Search, the bell and the profile avatar are in the header. Blocks with nothing to say are left out. */
 function NextClassCard({ c }: { c: ClassItem | null }) {
   const { tt, I, go, setUi } = useApp();
   if (!c) {
@@ -99,96 +89,62 @@ export function ScheduleIcsButton() {
 }
 
 export function Home() {
-  const { S, tt, L, I, wd, go, setUi, content } = useApp();
+  const { S, tt, go, setUi } = useApp();
   const now = new Date();
   // the group timetable (FEATURE_GROUPS: parity and the starosta's one-day changes applied) merged with the own one
   const groups = useMyGroups();
   const today: DayClass[] = classesForDate(S.timetable, groups, ymdOf(now), k => kindLabel(k, tt));
   const hasTT = S.timetable.length > 0 || (groups?.entries.length ?? 0) > 0;
-  const news = [
-    ...(content.events ?? []).slice(0, 3).map(e => ({ go: 'event:' + e.id, icon: 'ticket' as IconName, id: String(e.id), kind: tt('Іс-шара', 'Мероприятие'), title: S.lang !== 'kk' ? e.title_ru || e.title_kk : e.title_kk, sub: `${I.fDate(new Date(e.starts_at))}, ${e.place_text || ''}` })),
-    ...content.opportunities.slice(0, 3).map(o => {
-      const left = oppLeft(o);
-      const sub = Number.isFinite(left) ? tt(`Өтінім мерзімі: ${I.fDate(dOff(left))}`, `Приём заявок до ${I.fDate(dOff(left))}`) : tt('Мерзімі шектелмеген', 'Без срока');
-      return { go: 'opp:' + o.id, icon: 'globe' as IconName, id: o.id, kind: tt('Мүмкіндік', 'Возможность'), title: L(o.title), sub };
-    }),
-  ];
-  // one compact card at most: a club that is recruiting now (FEATURE_CLUBS)
-  const clubsOn = useFeature('clubs');
   const campusOn = useFeature('campus');
-  const clubs = useLoad<{ clubs: Club[] }>(clubsOn ? '/api/clubs' : null);
-  const rec = recruitingPick(clubs.data?.clubs ?? []);
-  if (rec) news.splice(Math.min(1, news.length), 0, { go: 'club:' + rec.id, icon: 'users' as IconName, id: 'club' + rec.id, kind: tt('Клуб', 'Клуб'), title: clubName(rec, S.lang), sub: tt('Мүше қабылдап жатыр', 'Идёт набор') });
-  const focused = useRef(false);
   const desktop = useDesktop();
   // north star: the student looked at today's classes (once a day per device)
   const hasTimetable = S.timetable.length > 0;
   useEffect(() => { if (hasTimetable) trackDaily('timetable_view'); }, [hasTimetable]);
   return (
     <>
-      <form className="search" id="homeSearch" role="search" onSubmit={e => {
-        e.preventDefault();
-        const inp = e.currentTarget.querySelector('input');
-        setUi({ sq: (inp?.value || '').trim(), sk: 'all', sqFocus: true });
-        go('search');
-      }}>
-        <Icon n="search" s={18} />
-        <input className="input" id="hq" type="search" enterKeyHint="search" autoComplete="off" placeholder={tt('Не іздейсің?', 'Что ищешь?')} aria-label={tt('Іздеу', 'Поиск')}
-          onFocus={e => {
-            // the search screen takes over with whatever was typed so far, and keeps the keyboard focus
-            if (focused.current) return;
-            focused.current = true;
-            setUi({ sq: e.target.value, sk: 'all', sqFocus: true });
-            go('search');
-          }}
-          onChange={e => setUi({ sq: e.target.value })} />
-      </form>
+      <HomeBanner />
+      <TodayPins />
+      <HomeActions />
 
-      <CafeShortcut />
-      <CampusShortcut on={campusOn} />
-
-      {news.length ? (
-        <section className="section" id="homeNews">
-          {/* it shows opportunities and events, not news: say so */}
-          <SectionHead title={tt('Мүмкіндіктер мен іс-шаралар', 'Возможности и события')} more={<button className="link-btn" type="button" onClick={() => { setUi({ sq: '', sk: 'all' }); go('search'); }}>{tt('Барлығын қарау', 'Смотреть все')}</button>} />
-          <NewsCarousel items={news} />
-        </section>
-      ) : null}
-
-      <StageBlock />
-      <UpcomingDeadlines />
-      <HomeReviewDue />
-
-      <section className="section" id="homeClasses">
-        <SectionHead title={tt('Бүгінгі сабақтар', 'Пары сегодня')} more={hasTT
-          ? <button className="link-btn" type="button" onClick={() => go('timetable')}>{tt('Кестені өзгерту', 'Изменить расписание')}</button>
-          : <span className="tiny muted">{wd[now.getDay()]}</span>} />
-        {hasTT ? <NextClassCard c={nextOf(today, now.getHours() * 60 + now.getMinutes())} /> : <AddTimetableCard />}
-        {today.filter(c => c.changed).map(c => (
-          <p key={'chg' + c.key} className="card tt-change" role="status">
-            <Icon n="bell" s={16} /> {c.cancelled ? tt(`Бүгін ${c.t} «${c.name}» болмайды`, `Сегодня пара «${c.name}» в ${c.t} отменена`)
-              : tt(`Бүгін «${c.name}» өзгерді: ${c.t}, аудитория ${c.room || '—'}`, `Сегодня «${c.name}» изменена: ${c.t}, аудитория ${c.room || '—'}`)}{c.note ? ` — ${c.note}` : ''}
-          </p>
-        ))}
-        {today.length ? (
-          <details className="day-more">
-            <summary className="link-btn">{tt(`Бүгінгі барлық сабақ (${today.length})`, `Все пары сегодня (${today.length})`)}</summary>
-            <div className="group">
-              {today.map(c => (
-                <button key={c.key} className={c.cancelled ? 'row tt-cancelled' : 'row'} type="button" onClick={() => { if (c.room) { setUi({ mapQ: c.room, mapSel: null }); go('map:campus'); } }}>
-                  <span className="up-when"><b className="num">{c.t}</b><span className="num">{c.end}</span></span>
-                  <span className="row-main"><span className="row-title">{c.name}</span><span className="row-sub">{[c.kind, c.room ? tt('аудитория', 'аудитория') + ' ' + c.room : ''].filter(Boolean).join(', ')}</span></span>
-                  {c.room ? <span className="chev"><Icon n="pin" s={18} /></span> : null}
-                </button>
-              ))}
-            </div>
-            <ScheduleIcsButton />
-          </details>
-        ) : null}
+      <section className="section" id="homeToday" aria-labelledby="homeTodayH">
+        <SectionHead title={<span id="homeTodayH">{tt('Бүгін', 'Сегодня')}</span>} />
+        {hasTT ? (
+          <div className="home-classes" id="homeClasses">
+            <NextClassCard c={nextOf(today, now.getHours() * 60 + now.getMinutes())} />
+            {today.filter(c => c.changed).map(c => (
+              <p key={'chg' + c.key} className="card tt-change" role="status">
+                <Icon n="bell" s={16} /> {c.cancelled ? tt(`Бүгін ${c.t} «${c.name}» болмайды`, `Сегодня пара «${c.name}» в ${c.t} отменена`)
+                  : tt(`Бүгін «${c.name}» өзгерді: ${c.t}, аудитория ${c.room || '—'}`, `Сегодня «${c.name}» изменена: ${c.t}, аудитория ${c.room || '—'}`)}{c.note ? ` — ${c.note}` : ''}
+              </p>
+            ))}
+            {today.length ? (
+              <details className="day-more">
+                <summary className="link-btn">{tt(`Бүгінгі барлық сабақ (${today.length})`, `Все пары сегодня (${today.length})`)}</summary>
+                <div className="group">
+                  {today.map(c => (
+                    <button key={c.key} className={c.cancelled ? 'row tt-cancelled' : 'row'} type="button" onClick={() => { if (c.room) { setUi({ mapQ: c.room, mapSel: null }); go('map:campus'); } }}>
+                      <span className="up-when"><b className="num">{c.t}</b><span className="num">{c.end}</span></span>
+                      <span className="row-main"><span className="row-title">{c.name}</span><span className="row-sub">{[c.kind, c.room ? tt('аудитория', 'аудитория') + ' ' + c.room : ''].filter(Boolean).join(', ')}</span></span>
+                      {c.room ? <span className="chev"><Icon n="pin" s={18} /></span> : null}
+                    </button>
+                  ))}
+                </div>
+                <ScheduleIcsButton />
+              </details>
+            ) : null}
+          </div>
+        ) : <AddTimetablePrompt />}
+        <TodayDeadlines />
+        <TodayGrades />
       </section>
 
+      <TodayRecent />
+      <StageBlock />
       <PointsChip />
-      {desktop ? <HomeDesk /> : <QuickActions />}
+      <HomeReviewDue />
+      <CafeShortcut />
+      <CampusShortcut on={campusOn} />
+      {desktop ? <HomeDesk /> : null}
     </>
   );
 }

@@ -78,9 +78,15 @@
   .side-item[aria-current="page"] { background: var(--p-violet); color: var(--p-violet-ink); font-weight: 600; }
   .side-item[aria-current="page"] svg { color: var(--p-violet-ink); }
   .side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  /* a module's name in the sidebar wraps to a second line instead of being cut off («Гранттар мен стипендиялар»); the count stays centred */
-  .side-sub .side-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
-  .side-sub .side-num { flex: none; }
+  /* a pinned module's name wraps to a second line instead of being cut off («Гранттар мен стипендиялар»); the count stays centred */
+  .side-pins .side-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+  .side-pins .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
+  .side-pins .side-num { flex: none; }
+  /* the tab that holds the current screen (a module opened from it): marked, but not the current page */
+  .side-item[aria-current="true"] { color: var(--p-violet-ink); font-weight: 600; }
+  .side-item[aria-current="true"] svg { color: var(--p-violet-ink); }
+  /* «ЖИ»: the same solid circle as on the phone tab bar, smaller */
+  .side-ai svg { box-sizing: content-box; padding: 4px; margin: -4px; border-radius: 50%; background: var(--primary); color: var(--on-primary) !important; }
   .side-count {
     flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--primary); color: var(--on-primary);
     font-size: var(--fs-cap); font-weight: 700; line-height: 20px; text-align: center;
@@ -96,19 +102,6 @@
   .side-me-txt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .side-me-txt span { font-size: var(--fs-sm); color: var(--muted); }
   .side-signin { width: 100%; min-height: 40px; }
-  /* the five tabs as collapsible groups (lib/nav.ts): a tab row + a fold button, its modules indented under it */
-  .side-hub-row { display: flex; align-items: center; gap: 2px; }
-  .side-hub-row .side-item { flex: 1; min-width: 0; }
-  .side-fold { width: 36px; height: 36px; flex: none; border-radius: var(--r-sm); color: var(--muted); }
-  .side-fold svg { transform: rotate(90deg); }
-  .side-fold[aria-expanded="true"] svg { transform: rotate(-90deg); }
-  .side-sub { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; margin-left: 10px; border-left: 1px solid var(--line); }
-  .side-sub .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
-  .side-more { margin-top: 2px; }
-  .side-more .nav-more-btn { min-height: 32px; padding: 4px 10px; border: 0; background: none; font-size: var(--fs-cap); }
-  .side-more-list { display: flex; flex-direction: column; gap: 2px; margin-top: 0; }
-  .side-more-list .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
-  .side-console { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
   .side-kbd { flex: none; font: inherit; font-size: var(--fs-cap); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; line-height: 20px; }
   :root[data-side="mini"] .side-kbd, :root[data-adm] .side-kbd { display: none; }
   /* collapsed to icons: labels stay for screen readers */
@@ -134,7 +127,7 @@
   main.quiz-host-main { max-width: calc(1200px + 2 * var(--page-pad)); }
 
   /* ----- hover and pointer polish (buttons that only had :active) ----- */
-  button.row:hover, a.row:hover, label.row:hover, .sr-main:hover, .nrow:hover, .drawer-item:hover { background: var(--surface-2); }
+  button.row:hover, a.row:hover, label.row:hover, .sr-main:hover, .nrow:hover { background: var(--surface-2); }
   .chip:hover:not([aria-pressed="true"]) { border-color: var(--line-strong); }
   button.card:hover, .fav-card > .card:hover { border-color: var(--line-strong); }
   .btn:not(.secondary, .sun, .ghost, .danger, [disabled]):hover { background: var(--primary-press); }
@@ -277,18 +270,25 @@
   /* ----- home: a dashboard (rows fixed so a missing block leaves no hole in the other column) ----- */
   main[data-screen="home"] { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px 28px; align-items: start; }
   main[data-screen="home"] > * { grid-column: 1 / -1; min-width: 0; }
-  main[data-screen="home"] > #homeSearch { grid-row: 1; grid-column: 1 / span 8; }
-  main[data-screen="home"]:not(:has(> #cafeShortcut)) > #homeSearch { grid-column: 1 / -1; }
-  main[data-screen="home"] > #cafeShortcut { grid-row: 1; grid-column: 9 / -1; margin: 0; }
-  main[data-screen="home"] > #homeNews { grid-row: 2; }
-  /* the week gets the whole width (seven readable days); today's classes and the deadlines share the next row */
+  main[data-screen="home"] > #cafeShortcut { margin: 0; }
+  /* the week gets the whole width (seven readable days); today's classes and the deadlines share the next row; the
+     rest of «Бүгін» (grades, the AI line, the announcement, opportunities, pins) follows at full width */
+  /* the owner's order: banner, the pinned grid beside the 2×2 actions, the week, the day */
+  main[data-screen="home"] > #homeBanner { grid-row: 1; }
+  main[data-screen="home"] > #homePins { grid-row: 2; grid-column: 1 / span 7; }
+  main[data-screen="home"] > #homeActions { grid-row: 2; grid-column: 8 / -1; }
+  main[data-screen="home"] #homePins .svc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   main[data-screen="home"] > #homeWeek { grid-row: 3; }
-  main[data-screen="home"] > #homeClasses { grid-row: 4; grid-column: 1 / span 5; }
-  main[data-screen="home"] > #homeDeadlines { grid-row: 4; grid-column: 6 / -1; }
-  main[data-screen="home"]:not(:has(> #homeDeadlines)) > #homeQuick { grid-row: 4; grid-column: 6 / -1; }
-  main[data-screen="home"]:not(:has(> #homeDeadlines)) .hq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main[data-screen="home"] > #homeToday { grid-row: 4; }
+  main[data-screen="home"] #homeToday { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px 28px; align-items: start; }
+  main[data-screen="home"] #homeToday > .section-head { grid-column: 1 / -1; }
+  main[data-screen="home"] #homeToday > #todayGrades { grid-column: 1; }
   main[data-screen="home"] > #homeReview, main[data-screen="home"] > .points-chip { grid-column: 1 / span 5; }
   main[data-screen="home"] .news-card { flex-basis: calc((100% - 24px) / 3); }
+
+  /* ----- service tiles: more columns on a wide window ----- */
+  .svc-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px 8px; }
+  .svc { min-height: 92px; }
 
   /* ----- clubs: cards in a grid ----- */
   #clubList, #clubEvents, #clubNews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -367,17 +367,7 @@
   align-self: flex-start; font-size: var(--fs-cap); font-weight: 700; color: var(--primary); padding: 1px 8px;
   border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
 }
-.hq-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.hq-act {
-  display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; min-width: 0;
-  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); font-weight: 600; font-size: var(--fs-body); text-align: left;
-}
-.hq-act:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .hq-ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--p-violet); color: var(--p-violet-ink); }
-.hq-act:nth-child(5n+2) .hq-ico { background: var(--p-sky); color: var(--p-sky-ink); }
-.hq-act:nth-child(5n+3) .hq-ico { background: var(--p-mint); color: var(--p-mint-ink); }
-.hq-act:nth-child(5n+4) .hq-ico { background: var(--p-peach); color: var(--p-peach-ink); }
-.hq-act:nth-child(5n+5) .hq-ico { background: var(--p-rose); color: var(--p-rose-ink); }
 .rail-deadline { gap: 4px; }
 .rail-deadline .tiny { display: inline-flex; align-items: center; gap: 6px; }
 .rail-deadline .big-num { font-family: var(--font-display); font-size: var(--fs-2xl); }
@@ -404,20 +394,6 @@
   .cal-agenda { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 84px; min-width: 0; }
   /* sheets on a laptop: the close button keeps clear of the dialog padding */
   .sheet-x { top: 12px; right: 12px; }
-}
-
-/* home on a phone and tablet: the shortcuts as a 3-column launcher, icon over a label that wraps between words only
-   (never «Жұмы-с», «Кофех-ана»); after the card-grid .hq-act rule above so it wins below 1024px */
-@media (max-width: 1023px) {
-  .hq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .hq-act { flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; gap: 6px; min-height: 0;
-    padding: 10px 6px; font-size: var(--fs-cap); font-weight: 600; line-height: 1.25; }
-  .hq-label { max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual; }
-}
-@media (max-width: 359px) {
-  /* 320px: «Тағылымдама», «Сақталғандар» still fit on one line */
-  .hq-act { padding: 10px 2px; }
-  .hq-label { font-size: 11px; }
 }
 
 /* «Шетелде магистратура» and «Шетелде тағылымдама» (views/abroad.tsx): cards in two columns on a laptop */

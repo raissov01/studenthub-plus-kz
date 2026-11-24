@@ -69,7 +69,7 @@ test('switch to English: home, search, calendar and profile have no Kazakh UI st
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     // the dictionary is a separate chunk: wait until the tab bar speaks English
-    await expect(page.locator('nav.tabbar').getByText(en('Мүмкіндіктер'), { exact: true })).toBeVisible();
+    await expect(page.locator('nav.tabbar').getByText(en('Барлығы'), { exact: true })).toBeVisible();
     await expect.poll(() => kazakhLeft(page), { message: `Kazakh UI strings on ${path}` }).toEqual([]);
   }
 

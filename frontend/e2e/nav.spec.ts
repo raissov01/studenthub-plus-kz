@@ -1,12 +1,13 @@
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, fits, label, deviceState, seedTimetable, hubRow, openTab, openMore, openFromHub } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, seedTimetable, hubRow, openTab, openFromHub } from './fixtures';
 import { config, opportunity } from './content';
 import { CONFIG } from '../src/lib/config';
 import { LEGACY_DESTINATIONS, MODULES, menuModule } from '../src/lib/nav';
 import type { Lang } from '../src/lib/types';
 
-/* The information architecture (src/lib/nav.ts): five tabs with hub pages, every module reachable from its hub and
-   from search «Бөлімдер», switched-off modules hidden; guest XP and the profile checklist. */
+/* The information architecture (src/lib/nav.ts): five tabs (Бүгін · Оқу · ЖИ · Барлығы · Мен), «Барлық қызметтер»
+   with search, pins and recents, the category pages, every module reachable from «Барлығы» / its page and from search
+   «Бөлімдер», switched-off modules hidden; guest XP and the profile checklist. */
 
 const ALL_ON = Object.fromEntries(Object.keys(CONFIG.features).map(k => [k, true]));
 
@@ -19,11 +20,11 @@ async function allOn(page: Page) {
   await page.route(/\/api\/market\/items(\?.*)?$/, r => r.fulfill({ json: { items: [], nextBefore: null } }));
 }
 
-test('five tabs: hub pages with a short primary list and «Тағы», aria-current, focus order', async ({ page, lang }) => {
+test('four tabs: Бүгін · Оқу · ЖИ · Барлығы, aria-current, focus order; the «Оқу» tiles; the profile behind the avatar', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   const bar = page.getByRole('navigation', { name: 'SIVA' });
-  const names = [t('Басты', 'Главная'), t('Мүмкіндіктер', 'Возможности'), t('Оқу', 'Учёба'), t('Кампус', 'Кампус'), t('Мен', 'Я')];
+  const names = [t('Бүгін', 'Сегодня'), t('Оқу', 'Учёба'), t('ЖИ', 'ИИ'), t('Барлығы', 'Все')];
   await expect(bar.getByRole('button')).toHaveText(names);
   await expect(bar.getByRole('button', { name: names[0], exact: true })).toHaveAttribute('aria-current', 'page');
   // focus order follows the bar, left to right
@@ -32,23 +33,99 @@ test('five tabs: hub pages with a short primary list and «Тағы», aria-curr
     await page.keyboard.press('Tab');
     await expect(bar.getByRole('button', { name: n, exact: true })).toBeFocused();
   }
+  // every tab bar button is a 44px target
+  for (const b of await bar.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await fits(page);
 
-  // each hub page: at most six primary rows (academic help first), then the collapsed «Тағы» group
+  // «Оқу»: the academic core as tiles (timetable first), the study tools as shortcuts; no back button on a tab
+  await openTab(page, 'learn');
+  await expect(bar.getByRole('button', { name: names[1], exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(bar.locator('[aria-current]')).toHaveCount(1);
+  await expect(page.locator('#back')).toBeHidden();
+  await expect.poll(async () => (await page.locator('#hub-learn .svc').evaluateAll(els => els.map(e => e.getAttribute('data-mod')))).slice(0, 6))
+    .toEqual(['timetable', 'grades', 'assignments', 'tools', 'subjects', 'calendar']);
+  await expect(page.locator('#learnTools [data-mod="notes"]')).toBeVisible();
+  await fits(page);
+
+  // «ЖИ»: the assistant, a tab of its own
+  await openTab(page, 'ai');
+  await expect(bar.getByRole('button', { name: names[2], exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#back')).toBeHidden();
+
+  // «Мен»: the round avatar of the header (on every tab, with the bell and the search field); notifications and
+  // «SIVA туралы» are here now; it has a back button and lights no tab
+  await expect(page.locator('#topSearch')).toBeVisible();
+  await expect(page.locator('#me-btn')).toHaveAccessibleName(t('Профиль', 'Профиль'));
+  expect((await page.locator('#me-btn').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await openTab(page, 'profile');
+  await expect(page.locator('#back')).toBeVisible();
+  await expect(hubRow(page, t('Хабарламалар', 'Уведомления'))).toHaveCount(1);
+  await expect(page.locator('#meAbout')).toHaveAttribute('href', '/welcome');
+  await fits(page);
+});
+
+test('«Барлығы»: search filters the services, pins (edit mode, kept on the device), recents, category pages with «Тағы»', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await onboard(page, lang);
+  const bar = page.getByRole('navigation', { name: 'SIVA' });
+  await openTab(page, 'all');
+  await expect(page.locator('#title')).toHaveText(t('Барлық қызметтер', 'Все сервисы'));
+  await expect(page.locator('#back')).toBeHidden();
+  // four categories as tile grids; the default pins until the student picks their own
+  for (const c of ['learn', 'opportunities', 'campus-life', 'profile']) await expect(page.locator(`#all-cat-${c} .svc`).first()).toBeVisible();
+  const pinned = page.locator('#allPinned .svc');
+  await expect(pinned.first()).toBeVisible();
+  expect(await pinned.count()).toBeLessThanOrEqual(8);
+  await expect(page.locator('#allPinned [data-mod="timetable"]')).toBeVisible();
+  // no catalogue count badges on tiles
+  await expect(page.locator('.svc .num')).toHaveCount(0);
+  await fits(page);
+
+  // search: Russian or Kazakh, one list
+  await page.locator('#aq').fill(t('карта', 'карта'));
+  await expect(page.locator('#allResults [data-mod="map"]')).toBeVisible();
+  await expect(page.locator('#allPinned')).toHaveCount(0);
+  await page.locator('#aq').fill('');
+
+  // edit mode: a tap unpins; remembered after a reload
+  await page.getByRole('button', { name: t('Өзгерту', 'Изменить'), exact: true }).click();
+  await expect(page.locator('#allPinned [data-mod="timetable"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#allPinned [data-mod="timetable"]').click();
+  await expect(page.locator('#allPinned [data-mod="timetable"]')).toHaveCount(0);
+  await expect(page.locator('#all-cat-learn [data-mod="timetable"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#all-cat-campus-life [data-mod="map"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#all-cat-campus-life [data-mod="map"]').click(); // pins it, at the end
+  await expect(page.locator('#all-cat-campus-life [data-mod="map"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: t('Дайын', 'Готово'), exact: true }).click();
+  await page.reload();
+  await expect.poll(async () => (await page.locator('#allPinned .svc').evaluateAll(els => els.map(e => e.getAttribute('data-mod')))).slice(-1)).toEqual(['map']);
+  await expect(page.locator('#allPinned [data-mod="timetable"]')).toHaveCount(0);
+  // «Бүгін» shows the same pins
+  await page.goto('/');
+  await expect(page.locator('#homePins [data-mod="map"]')).toBeVisible();
+  await expect(page.locator('#homePins [data-mod="timetable"]')).toHaveCount(0);
+  await page.goto('/all');
+
+  // recents: a module opened from a tile comes back under «Соңғы ашылғандар»; the tab stays lit as the location
+  await page.locator('#all-cat-campus-life [data-mod="map"]').click();
+  await expect(page).toHaveURL(/\/map$/);
+  await expect(bar.getByRole('button', { name: t('Барлығы', 'Все'), exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('#back')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#allRecent [data-mod="map"]')).toBeVisible();
+
+  // the category pages: a short primary list, then the collapsed «Тағы» group, remembered on this device
   for (const [tab, title, first, more] of [
-    ['opportunities', names[1], [t('Тағылымдама', 'Стажировки'), t('Іс-шаралар', 'Мероприятия'), t('Жұмыс', 'Работа')], [t('Мүмкіндік ұсыну', 'Предложить возможность')]],
-    ['learn', names[2], [t('Сабақ кестесі', 'Расписание занятий'), t('Тапсырмалар', 'Задания'), t('Бағалар', 'Оценки'), t('Оқу құралдары', 'Учебные инструменты'), t('ЖИ көмекші', 'AI-помощник')], [t('Пәндер', 'Предметы'), t('Күнтізбе', 'Календарь')]],
-    ['campus-life', names[3], [t('Ресми хабарландырулар', 'Официальные объявления'), t('Университет қызметтері', 'Услуги университета'), t('Кампус картасы', 'Карта кампуса')], []],
-  ] as [('opportunities' | 'learn' | 'campus-life'), string, string[], string[]][]) {
+    ['opportunities', t('Мүмкіндіктер', 'Возможности'), [t('Тағылымдама', 'Стажировки'), t('Іс-шаралар', 'Мероприятия'), t('Жұмыс', 'Работа')], [t('Мүмкіндік ұсыну', 'Предложить возможность')]],
+    ['campus-life', t('Кампус', 'Кампус'), [t('Ресми хабарландырулар', 'Официальные объявления'), t('Университет қызметтері', 'Услуги университета'), t('Кампус картасы', 'Карта кампуса')], []],
+  ] as [('opportunities' | 'campus-life'), string, string[], string[]][]) {
     await openTab(page, tab, { more: false });
-    await expect(bar.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(bar.locator('[aria-current]')).toHaveCount(1);
     await expect(page.locator('#title')).toHaveText(title);
-    await expect(page.locator('#back')).toBeHidden();
+    await expect(page.locator('#back')).toBeVisible();
+    await expect(bar.getByRole('button', { name: t('Барлығы', 'Все'), exact: true })).toHaveAttribute('aria-current', 'true');
     const primary = page.locator('.hub-sec:not(.hub-more) .row-title');
     expect(await primary.count()).toBeLessThanOrEqual(6);
     await expect.poll(async () => (await primary.allInnerTexts()).slice(0, first.length)).toEqual(first);
-    // the rarely used modules sit behind a button, closed until asked for
     const toggle = page.locator('.hub .nav-more-btn');
     if (more.length) {
       await expect(toggle).toHaveText(t('Тағы', 'Ещё'));
@@ -59,7 +136,6 @@ test('five tabs: hub pages with a short primary list and «Тағы», aria-curr
       const id = await toggle.getAttribute('aria-controls');
       await expect(page.locator(`#${id}`)).toBeVisible();
       for (const m of more) await expect(hubRow(page, m)).toHaveCount(1);
-      // the choice is remembered on this device
       await page.reload();
       await expect(page.locator('.hub .nav-more-btn')).toHaveAttribute('aria-expanded', 'true');
       await page.locator('.hub .nav-more-btn').click();
@@ -69,14 +145,47 @@ test('five tabs: hub pages with a short primary list and «Тағы», aria-curr
     }
     await fits(page);
   }
-  // a module inside a tab: the tab stays marked as the current location (not the current page)
-  await hubRow(page, t('Кампус картасы', 'Карта кампуса')).click();
-  await expect(page).toHaveURL(/\/map$/);
-  await expect(bar.getByRole('button', { name: names[3], exact: true })).toHaveAttribute('aria-current', 'true');
-  await expect(page.locator('#back')).toBeVisible();
 });
 
-test('every former menu destination and every orphan module is reachable: its hub row and search «Бөлімдер»', async ({ page, lang }) => {
+test('«Бүгін»: 2×4 grid, 2×2 actions, the day block (reminded deadlines only), recents, the deadline banner', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await onboard(page, lang);
+  // the owner's default grid: Кесте, Бағалар, Оқу құралдары, Анықтама, Гранттар, Тағылымдама, Курстар, Клубтар; only a module
+  // switched off by its flag is left out (e2e: FEATURE_CLUBS off)
+  await expect.poll(async () => page.locator('#homePins .svc').evaluateAll(els => els.map(e => e.getAttribute('data-mod'))))
+    .toEqual(['timetable', 'grades', 'tools', 'certificates', 'grants', 'internships', 'courses']);
+  await expect(page.locator('#homeActions .home-act')).toHaveText([t('ЖИ-ден сұра', 'Спроси ИИ'), t('GPA симулятор', 'Симулятор GPA'), t('Справка алу', 'Получить справку'), 'Platonus']);
+  await expect(page.locator('#homePins [data-mod="tools"] .svc-label')).toHaveText(t('Оқу құралы', 'Инструменты'));
+  await expect(page.locator('#homeActions .home-act')).toHaveCount(4);
+  // no timetable: a compact prompt inside «Бүгін», not a big first card
+  await expect(page.locator('#homeClasses')).toHaveCount(0);
+  await expect(page.locator('#homeToday #addTimetable')).toBeVisible();
+  await expect(page.locator('#homeBanner')).toHaveCount(0); // no Platonus offered in e2e, nothing reminded
+  // the catalogue's deadlines are not listed until the student asks for a reminder
+  await expect(page.locator('#homeDeadlinesHint')).toHaveText(t('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады', 'Нажми «Напомнить о дедлайне» в возможности — она появится здесь'));
+  await expect(page.locator('#homeDeadlines .cal-home-row')).toHaveCount(0);
+  await page.getByRole('button', { name: t('Барлық қызметтер', 'Все сервисы'), exact: true }).click();
+  await expect(page).toHaveURL(/\/all$/);
+  // a module opened shows up in the «Соңғы ашылғандар» row of «Бүгін»
+  await page.locator('#all-cat-campus-life [data-mod="map"]').click();
+  await expect(page).toHaveURL(/\/map$/);
+  await page.goto('/');
+  await expect(page.locator('#homeRecent [data-mod="map"]')).toBeVisible();
+  // a reminded catalogue deadline (pinned to the calendar) becomes the banner and a row of the day block
+  const oppTitle = t('Зерттеу тағылымдамасы', 'Исследовательская стажировка');
+  await page.goto('/internships');
+  await page.getByRole('button', { name: t('Күнтізбеге қосу: ', 'Добавить в календарь: ') + oppTitle }).click();
+  await page.goto('/');
+  await expect(page.locator('#homeBanner')).toContainText(oppTitle);
+  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
+  // with a timetable: today's classes open the day block
+  await seedTimetable(page);
+  await expect(page.locator('#homeClasses')).toBeVisible();
+  await expect(page.locator('#addTimetable')).toHaveCount(0);
+  await fits(page);
+});
+
+test('every former menu destination and every orphan module is reachable: its page (tile or row) and search «Бөлімдер»', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   test.setTimeout(240_000); // ~30 destinations, two pages each
   await allOn(page);
@@ -85,11 +194,10 @@ test('every former menu destination and every orphan module is reachable: its hu
   for (const v of LEGACY_DESTINATIONS) {
     if (v === 'admin') continue; // needs an account with a panel (unit test: lib/nav.test.ts)
     const mod = MODULES.find(x => x.view === v)!;
-    // the hub row (a module inside another page: that page's row)
+    // its tile in «Барлық қызметтер» (a module inside another page: that page's tile), with the full name
     const owner = menuModule(mod);
-    await page.goto('/' + owner.hub);
-    await openMore(page, { required: owner.slot === 'more' });
-    await expect(hubRow(page, L(owner.label)), `${v} in /${owner.hub}`).toHaveCount(1);
+    await page.goto('/all');
+    await expect(page.locator(`#all-cat-${owner.hub} [data-mod="${owner.id}"]`), `${v} in «Барлығы»`).toHaveAttribute('data-name', L(owner.label));
     // search finds it by name under «Бөлімдер»
     await page.goto('/search?q=' + encodeURIComponent(L(mod.label)));
     const mods = page.locator('#sMods');

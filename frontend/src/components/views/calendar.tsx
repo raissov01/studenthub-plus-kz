@@ -1018,18 +1018,21 @@ function TasksView() {
 }
 
 /** home: «Жақын дедлайндар», the next three open ones, each with a checkbox to check it off, and a link to the calendar */
-export function UpcomingDeadlines() {
+/** `items`: the list to show instead of the next deadlines (the «Бүгін» rule, lib/today.ts); `emptyHint`: shown when
+    it is empty (otherwise the section is left out) */
+export function UpcomingDeadlines({ items, emptyHint }: { items?: CalItem[]; emptyHint?: string } = {}) {
   const { S, I, tt, go, content } = useApp();
   const openDay = useOpenDay();
   const toggle = useDoneToggle();
   const subjName = useSubjectName();
   const now = nowMs();
-  const list = nextDeadlines(S, I, content, 3, now);
-  if (!list.length) return null;
+  const list = items ?? nextDeadlines(S, I, content, 3, now);
+  if (!list.length && !emptyHint) return null;
   return (
     <section className="section" id="homeDeadlines">
       <SectionHead title={tt('Жақын дедлайндар', 'Ближайшие дедлайны')}
         more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
+      {!list.length ? <p className="card tiny muted" id="homeDeadlinesHint">{emptyHint}</p> : null}
       <div className="group">
         {list.map(it => (
           <div key={it.key} className={`sr cal-home-row cal-k-${it.kind} ${prioClass(it.prio)}`} style={itemStyle(it)}>

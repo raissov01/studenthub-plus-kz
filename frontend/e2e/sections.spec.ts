@@ -163,13 +163,19 @@ test('«Жеңілдіктер» has «Тегін беремін» when the mark
   await expect(hubRow(page, t('Жеңілдіктер', 'Скидки'))).toHaveCount(1);
 });
 
-test('home starts with search, news, deadlines and classes: no hero, no greeting', async ({ page, lang }) => {
+test('home («Бүгін»): search in the header, then the grid, the quick actions and the day; no hero, no greeting', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   await expect(page.locator('.hero3d, .hero3d-scene, canvas')).toHaveCount(0);
   await expect(page.getByText(/Сәлем|Привет/)).toHaveCount(0);
-  await expect(page.locator('main > *').first()).toHaveAttribute('id', 'homeSearch');
-  await expect(page.locator('main > section').first().getByRole('heading').first()).toHaveText(t('Мүмкіндіктер мен іс-шаралар', 'Возможности и события'));
+  await expect(page.locator('#topSearch')).toBeVisible();
+  // owner's order (no Platonus offered in e2e and nothing reminded: no banner): grid, 2×2 actions, «Бүгін»
+  const order = await page.locator('main > *').evaluateAll(els => els.map(e => e.id).filter(Boolean));
+  expect(order.slice(0, 3)).toEqual(['homePins', 'homeActions', 'homeToday']);
+  await expect(page.locator('#homeTodayH')).toHaveText(t('Бүгін', 'Сегодня'));
+  await expect(page.locator('#homeActions .home-act')).toHaveCount(4);
+  await page.locator('#topSearch').click();
+  await expect(page).toHaveURL(/\/search$/);
 });
 
 // Screenshots for docs/design/sections (E2E_SHOTS=1, 390 px projects only)
