@@ -1,6 +1,6 @@
 'use client';
 /* Home on a laptop (lib/desktop.ts): one more dashboard card beside the phone home's blocks — this week at a glance
-   (classes, own deadlines and events, and the catalogue items the student asked to be reminded of: lib/today.ts). The quick
+   (classes, own deadlines and events, and the catalogue items the student asked to be reminded of: calItems). The quick
    actions it used to have are the pinned services of «Бүгін» now (views/today.tsx). The grid is CSS
    (app/desktop.css, main[data-screen="home"]). */
 import { useApp } from '@/components/app';
@@ -8,7 +8,6 @@ import { Icon, SectionHead } from '@/components/ui';
 import { calItems, classItems, todayYmd, type CalItem } from '@/components/views/calendar';
 import { addDays, byDay, weekdayMon, WEEK_SHORT } from '@/lib/calendar';
 import { useMyGroups } from '@/lib/groupstore';
-import { onToday } from '@/lib/today';
 
 const MAX = 3;
 
@@ -18,7 +17,7 @@ function WeekPreview() {
   const from = addDays(today, -weekdayMon(today));
   const to = addDays(from, 6);
   const groups = useMyGroups();
-  const items: CalItem[] = [...classItems(S.timetable, from, to, groups, I), ...calItems(S, I, content, groups).filter(it => it.date >= from && it.date <= to && !it.done && onToday(it))];
+  const items: CalItem[] = [...classItems(S.timetable, from, to, groups, I), ...calItems(S, I, content, groups).filter(it => it.date >= from && it.date <= to && !it.done)];
   const days = byDay(items);
   const open = (d: string) => { setUi({ calSel: d, calMonth: '', calView: 'month' }); go('calendar'); };
   const head = <SectionHead title={tt('Осы апта', 'Эта неделя')} more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />;
@@ -29,7 +28,7 @@ function WeekPreview() {
         {head}
         <div className="card hw-empty">
           <span className="hq-ico"><Icon n="calendar" s={20} /></span>
-          <span className="hw-empty-txt">{tt('Осы аптада сабақ та, мерзім де жоқ.', 'На этой неделе нет ни пар, ни сроков.')}</span>
+          <span className="hw-empty-txt">{tt('Осы аптада сабақ та, мерзім де жоқ. Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'На этой неделе нет ни пар, ни сроков. Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.')}</span>
           <button className="btn ghost" type="button" onClick={() => go(S.timetable.length ? 'calendar' : 'timetable')}>
             {S.timetable.length ? tt('Күнтізбені ашу', 'Открыть календарь') : tt('Кестені қосу', 'Добавить расписание')}
           </button>

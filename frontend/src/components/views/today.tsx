@@ -7,6 +7,7 @@ import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
 import { calItems, relLabel, todayYmd, UpcomingDeadlines } from '@/components/views/calendar';
 import { SignInSheet } from '@/components/views/account';
+import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
 import { hasAccount } from '@/components/views/common';
 import { usePins, useRecent } from '@/components/pins';
 import { useNavCtx } from '@/components/views/hub';
@@ -46,6 +47,8 @@ export function HomeBanner() {
   const pl = usePlatonusState();
   const next = useReminded()[0];
   if (pl === 'loading') return null;
+  // signed in and not connected: the Platonus nudge (it handles «later» and an expired session itself)
+  if (pl === 'none' && hasAccount(acc)) return <PlatonusNudge surface="home" />;
   if (pl === 'none') {
     return (
       <section className="card home-banner" id="homeBanner">
@@ -54,7 +57,7 @@ export function HomeBanner() {
           <b>{tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</b>
           <span className="row-sub">{tt('Platonus-ты бір рет қос: бағалар, GPA, емтихандар', 'Подключи Platonus один раз: оценки, GPA, экзамены')}</span>
         </span>
-        <button type="button" className="btn" onClick={() => (hasAccount(acc) ? go('grades?t=platonus') : openSheet(<SignInSheet />))}>{tt('Қосу', 'Подключить')}</button>
+        <button type="button" className="btn" onClick={() => openSheet(<SignInSheet />)}>{tt('Қосу', 'Подключить')}</button>
       </section>
     );
   }
@@ -98,7 +101,8 @@ export function HomeActions() {
     ['gpa', 'calc', tt('GPA симулятор', 'Симулятор GPA'), () => go('gpa')],
     ['certificates', 'doc', tt('Справка алу', 'Получить справку'), () => go('certificates')],
     // Platonus: its tab of «Бағалар» (signed out: sign in first; without the server's Platonus link: the grades page)
-    ['platonus', 'chart', 'Platonus', () => (pl !== 'off' && !hasAccount(acc) ? openSheet(<SignInSheet />) : go(pl === 'off' ? 'grades' : 'grades?t=platonus'))],
+    ['platonus', 'chart', 'Platonus', () => (pl === 'off' ? go('grades') : !hasAccount(acc) ? openSheet(<SignInSheet />)
+      : pl === 'none' ? openSheet(<PlatonusConnectSheet />) : go('grades?t=platonus'))],
   ];
   return (
     <section className="section" id="homeActions" aria-label={tt('Жылдам әрекеттер', 'Быстрые действия')}>
@@ -115,9 +119,7 @@ export function HomeActions() {
 
 /** «Мерзімі жақын» inside the «Бүгін» block */
 export function TodayDeadlines() {
-  const { tt } = useApp();
-  const items = useReminded();
-  return <UpcomingDeadlines items={items} emptyHint={tt('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады', 'Нажми «Напомнить о дедлайне» в возможности — она появится здесь')} />;
+  return <UpcomingDeadlines items={useReminded()} />;
 }
 
 /** the latest marks of the term from Platonus (only with a Platonus link) */

@@ -84,6 +84,15 @@ export async function onboard(page: Page, lang: Lang, course = '2') {
 export async function deviceState(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('studenthub.v1') || '{}'));
 }
+/** «Дедлайнды еске сал» switched on for these opportunities on this device (the calendar and the home strips show only those) */
+export async function remindOpps(page: Page, ...ids: string[]) {
+  await page.evaluate(list => {
+    const s = JSON.parse(localStorage.getItem('studenthub.v1') || '{}');
+    s.remind = { ...(s.remind || {}), ...Object.fromEntries(list.map(id => [id, true])) };
+    localStorage.setItem('studenthub.v1', JSON.stringify(s));
+  }, ids);
+  await page.reload();
+}
 export async function fits(page: Page) {
   const overflow = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth }));
   expect(overflow.scroll).toBeLessThanOrEqual(overflow.width);

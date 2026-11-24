@@ -56,16 +56,17 @@ var (
 )
 
 var (
-	msgConfirm   = httpx.Msg{KK: "Жіберу алдында растаңыз.", RU: "Подтвердите перед отправкой."}
-	msgCertBad   = httpx.Msg{KK: "Тексеріңіз: тіл (kz, ru, en), аймақ және қайда ұсынылатыны (200 таңбаға дейін).", RU: "Проверьте: язык (kz, ru, en), регион и куда предоставляется (до 200 символов)."}
-	msgInstitute = httpx.Msg{KK: "Профильде институтыңызды көрсетіңіз: анықтама институт бойынша беріледі.", RU: "Укажите институт в профиле: справка выдаётся по институту."}
-	msgCardIDs   = httpx.Msg{KK: "Platonus карточкасында факультет пен мамандық жоқ. «Жаңарту» басып, қайталаңыз.", RU: "В карточке Platonus нет факультета и специальности. Нажмите «Обновить» и повторите."}
-	msgCertLimit = httpx.Msg{KK: "Бір тәулікте ең көбі 3 анықтама сұрауға болады.", RU: "Не больше 3 справок в сутки."}
-	msgRejected  = httpx.Msg{KK: "Platonus өтінішті қабылдамады.", RU: "Platonus не принял заявку."}
-	msgNotReady  = httpx.Msg{KK: "Анықтама әлі дайын емес.", RU: "Справка ещё не готова."}
-	msgNotFound  = httpx.Msg{KK: "Өтініш табылмады.", RU: "Заявка не найдена."}
-	msgLang      = httpx.Msg{KK: "Бұл тілде анықтама сұралмаған.", RU: "Справка на этом языке не заказана."}
-	msgRegionQ   = httpx.Msg{KK: "Елді мекен атауының кемінде 2 әрпін жазыңыз.", RU: "Введите хотя бы 2 буквы названия."}
+	msgConfirm    = httpx.Msg{KK: "Жіберу алдында растаңыз.", RU: "Подтвердите перед отправкой."}
+	msgCertBad    = httpx.Msg{KK: "Тексеріңіз: тіл (kz, ru, en), аймақ және қайда ұсынылатыны (200 таңбаға дейін).", RU: "Проверьте: язык (kz, ru, en), регион и куда предоставляется (до 200 символов)."}
+	msgInstitute  = httpx.Msg{KK: "Профильде институтыңызды көрсетіңіз: анықтама институт бойынша беріледі.", RU: "Укажите институт в профиле: справка выдаётся по институту."}
+	msgOpenApp    = httpx.Msg{KK: "Platonus-та бұл анықтамаға өтінім бар (статус: %s). Ол аяқталған соң қайта жіберіңіз.", RU: "В Platonus уже есть заявка на эту справку (статус: %s). Отправьте снова, когда она завершится."}
+	msgIDsMissing = httpx.Msg{KK: "Platonus өтініште факультет пен мамандықты көрсетпеді, сондықтан ол жіберілмеді (жоба Platonus-та сақталды). Кейінірек қайталаңыз не ЦОО-ға хабарласыңыз.", RU: "Platonus не указал в заявке факультет и специальность, поэтому она не отправлена (черновик сохранён в Platonus). Повторите позже или обратитесь в ЦОО."}
+	msgCertLimit  = httpx.Msg{KK: "Бір тәулікте ең көбі 3 анықтама сұрауға болады.", RU: "Не больше 3 справок в сутки."}
+	msgRejected   = httpx.Msg{KK: "Platonus өтінішті қабылдамады.", RU: "Platonus не принял заявку."}
+	msgNotReady   = httpx.Msg{KK: "Анықтама әлі дайын емес.", RU: "Справка ещё не готова."}
+	msgNotFound   = httpx.Msg{KK: "Өтініш табылмады.", RU: "Заявка не найдена."}
+	msgLang       = httpx.Msg{KK: "Бұл тілде анықтама сұралмаған.", RU: "Справка на этом языке не заказана."}
+	msgRegionQ    = httpx.Msg{KK: "Елді мекен атауының кемінде 2 әрпін жазыңыз.", RU: "Введите хотя бы 2 буквы названия."}
 )
 
 // Draft is a certificate request the student has not confirmed yet (the AI tool's output and the form's state).
@@ -158,6 +159,18 @@ func certInstitute(ctx context.Context, u *auth.User) (instituteInfo, error) {
 			return in, nil
 		}
 	}
+	// Platonus's other signals (programme, learned facultyID) from the card snapshot
+	var card Card
+	if _, err := loadOne(ctx, u.ID, KindCard, &card); err != nil {
+		return instituteInfo{}, err
+	}
+	if k := card.Institute; InstituteService[k] != 0 {
+		in := instituteInfo{Key: k, Service: InstituteService[k], Source: "platonus"}
+		if prof != "" && prof != k {
+			in.Profile = prof
+		}
+		return in, nil
+	}
 	if prof != "" {
 		return instituteInfo{Key: prof, Service: InstituteService[prof], Source: "profile"}, nil
 	}
@@ -230,11 +243,17 @@ done:
 	httpx.JSON(w, http.StatusOK, out)
 }
 
+// counted: the requests the daily cap counts: the ones that made (or reused and submitted) an application in
+// Platonus, and those still waiting for its answer. A request Platonus refused before any application existed
+// (rejected/failed without an application id) is not a certificate and does not count.
+const counted = `(application_id is not null or state in ('ready', 'pending', 'unknown')
+	or (state = 'reserved' and created_at > now() - interval '10 minutes'))`
+
 // certsToday counts the student's certificate requests in the last 24 hours (every accepted attempt).
 func certsToday(ctx context.Context, userID int64) (int, error) {
 	var n int
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select count(*) from platonus_cert_requests where user_id = $1 and created_at > now() - interval '24 hours'`, userID).Scan(&n)
+		return tx.QueryRow(ctx, `select count(*) from platonus_cert_requests where user_id = $1 and created_at > now() - interval '24 hours' and `+counted+``, userID).Scan(&n)
 	})
 	return n, err
 }
@@ -283,7 +302,7 @@ func reserve(ctx context.Context, userID int64, idem string, service int, langs 
 			return errInProgress
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `select count(*) from platonus_cert_requests where user_id = $1 and created_at > now() - interval '24 hours'`, userID).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `select count(*) from platonus_cert_requests where user_id = $1 and created_at > now() - interval '24 hours' and `+counted+``, userID).Scan(&n); err != nil {
 			return err
 		}
 		if n >= CertPerDay {
@@ -407,14 +426,6 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusConflict, "institute_required", msgInstitute)
 		return
 	}
-	var card Card
-	if had, err := loadOne(ctx, u.ID, KindCard, &card); err != nil {
-		fail(w, r, "cert card", err)
-		return
-	} else if !had || card.FacultyID <= 0 || card.CafedraID <= 0 || card.ProfessionID <= 0 {
-		httpx.Error(w, r, http.StatusConflict, "platonus_card_missing", msgCardIDs)
-		return
-	}
 	t, err := open(ctx, u.ID)
 	if err != nil {
 		fail(w, r, "cert open", err)
@@ -452,10 +463,64 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CertCreateTimeout)
 	defer cancel()
 	cl := t.sscClient(platonusLang, ssc.WithPollInterval(CertPoll))
-	res, err := cl.CreateCertificate(cctx, ssc.CertificateRequest{
+	req := ssc.CertificateRequest{
 		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, OrgType: b.OrgType, OrgName: org,
-		FacultyID: card.FacultyID, CafedraID: card.CafedraID, ProfessionID: card.ProfessionID,
-	})
+		// faculty/cafedra/profession: 0 = taken from the application's student block, as the Platonus UI does
+		// (the student card answers 0 at KATU)
+	}
+	// An unfinished application of this service blocks `create` in Platonus («У вас имеется невыполненная
+	// заявка…»): a saved draft (status 1) is filled and submitted instead; anything further along is reported.
+	apps, err := cl.ListApplications(cctx)
+	if err != nil {
+		if t.isExpired(err) {
+			markExpired(cctx, u.ID)
+			err = ErrExpired
+		}
+		resolve(ctx, reqID, "failed", 0, 0, nil)
+		fail(w, r, "cert list", err)
+		return
+	}
+	openApp := func(a ssc.Application, platonusMsg string) {
+		body := map[string]any{"code": "platonus_open_application", "message": fmt.Sprintf(msgText(r, msgOpenApp), clip(a.Status, 60)),
+			"applicationId": a.ID, "statusId": a.StatusID, "status": clip(a.Status, 60)}
+		if platonusMsg != "" {
+			body["platonusMessage"] = clip(platonusMsg, 300)
+		}
+		// nothing was made by this request: it does not count toward the daily cap
+		answer("rejected", 0, http.StatusConflict, map[string]any{"error": body})
+	}
+	var res ssc.CertificateResult
+	if a, ok := openApplication(apps, in.Service); ok {
+		if a.StatusID != ssc.StatusSaved {
+			openApp(a, "")
+			return
+		}
+		res, err = cl.SubmitDraft(cctx, req, a.ID)
+	} else {
+		res, err = cl.CreateCertificate(cctx, req)
+		var pe *ssc.PlatonusError
+		if errors.As(err, &pe) && res.ApplicationID == 0 {
+			// refused before anything was made: maybe an unfinished application appeared meanwhile; look once
+			if again, lerr := cl.ListApplications(cctx); lerr == nil {
+				if a, ok := openApplication(again, in.Service); ok {
+					if a.StatusID != ssc.StatusSaved {
+						openApp(a, pe.Text)
+						return
+					}
+					res, err = cl.SubmitDraft(cctx, req, a.ID)
+				}
+			}
+		}
+	}
+	if errors.Is(err, ssc.ErrNotDraft) {
+		// the draft moved on between the list and the load
+		if again, lerr := cl.ListApplications(cctx); lerr == nil {
+			if a, ok := openApplication(again, in.Service); ok {
+				openApp(a, "")
+				return
+			}
+		}
+	}
 	if err != nil {
 		var pe *ssc.PlatonusError
 		switch {
@@ -463,6 +528,9 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			// the university's own words to the student about their application (e.g. one is already open)
 			answer("rejected", res.ApplicationID, http.StatusUnprocessableEntity, map[string]any{"error": map[string]any{
 				"code": "platonus_rejected", "message": msgText(r, msgRejected), "platonusMessage": clip(pe.Text, 300), "applicationId": res.ApplicationID}})
+		case errors.Is(err, ssc.ErrStudentIDsMissing):
+			answer("failed", res.ApplicationID, http.StatusConflict, map[string]any{"error": map[string]any{
+				"code": "platonus_student_ids_missing", "message": msgText(r, msgIDsMissing), "applicationId": res.ApplicationID}})
 		case res.ApplicationID > 0:
 			// the application exists in Platonus but the later step did not answer (timeout, 5xx, expired session):
 			// its fate is unknown; the list shows it
@@ -510,6 +578,21 @@ func clip(s string, n int) string {
 		return string(r[:n])
 	}
 	return s
+}
+
+// openApplication: the student's newest unfinished application of the service (neither done nor failed).
+func openApplication(apps []ssc.Application, service int) (ssc.Application, bool) {
+	var best ssc.Application
+	found := false
+	for _, a := range apps {
+		if a.ServiceID != service || a.Done() || a.Failed() {
+			continue
+		}
+		if !found || a.ID > best.ID {
+			best, found = a, true
+		}
+	}
+	return best, found
 }
 
 /* ---------- PDF ---------- */

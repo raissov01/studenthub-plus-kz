@@ -45,6 +45,8 @@ export function typeLabel(o: { type: string; subtype?: string; feed?: { category
     case 'camp': return I.tt('Лагерь', 'Лагерь');
     case 'summit': return I.tt('Саммит', 'Саммит');
     case 'research': return I.tt('Зерттеу', 'Исследования');
+    case 'practice': return I.tt('Практика', 'Практика');
+    case 'conference': return I.tt('Конференция', 'Конференция');
   }
   const cat = o.feed && o.feed.category !== 'other' && o.feed.category !== 'job' ? FEED_CATS[o.feed.category] : undefined;
   return cat ? I.L(cat) : I.tp(OPP_TYPES[o.type]);
@@ -195,28 +197,17 @@ export function hue(id: string) {
   return h % 5;
 }
 
-/* ---------- notifications: derived from the student's own data, so they stay truthful ---------- */
+/* ---------- notifications: derived from the student's own actions only (an application sent); the catalogue (new
+   vacancies, discounts, deadlines of opportunities nobody asked about) never makes a notification or a badge ---------- */
 export interface Notif { id: string; k: string; icon: IconName; tone: number; go?: string; act?: 'deal'; data?: string; h: number; title: string; text: string }
 export function notifs(S: AppState, I: I18n, C: Content): Notif[] {
   const { tt, L } = I;
-  const p = S.profile, out: Notif[] = [];
-  C.jobs.filter(j => j.spec.includes('all') || j.spec.includes(p.spec)).slice(0, 2).forEach((j, i) => out.push({
-    id: 'nj-' + j.id, k: 'jobs', icon: 'briefcase', tone: 0, go: 'job:' + j.id, h: 2 + i * 5,
-    title: tt('Жаңа жұмыс мүмкіндігі', 'Новая вакансия для вас'), text: tt(`${plainOrg(L(j.org))}: «${L(j.title)}», сізге сәйкес келеді`, `${plainOrg(L(j.org))}: «${L(j.title)}» подходит вам`),
-  }));
+  const out: Notif[] = [];
   Object.keys(S.applied).forEach(id => {
     const j = C.jobs.find(x => x.id === id);
     if (!j) return;
     out.push({ id: 'na-' + id, k: 'jobs', icon: 'check', tone: 0, go: 'job:' + id, h: 1, title: tt('Өтінім жіберілді', 'Отклик отправлен'), text: tt(`«${L(j.title)}» бойынша жұмыс берушінің жауабын күтіңіз`, `Ждите ответа работодателя по вакансии «${L(j.title)}»`) });
   });
-  C.discounts.slice(0, 2).forEach((d, i) => out.push({
-    id: 'nd-' + d.id, k: 'deals', icon: 'tag', tone: 2, act: 'deal', data: d.id, h: 26 + i * 22,
-    title: tt('Жеңілдік жаңартылды', 'Скидка обновлена'), text: `${plainOrg(L(d.name))}: ${d.pct}, ${L(d.what).toLowerCase()}`,
-  }));
-  openOpps(C.opportunities).filter(o => oppLeft(o) <= 21).slice(0, 1).forEach(o => out.push({
-    id: 'no-' + o.id, k: 'jobs', icon: 'clock', tone: 3, go: 'opp:' + o.id, h: 30,
-    title: tt('Өтінім мерзімі жақын', 'Скоро дедлайн'), text: `${L(o.title)}: ${I.daysLeftTxt(oppLeft(o)).toLowerCase()}`,
-  }));
   return out.sort((a, b) => a.h - b.h);
 }
 export const unreadCount = (S: AppState, I: I18n, C: Content) => notifs(S, I, C).filter(n => !S.read[n.id]).length;

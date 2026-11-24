@@ -35,36 +35,45 @@ func instituteOfService(id int) string {
 	return ""
 }
 
+// facts are the profile fields a sync found.
+type facts struct {
+	course    int    // 1..6
+	group     string // academic group name
+	institute string // institute key
+	programme string // programme code (users.speciality), e.g. B057
+}
+
 // fillProfile writes what Platonus knows into the profile:
-//   - course: the transcript's current course (the student card answers 0 at KATU);
-//   - study_group: the group name of the exam schedule rows, when they agree (UNVERIFIED: the sample had no exams;
-//     groupID itself is a number the app cannot show);
-//   - faculty (the institute key): from the student's own earlier certificate applications (services 72-78 are one
-//     per institute); otherwise left to the student.
+//   - course: the transcript's current course, else the application wrapper's student.course (the student card
+//     answers 0 at KATU);
+//   - study_group: the wrapper's student.groupName (verified live), else the exam rows' group when they agree;
+//   - faculty (the institute key): the student's own certificate applications (72-78, one per institute), else the
+//     programme's institute (professionID -> KATU programme list), else the learned facultyID map;
+//   - speciality: the programme code (professionID -> KATU programme list).
 //
 // A field is written only when it is empty or still holds the value SIVA wrote last time (platonus_profile_fill):
 // a field the student edited by hand after a sync is never overwritten. Errors are logged, never fatal to a sync.
-func fillProfile(ctx context.Context, userID int64, tr *client.Transcript, ex *client.ExamSchedule, apps []ssc.Application) {
+func fillProfile(ctx context.Context, userID int64, f facts) {
 	want := map[string]string{}
-	if tr != nil && tr.CurrentCourse >= 1 && tr.CurrentCourse <= 6 {
-		want["course"] = strconv.Itoa(tr.CurrentCourse)
+	if f.course >= 1 && f.course <= 6 {
+		want["course"] = strconv.Itoa(f.course)
 	}
-	if g := examGroup(ex); g != "" {
+	if g := strings.TrimSpace(f.group); g != "" && len([]rune(g)) <= 80 {
 		want["study_group"] = g
 	}
-	for _, a := range apps {
-		if k := instituteOfService(a.ServiceID); k != "" {
-			want["faculty"] = k
-			break
-		}
+	if InstituteService[f.institute] != 0 {
+		want["faculty"] = f.institute
+	}
+	if f.programme != "" {
+		want["speciality"] = f.programme
 	}
 	if len(want) == 0 {
 		return
 	}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var course *int16
-		var faculty, group *string
-		if err := tx.QueryRow(ctx, `select course, faculty, study_group from users where id = $1 for update`, userID).Scan(&course, &faculty, &group); err != nil {
+		var faculty, group, spec *string
+		if err := tx.QueryRow(ctx, `select course, faculty, study_group, speciality from users where id = $1 for update`, userID).Scan(&course, &faculty, &group, &spec); err != nil {
 			return err
 		}
 		cur := map[string]string{}
@@ -76,6 +85,9 @@ func fillProfile(ctx context.Context, userID int64, tr *client.Transcript, ex *c
 		}
 		if group != nil {
 			cur["study_group"] = *group
+		}
+		if spec != nil {
+			cur["speciality"] = *spec
 		}
 		prev := map[string]string{}
 		rows, err := tx.Query(ctx, `select field, value from platonus_profile_fill where user_id = $1`, userID)
@@ -92,7 +104,7 @@ func fillProfile(ctx context.Context, userID int64, tr *client.Transcript, ex *c
 		}
 		rows.Close()
 		wrote := false
-		for _, field := range []string{"course", "faculty", "study_group"} {
+		for _, field := range []string{"course", "faculty", "study_group", "speciality"} {
 			v, ok := want[field]
 			if !ok {
 				continue
@@ -122,6 +134,8 @@ func fillProfile(ctx context.Context, userID int64, tr *client.Transcript, ex *c
 				q = `update users set faculty = $2 where id = $1`
 			case "study_group":
 				q = `update users set study_group = $2, profile_source = 'platonus', profile_imported_at = now() where id = $1`
+			case "speciality":
+				q = `update users set speciality = $2, profile_source = 'platonus', profile_imported_at = now() where id = $1`
 			}
 			if _, err := tx.Exec(ctx, q, userID, arg); err != nil {
 				return err
@@ -160,4 +174,43 @@ func examGroup(ex *client.ExamSchedule) string {
 		return ""
 	}
 	return g
+}
+
+// certInstituteOf: the institute of the student's newest certificate application (services 72-78).
+func certInstituteOf(apps []ssc.Application) string {
+	best, id := "", 0
+	for _, a := range apps {
+		if k := instituteOfService(a.ServiceID); k != "" && a.ID > id {
+			best, id = k, a.ID
+		}
+	}
+	return best
+}
+
+// learnFaculty remembers which institute a Platonus facultyID is (from a student who has both), and looks one up.
+func learnFaculty(ctx context.Context, host string, facultyID int, institute string) {
+	if facultyID <= 0 || InstituteService[institute] == 0 {
+		return
+	}
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `insert into platonus_faculty_institutes (host, faculty_id, institute) values ($1, $2, $3)
+			on conflict (host, faculty_id) do update set
+				students = case when platonus_faculty_institutes.institute = excluded.institute then platonus_faculty_institutes.students + 1 else 1 end,
+				institute = excluded.institute, updated_at = now()`, host, facultyID, institute)
+		return err
+	})
+	if err != nil {
+		log.Printf("platonus live: learn faculty %d: %s", facultyID, errClass(err))
+	}
+}
+
+func facultyInstitute(ctx context.Context, host string, facultyID int) string {
+	if facultyID <= 0 {
+		return ""
+	}
+	var k string
+	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select institute from platonus_faculty_institutes where host = $1 and faculty_id = $2`, host, facultyID).Scan(&k)
+	})
+	return k
 }

@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/platonus-view.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { certBody, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { certBody, certErrorText, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
 import { fromTranscript } from './gpa-sim';
 
 const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
@@ -126,4 +126,11 @@ test('profileFill: only empty device fields, only known institutes', async () =>
   assert.deepEqual(profileFill({ course: 0, institute: 'agro', spec: 'agro' }, { course: 2, faculty: 'business' }, known, spec), { course: 2 });
   assert.equal(profileFill({ course: 0, spec: '' }, { course: null, faculty: 'IT' }, known, spec), null);
   assert.equal(profileFill({ course: 0, spec: '' }, null, known, spec), null);
+});
+
+test('certificate errors show Platonus\'s own words once', () => {
+  assert.equal(certErrorText('Platonus өтінішті қабылдамады.', { platonusMessage: 'У вас имеется невыполненная заявка' }),
+    'Platonus өтінішті қабылдамады. Platonus: «У вас имеется невыполненная заявка»');
+  assert.equal(certErrorText('Өтінім бар (статус: В работе).', {}), 'Өтінім бар (статус: В работе).');
+  assert.equal(certErrorText('x', undefined), 'x');
 });

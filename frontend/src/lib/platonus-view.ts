@@ -8,6 +8,12 @@ export interface Card {
   studentId: number; status: string; course: number; facultyId: number; cafedraId: number; professionId: number; groupId: number;
   academicGpa: number; integralGpa: number; scientificGpa: number; socialGpa: number;
   terms: { year: number; term: number; academic: number; integral: number }[];
+  /** from the student service centre application (the card's ids are 0 at KATU); empty until the student has one */
+  specializationId?: number; groupName?: string;
+  /** professionID in the KATU programme list (names: katu data by platonusID) */
+  programme?: { platonusId: number; code: string; institute: string; level: string } | null;
+  /** institute key Platonus implies: certificate (own 72-78 application) | programme | faculty (learned facultyID) */
+  institute?: string; instituteSource?: '' | 'certificate' | 'programme' | 'faculty';
 }
 export interface TranscriptSubject {
   name: string; code: string; credits: number; ects: number; percentage: number | null; points: number | null;
@@ -175,4 +181,11 @@ export function profileFill(
     if (!p.spec) out.spec = specOf(u.faculty);
   }
   return Object.keys(out).length ? out : null;
+}
+
+/** the text of a failed certificate request: the server's message, plus Platonus's own words when it sent them
+    (platonus_rejected, platonus_open_application: `platonusMessage` in the error body) */
+export function certErrorText(message: string, detail: Record<string, unknown> | undefined): string {
+  const pm = typeof detail?.platonusMessage === 'string' ? detail.platonusMessage.trim().slice(0, 300) : '';
+  return pm && !message.includes(pm) ? `${message} Platonus: «${pm}»` : message;
 }

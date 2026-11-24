@@ -162,7 +162,7 @@ test('«Бүгін»: 2×4 grid, 2×2 actions, the day block (reminded deadlines
   await expect(page.locator('#homeToday #addTimetable')).toBeVisible();
   await expect(page.locator('#homeBanner')).toHaveCount(0); // no Platonus offered in e2e, nothing reminded
   // the catalogue's deadlines are not listed until the student asks for a reminder
-  await expect(page.locator('#homeDeadlinesHint')).toHaveText(t('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады', 'Нажми «Напомнить о дедлайне» в возможности — она появится здесь'));
+  await expect(page.locator('#homeDeadlinesHint')).toHaveText(t('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.'));
   await expect(page.locator('#homeDeadlines .cal-home-row')).toHaveCount(0);
   await page.getByRole('button', { name: t('Барлық қызметтер', 'Все сервисы'), exact: true }).click();
   await expect(page).toHaveURL(/\/all$/);
@@ -308,7 +308,7 @@ test('guest XP: first actions earn XP on the device, the chip shows it, sign-in 
   await expect(chip).toHaveAccessibleName(t('Құрылғыдағы 10 XP. Сақтау үшін кіріңіз', '10 XP на устройстве. Войдите, чтобы сохранить'));
   // saving an opportunity: +10
   await page.goto('/opportunity/' + opportunity.id);
-  await page.getByRole('button', { name: t('Сақтау және мерзімді бақылау', 'Сохранить и следить за сроком') }).first().click();
+  await page.getByRole('button', { name: t('Сақтау', 'Сохранить'), exact: true }).first().click();
   await page.goto('/points');
   const card = page.locator('#guestXp');
   await expect(card.getByRole('heading')).toHaveText(t('Сізде құрылғыда 20 XP бар', 'У вас 20 XP на устройстве'));

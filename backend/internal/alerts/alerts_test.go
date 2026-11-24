@@ -238,6 +238,10 @@ func TestSavedSearchCRUD(t *testing.T) {
 	if it["name"] != "Кешкі жұмыс" || it["alerts"] != true || it["scope"] != "jobs" {
 		t.Fatalf("item: %v", it)
 	}
+	// asking for alerts is the opt-in to the «new opportunities» messages, which are off by default
+	if n := count(t, `select count(*) from notify_prefs where user_id = $1 and digest`, u); n != 1 {
+		t.Fatalf("digest not switched on by an alert: %d", n)
+	}
 	// name falls back to the query
 	w = do(t, "POST", "/api/me/saved-searches", u, map[string]any{"query": "грант", "scope": "opps"})
 	if w.Code != 201 || w.json(t)["item"].(map[string]any)["name"] != "грант" {

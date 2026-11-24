@@ -78,10 +78,9 @@
   .side-item[aria-current="page"] { background: var(--p-violet); color: var(--p-violet-ink); font-weight: 600; }
   .side-item[aria-current="page"] svg { color: var(--p-violet-ink); }
   .side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  /* a pinned module's name wraps to a second line instead of being cut off («Гранттар мен стипендиялар»); the count stays centred */
+  /* a pinned module's name wraps to a second line instead of being cut off («Гранттар мен стипендиялар») */
   .side-pins .side-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
   .side-pins .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-sm); }
-  .side-pins .side-num { flex: none; }
   /* the tab that holds the current screen (a module opened from it): marked, but not the current page */
   .side-item[aria-current="true"] { color: var(--p-violet-ink); font-weight: 600; }
   .side-item[aria-current="true"] svg { color: var(--p-violet-ink); }

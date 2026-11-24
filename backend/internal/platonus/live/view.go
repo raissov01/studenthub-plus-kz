@@ -30,6 +30,23 @@ type Card struct {
 	ScientificGPA float64    `json:"scientificGpa"`
 	SocialGPA     float64    `json:"socialGpa"`
 	Terms         []CardTerm `json:"terms"`
+	// From the student service centre application wrapper (the card's ids are 0 at KATU); empty/0/null until the
+	// student has an application (the first certificate request brings them).
+	SpecializationID int           `json:"specializationId"`
+	GroupName        string        `json:"groupName"`
+	Programme        *ProgrammeRef `json:"programme"`
+	// Institute key Platonus implies and how: "certificate" (an own 72-78 application), "programme"
+	// (professionID -> KATU programme list), "faculty" (facultyID learned from other students); "" when unknown.
+	Institute       string `json:"institute"`
+	InstituteSource string `json:"instituteSource"`
+}
+
+// ProgrammeRef: the programme of professionID in the KATU list (names are in the frontend data, by platonusId).
+type ProgrammeRef struct {
+	PlatonusID int    `json:"platonusId"`
+	Code       string `json:"code"`
+	Institute  string `json:"institute"`
+	Level      string `json:"level"`
 }
 
 type CardTerm struct {

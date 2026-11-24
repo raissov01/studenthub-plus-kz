@@ -69,7 +69,7 @@ func OppType(category string) string {
 	switch category {
 	case "mobility", "exchange":
 		return "mobility"
-	case "internship":
+	case "internship", "practice":
 		return "company"
 	case "grant", "scholarship", "hackathon", "startup", "competition":
 		return "grant"
@@ -77,7 +77,7 @@ func OppType(category string) string {
 		return "grant"
 	case "summer", "camp", "summit", "research":
 		return "intl"
-	default: // conference, volunteer, course, other
+	default: // conference (subtype conference), volunteer, course, other
 		return "intl"
 	}
 }

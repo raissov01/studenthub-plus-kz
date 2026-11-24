@@ -45,7 +45,7 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: t('Бөлісу', 'Поделиться'), exact: true }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('/opportunity/e2e-intern?ref=share');
-    await page.getByRole('button', { name: t('Сақтау және мерзімді бақылау', 'Сохранить и следить за сроком'), exact: true }).click();
+    await page.getByRole('button', { name: t('Сақтау', 'Сохранить'), exact: true }).click();
     await page.reload();
     await expect(page.getByRole('button', { name: t('Сақталған', 'Сохранено'), exact: true })).toBeVisible();
     expect((await deviceState(page)).saved['e2e-intern']).toBeGreaterThan(0);

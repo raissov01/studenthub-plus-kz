@@ -50,6 +50,11 @@ type mini struct {
 	createDelay                    atomic.Int64 // ms
 	submitFail, personDown         atomic.Bool
 	appGets                        atomic.Int32
+	cardZeroIDs, appsNoCert        atomic.Bool  // KATU: the card answers 0; the list has no certificate application
+	wrapperNoIDs                   atomic.Bool  // the application wrapper's student block has no ids
+	professionID                   atomic.Int64 // overrides student.professionID in the wrapper (0 = fixture's)
+	withDraft, draftAfterCreate    atomic.Bool  // the list shows the saved draft 900002 (service 73): always / after a create
+	openStatus                     atomic.Int32 // >0: the list has an unfinished service-73 application 900009 in this status
 	mu                             sync.Mutex
 	paths                          []string
 }
@@ -100,6 +105,14 @@ func newMini(t *testing.T) *mini {
 		case r.URL.Path == "/rest/api/person/personID":
 			w.Write(fixture(t, "client/testdata/person.json"))
 		case r.URL.Path == "/rest/integralGpa/selfStudentCard/ru":
+			if m.cardZeroIDs.Load() {
+				var c map[string]any
+				_ = json.Unmarshal(fixture(t, "client/testdata/gpa_card.json"), &c)
+				c["facultyID"], c["cafedraID"], c["professionID"], c["courseNumber"] = 0, 0, 0, 0
+				b, _ := json.Marshal(c)
+				w.Write(b)
+				return
+			}
 			w.Write(fixture(t, "client/testdata/gpa_card.json"))
 		case r.URL.Path == "/rest/api/studentTranscript/ru":
 			w.Write(fixture(t, "client/testdata/transcript.json"))
@@ -117,6 +130,28 @@ func newMini(t *testing.T) *mini {
 		case r.URL.Path == p+"ru/applications":
 			var top map[string]any
 			_ = json.Unmarshal(fixture(t, "ssc/testdata/applications.json"), &top)
+			if !m.withDraft.Load() && !(m.draftAfterCreate.Load() && m.creates.Load() > 0) {
+				var keep []any
+				for _, a := range top["applications"].([]any) {
+					if a.(map[string]any)["status_id"].(float64) != 1 {
+						keep = append(keep, a)
+					}
+				}
+				top["applications"] = keep
+			}
+			if st := m.openStatus.Load(); st > 0 {
+				top["applications"] = append([]any{map[string]any{"id": 900009, "cryptID": "FAKEopen==", "service_id": 73, "service_name": "СПРАВКА",
+					"created": "20-11-2026 09:00", "status_id": st, "status": "В работе", "selectedLanguagesIssuedDocument": []int{1}}}, top["applications"].([]any)...)
+			}
+			if m.appsNoCert.Load() {
+				var keep []any
+				for _, a := range top["applications"].([]any) {
+					if a.(map[string]any)["service_id"].(float64) == 27 {
+						keep = append(keep, a)
+					}
+				}
+				top["applications"] = keep
+			}
 			if m.submits.Load() > 0 {
 				apps := top["applications"].([]any)
 				row := map[string]any{"id": 900777, "cryptID": "FAKEcryptNew==", "service_id": 73, "service_name": "СПРАВКА", "created": "23-11-2026 10:11",
@@ -135,16 +170,37 @@ func newMini(t *testing.T) *mini {
 			w.Write([]byte(`{"application_id":900777,"message":{"message":"ok","messageType":4}}`))
 		case r.Method == "GET" && r.URL.Path == p+"application/ru":
 			m.appGets.Add(1)
-			switch r.URL.Query().Get("application_id") {
+			id := r.URL.Query().Get("application_id")
+			var b []byte
+			switch id {
 			case "900001":
-				w.Write(fixture(t, "ssc/testdata/application_issued.json"))
+				b = fixture(t, "ssc/testdata/application_issued.json")
 			case "900777":
-				w.Write(draft(1))
+				b = draft(1)
+			case "900002": // the saved draft
+				b = draft(1)
+				b = bytes.Replace(b, []byte("900777"), []byte("900002"), -1)
+			case "900003", "900004", "900005":
+				b = bytes.Replace(fixture(t, "ssc/testdata/application_issued.json"), []byte("900001"), []byte(id), -1)
 			case "900888": // someone else's issued certificate: served if asked, but not in the caller's list
-				w.Write(bytes.Replace(fixture(t, "ssc/testdata/application_issued.json"), []byte("900001"), []byte("900888"), -1))
+				b = bytes.Replace(fixture(t, "ssc/testdata/application_issued.json"), []byte("900001"), []byte("900888"), -1)
 			default:
 				w.WriteHeader(404)
+				return
 			}
+			if m.wrapperNoIDs.Load() || m.professionID.Load() != 0 {
+				var top map[string]any
+				_ = json.Unmarshal(b, &top)
+				st := top["student"].(map[string]any)
+				if m.wrapperNoIDs.Load() {
+					st["facultyID"], st["cafedraID"], st["professionID"] = 0, 0, 0
+				}
+				if p := m.professionID.Load(); p != 0 {
+					st["professionID"] = p
+				}
+				b, _ = json.Marshal(top)
+			}
+			w.Write(b)
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
 			m.submits.Add(1)
 			if m.submitFail.Load() {
@@ -685,12 +741,101 @@ func TestCertificateNeedsInstituteAndCard(t *testing.T) {
 	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "institute_required" {
 		t.Fatalf("no institute: %d %s", w.Code, w.Body)
 	}
-	exec(t, `update users set faculty = 'vet' where id = $1`, uid)
-	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "platonus_card_missing" {
-		t.Fatalf("no card: %d %s", w.Code, w.Body)
-	}
 	if m.creates.Load() != 0 {
-		t.Fatal("created without the ids")
+		t.Fatal("created without an institute")
+	}
+	// no card snapshot and a card with 0 ids: the ids come from the created application's student block
+	m.cardZeroIDs.Store(true)
+	m.statusAfterSubmit.Store(5)
+	exec(t, `update users set faculty = 'vet' where id = $1`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 201 {
+		t.Fatalf("create without card ids: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("creates %d submits %d", m.creates.Load(), m.submits.Load())
+	}
+}
+
+func TestCertificateWithoutIDsInTheWrapperIsNotSubmitted(t *testing.T) {
+	m := newMini(t)
+	m.cardZeroIDs.Store(true)
+	uid := readyStudent(t, m, "business")
+	m.wrapperNoIDs.Store(true)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 409 || w.code() != "platonus_student_ids_missing" || m.creates.Load() != 1 || m.submits.Load() != 0 {
+		t.Fatalf("%d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+	}
+}
+
+func TestSyncTakesIDsGroupAndProgrammeFromTheApplication(t *testing.T) {
+	m := newMini(t)
+	m.cardZeroIDs.Store(true)
+	m.professionID.Store(465) // B057 Ақпараттық технологиялар (business)
+	uid := readyStudent(t, m, "")
+	var c Card
+	if _, err := loadOne(ctx(), uid, KindCard, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.FacultyID != 3 || c.CafedraID != 12 || c.ProfessionID != 465 || c.GroupName != "00-000-00-00" || c.SpecializationID != 13 ||
+		c.Programme == nil || c.Programme.Code != "B057" || c.Institute != "business" || c.InstituteSource != "certificate" {
+		t.Fatalf("card %+v %+v", c, c.Programme)
+	}
+	if g, sp := scalar[string](t, `select study_group from users where id = $1`, uid), scalar[string](t, `select speciality from users where id = $1`, uid); g != "00-000-00-00" || sp != "B057" {
+		t.Fatalf("profile group %q speciality %q", g, sp)
+	}
+	// the data endpoint shows them in the card section
+	d := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t)
+	card := d["data"].(map[string]any)["card"].(map[string]any)["data"].(map[string]any)
+	if card["groupName"] != "00-000-00-00" || card["programme"].(map[string]any)["code"] != "B057" {
+		t.Fatalf("data card %v", card)
+	}
+	// the student's facultyID 3 + certificate service 73 taught the map: another student with facultyID 3, no
+	// certificate and an unknown programme gets the institute from it
+	m.appsNoCert.Store(true)
+	m.professionID.Store(11)
+	other := readyStudent(t, m, "")
+	if _, err := loadOne(ctx(), other, KindCard, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Institute != "business" || c.InstituteSource != "faculty" || c.Programme != nil {
+		t.Fatalf("learned: %+v", c)
+	}
+	if f := scalar[string](t, `select faculty from users where id = $1`, other); f != "business" {
+		t.Fatalf("institute from the learned map: %q", f)
+	}
+	// once a day: one wrapper read per sync
+	before := m.appGets.Load()
+	if _, err := Sync(ctx(), other, ModeDaily); err != nil {
+		t.Fatal(err)
+	}
+	if m.appGets.Load() != before+1 {
+		t.Fatalf("wrapper reads %d", m.appGets.Load()-before)
+	}
+}
+
+func TestProgrammesMatchKATUData(t *testing.T) {
+	b, err := os.ReadFile("../../../../frontend/src/lib/data/katu-structure.json")
+	if err != nil {
+		t.Skip("frontend data not present:", err)
+	}
+	var v struct {
+		Programmes []struct {
+			ID        int    `json:"platonusID"`
+			Code      string `json:"code"`
+			Institute string `json:"institute"`
+			Level     string `json:"level"`
+		} `json:"programmes"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Programmes) != len(Programmes) {
+		t.Fatalf("%d programmes in the JSON, %d here: regenerate katu_programmes.go", len(v.Programmes), len(Programmes))
+	}
+	for _, p := range v.Programmes {
+		if g := Programmes[p.ID]; g.Code != p.Code || g.Institute != p.Institute || g.Level != p.Level {
+			t.Errorf("%d: %+v vs %+v", p.ID, g, p)
+		}
 	}
 }
 
@@ -1031,5 +1176,77 @@ func TestKATUFacultyMigrationIsScopedAndRewritesSurveyAudiences(t *testing.T) {
 	}
 	if a := scalar[string](t, `select (audience->'faculties')::text from surveys where id = $1`, oid); a != `["Экономика"]` {
 		t.Fatalf("other university's survey changed: %s", a)
+	}
+}
+
+/* ---------- open applications ---------- */
+
+func TestSavedDraftIsReusedWithoutCreate(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	m.withDraft.Store(true)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 201 || m.creates.Load() != 0 || m.submits.Load() != 1 {
+		t.Fatalf("reuse: %d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+	}
+	if id := scalar[int](t, `select application_id from platonus_cert_requests where user_id = $1`, uid); id != 900002 && id != 900777 {
+		t.Fatalf("application id %d", id)
+	}
+}
+
+func TestCreateRefusalFallsBackToTheDraftOnce(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	m.createReply.Store(`{"application_id":0,"message":{"message":"У вас имеется невыполненная заявка","messageType":1}}`)
+	m.draftAfterCreate.Store(true)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("fallback: %d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+	}
+	// refused and no draft to use: rejected, Platonus's text shown, nothing counted, no loop
+	m.draftAfterCreate.Store(false)
+	uid2 := readyStudent(t, m, "business")
+	c0 := m.creates.Load()
+	w = call(t, "POST", "/api/me/platonus/certificates", uid2, certBodyOK())
+	if w.Code != 422 || w.code() != "platonus_rejected" || m.creates.Load() != c0+1 {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), "невыполненная") {
+		t.Fatal("Platonus text not returned")
+	}
+}
+
+func TestDailyLimitIgnoresRefusalsWithoutAnApplication(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	// three refusals that never made an application (the prod case)
+	exec(t, `insert into platonus_cert_requests (user_id, service_id, languages, state, resolved_at) values
+		($1, 73, '{2}', 'rejected', now()), ($1, 73, '{2}', 'rejected', now()), ($1, 73, '{2}', 'failed', now())`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 201 {
+		t.Fatalf("blocked by refusals: %d %s", w.Code, w.Body)
+	}
+	if used := call(t, "GET", "/api/me/platonus/certificates", uid, nil).json(t)["usedToday"].(float64); used != 1 {
+		t.Fatalf("usedToday %v", used)
+	}
+}
+
+func TestOpenNonEditableApplicationIsReported(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.openStatus.Store(4)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	body := w.json(t)["error"].(map[string]any)
+	if w.Code != 409 || body["code"] != "platonus_open_application" || body["applicationId"].(float64) != 900009 || body["status"] != "В работе" ||
+		!strings.Contains(body["message"].(string), "В работе") {
+		t.Fatalf("open: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 0 || m.submits.Load() != 0 {
+		t.Fatal("Platonus was asked to create/submit")
+	}
+	if n, _ := certsToday(ctx(), uid); n != 0 {
+		t.Fatalf("counted %d", n)
 	}
 }

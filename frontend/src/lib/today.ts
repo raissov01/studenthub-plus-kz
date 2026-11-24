@@ -1,8 +1,9 @@
 /* «Бүгін» (the home tab): which dated items it shows. Owner rule: only what is the student's own — own tasks, exams,
    classes, application follow-ups, the group's dated announcements — plus the catalogue items (opportunities, jobs,
-   events) the student explicitly asked to be reminded of («Дедлайнды еске сал»). Never the whole catalogue.
-   `reminded` is the plug for that choice; until the reminder data lands (branch agent-opp-remind) the default is
-   the item the student pinned to the calendar («Күнтізбеге қосу»). Pure: no React, tested in today.test.ts. */
+   events) the student explicitly asked to be reminded of («Дедлайнды еске сал» or «Күнтізбеге қосу»). Never the whole
+   catalogue. The calendar items already apply that rule (components/views/calendar.tsx calItems with lib/oppremind.ts
+   catalogueVisible), so the default `reminded` lets every catalogue item that reaches here through; a caller with an
+   unfiltered list passes its own. Pure: no React, tested in today.test.ts. */
 import { addDays, type Ymd } from '@/lib/calendar';
 import type { CalKind } from '@/lib/caltasks';
 
@@ -14,11 +15,12 @@ export function isPersonal(it: DatedItem): boolean {
   return it.key.startsWith('follow:') || it.key.startsWith('gb:');
 }
 
-/** the default «asked to be reminded»: pinned to the calendar */
+/** the default «asked to be reminded»: the list was filtered upstream (calItems) */
 export const pinnedReminder = (it: DatedItem) => !!it.pin;
+const upstream = () => true;
 
 /** shown on «Бүгін»: personal items or reminded catalogue items */
-export function onToday(it: DatedItem, reminded: (it: DatedItem) => boolean = pinnedReminder): boolean {
+export function onToday(it: DatedItem, reminded: (it: DatedItem) => boolean = upstream): boolean {
   return isPersonal(it) || reminded(it);
 }
 
@@ -27,7 +29,7 @@ export function onToday(it: DatedItem, reminded: (it: DatedItem) => boolean = pi
     the deadline); overdue first, then by date and time; at most `max` (5) */
 export function remindedDeadlines<T extends DatedItem>(items: T[], o: { today: Ymd; reminded?: (it: DatedItem) => boolean; days?: number; max?: number }): T[] {
   const last = addDays(o.today, o.days ?? 7);
-  const r = o.reminded ?? pinnedReminder;
+  const r = o.reminded ?? upstream;
   return items
     .filter(it => !it.done && it.kind !== 'class' && onToday(it, r)
       && (isPersonal(it)

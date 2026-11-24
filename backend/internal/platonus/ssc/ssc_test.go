@@ -123,6 +123,7 @@ type fakeServer struct {
 	createReply            string
 	statusAfterSubmit      int
 	lastCreateBody         string
+	noStudentIDs           bool
 }
 
 func (f *fakeServer) handler() http.Handler {
@@ -149,7 +150,15 @@ func (f *fakeServer) handler() http.Handler {
 				w.Write(b)
 				return
 			}
-			w.Write(draftFixture(f.t, 900777))
+			b := draftFixture(f.t, 900777)
+			if f.noStudentIDs {
+				var top map[string]any
+				_ = json.Unmarshal(b, &top)
+				st := top["student"].(map[string]any)
+				st["facultyID"], st["cafedraID"], st["professionID"] = 0, 0, 0
+				b, _ = json.Marshal(top)
+			}
+			w.Write(b)
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
 			f.submits.Add(1)
 			f.submitQuery = r.URL.RawQuery
@@ -271,7 +280,7 @@ func TestCreateCertificateValidationMakesNoRequests(t *testing.T) {
 		func(r *CertificateRequest) { r.RegionCatoID = 0 },
 		func(r *CertificateRequest) { r.OrgName = "  " },
 		func(r *CertificateRequest) { r.OrgType = 0 },
-		func(r *CertificateRequest) { r.FacultyID = 0 },
+		func(r *CertificateRequest) { r.FacultyID = -1 },
 	}
 	for i, mut := range bad {
 		r := goodReq()
@@ -406,5 +415,62 @@ func TestParseMessageShapes(t *testing.T) {
 		if got := parseMessage([]byte(in)); got != want {
 			t.Errorf("%s: got %+v want %+v", in, got, want)
 		}
+	}
+}
+
+func TestCreateCertificateTakesIDsFromTheStudentBlock(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"message":"ok","messageType":4}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	r := goodReq()
+	r.FacultyID, r.CafedraID, r.ProfessionID = 0, 0, 0
+	if _, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"facultyID": "3", "cafedraID": "12", "professionID": "11"} {
+		if got := string(f.submitted[k]); got != want {
+			t.Errorf("%s = %s, want %s (wrapper student block)", k, got, want)
+		}
+	}
+}
+
+func TestCreateCertificateWithoutIDsAnywhereIsNotSubmitted(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"message":"ok","messageType":4}}`, noStudentIDs: true}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	r := goodReq()
+	r.FacultyID, r.CafedraID, r.ProfessionID = 0, 0, 0
+	res, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), r)
+	if !errors.Is(err, ErrStudentIDsMissing) || res.ApplicationID != 900777 || f.submits.Load() != 0 || f.creates.Load() != 1 {
+		t.Fatalf("err=%v res=%+v submits=%d", err, res, f.submits.Load())
+	}
+}
+
+func TestStudentBriefFields(t *testing.T) {
+	d, err := parseDetail(fixture(t, "application_issued.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Student.FacultyID != 3 || d.Student.ProfessionID != 11 || d.Student.Course != 2 || d.Student.GroupName != "00-000-00-00" || d.Student.SpecializationID != 13 {
+		t.Fatalf("%+v", d.Student)
+	}
+}
+
+func TestSubmitDraftReusesWithoutCreate(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"message":"ok","messageType":4}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL)
+	res, err := c.SubmitDraft(context.Background(), goodReq(), 900777)
+	if err != nil || res.ApplicationID != 900777 || f.creates.Load() != 0 || f.submits.Load() != 1 {
+		t.Fatalf("err=%v res=%+v creates=%d submits=%d", err, res, f.creates.Load(), f.submits.Load())
+	}
+	if string(f.submitted["documentForRegionCatoId"]) != "1889" {
+		t.Fatalf("not filled: %s", f.submitted["documentForRegionCatoId"])
+	}
+	r := goodReq()
+	r.ServiceID = ServiceAgro // the draft is service 73
+	if _, err := c.SubmitDraft(context.Background(), r, 900777); !errors.Is(err, ErrNotDraft) || f.submits.Load() != 1 {
+		t.Fatalf("other service: %v submits %d", err, f.submits.Load())
 	}
 }

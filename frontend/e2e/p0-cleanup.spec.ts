@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, withContent, openTab, hubRow } from './fixtures';
+import { test, expect, onboard, fits, label, withContent, openTab, hubRow, remindOpps } from './fixtures';
 import { config, content, contestOpp, opportunity } from './content';
 import type { Opportunity } from '../src/lib/types';
 
@@ -63,7 +63,8 @@ test('prod-like feed: empty sections and sub-tabs are not offered, counts are sh
   // hackathons are a tab of «Іс-шаралар», no menu row of their own
   await expect(hubRow(page, t('Хакатондар', 'Хакатоны'))).toHaveCount(0);
   const events = hubRow(page, t('Іс-шаралар', 'Мероприятия'));
-  await expect(events.locator('.hub-count')).toHaveText('2');
+  // no catalogue size next to a section: a count is not a notification
+  await expect(events.locator('.hub-count')).toHaveCount(0);
   await events.click();
   // Events: «Барлығы», «Байқаулар», «Хакатондар»; no empty «Конференциялар»
   await expect(page.getByRole('tab')).toHaveCount(3);
@@ -115,10 +116,8 @@ test('digital student card: «Расталмаған» until verified, no valid-
 test('home tiles: no word broken in two at phone widths; deadline checkboxes are 24px with a label', async ({ page, lang }) => {
   await withContent(page, { opportunities: [{ ...opportunity, deadline: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }] });
   await onboard(page, lang);
-  // the deadline shows on home once the student asks for a reminder (pinned to the calendar)
-  await page.goto('/internships');
-  await page.getByRole('button', { name: label(lang, 'Күнтізбеге қосу: ', 'Добавить в календарь: ') + opportunity.title[lang] }).click();
-  await page.goto('/');
+  // the deadline shows on home once the student asks for a reminder («Дедлайнды еске сал»)
+  await remindOpps(page, opportunity.id);
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const labels = page.locator('#homePins .svc-label');
