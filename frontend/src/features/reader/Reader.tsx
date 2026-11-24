@@ -80,7 +80,9 @@ export function Reader({ id }: { id: string }) {
   }, [book, attempt]);
   const pages = doc?.numPages ?? 0;
 
-  const [mode, setMode] = useState<'page' | 'text'>('page');
+  const [modeWanted, setMode] = useState<'page' | 'text'>('page');
+  /** the last session was in text mode but the text is not there (any more): pages, silently */
+  const mode = textMissing ? 'page' : modeWanted;
   /** a counter for «jump there» requests to the text view (a new value scrolls even to the same place) */
   const nonce = useRef(0);
 
@@ -288,8 +290,6 @@ export function Reader({ id }: { id: string }) {
       .catch(() => { if (on) setTextMissing(true); });
     return () => { on = false; };
   }, [id, textDoc, textMissing]);
-  // the last session was in text mode but the text is not there (any more): pages, silently
-  useEffect(() => { if (textMissing && mode === 'text') setMode('page'); }, [textMissing, mode]);
   const switchMode = (m: 'page' | 'text') => {
     if (m === mode) return;
     setSel(null); setPanel(null);
