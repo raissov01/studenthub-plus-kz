@@ -1,6 +1,6 @@
 'use client';
 /* Offline support UI (docs/PWA.md): service worker registration, the «no internet» line on top of every screen and
-   the «new version ready» bar. The page is never reloaded by itself; only the student's tap applies an update. */
+   new versions apply by themselves (lib/pwa.ts autoApply), never while the student is typing. */
 import { useEffect, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
 import { refreshMe, useAccount } from '@/lib/account';
@@ -8,7 +8,7 @@ import { reloadGroups } from '@/lib/groupstore';
 import { refreshQuietly } from '@/lib/content-client';
 import { onRetry, retryAll, useNetState } from '@/lib/netstate';
 import { updatedLabel } from '@/lib/offline';
-import { acceptUpdate, registerServiceWorker, useOnline, useUpdateReady } from '@/lib/pwa';
+import { registerServiceWorker, useOnline } from '@/lib/pwa';
 
 export function PwaRegister() {
   useEffect(() => {
@@ -71,14 +71,8 @@ export function SessionBar({ onSignIn }: { onSignIn: () => void }) {
   );
 }
 
+/** The «new version» bar is gone: updates apply by themselves (lib/pwa.ts autoApply). Kept as a no-op so the
+    shell's markup does not change. */
 export function UpdateBar() {
-  const { tt } = useApp();
-  const ready = useUpdateReady();
-  if (!ready) return null;
-  return (
-    <div className="update-bar" role="status">
-      <span>{tt('Жаңа нұсқа дайын', 'Доступна новая версия')}</span>
-      <button className="update-btn" type="button" onClick={acceptUpdate}>{tt('Жаңарту', 'Обновить')}</button>
-    </div>
-  );
+  return null;
 }

@@ -56,7 +56,7 @@ self.addEventListener('install', event => {
     await Promise.all(SHELL_PAGES.map(p => storePage(p, assets)));
     await storeAssets(assets);
   })());
-  // no skipWaiting(): an update waits for the student's «Жаңарту»
+  // no skipWaiting() here: the page sends SKIP_WAITING itself (lib/pwa.ts autoApply), not while the student is typing
 });
 
 self.addEventListener('activate', event => {
