@@ -93,6 +93,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Анықтама (справка) сұрау және күйі, ЖОО қызметкерінің кезегі (FEATURE_DOCREQ) | [DOCREQ.md](./DOCREQ.md) |
 | Университет / деканат көрсеткіштері, тек жиынтық сандар (FEATURE_DEANDASH) | [DEANDASH.md](./DEANDASH.md) |
 | Студенттік жол, шетелде магистратура мен тағылымдама, басты беттегі «Сенің кезеңің» (FEATURE_JOURNEY) | [JOURNEY.md](./JOURNEY.md) |
+| Кітап оқу құралы: бет / мәтін режимі, белгілер, синхрон, экспорт, OCR және reflow (FEATURE_READER) | [READER.md](./READER.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
 | API модульдері | [api/](./api/) |
 | Промпттар / ТЗ, паритет | [prompts/](./prompts/), [PARITY.md](./PARITY.md) |

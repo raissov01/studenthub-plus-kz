@@ -57,6 +57,8 @@ import { TabbedPage } from '@/components/views/tabbed';
 
 /* loaded on their own: the guide texts, the scholarships and the internships stay out of the shared bundle */
 const GuideView = dynamic(() => import('@/components/views/journey-guide').then(m => m.GuideView), { loading: () => <ScreenLoading /> });
+/* the book reader (pdf.js, pdf-lib, the files catalogue): only on /read/<id> */
+const Reader = dynamic(() => import('@/features/reader/Reader').then(m => m.Reader), { ssr: false, loading: () => <ScreenLoading /> });
 const Masters = dynamic(() => import('@/components/views/abroad').then(m => m.Masters), { loading: () => <ScreenLoading /> });
 const GradInternships = dynamic(() => import('@/components/views/abroad').then(m => m.GradInternships), { loading: () => <ScreenLoading /> });
 
@@ -115,6 +117,7 @@ export function Screen({ v }: { v: string }) {
     case 'exam': return <Exam />;
     case 'plan': return <PlanView id={prm} />;
     case 'deck': return <DeckView id={prm} />;
+    case 'read': return <Reader key={prm} id={prm} />;
     case 'study': return <Study />;
     case 'match': return <Match id={prm || undefined} />;
     case 'docs': return <Docs />;
