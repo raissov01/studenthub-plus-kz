@@ -12,7 +12,6 @@ import { parseView, pathOf, ROOTS } from '@/lib/routes';
 import { setUi, update, useAppState, useUi, type UiState } from '@/lib/store';
 import { useTaskReminderSync } from '@/lib/taskremind';
 import { useOppReminderSync } from '@/lib/oppremind';
-import { almatyYmd } from '@/lib/calendar';
 import { useHomeworkSync } from '@/lib/homeworkstore';
 import { contentIsStale, refreshContent as fetchContent, refreshQuietly, useContentFeed } from '@/lib/content-client';
 import type { AppState, Content } from '@/lib/types';
@@ -73,7 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signedIn = !!acc.user, isAdult = acc.user?.isAdult;
   const content = useMemo(() => ({ ...feed, opportunities: openOpps(feed.opportunities), jobs: jobsForViewer(feed.jobs, signedIn, isAdult) }), [feed, signedIn, isAdult]);
   // «Дедлайнды еске сал»: the server keeps a copy of the opportunities the student asked to be reminded about
-  useOppReminderSync(useAppState().remind, content.opportunities, almatyYmd(Date.now()));
+  useOppReminderSync(useAppState().remind, content.opportunities);
 
   const [sheet, setSheet] = useState<ReactNode>(null);
   const sheetOpen = useRef(false);

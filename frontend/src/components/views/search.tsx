@@ -535,6 +535,7 @@ function SubTabs({ section, tabs, cur, onPick }: { section: SectionId; tabs: Sec
 }
 
 function SectionBody({ section }: { section: SectionId }) {
+  const { tt } = useApp();
   const sp = useSearchParams();
   const data = useSectionData();
   // a sub-tab with nothing in it is not offered (prod: no full-time jobs, no Work & Travel today)

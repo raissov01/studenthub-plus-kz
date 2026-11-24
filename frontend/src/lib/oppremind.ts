@@ -6,6 +6,7 @@
    agree. Pure helpers first (tested in oppremind.test.ts), the network part below. */
 import { useEffect } from 'react';
 import { api, ApiError, useAccount } from '@/lib/account';
+import { almatyYmd } from '@/lib/calendar';
 import type { LText, Opportunity } from '@/lib/types';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -92,14 +93,14 @@ export async function syncOppReminders(uid: number, puts: OppReminder[]): Promis
 }
 
 /** mounted once in the app shell: after a change of the switches, on sign-in, when the feed arrives and back online */
-export function useOppReminderSync(remind: Record<string, boolean>, opps: Pick<Opportunity, 'id' | 'deadline' | 'title'>[], today: string) {
+export function useOppReminderSync(remind: Record<string, boolean>, opps: Pick<Opportunity, 'id' | 'deadline' | 'title'>[]) {
   const acc = useAccount();
   const uid = acc.user ? acc.user.id : 0;
   useEffect(() => {
     if (!uid) return;
-    const run = () => { void syncOppReminders(uid, reminderPuts(remind, opps, readSynced(uid), today)); };
+    const run = () => { void syncOppReminders(uid, reminderPuts(remind, opps, readSynced(uid), almatyYmd(Date.now()))); };
     const t = setTimeout(run, 1500);
     window.addEventListener('online', run);
     return () => { clearTimeout(t); window.removeEventListener('online', run); };
-  }, [uid, remind, opps, today]);
+  }, [uid, remind, opps]);
 }

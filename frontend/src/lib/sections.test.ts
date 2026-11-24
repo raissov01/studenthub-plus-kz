@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, sectionCount, sectionOfView, sectionShown, sectionView, tabCount, viewOfSearchCat, visibleTabs, SECTIONS } from "./sections";
 import type { SectionData } from "./sections";
+import type { OppType } from "./types";
 import { pathOf, staticSlugs, viewOfPath } from "./routes";
 
 test("old URLs land on their section; the sub-tab rides in ?t= and the default tab has no query", () => {
@@ -138,7 +139,7 @@ test("camps, summits and research programs have their own Тағылымдама
 
 // Strict lists: every opportunity sits in exactly one tab, and a tab lists only what is placed there.
 test("an opportunity is listed in exactly one place; «Практика» and conferences have their own", () => {
-  const all = [
+  const all: { type: OppType; subtype?: string }[] = [
     { type: "company" }, { type: "company", subtype: "practice" }, { type: "mobility" }, { type: "mobility", subtype: "workandtravel" },
     { type: "intl" }, { type: "intl", subtype: "exchange" }, { type: "intl", subtype: "camp" }, { type: "intl", subtype: "summit" },
     { type: "intl", subtype: "conference" }, { type: "grant" }, { type: "grant", subtype: "scholarship" }, { type: "grant", subtype: "competition" },
