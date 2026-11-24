@@ -80,7 +80,6 @@
   .side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   /* a module's name in the sidebar wraps to a second line instead of being cut off («Гранттар мен стипендиялар»); the count stays centred */
   .side-sub .side-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
-  .side-sub .side-num { flex: none; }
   .side-count {
     flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--primary); color: var(--on-primary);
     font-size: var(--fs-cap); font-weight: 700; line-height: 20px; text-align: center;

@@ -27,6 +27,7 @@ import {
 } from '@/lib/assignments';
 import { track } from '@/features/analytics/track';
 import { oppPlace } from '@/lib/sections';
+import { catalogueVisible } from '@/lib/oppremind';
 import { useDesktop } from '@/lib/desktop';
 import { buildOneIcs } from '@/lib/ics';
 import { pathOf } from '@/lib/routes';
@@ -112,23 +113,26 @@ export function calItems(S: AppState, I: I18n, C: Content, groups: Mine | null =
     pins.delete(it.key);
     out.push(p ? { ...it, saved: true, pin: p, prio: p.prio, done: p.done } : { ...it, done: 0 });
   };
+  // the catalogue is not the student's calendar: an opportunity, a vacancy or an event shows only when the student asked
+  // for it («Дедлайнды еске сал» / «Күнтізбеге қосу»); their own tasks, classes and exams are added below regardless
+  const wanted = (key: string) => catalogueVisible(key, S.remind, pins.has(key));
   for (const o of C.opportunities) {
-    if (!o.deadline || !isYmd(o.deadline.slice(0, 10))) continue;
+    if (!o.deadline || !isYmd(o.deadline.slice(0, 10)) || !wanted('opp:' + o.id)) continue;
     add({
-      // a hackathon or a contest is an event to the student, not «Тағылымдама, грант»
+      // a hackathon or a contest is an event to the student, not an internship or a grant
       key: 'opp:' + o.id, kind: oppPlace(o).section === 'events' ? 'event' : 'opp', date: o.deadline.slice(0, 10), time: '', title: L(o.title),
-      sub: `${typeLabel(o, I)} · ${tt('өтінім мерзімі', 'приём заявок до')}`, go: 'opp:' + o.id, saved: !!S.saved[o.id],
+      sub: `${typeLabel(o, I)} · ${tt('өтінім мерзімі', 'приём заявок до')}`, go: 'opp:' + o.id, saved: true,
     });
   }
   for (const j of C.jobs) {
-    if (!j.deadline || !isYmd(j.deadline.slice(0, 10)) || j.deadline.slice(0, 10) < today) continue;
+    if (!j.deadline || !isYmd(j.deadline.slice(0, 10)) || j.deadline.slice(0, 10) < today || !wanted('job:' + j.id)) continue;
     add({
       key: 'job:' + j.id, kind: 'job', date: j.deadline.slice(0, 10), time: '', title: L(j.title),
       sub: `${L(j.org)} · ${tt('өтінім мерзімі', 'отклик до')}`, go: 'job:' + j.id, saved: !!S.fav[j.id],
     });
   }
   for (const e of C.events ?? []) {
-    if (!e.starts_at || Number.isNaN(Date.parse(e.starts_at))) continue;
+    if (!e.starts_at || Number.isNaN(Date.parse(e.starts_at)) || !wanted('event:' + e.id)) continue;
     add({
       key: 'event:' + e.id, kind: 'event', date: almatyYmd(e.starts_at), time: almatyHm(e.starts_at),
       title: (S.lang !== 'kk' ? e.title_ru || e.title_kk : e.title_kk) || '', sub: [tt('Іс-шара', 'Мероприятие'), e.place_text].filter(Boolean).join(' · '),
@@ -546,7 +550,7 @@ function AgendaRow({ it }: { it: CalItem }) {
           <PrioTag p={it.prio} />
           {it.done ? <span className="badge b-ok"><Icon n="check" s={12} /> {tt('Орындалды', 'Выполнено')}</span> : null}
           {it.pin ? <span className="badge b-line"><Icon n="bookmark" s={12} /> {tt('Күнтізбеде', 'В календаре')}</span>
-            : savedBadge ? <span className="badge b-sun"><Icon n="bookmark" s={12} /> {tt('Сақталған', 'Сохранено')}</span> : null}
+            : savedBadge ? <span className="badge b-sun"><Icon n="bell" s={12} /> {tt('Еске салу қосулы', 'Напоминание включено')}</span> : null}
         </span>
       </button>
       {it.kind === 'class' ? null : (
@@ -1017,6 +1021,9 @@ function TasksView() {
   function openFull() { openSheetRef(<AssignmentSheet date={dateOf() || undefined} subject={filter.subject && filter.subject !== '-' ? filter.subject : undefined} />); }
 }
 
+/** shown where the student's own deadlines would be, when there are none */
+const DEADLINE_HINT = (tt: (kk: string, ru: string) => string) => tt('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.');
+
 /** home: «Жақын дедлайндар», the next three open ones, each with a checkbox to check it off, and a link to the calendar */
 export function UpcomingDeadlines() {
   const { S, I, tt, go, content } = useApp();
@@ -1025,7 +1032,16 @@ export function UpcomingDeadlines() {
   const subjName = useSubjectName();
   const now = nowMs();
   const list = nextDeadlines(S, I, content, 3, now);
-  if (!list.length) return null;
+  if (!list.length) {
+    // nothing the student asked for: say how an opportunity gets here instead of filling the strip with the catalogue
+    return (
+      <section className="section" id="homeDeadlines">
+        <SectionHead title={tt('Жақын дедлайндар', 'Ближайшие дедлайны')}
+          more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
+        <p className="small muted" id="homeDeadlinesHint">{DEADLINE_HINT(tt)}</p>
+      </section>
+    );
+  }
   return (
     <section className="section" id="homeDeadlines">
       <SectionHead title={tt('Жақын дедлайндар', 'Ближайшие дедлайны')}

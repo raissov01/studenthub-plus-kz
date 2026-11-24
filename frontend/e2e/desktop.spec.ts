@@ -122,7 +122,7 @@ test('a sheet opens as a centred dialog; a detail page has a right rail', async 
   await page.goto('/opportunity/e2e-intern');
   const rail = page.locator('.detail-rail');
   await expect(rail).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Сақтау және мерзімді бақылау' })).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Сақтау', exact: true })).toBeVisible();
   const main = (await page.locator('.detail-main').boundingBox())!, r = (await rail.boundingBox())!;
   expect(r.x).toBeGreaterThan(main.x + main.width - 1);
   await fits(page);

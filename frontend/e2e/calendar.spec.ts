@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow, openMore } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow, openMore, remindOpps } from './fixtures';
 import { event, EVENT_DAY, OPP_DEADLINE } from './content';
 
 const almatyToday = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
@@ -15,6 +15,7 @@ test('calendar: menu entry, month navigation, a seeded deadline, own deadline su
   const oppTitle = t('Зерттеу тағылымдамасы', 'Исследовательская стажировка');
   const monthTitle = (ymd: string) => `${MONTHS[lang][+ymd.slice(5, 7) - 1]} ${ymd.slice(0, 4)}`;
   await onboard(page, lang);
+  await remindOpps(page, 'e2e-intern'); // the calendar shows only what the student asked to be reminded about
 
   // home: a short «Жақын дедлайндар» card with the seeded opportunity and a link to the calendar
   const card = page.locator('#homeDeadlines');
@@ -228,6 +229,7 @@ test('own events: a chosen colour and time, titles inside the month cell with «
 test('year view: 12 months with marked days, a month opens in the month view; the month/year picker jumps', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
+  await remindOpps(page, 'e2e-intern');
   await page.goto('/calendar');
   const y = +almatyToday().slice(0, 4);
   const title = page.locator('#calTitle');
@@ -283,7 +285,7 @@ test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notification
   await expect(page.locator('#back')).toBeHidden();
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
-  await expect(page.locator('#mine-count')).toBeVisible();
+  await expect(page.locator('#mine-count')).toBeHidden(); // no unread personal items: no badge (the catalogue is not a notification)
   await openMore(page, { required: true }); // «Күнтізбе» sits in the collapsed «Тағы» group
   await hubRow(page, t('Күнтізбе', 'Календарь')).click();
   await expect(page).toHaveURL(/\/calendar$/);
@@ -362,9 +364,8 @@ test('pin an event into the calendar from the events list: toast «Ашу», kin
   await page.goto('/calendar');
   await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await page.getByRole('grid').locator(`button[data-ymd="${date}"]`).click();
-  // the event itself stays on its day (it is in the feed), just no longer pinned
-  await expect(row).toHaveCount(1);
-  await expect(row).not.toContainText(t('Күнтізбеде', 'В календаре'));
+  // an unpinned event is only catalogue: it leaves the calendar
+  await expect(row).toHaveCount(0);
 });
 
 test('pin from a list row: an internship card in search toggles its calendar pin', async ({ page, lang }) => {
@@ -490,5 +491,40 @@ test('«Сабақтар» layer: off in the month grid by default, on in the we
   await expect(classRows).toHaveCount(3);
   await expect(grid.locator(`button[data-ymd="${weekday}"]`)).toHaveAttribute('aria-label', new RegExp(t('Сабақ', 'Занятие')));
   await expect(page.locator('.cal-legend')).toContainText(t('Сабақ', 'Занятие'));
+  await fits(page);
+});
+
+test('calendar and home show an opportunity only after «Дедлайнды еске сал»; saving alone does not', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const oppTitle = t('Зерттеу тағылымдамасы', 'Исследовательская стажировка');
+  await onboard(page, lang);
+  const card = page.locator('#homeDeadlines');
+  // nothing chosen yet: the strip says how an opportunity gets here, and lists none
+  await expect(card.locator('#homeDeadlinesHint')).toHaveText(t('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.'));
+  await expect(card.getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
+
+  // save only: still not in the calendar or on home, and no reminder switch is on
+  await page.goto('/opportunity/e2e-intern');
+  await page.locator('#oppSave').click();
+  await expect(page.locator('#oppSave')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'false');
+  expect(Object.keys((await deviceState(page)).remind)).toEqual([]);
+  await page.goto('/');
+  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
+
+  // «Дедлайнды еске сал»: now it is on home and survives a reload
+  await page.goto('/opportunity/e2e-intern');
+  await page.locator('#oppRemind').click();
+  await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'true');
+  expect((await deviceState(page)).remind['e2e-intern']).toBe(true);
+  await page.goto('/');
+  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
+
+  // and off again: gone
+  await page.goto('/opportunity/e2e-intern');
+  await page.locator('#oppRemind').click();
+  await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'false');
+  await page.goto('/');
+  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
   await fits(page);
 });

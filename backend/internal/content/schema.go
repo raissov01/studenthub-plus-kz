@@ -38,7 +38,7 @@ var (
 // Optional refinements that pick the section sub-tab (frontend lib/sections.ts, docs/CONTENT.md).
 // Empty = the default place: a job goes to «Подработка», an opportunity follows its type.
 var (
-	OppSubtypes = []string{"exchange", "workandtravel", "scholarship", "competition", "hackathon", "camp", "summit", "research"}
+	OppSubtypes = []string{"exchange", "workandtravel", "scholarship", "competition", "hackathon", "camp", "summit", "research", "practice", "conference"}
 	JobSubtypes = []string{"parttime", "youthpractice", "fulltime"}
 )
 

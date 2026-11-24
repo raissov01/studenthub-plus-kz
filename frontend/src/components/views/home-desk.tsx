@@ -32,7 +32,7 @@ function WeekPreview() {
         {head}
         <div className="card hw-empty">
           <span className="hq-ico"><Icon n="calendar" s={20} /></span>
-          <span className="hw-empty-txt">{tt('Осы аптада сабақ та, мерзім де жоқ.', 'На этой неделе нет ни пар, ни сроков.')}</span>
+          <span className="hw-empty-txt">{tt('Осы аптада сабақ та, мерзім де жоқ. Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'На этой неделе нет ни пар, ни сроков. Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.')}</span>
           <button className="btn ghost" type="button" onClick={() => go(S.timetable.length ? 'calendar' : 'timetable')}>
             {S.timetable.length ? tt('Күнтізбені ашу', 'Открыть календарь') : tt('Кестені қосу', 'Добавить расписание')}
           </button>

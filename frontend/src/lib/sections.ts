@@ -24,6 +24,7 @@ export const SECTIONS: Record<SectionId, Section> = {
     id: 'intern', view: 'opps:intern', label: ['Тағылымдама', 'Стажировки'],
     tabs: [
       { id: 'company', label: ['Компаниядағы тағылымдама', 'Стажировки в компаниях'] },
+      { id: 'practice', label: ['Практика', 'Практика'] },
       { id: 'mobility', label: ['Академиялық ұтқырлық', 'Академическая мобильность'] },
       { id: 'research', label: ['Зерттеу', 'Исследования'] },
       { id: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'] },
@@ -89,7 +90,7 @@ export function pickTab(tabs: SectionTab[], t: string | null | undefined): strin
 
 /* ---------- where an item goes ---------- */
 export const JOB_SUBTYPES = ['parttime', 'youthpractice', 'fulltime'] as const;
-export const OPP_SUBTYPES = ['exchange', 'workandtravel', 'scholarship', 'competition', 'hackathon', 'camp', 'summit', 'research'] as const;
+export const OPP_SUBTYPES = ['exchange', 'workandtravel', 'scholarship', 'competition', 'hackathon', 'camp', 'summit', 'research', 'practice', 'conference'] as const;
 
 /** Job.subtype: 'youthpractice' -> «Жастар практикасы», 'fulltime' -> «Тұрақты жұмыс», anything else (or none) -> «Қосымша жұмыс» */
 export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltime' {
@@ -99,6 +100,7 @@ export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltim
 /** Opportunity type + subtype -> section and sub-tab.
     subtype 'competition' -> Іс-шаралар / Байқаулар, 'hackathon' -> Іс-шаралар / Хакатондар (whatever the type);
     'workandtravel' -> Work & Travel; 'camp' / 'summit' -> Лагерь мен саммиттер; 'research' -> Зерттеу (academic tabs come first);
+    'practice' -> Практика (its own list, not «Компаниядағы тағылымдама»); 'conference' -> Іс-шаралар / Конференциялар;
     type company -> Компаниядағы тағылымдама, mobility -> Академиялық ұтқырлық, intl -> Алмасу және саяхат,
     grant (no subtype, or 'scholarship') -> Гранттар мен стипендиялар. */
 export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: 'intern' | 'events'; tab: string } {
@@ -107,6 +109,8 @@ export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: '
   if (o.subtype === 'workandtravel') return { section: 'intern', tab: 'wat' };
   if (o.subtype === 'camp' || o.subtype === 'summit') return { section: 'intern', tab: 'camps' };
   if (o.subtype === 'research') return { section: 'intern', tab: 'research' };
+  if (o.subtype === 'practice') return { section: 'intern', tab: 'practice' };
+  if (o.subtype === 'conference') return { section: 'events', tab: 'conf' };
   switch (o.type) {
     case 'mobility': return { section: 'intern', tab: 'mobility' };
     case 'intl': return { section: 'intern', tab: 'exchange' };

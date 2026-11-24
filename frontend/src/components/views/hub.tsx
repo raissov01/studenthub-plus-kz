@@ -9,7 +9,7 @@ import { NavMore } from '@/components/NavMore';
 import { FeedPreview, useFeedPreviewShown } from '@/components/views/feed';
 import { useConfig } from '@/lib/config';
 import { useAccount } from '@/lib/account';
-import { hubById, hubMenu, MORE_LABEL, moduleCount, searchModules, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
+import { hubById, hubMenu, MORE_LABEL, searchModules, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
 import type { SectionData } from '@/lib/sections';
 
 /** what the section counts are taken from: the feed and the switches (lib/sections.ts SectionData) */
@@ -81,8 +81,7 @@ function HubBody({ hub }: { hub: Exclude<HubId, 'home'> }) {
   const more = menu.more;
   const h = hubById(hub)!;
   const row = (x: NavModule) => (
-    <Row key={x.id} icon={x.icon} title={tt(...x.label)} sub={tt(...x.desc)} onClick={() => openModule(app, x)}
-      end={(n => (n ? <span className="badge b-line num hub-count">{n}</span> : undefined))(moduleCount(x, ctx))} />
+    <Row key={x.id} icon={x.icon} title={tt(...x.label)} sub={tt(...x.desc)} onClick={() => openModule(app, x)} />
   );
   const group = (items: NavModule[], key: string) => (
     <section key={key} className="section hub-sec" aria-label={tt(...h.label)}>

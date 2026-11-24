@@ -200,7 +200,7 @@ test('guest XP: first actions earn XP on the device, the chip shows it, sign-in 
   await expect(chip).toHaveAccessibleName(t('Құрылғыдағы 10 XP. Сақтау үшін кіріңіз', '10 XP на устройстве. Войдите, чтобы сохранить'));
   // saving an opportunity: +10
   await page.goto('/opportunity/' + opportunity.id);
-  await page.getByRole('button', { name: t('Сақтау және мерзімді бақылау', 'Сохранить и следить за сроком') }).first().click();
+  await page.getByRole('button', { name: t('Сақтау', 'Сохранить'), exact: true }).first().click();
   await page.goto('/points');
   const card = page.locator('#guestXp');
   await expect(card.getByRole('heading')).toHaveText(t('Сізде құрылғыда 20 XP бар', 'У вас 20 XP на устройстве'));

@@ -25,7 +25,7 @@ export const FEED_LABEL: Record<FeedFilter, Pair> = {
 };
 
 /** What an item is, finer than its group (an «academic» item can be a scholarship, a photo contest or an exchange) */
-export type FeedKind = 'scholarship' | 'grant' | 'contest' | 'mobility' | 'internship' | 'research' | 'job' | 'event';
+export type FeedKind = 'scholarship' | 'grant' | 'contest' | 'mobility' | 'internship' | 'practice' | 'research' | 'job' | 'event';
 export const KIND_LABEL: Record<FeedKind, Pair> = {
   scholarship: ['Грант / стипендия', 'Грант / стипендия'],
   // a grant-type record with no subtype or category: could be a scholarship or a contest, so it stays neutral
@@ -33,22 +33,23 @@ export const KIND_LABEL: Record<FeedKind, Pair> = {
   contest: ['Байқау', 'Конкурс'],
   mobility: ['Ұтқырлық', 'Мобильность'],
   internship: ['Тағылымдама', 'Стажировка'],
+  practice: ['Практика', 'Практика'],
   research: ['Зерттеу', 'Исследования'],
   job: ['Жұмыс', 'Работа'],
   event: ['Іс-шара', 'Мероприятие'],
 };
 export const KIND_ICON: Record<FeedKind, IconName> = {
-  scholarship: 'award', grant: 'award', contest: 'trophy', mobility: 'globe', internship: 'building', research: 'book', job: 'briefcase', event: 'ticket',
+  scholarship: 'award', grant: 'award', contest: 'trophy', mobility: 'globe', internship: 'building', practice: 'building', research: 'book', job: 'briefcase', event: 'ticket',
 };
 const SUBTYPE_KIND: Record<string, FeedKind> = {
   scholarship: 'scholarship', competition: 'contest', hackathon: 'contest', exchange: 'mobility', workandtravel: 'internship',
-  camp: 'event', summit: 'event', research: 'research',
+  camp: 'event', summit: 'event', research: 'research', practice: 'practice', conference: 'event',
 };
 /** Opportunity.feed.category (AI-structured items; FEED_CATS) */
 const CATEGORY_KIND: Record<string, FeedKind> = {
   scholarship: 'scholarship', grant: 'scholarship', competition: 'contest', olympiad: 'contest', hackathon: 'contest', startup: 'contest',
   mobility: 'mobility', exchange: 'mobility', summer: 'mobility', internship: 'internship', research: 'research', job: 'job',
-  camp: 'event', summit: 'event', conference: 'event', volunteer: 'event',
+  camp: 'event', summit: 'event', conference: 'event', volunteer: 'event', practice: 'practice',
 };
 const TYPE_KIND: Record<string, FeedKind> = { grant: 'grant', mobility: 'mobility', intl: 'mobility', company: 'internship' };
 
@@ -108,7 +109,7 @@ const OPP_ACADEMIC_SUBTYPES = ['research', 'scholarship', 'exchange', 'competiti
     workandtravel, camp, summit -> intern); then olympiads/contests, research, scholarships, exchanges and the
     grant / mobility / intl types are academic; the rest (company internships) is intern. Uses lib/sections oppPlace. */
 export function oppGroup(o: Pick<Opportunity, 'type' | 'subtype'>): FeedGroup {
-  if (o.subtype === 'hackathon') return 'events';
+  if (o.subtype === 'hackathon' || o.subtype === 'conference') return 'events';
   if (o.subtype === 'workandtravel' || o.subtype === 'camp' || o.subtype === 'summit') return 'intern';
   if (OPP_ACADEMIC_SUBTYPES.includes(o.subtype ?? '') || OPP_ACADEMIC_TYPES.includes(o.type)) return 'academic';
   return oppPlace(o).section === 'events' ? 'events' : 'intern';
