@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, sectionCount, sectionOfView, sectionShown, sectionView, tabCount, viewOfSearchCat, visibleTabs } from "./sections";
+import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, sectionCount, sectionOfView, sectionShown, sectionView, tabCount, viewOfSearchCat, visibleTabs, SECTIONS } from "./sections";
 import type { SectionData } from "./sections";
 import { pathOf, staticSlugs, viewOfPath } from "./routes";
 
@@ -130,8 +130,32 @@ test("camps, summits and research programs have their own Тағылымдама
   assert.deepEqual(oppPlace({ type: "grant", subtype: "competition" }), { section: "events", tab: "contests" });
   const off = { jobs: [], clubs: false, market: false };
   const ids = visibleTabs("intern", off).map(t => t.id);
-  assert.deepEqual(ids, ["company", "mobility", "research", "grants", "exchange", "camps", "wat"]);
+  assert.deepEqual(ids, ["company", "practice", "mobility", "research", "grants", "exchange", "camps", "wat"]);
   assert.ok(ids.indexOf("research") < ids.indexOf("exchange") && ids.indexOf("research") < ids.indexOf("camps"));
   assert.equal(tabCount("intern", "camps", { ...prod, opportunities: [{ type: "intl", subtype: "camp" }, { type: "intl", subtype: "summit" }] }), 2);
   assert.equal(tabCount("intern", "research", { ...prod, opportunities: [{ type: "intl", subtype: "research" }] }), 1);
+});
+
+// Strict lists: every opportunity sits in exactly one tab, and a tab lists only what is placed there.
+test("an opportunity is listed in exactly one place; «Практика» and conferences have their own", () => {
+  const all = [
+    { type: "company" }, { type: "company", subtype: "practice" }, { type: "mobility" }, { type: "mobility", subtype: "workandtravel" },
+    { type: "intl" }, { type: "intl", subtype: "exchange" }, { type: "intl", subtype: "camp" }, { type: "intl", subtype: "summit" },
+    { type: "intl", subtype: "conference" }, { type: "grant" }, { type: "grant", subtype: "scholarship" }, { type: "grant", subtype: "competition" },
+    { type: "grant", subtype: "hackathon" }, { type: "company", subtype: "research" },
+  ];
+  const tabs = [...SECTIONS.intern.tabs.map(t => ["intern", t.id]), ...SECTIONS.events.tabs.filter(t => t.id !== "all" && t.id !== "clubs").map(t => ["events", t.id])];
+  for (const o of all) {
+    const holders = tabs.filter(([section, tab]) => { const p = oppPlace(o); return p.section === section && p.tab === tab; });
+    assert.equal(holders.length, 1, JSON.stringify(o) + " is in " + holders.length + " tabs");
+  }
+  assert.deepEqual(oppPlace({ type: "company", subtype: "practice" }), { section: "intern", tab: "practice" });
+  assert.deepEqual(oppPlace({ type: "company" }), { section: "intern", tab: "company" });
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "conference" }), { section: "events", tab: "conf" });
+  // «Практика» does not leak into «Компаниядағы тағылымдама», a scholarship stays out of both
+  const list = [{ type: "company" }, { type: "company", subtype: "practice" }, { type: "grant", subtype: "scholarship" }] as { type: "company" | "grant"; subtype?: string }[];
+  const inTab = (tab: string) => list.filter(o => oppPlace(o as never).tab === tab).length;
+  assert.equal(inTab("company"), 1);
+  assert.equal(inTab("practice"), 1);
+  assert.equal(inTab("grants"), 1);
 });

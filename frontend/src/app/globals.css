@@ -2271,14 +2271,6 @@ a.card { display: flex; flex-direction: column; }
 .verify-item { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); margin-bottom: 10px; }
 .verify-photo { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
 
-/* counts next to a section (menu, sidebar) and a sub-tab: how much is in it before the tap (P0 UX audit) */
-.drawer-item .drawer-count { margin-left: auto; flex: none; align-self: center; font-size: var(--fs-cap); font-weight: 600; color: var(--muted);
-  border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; background: var(--surface); }
-.side-num { margin-left: auto; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
-.subtab[data-count] { display: inline-flex; align-items: center; }
-.subtab[data-count]::before { content: attr(data-count); order: 2; margin-left: 6px; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
-.subtab[aria-selected="true"][data-count]::before { color: inherit; }
-
 /* an unverified digital student card: a stamp across it, a dimmed QR (no «valid ID» look for a partner) */
 .hero-unverified, .student-card-unverified { position: relative; overflow: hidden; }
 .student-card-unverified { display: flex; flex-direction: column; align-items: center; }
@@ -2442,3 +2434,4 @@ a.drawer-item, a.side-item { color: inherit; text-decoration: none; }
 .plt-cert { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 @media (min-width: 900px) { .plt-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .plt-org { margin: 0; font-weight: 600; font-size: var(--fs-body); overflow-wrap: anywhere; white-space: pre-wrap; }
+.scope-chip { cursor: default; }

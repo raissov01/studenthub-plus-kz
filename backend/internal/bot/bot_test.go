@@ -781,6 +781,7 @@ func TestDigestEnabled(t *testing.T) {
 	eq(t, u.DigestCity.String, "astana")
 	eq(t, u.DigestDirection.String, "it")
 	eq(t, u.DigestAsked, true)
+	h.press(700, "set:digest", nil) // the digest is off until the student switches it on
 	h.reset()
 	h.say(700, "/start remind_o20")
 	if asked() {
@@ -962,9 +963,9 @@ func TestDigestRespectsSwitch(t *testing.T) {
 	h.mu.Lock()
 	h.opps = append(h.opps, h.opp("fresh", 30, map[string]any{"posted_at": localDate(thu)}))
 	h.mu.Unlock()
-	h.press(810, "set:digest", nil)
+	// the «new opportunities» digest is off until the student switches it on
 	h.reset()
-	eq(t, h.runCron(thu).Digests, 0, "digest off")
+	eq(t, h.runCron(thu).Digests, 0, "digest off by default")
 	h.press(810, "set:digest", nil)
 	h.reset()
 	eq(t, h.runCron(thu).Digests, 0, "disabled receipt is not replayed when re-enabled")
@@ -1064,4 +1065,30 @@ func TestCafeStaffButtons(t *testing.T) {
 	if !edited || !answered {
 		t.Fatalf("calls: %+v", h.calls())
 	}
+}
+
+// Deadline reminders are opt-in: an opportunity the student did not ask about never reaches them, however close
+// its deadline is and however many other opportunities fall due (o1, o3 and o7 are all inside the 7-day window).
+func TestCronRemindsOnlyOptedInOpportunities(t *testing.T) {
+	h := newHarness(t)
+	chosen := h.user(280, "kk")
+	idle := h.user(281, "kk") // started the bot, asked for nothing
+	_ = idle
+	h.putReminder(chosen.ID, "o3", addDays(h.today, 3), "Мүмкіндік o3")
+	r := h.runCron(time.Now())
+	eq(t, r.Reminders, 1, "one student asked, one reminder")
+	eq(t, len(h.messages(281)), 0, "no reminder without opt-in")
+	msgs := h.messages(280)
+	eq(t, len(msgs), 1)
+	txt := textOf(msgs[0])
+	if !strings.Contains(txt, "Мүмкіндік o3") || strings.Contains(txt, "o1") || strings.Contains(txt, "o7") {
+		t.Fatalf("only the chosen opportunity is reminded: %s", txt)
+	}
+	// switching the reminder off (what the site toggle does) stops it
+	if _, err := h.qs().BotDeleteReminder(context.Background(), q.BotDeleteReminderParams{UserID: chosen.ID, OpportunityID: "o3"}); err != nil {
+		t.Fatal(err)
+	}
+	h.reset()
+	eq(t, h.runCron(time.Now().Add(day)).Reminders, 0)
+	eq(t, len(h.messages(280)), 0)
 }

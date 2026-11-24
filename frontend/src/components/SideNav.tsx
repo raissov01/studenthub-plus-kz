@@ -17,7 +17,7 @@ import { useAccount } from '@/lib/account';
 import { useAdmNav, useSideMini } from '@/lib/desktop';
 import { parseView } from '@/lib/routes';
 import { initialOf } from '@/lib/format';
-import { MORE_LABEL, moduleCount, type NavModule } from '@/lib/nav';
+import { MORE_LABEL, type NavModule } from '@/lib/nav';
 import type { IconName } from '@/lib/icons';
 
 export { sameView };
@@ -47,8 +47,7 @@ export function SideNav({ v, tabRoot, unread, badge, onSignIn }: { v: string; ta
       <Icon n={icon} s={20} /><span className="side-label">{label}</span>{extra}
     </button>
   );
-  const row = (x: NavModule) => item(x.id, x.icon, tt(...x.label), isCur(x), () => openModule(app, x),
-    (n => (n ? <span className="side-num num" aria-hidden="true">{n}</span> : undefined))(moduleCount(x, ctx)));
+  const row = (x: NavModule) => item(x.id, x.icon, tt(...x.label), isCur(x), () => openModule(app, x));
   return (
     <div className="side-in">
       <div className="side-head">

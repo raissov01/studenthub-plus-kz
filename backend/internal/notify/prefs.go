@@ -67,11 +67,12 @@ const (
 	MaxDailyCap       = 3
 )
 
-// Defaults: everything on, quiet 22:00–08:00 Asia/Almaty, at most 3 messages a day.
+// Defaults: everything on except the «new opportunities» digest (it is a mass mailing the student has to ask for:
+// the weekly digest switch, or an alert on a saved search), quiet 22:00–08:00 Asia/Almaty, at most 3 messages a day.
 func Defaults() Prefs {
 	on := map[Category]bool{}
 	for _, c := range Categories {
-		on[c] = true
+		on[c] = c != CatDigest
 	}
 	return Prefs{On: on, QuietEnabled: true, QuietStart: DefaultQuietStart, QuietEnd: DefaultQuietEnd, DailyCap: DefaultDailyCap}
 }
@@ -183,6 +184,20 @@ func SavePrefs(ctx context.Context, q Querier, userID int64, p Prefs) error {
 		userID, p.Allows(CatDeadlines), p.Allows(CatDigest), p.Allows(CatEvents), p.Allows(CatMentors),
 		p.Allows(CatMarket), p.Allows(CatJobs), p.Allows(CatCommunity), p.Allows(CatModeration), p.Allows(CatGroups), p.QuietEnabled, Clock(p.QuietStart), Clock(p.QuietEnd), p.DailyCap)
 	return err
+}
+
+// EnableCategory switches one category on for a student who asked for it explicitly (an alert on a saved search),
+// keeping the rest of their preferences. With a WithUser transaction RLS limits it to the student's own row.
+func EnableCategory(ctx context.Context, q Querier, userID int64, c Category) error {
+	p, err := LoadPrefs(ctx, q, userID)
+	if err != nil {
+		return err
+	}
+	if p.Allows(c) {
+		return nil
+	}
+	p.On[c] = true
+	return SavePrefs(ctx, q, userID, p)
 }
 
 // sentToday counts direct deliveries and reservations on the Almaty day.

@@ -75,7 +75,7 @@ export interface Opportunity extends Provenance {
   feed?: FeedMeta;
   id: string;
   type: OppType;
-  /** optional refinement of `type`: 'workandtravel', 'exchange', 'scholarship', 'competition', 'camp', 'summit', 'research' (lib/sections.ts oppPlace) */
+  /** optional refinement of `type`: 'workandtravel', 'exchange', 'scholarship', 'competition', 'camp', 'summit', 'research', 'practice', 'conference' (lib/sections.ts oppPlace) */
   subtype?: string;
   funded: boolean;
   title: LText;

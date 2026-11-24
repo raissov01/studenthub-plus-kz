@@ -18,7 +18,7 @@ export interface KindStyle {
 }
 export const KIND_STYLE: Record<CalKind, KindStyle> = {
   class: { icon: 'book', token: '--cal-class', kk: 'Сабақ', ru: 'Занятие' },
-  opp: { icon: 'globe', token: '--cal-opp', kk: 'Тағылымдама, грант', ru: 'Стажировка, грант' },
+  opp: { icon: 'globe', token: '--cal-opp', kk: 'Мүмкіндік', ru: 'Возможность' },
   job: { icon: 'briefcase', token: '--cal-job', kk: 'Вакансия', ru: 'Вакансия' },
   event: { icon: 'ticket', token: '--cal-event', kk: 'Іс-шара', ru: 'Мероприятие' },
   exam: { icon: 'cap', token: '--cal-exam', kk: 'Емтихан', ru: 'Экзамен' },

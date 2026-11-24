@@ -29,7 +29,7 @@ import { ALL_EVENT_CATS, canCreateEvents, evTitle, evDesc } from '@/lib/events';
 import { plural } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
 import { activeFilters, clearAll, isScope, JOB_FLAGS, matches, SCOPES, scopeOfKind, type FilterCat, type Scope } from '@/lib/search';
-import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, SECTIONS, sectionView, tabCount, viewOfSearchCat, type SectionData, type SectionId, type SectionTab } from '@/lib/sections';
+import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, SECTIONS, sectionView, viewOfSearchCat, type SectionId, type SectionTab } from '@/lib/sections';
 import { useSectionData } from '@/components/NavDrawer';
 import type { App } from '@/components/app';
 import type { UiState } from '@/lib/defaults';
@@ -399,9 +399,9 @@ const PLACEHOLDER: Record<FilterCat, [string, string]> = {
 };
 
 /** the search box with the filter button, and the removable chips of the active filters */
-function SearchBox({ cat, top, panel }: { cat: FilterCat; top?: ReactNode; panel?: boolean }) {
+function SearchBox({ cat, top, panel, scope }: { cat: FilterCat; top?: ReactNode; panel?: boolean; scope?: string }) {
   const app = useApp();
-  const { ui, tt, setUi, openSheet } = app;
+  const { ui, tt, setUi, openSheet, go } = app;
   const inp = useRef<HTMLInputElement>(null);
   const active = activeFilters(cat, ui);
 
@@ -431,6 +431,13 @@ function SearchBox({ cat, top, panel }: { cat: FilterCat; top?: ReactNode; panel
           </button>}
         </div>
       </div>
+      {/* a list searches only itself; «Іздеу» (the global search, all sections) is one tap away with the same words */}
+      {scope && ui.sq.trim() ? (
+        <div className="chips wrap" id="searchScope" aria-label={tt('Іздеу аймағы', 'Область поиска')}>
+          <span className="chip scope-chip" aria-label={tt(`Іздеу осы тізімде: ${scope}`, `Поиск только в списке: ${scope}`)}>{tt('Тізім:', 'Список:')} {scope}</span>
+          <button className="link-btn" type="button" onClick={() => go('search')}>{tt('Барлық бөлімнен іздеу', 'Искать во всех разделах')}</button>
+        </div>
+      ) : null}
       {active.length ? (
         <div className="chips wrap active-filters" aria-label={tt('Қосулы сүзгілер', 'Включённые фильтры')}>
           {active.map(f => {
@@ -489,7 +496,7 @@ function Filtered({ cat, children }: { cat: FilterCat; children: (panel: boolean
 /* ---------- a section with its sub-tabs ---------- */
 
 /** an accessible tablist: arrow keys move between tabs (and select them), Home/End jump to the ends */
-function SubTabs({ section, tabs, cur, onPick, data }: { section: SectionId; tabs: SectionTab[]; cur: string; onPick: (id: string) => void; data: SectionData }) {
+function SubTabs({ section, tabs, cur, onPick }: { section: SectionId; tabs: SectionTab[]; cur: string; onPick: (id: string) => void }) {
   const { tt } = useApp();
   const box = useRef<HTMLDivElement>(null);
   // the selected tab scrolls into view (a deep link to the last tab at 360 px)
@@ -515,12 +522,10 @@ function SubTabs({ section, tabs, cur, onPick, data }: { section: SectionId; tab
     <div className="subtabs" role="tablist" aria-label={tt(...SECTIONS[section].label)} ref={box} onKeyDown={onKey}>
       {tabs.map(t => {
         const on = t.id === cur;
-        // the count is drawn by CSS (data-count, ::before): the tab's name and text stay the section name, the list
-        // itself announces «Табылды: N»
-        const n = data.loading ? null : tabCount(section, t.id, data);
+        // no count on the tab: how big the catalogue is is not news (the list itself announces «Табылды: N»)
         return (
           <button key={t.id} id={`st-${section}-${t.id}`} className="subtab" type="button" role="tab" aria-selected={on}
-            aria-controls="sList" tabIndex={on ? 0 : -1} onClick={() => onPick(t.id)} aria-label={tt(...t.label)} data-count={n ? String(n) : undefined}>
+            aria-controls="sList" tabIndex={on ? 0 : -1} onClick={() => onPick(t.id)} aria-label={tt(...t.label)}>
             {tt(...t.label)}
           </button>
         );
@@ -565,7 +570,7 @@ function SectionBody({ section }: { section: SectionId }) {
   return (
     <Filtered cat={fcat}>
       {panel => <>
-        <SearchBox cat={fcat} panel={panel} top={many ? <SubTabs section={section} tabs={tabs} cur={tab} onPick={pick} data={data} /> : null} />
+        <SearchBox cat={fcat} panel={panel} scope={tt(...(tabs.find(x => x.id === tab)?.label ?? SECTIONS[section].label))} top={many ? <SubTabs section={section} tabs={tabs} cur={tab} onPick={pick} /> : null} />
         <div id="sList" className="section" {...(many ? { role: 'tabpanel', 'aria-labelledby': `st-${section}-${tab}` } : {})}>{results}</div>
       </>}
     </Filtered>

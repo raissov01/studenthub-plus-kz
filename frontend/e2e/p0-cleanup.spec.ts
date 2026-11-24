@@ -63,7 +63,8 @@ test('prod-like feed: empty sections and sub-tabs are not offered, counts are sh
   // hackathons are a tab of «Іс-шаралар», no menu row of their own
   await expect(hubRow(page, t('Хакатондар', 'Хакатоны'))).toHaveCount(0);
   const events = hubRow(page, t('Іс-шаралар', 'Мероприятия'));
-  await expect(events.locator('.hub-count')).toHaveText('2');
+  // no catalogue size next to a section: a count is not a notification
+  await expect(events.locator('.hub-count')).toHaveCount(0);
   await events.click();
   // Events: «Барлығы», «Байқаулар», «Хакатондар»; no empty «Конференциялар»
   await expect(page.getByRole('tab')).toHaveCount(3);
