@@ -98,7 +98,7 @@ func TestPersonID(t *testing.T) {
 }
 
 func TestErrorClassification(t *testing.T) {
-	// handler(path) decides per call; the health check path is /rest/api/person/personID.
+	// handler(path) decides per call; the health check path is the student card (healthPath).
 	tests := []struct {
 		name    string
 		handler http.HandlerFunc
@@ -120,12 +120,19 @@ func TestErrorClassification(t *testing.T) {
 			func(c *Client) error { _, err := c.StudentCard(context.Background()); return err }, ErrUnauthorized},
 		{"data 403 + health ok -> forbidden", func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == healthPath {
-				_, _ = w.Write([]byte(`{"personID":5}`))
+				_, _ = w.Write([]byte(`{"studentID":5}`))
 				return
 			}
 			w.WriteHeader(403)
 			_, _ = w.Write([]byte(`{}`))
-		}, func(c *Client) error { _, err := c.StudentCard(context.Background()); return err }, ErrForbidden},
+		}, func(c *Client) error { _, err := c.Transcript(context.Background()); return err }, ErrForbidden},
+		{"public personID 200 does not hide an expired token", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == personPath {
+				_, _ = w.Write([]byte(`{"personID":5}`))
+				return
+			}
+			w.WriteHeader(401)
+		}, func(c *Client) error { _, err := c.Transcript(context.Background()); return err }, ErrUnauthorized},
 		{"non-JSON 200 -> unexpected", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>login</html>")) },
 			func(c *Client) error { _, err := c.StudentCard(context.Background()); return err }, ErrUnexpected},
 		{"schema mismatch -> unexpected", serveJSON([]byte(`{"personID":"abc"}`)),

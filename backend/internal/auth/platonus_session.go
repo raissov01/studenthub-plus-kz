@@ -242,8 +242,10 @@ func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) 
 const (
 	platonusSIDHeader   = "sid"
 	platonusTokenHeader = "token"
-	// PlatonusHealthPath: a cheap authenticated call ({personID, cryptPersonID}); the session check.
-	PlatonusHealthPath = "/rest/api/person/personID"
+	// PlatonusHealthPath: the session check, a cheap call that needs the token: the student's own card. NOT
+	// /rest/api/person/personID: verified live 2026-11-24 it answers 200 with no session at all (no sid, no token, a
+	// bad token), while the card and the student service centre answer 401 once the token expires.
+	PlatonusHealthPath = "/rest/integralGpa/selfStudentCard/ru"
 )
 
 func cookieHeader(m map[string]string) string {

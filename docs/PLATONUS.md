@@ -43,7 +43,7 @@ SIVA — ресми емес қосымша. Platonus-та OAuth жоқ, сон�
 
 `auth.OpenPlatonusConn(ctx, userID)` → `(*PlatonusConn).Do(req)`: `sid` + `token` header-лері және сақталған cookie-лер
 қойылады, сұраныс тек сессияның өз хостына (https), редирект ілеспейді. 401/403 жалғыз өзі сессияны бітірмейді
-(белгісіз жолға Platonus 403 + nginx «404» береді): `Do` `GET /rest/api/person/personID` health-тексеруін жасайды,
+(белгісіз жолға Platonus 403 + nginx «404» береді): `Do` health-тексеруін жасайды (`GET /rest/integralGpa/selfStudentCard/ru`; `personID` сессиясыз да 200 береді, тексеру бола алмайды),
 ол да 401/403 берсе ғана `expired` белгілеп `ErrSessionExpired` қайтарады. `Health(ctx)` — сол тексеру өз алдына.
 
 ## Тексерілмеген / ашық
