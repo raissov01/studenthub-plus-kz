@@ -455,3 +455,22 @@ func TestStudentBriefFields(t *testing.T) {
 		t.Fatalf("%+v", d.Student)
 	}
 }
+
+func TestSubmitDraftReusesWithoutCreate(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"message":"ok","messageType":4}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	c := New(&authDoer{}, srv.URL)
+	res, err := c.SubmitDraft(context.Background(), goodReq(), 900777)
+	if err != nil || res.ApplicationID != 900777 || f.creates.Load() != 0 || f.submits.Load() != 1 {
+		t.Fatalf("err=%v res=%+v creates=%d submits=%d", err, res, f.creates.Load(), f.submits.Load())
+	}
+	if string(f.submitted["documentForRegionCatoId"]) != "1889" {
+		t.Fatalf("not filled: %s", f.submitted["documentForRegionCatoId"])
+	}
+	r := goodReq()
+	r.ServiceID = ServiceAgro // the draft is service 73
+	if _, err := c.SubmitDraft(context.Background(), r, 900777); !errors.Is(err, ErrNotDraft) || f.submits.Load() != 1 {
+		t.Fatalf("other service: %v submits %d", err, f.submits.Load())
+	}
+}

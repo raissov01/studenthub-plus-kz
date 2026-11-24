@@ -120,6 +120,34 @@ func (c *Client) CreateCertificate(ctx context.Context, req CertificateRequest) 
 	if err != nil {
 		return res, fmt.Errorf("application %d created but could not be loaded: %w", cr.ApplicationID, err)
 	}
+	return c.fillSubmit(ctx, req, d, res)
+}
+
+// ErrNotDraft: SubmitDraft was given an application that is not an editable draft of that service.
+var ErrNotDraft = errors.New("platonus ssc: the application is not a saved draft of this service")
+
+// SubmitDraft fills and submits an existing saved draft (status 1 «Сохранена») of the same service instead of
+// creating a new application: Platonus refuses `create` while the student has an unfinished application of a
+// service that allows only one («У вас имеется невыполненная заявка…», observed 2026-11-24). Exactly one submit,
+// never retried; no create.
+func (c *Client) SubmitDraft(ctx context.Context, req CertificateRequest, applicationID int) (CertificateResult, error) {
+	res := CertificateResult{ApplicationID: applicationID}
+	if err := req.Validate(); err != nil {
+		return res, err
+	}
+	d, err := c.GetApplication(ctx, applicationID)
+	if err != nil {
+		return res, fmt.Errorf("draft %d could not be loaded: %w", applicationID, err)
+	}
+	if d.ID != applicationID || d.ServiceID != req.ServiceID || d.StatusID != StatusSaved {
+		return res, fmt.Errorf("%w (application %d, service %d, status %d)", ErrNotDraft, d.ID, d.ServiceID, d.StatusID)
+	}
+	return c.fillSubmit(ctx, req, d, res)
+}
+
+// fillSubmit: steps 3-5 of a certificate on a loaded application object.
+func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *ApplicationDetail, res CertificateResult) (CertificateResult, error) {
+	cr := struct{ ApplicationID int }{res.ApplicationID}
 
 	// 3. fill, exactly like the UI form does; the ids come from the wrapper's student block unless given
 	fac, caf, prof := req.FacultyID, req.CafedraID, req.ProfessionID
