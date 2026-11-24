@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, withContent, openTab, hubRow } from './fixtures';
+import { test, expect, onboard, fits, label, withContent, openTab, hubRow, remindOpps } from './fixtures';
 import { config, content, contestOpp, opportunity } from './content';
 import type { Opportunity } from '../src/lib/types';
 
@@ -115,6 +115,7 @@ test('digital student card: «Расталмаған» until verified, no valid-
 test('home tiles: no word broken in two at phone widths; deadline checkboxes are 24px with a label', async ({ page, lang }) => {
   await withContent(page, { opportunities: [{ ...opportunity, deadline: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }] });
   await onboard(page, lang);
+  await remindOpps(page, opportunity.id);
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const labels = page.locator('#homeQuick .hq-label');

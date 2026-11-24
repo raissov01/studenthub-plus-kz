@@ -229,6 +229,7 @@ test('own events: a chosen colour and time, titles inside the month cell with «
 test('year view: 12 months with marked days, a month opens in the month view; the month/year picker jumps', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
+  await remindOpps(page, 'e2e-intern');
   await page.goto('/calendar');
   const y = +almatyToday().slice(0, 4);
   const title = page.locator('#calTitle');
@@ -284,7 +285,7 @@ test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notification
   await expect(page.locator('#back')).toBeHidden();
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
-  await expect(page.locator('#mine-count')).toBeVisible();
+  await expect(page.locator('#mine-count')).toBeHidden(); // no unread personal items: no badge (the catalogue is not a notification)
   await openMore(page, { required: true }); // «Күнтізбе» sits in the collapsed «Тағы» group
   await hubRow(page, t('Күнтізбе', 'Календарь')).click();
   await expect(page).toHaveURL(/\/calendar$/);
@@ -363,9 +364,8 @@ test('pin an event into the calendar from the events list: toast «Ашу», kin
   await page.goto('/calendar');
   await page.getByRole('button', { name: label(lang, 'Ай', 'Месяц'), exact: true }).click(); // a phone opens on the week list
   await page.getByRole('grid').locator(`button[data-ymd="${date}"]`).click();
-  // the event itself stays on its day (it is in the feed), just no longer pinned
-  await expect(row).toHaveCount(1);
-  await expect(row).not.toContainText(t('Күнтізбеде', 'В календаре'));
+  // an unpinned event is only catalogue: it leaves the calendar
+  await expect(row).toHaveCount(0);
 });
 
 test('pin from a list row: an internship card in search toggles its calendar pin', async ({ page, lang }) => {
