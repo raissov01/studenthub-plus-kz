@@ -48,15 +48,18 @@ var OnPlatonusSessionStored func(userID int64)
 // platonusKeepKind is the opt-in in the request body ("import": ["session"]): the student asked to keep the session.
 const platonusKeepKind = "session"
 
-// wantsSessionKept: the import switch is on and this request opted in.
+// wantsSessionKept: the import switch is on. Owner decision 2026-11-24: the session (and the encrypted password,
+// for the automatic re-login) is kept for every connected student, no opt-in; the "import" field is still accepted.
 func wantsSessionKept(kinds []string) bool {
-	return platonusImportOn() && slices.Contains(kinds, platonusKeepKind)
+	_ = slices.Contains(kinds, platonusKeepKind)
+	return platonusImportOn()
 }
 
 // platonusImportAfterLogin keeps the session after a successful sign-in or link, only when the student opted in
 // and has given the consent (a brand-new Platonus account has not yet: it connects later from Settings). The
 // answer goes into the response as "platonusImport": {"status": "active" | "skipped" | "error"}. Nil without opt-in.
 func platonusImportAfterLogin(r *http.Request, u *User, uni PlatonusUniversity, sess platonusSession, kinds []string) any {
+	defer clear(sess.password)
 	if !wantsSessionKept(kinds) {
 		return nil
 	}

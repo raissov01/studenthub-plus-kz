@@ -36,11 +36,12 @@ import (
 const ManualEvery = 10 * time.Minute
 
 var (
-	msgExpired      = httpx.Msg{KK: "Platonus сессиясы аяқталды: Параметрлерде Platonus-қа қайта кіріңіз.", RU: "Сессия Platonus истекла: войдите в Platonus снова в Параметрах."}
-	msgNotConnected = httpx.Msg{KK: "Алдымен Параметрлерде Platonus-ты қосыңыз.", RU: "Сначала подключите Platonus в Параметрах."}
-	msgUnavailable  = httpx.Msg{KK: "Platonus қазір жауап бермей тұр. Кейінірек қайталаңыз.", RU: "Platonus сейчас не отвечает. Повторите позже."}
-	msgNotConfig    = httpx.Msg{KK: "Platonus байланысы серверде бапталмаған.", RU: "Подключение Platonus не настроено на сервере."}
-	msgSyncSoon     = httpx.Msg{KK: "Жаңарту 10 минутта бір рет қана болады.", RU: "Обновлять можно раз в 10 минут."}
+	msgExpired         = httpx.Msg{KK: "Platonus сессиясы аяқталды: Параметрлерде Platonus-қа қайта кіріңіз.", RU: "Сессия Platonus истекла: войдите в Platonus снова в Параметрах."}
+	msgPasswordChanged = httpx.Msg{KK: "Platonus паролі өзгерген: Параметрлерде жаңа парольмен қайта кіріңіз.", RU: "Пароль Platonus изменён: войдите снова с новым паролем в Параметрах."}
+	msgNotConnected    = httpx.Msg{KK: "Алдымен Параметрлерде Platonus-ты қосыңыз.", RU: "Сначала подключите Platonus в Параметрах."}
+	msgUnavailable     = httpx.Msg{KK: "Platonus қазір жауап бермей тұр. Кейінірек қайталаңыз.", RU: "Platonus сейчас не отвечает. Повторите позже."}
+	msgNotConfig       = httpx.Msg{KK: "Platonus байланысы серверде бапталмаған.", RU: "Подключение Platonus не настроено на сервере."}
+	msgSyncSoon        = httpx.Msg{KK: "Жаңарту 10 минутта бір рет қана болады.", RU: "Обновлять можно раз в 10 минут."}
 )
 
 func init() {
@@ -93,7 +94,17 @@ func Routes(mux httpx.Router) {
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	switch {
 	case errors.Is(err, ErrExpired) || errors.Is(err, auth.ErrSessionExpired):
-		httpx.Error(w, r, http.StatusConflict, "platonus_expired", msgExpired)
+		reason := "session"
+		if u := auth.Current(r); u != nil {
+			if _, why, _ := linkState(r.Context(), u.ID); why != "" {
+				reason = why
+			}
+		}
+		m := msgExpired
+		if reason == "password_changed" {
+			m = msgPasswordChanged
+		}
+		httpx.JSON(w, http.StatusConflict, map[string]any{"error": map[string]any{"code": "platonus_expired", "message": msgText(r, m), "reason": reason}})
 	case errors.Is(err, auth.ErrPlatonusNotConnected):
 		httpx.Error(w, r, http.StatusConflict, "platonus_not_connected", msgNotConnected)
 	case errors.Is(err, auth.ErrPlatonusNotConfigured):
@@ -116,7 +127,9 @@ func isPlatonusFailure(err error) bool {
 /* ---------- data ---------- */
 
 type dataBody struct {
-	Status string              `json:"status"` // none | active | expired
+	Status string `json:"status"` // none | active | expired
+	// Reason of an expired link: "session" | "password_changed"
+	Reason string              `json:"reason,omitempty"`
 	Sync   syncState           `json:"sync"`
 	Data   map[string]Snapshot `json:"data"`
 	// ManualEvery: seconds between two «Жаңарту»
@@ -132,6 +145,9 @@ func getData(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	out := dataBody{Status: st, Data: map[string]Snapshot{}, ManualEvery: int(ManualEvery.Seconds())}
+	if st == "expired" {
+		_, out.Reason, _ = linkState(ctx, u.ID)
+	}
 	if st != "none" {
 		if out.Sync, err = loadState(ctx, u.ID); err != nil {
 			fail(w, r, "data state", err)
@@ -156,7 +172,7 @@ func postSync(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	case st == "none":
 		fail(w, r, "sync", auth.ErrPlatonusNotConnected)
 		return
-	case st == "expired":
+	case st == "expired" && !canRelogin(ctx, u.ID):
 		fail(w, r, "sync", ErrExpired)
 		return
 	}
@@ -276,7 +292,7 @@ func RunCron(ctx context.Context) (*CronResult, error) {
 		rows, err := tx.Query(ctx, `select l.user_id from platonus_links l
 			join users u on u.id = l.user_id and u.deleted_at is null
 			left join platonus_sync s on s.user_id = l.user_id
-			where l.status = 'active'
+			where (l.status = 'active' or (l.status = 'expired' and l.password_ciphertext is not null))
 				and (s.daily_at is null or s.daily_at < now() - make_interval(secs => $1))
 				and (s.running_since is null or s.running_since < now() - make_interval(secs => $2))
 			order by s.daily_at nulls first, l.user_id limit 500`, DailyEvery.Seconds(), claimTTL.Seconds())

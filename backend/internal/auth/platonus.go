@@ -207,6 +207,8 @@ type platonusSession struct {
 	authToken string
 	login     string // normalized login, in memory only: for the masked display and the account key
 	cookies   []*http.Cookie
+	// password: a copy for the encrypted store (platonus_password.go), zeroed once stored or dropped
+	password []byte
 }
 
 // NormalizePlatonusLogin trims and lower-cases a login and checks it: 1–120 characters, no spaces or control
@@ -410,6 +412,7 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_unavailable", MsgPlatonusDown)
 		return body, uni, "", platonusSession{}, false
 	}
+	sess.password = []byte(password) // kept encrypted with the session (platonusImportAfterLogin zeroes this copy)
 	// a correct login clears the per-account counter (the wrong tries before it must not lock the student out)
 	ratelimit.Reset(r.Context(), "p:login:"+uni.ID+":"+emailKey(uni.Host()+":"+login))
 	subject, err := PlatonusSubject(uni.Host(), login)

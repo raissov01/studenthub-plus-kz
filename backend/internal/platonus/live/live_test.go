@@ -1298,3 +1298,23 @@ func TestExpiredTokenIsDetectedAlthoughPersonIDAnswers(t *testing.T) {
 		t.Fatalf("pdf: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestPasswordChangedReasonReachesTheAPI(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	exec(t, `update platonus_links set status = 'expired', expired_reason = 'password_changed', password_ciphertext = null where user_id = $1`, uid)
+	w := call(t, "POST", "/api/me/platonus/sync", uid, nil)
+	e, _ := w.json(t)["error"].(map[string]any)
+	if w.Code != 409 || e["code"] != "platonus_expired" || e["reason"] != "password_changed" || !strings.Contains(e["message"].(string), "паролі өзгерген") {
+		t.Fatalf("sync: %d %s", w.Code, w.Body)
+	}
+	if d := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t); d["reason"] != "password_changed" {
+		t.Fatalf("data: %v", d["reason"])
+	}
+	// an expired link with a kept password is still tried (the session layer signs in again)
+	exec(t, `update platonus_links set expired_reason = 'session', password_ciphertext = 'pw1:x:y' where user_id = $1`, uid)
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid) // the fake Open has no re-login
+	if w := call(t, "POST", "/api/me/platonus/sync", uid, nil); w.Code != 202 {
+		t.Fatalf("sync with password: %d %s", w.Code, w.Body)
+	}
+}
