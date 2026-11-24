@@ -34,6 +34,7 @@ export const PAGES: TabPage[] = [
       { id: 'review', view: 'review', label: ['Қайталау', 'Повторение'] },
       { id: 'files', label: ['Файлдан оқу', 'Учёба по файлам'], flags: ['studyai', 'quiz'] },
       { id: 'materials', view: 'materials', label: ['Оқу материалдары', 'Учебные материалы'] },
+      { id: 'books', label: ['Менің кітаптарым', 'Мои книги'], flags: ['reader'] },
     ],
   },
   {

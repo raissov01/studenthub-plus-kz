@@ -51,7 +51,11 @@ export function Reader({ id }: { id: string }) {
   const acc = useAccount();
   const cfg = useConfig();
   const book = useMemo(() => bookById(id), [id]);
-  const reflowOk = REFLOW[id] === 'ok';
+  /** text mode is offered only for a book whose conversion is rated «ok» (reflow-index.ts) AND whose JSON is really
+      served: most books have none yet, and a missing / broken file must hide the toggle, never show an error */
+  const [textDoc, setTextDoc] = useState<ReflowDoc | null>(null);
+  const [textMissing, setTextMissing] = useState(false);
+  const reflowOk = REFLOW[id] === 'ok' && !textMissing;
 
   // ---------- document ----------
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -97,12 +101,12 @@ export function Reader({ id }: { id: string }) {
       if (!on) return;
       setMarks(r.marks);
       setStartPage(p => p || r.progress?.page || 1);
-      if (r.progress?.mode === 'text' && reflowOk) setMode('text');
+      if (r.progress?.mode === 'text' && REFLOW[id] === 'ok') setMode('text');
     });
     const auto = autoSync(id, lang, ms => { if (on) setMarks(ms); }, s => { if (on) setSync(s); });
     kickRef.current = auto.kick;
     return () => { on = false; auto.stop(); kickRef.current = null; };
-  }, [book, id, lang, acc.loaded, signed, reflowOk]);
+  }, [book, id, lang, acc.loaded, signed]);
 
   const save = useCallback((m: Mark) => {
     setMarks(ms => mergeMarks(ms, [m]));
@@ -166,8 +170,6 @@ export function Reader({ id }: { id: string }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [flash, setFlash] = useState<string | undefined>();
   const [textTarget, setTextTarget] = useState<{ block?: string; page?: number; n: number } | null>(null);
-  const [textDoc, setTextDoc] = useState<ReflowDoc | null>(null);
-  const [textErr, setTextErr] = useState(false);
   const [noText, setNoText] = useState<Record<number, boolean>>({});
   const [exporting, setExporting] = useState(false);
   useEffect(() => writePref('paper', paper), [paper]);
@@ -272,12 +274,22 @@ export function Reader({ id }: { id: string }) {
   }, [zoom, mode, doc]);
 
   // ---------- text mode ----------
+  // fetched up front (it is small and static): the toggle appears only once the file is known to exist
   useEffect(() => {
-    if (mode !== 'text' || textDoc || !reflowOk) return;
+    if (REFLOW[id] !== 'ok' || textDoc || textMissing) return;
     let on = true;
-    fetch(textUrl(id)).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: ReflowDoc) => { if (on) setTextDoc(d); }, () => { if (on) setTextErr(true); });
+    fetch(textUrl(id), { credentials: 'omit' })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: ReflowDoc) => {
+        if (!on) return;
+        if (!d || !Array.isArray(d.blocks) || !d.blocks.length) throw new Error('empty');
+        setTextDoc({ ...d, toc: Array.isArray(d.toc) ? d.toc : [] });
+      })
+      .catch(() => { if (on) setTextMissing(true); });
     return () => { on = false; };
-  }, [mode, textDoc, reflowOk, id]);
+  }, [id, textDoc, textMissing]);
+  // the last session was in text mode but the text is not there (any more): pages, silently
+  useEffect(() => { if (textMissing && mode === 'text') setMode('page'); }, [textMissing, mode]);
   const switchMode = (m: 'page' | 'text') => {
     if (m === mode) return;
     setSel(null); setPanel(null);
@@ -455,7 +467,7 @@ export function Reader({ id }: { id: string }) {
             <button type="button" className="rd-pagebtn num" id="rdPage" aria-label={tt('Бетке өту', 'Перейти на страницу')}
               onClick={() => { const v = window.prompt(tt('Бет нөмірі', 'Номер страницы'), String(pageNow)); if (v && Number(v) > 0) goPage(Number(v)); }}>{pageLabel}</button>
           ) : null}
-          {reflowOk ? <IB id="rdMode" n={mode === 'page' ? 'text' : 'page'} label={mode === 'page' ? tt('Мәтін режимі', 'Режим текста') : tt('Бет режимі', 'Режим страниц')} onClick={() => switchMode(mode === 'page' ? 'text' : 'page')} /> : null}
+          {reflowOk && textDoc ? <IB id="rdMode" n={mode === 'page' ? 'text' : 'page'} label={mode === 'page' ? tt('Мәтін режимі', 'Режим текста') : tt('Бет режимі', 'Режим страниц')} onClick={() => switchMode(mode === 'page' ? 'text' : 'page')} /> : null}
           <IB id="rdSearch" n="search" label={tt('Кітаптан іздеу', 'Поиск по книге')} pressed={panel === 'search'} onClick={() => setPanel(p => (p === 'search' ? null : 'search'))} />
           <IB id="rdMarks" n="list" label={tt('Белгілер', 'Пометки')} pressed={panel === 'marks'} onClick={() => setPanel(p => (p === 'marks' ? null : 'marks'))} />
           <IB id="rdMore" n="more" label={tt('Баптаулар', 'Настройки')} pressed={panel === 'more'} onClick={() => setPanel(p => (p === 'more' ? null : 'more'))} />
@@ -503,8 +515,7 @@ export function Reader({ id }: { id: string }) {
             commitOnSelect={tool === 'highlight'} />
         ) : (
           <div className="rd-state" role="status">
-            {textErr ? <><h2>{tt('Мәтін нұсқасы ашылмады', 'Текстовая версия не открылась')}</h2><button className="btn" type="button" onClick={() => switchMode('page')}>{tt('Бет режиміне', 'К страницам')}</button></>
-              : <h2>{tt('Мәтін дайындалып жатыр…', 'Готовим текст…')}</h2>}
+            <h2>{tt('Мәтін дайындалып жатыр…', 'Готовим текст…')}</h2>
           </div>
         )}
 

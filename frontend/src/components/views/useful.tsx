@@ -1,7 +1,7 @@
 'use client';
 /* «Пайдалы материалдар»: the useful content of the NUcleus and study with raissov Telegram channels (lib/data/materials) as cards with the
    official links and a link to the original post. Topic chips + a search box; nothing is stored. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '@/components/app';
 import dynamic from 'next/dynamic';
 import { Chip, Empty, Icon, SectionHead, Seg } from '@/components/ui';
@@ -74,6 +74,10 @@ function MaterialsList() {
 export function Useful() {
   const { tt } = useApp();
   const [tab, setTab] = useState<'materials' | 'files'>('materials');
+  // «Менің кітаптарым» → «Файлдар кітапханасына» opens /useful?t=files (the static page reads it after load)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('t') === 'files') setTab('files');
+  }, []);
   return (
     <>
       <Seg cur={tab} onPick={k => setTab(k === 'files' ? 'files' : 'materials')}

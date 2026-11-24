@@ -112,6 +112,7 @@ export const MODULES: NavModule[] = [
   m({ id: 'cards', view: 'cards', icon: 'cards', hub: 'learn', slot: 'sub', in: 'tools', label: ['Карточкалар', 'Карточки'], desc: ['Аралық қайталау', 'Интервальное повторение'], keys: 'flashcard карточка' }),
   m({ id: 'review', view: 'review', icon: 'sync', hub: 'learn', slot: 'sub', in: 'tools', label: ['Қайталау', 'Повторение'], desc: ['Бүгінгі карточкалар', 'Карточки на сегодня'], keys: 'review повтор' }),
   m({ id: 'studyfiles', view: 'notes?files=1', icon: 'file', hub: 'learn', slot: 'sub', in: 'tools', flags: ['studyai', 'quiz'], label: ['Файлдан оқу', 'Учёба по файлам'], desc: ['Карточка, конспект, квиз файлдан', 'Карточки, конспект, квиз из файла'], keys: 'pdf файл file конспект summary карточка' }),
+  m({ id: 'mybooks', view: 'tools?t=books', icon: 'book', hub: 'learn', slot: 'sub', in: 'tools', flags: ['reader'], label: ['Менің кітаптарым', 'Мои книги'], desc: ['Ашылған кітаптар, соңғы бет', 'Открытые книги, последняя страница'], keys: 'book книга кітап pdf reader читалка оқу read' }),
   m({ id: 'materials', view: 'materials', icon: 'folder', hub: 'learn', slot: 'sub', in: 'tools', label: ['Оқу материалдары', 'Учебные материалы'], desc: ['Кітаптар мен сілтемелер', 'Книги и ссылки'], keys: 'material материал кітап книга' }),
 
   /* ---------- Кампус ---------- */

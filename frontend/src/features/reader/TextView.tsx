@@ -194,10 +194,15 @@ function TextViewImpl(p: Props) {
         break;
       }
       case 'img':
+        // a picture of the book (its own image box, tools/reflow-books.py Figures) with its caption under it; a
+        // picture that fails to load leaves the caption only
+        if (!b.src) { if (b.alt) out.push(<p key={b.id} className="rd-cap" {...attrs}>{b.alt}</p>); break; }
         out.push(
-          <figure key={b.id} {...attrs}>
+          <figure key={b.id} className="rd-fig" {...attrs}>
             {/* eslint-disable-next-line @next/next/no-img-element -- a figure from the book's conversion, served as a static file */}
-            <img src={figureUrl(b.src ?? '')} width={b.w} height={b.h} alt={b.alt ?? ''} loading="lazy" decoding="async" />
+            <img src={figureUrl(b.src)} width={b.w} height={b.h} alt={b.alt ?? ''} loading="lazy" decoding="async"
+              style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}
+              onError={e => { e.currentTarget.hidden = true; }} />
             {b.alt ? <figcaption>{b.alt}</figcaption> : null}
           </figure>,
         );

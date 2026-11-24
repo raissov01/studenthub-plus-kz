@@ -5358,4 +5358,7 @@ export const EN: Record<string, string> = {
   "Әзірге белгі жоқ. Мәтінді белгілеңіз, қаламмен сызыңыз немесе жазба қалдырыңыз.": "No marks yet. Highlight text, draw with the pen or leave a note.",
   "Әріп өлшемі: {0}": "Font size: {0}",
   "Өшіргіш": "Eraser",
+  "Ашылған кітаптар, соңғы бет": "Books you opened, the last page",
+  "Файлдар кітапханасына": "To the file library",
+  "Әзірге кітап ашылмаған. «Файлдар кітапханасынан» PDF кітаптың «Оқу» батырмасын басыңыз: соңғы бет, белгілер мен жазбалар осында сақталады.": "You have not opened a book yet. Press «Read» on a PDF in the «File library»: the last page, highlights and notes are kept here.",
 };

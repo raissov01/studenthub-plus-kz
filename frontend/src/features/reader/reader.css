@@ -164,8 +164,9 @@
 .rd-article .rd-li b { font-weight: 600; display: inline-block; min-width: 1.1em; text-indent: 0; }
 .rd-article .rd-cap { font-size: .85em; color: var(--rd-muted); }
 .rd-article pre { white-space: pre-wrap; font-size: .88em; background: var(--rd-bg); border: 1px solid var(--rd-line); border-radius: 8px; padding: 10px; }
-.rd-article figure { margin: 1em 0; }
-.rd-article figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rd-line); border-radius: 6px; background: #fff; }
+.rd-article figure { margin: 1.2em 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.rd-article figure img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; object-fit: contain; border: 1px solid var(--rd-line); border-radius: 6px; background: #fff; }
+.rd-article figcaption { font-size: .85em; line-height: 1.4; color: var(--rd-muted); text-align: center; max-width: 36em; }
 .rd[data-paper="dark"] .rd-article figure img { filter: brightness(.85); }
 .rd-article figcaption { font-size: .85em; color: var(--rd-muted); margin-top: 4px; }
 .rd-tbl { overflow-x: auto; border: 1px solid var(--rd-line); border-radius: 8px; }

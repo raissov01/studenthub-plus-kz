@@ -50,17 +50,25 @@ function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
   );
 }
 
-/** «Менің кітаптарым»: the books opened last in the reader, with the page reached */
-function MyBooks() {
-  const { tt, lang } = useApp();
+/** «Менің кітаптарым»: the books opened last in the reader, with the page reached. Above the library it shows only
+    when there is something to show; as a tab of «Оқу құралдары» (`tab`) it lists more and explains how to start. */
+export function MyBooks({ tab = false }: { tab?: boolean }) {
+  const { tt, lang, go } = useApp();
   const acc = useAccount();
-  const [list, setList] = useState<Recent[]>([]);
+  const [list, setList] = useState<Recent[] | null>(null);
   useEffect(() => {
     let on = true;
-    void allRecent(lang).then(r => { if (on) setList(r.filter(x => bookById(x.file)).slice(0, 6)); });
+    void allRecent(lang).then(r => { if (on) setList(r.filter(x => bookById(x.file)).slice(0, tab ? 30 : 6)); }, () => { if (on) setList([]); });
     return () => { on = false; };
-  }, [lang, acc.user?.id]);
-  if (!list.length) return null;
+  }, [lang, acc.user?.id, tab]);
+  if (!list) return null;
+  if (!list.length) {
+    return tab ? (
+      <Empty icon="book" action={<button className="btn" type="button" id="myBooksOpenLib" onClick={() => go('useful?t=files')}>{tt('Файлдар кітапханасына', 'В библиотеку файлов')}</button>}>
+        {tt('Әзірге кітап ашылмаған. «Файлдар кітапханасынан» PDF кітаптың «Оқу» батырмасын басыңыз: соңғы бет, белгілер мен жазбалар осында сақталады.', 'Вы ещё не открывали книги. Нажмите «Читать» у PDF в «Библиотеке файлов»: последняя страница, пометки и заметки сохранятся здесь.')}
+      </Empty>
+    ) : null;
+  }
   return (
     <section aria-labelledby="myBooksH" id="myBooks">
       <SectionHead title={<span id="myBooksH">{tt('Менің кітаптарым', 'Мои книги')}</span>} />

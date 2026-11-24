@@ -13,7 +13,8 @@ weights and is not used). Gemini reads page images too, so a scanned book conver
 GEMINI_API_KEY or ~/.gemini/.env and is never written anywhere.
 
 For each PDF it writes OUT/<fileId>.json (fileId = the number before the first "_" of the served name, the same id
-the reader uses) and, with --figures, OUT/<fileId>/fig-<n>.webp. OUT is uploaded next to the books and served under
+the reader uses) and, with --figures, OUT/<fileId>/fig-<n>.webp: the PDF's own image boxes (class Figures), never a
+page region, so a figure never carries the page's text. OUT is uploaded next to the books and served under
 /files/swr-text/ (docs/READER.md). The JSON:
 
     {"v": 1, "fileId": "148", "pages": 20, "lang": "en", "tool": "gemini-3-flash-preview", "quality": {"verdict": "ok", ...},
@@ -170,26 +171,95 @@ def cut(pdf: Path, first: int, last: int, tmp: Path) -> bytes:
     return (tmp / "chunk.pdf").read_bytes()
 
 
-def figure(pdf: Path, page: int, box: list, dest: Path) -> tuple[int, int] | None:
-    """crop a figure from the page render (pdftoppm at 110 dpi) and save it as WebP (Pillow)"""
-    try:
-        from PIL import Image
-    except ImportError:
-        return None
-    if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
-        return None
-    y0, x0, y1, x1 = [max(0.0, min(1000.0, float(v))) / 1000 for v in box]
-    if x1 - x0 < 0.05 or y1 - y0 < 0.05:
-        return None
-    with tempfile.TemporaryDirectory() as t:
-        subprocess.run(["pdftoppm", "-f", str(page), "-l", str(page), "-r", "110", "-png", "-singlefile", str(pdf), f"{t}/pg"], check=True)
-        img = Image.open(f"{t}/pg.png")
-        w, h = img.size
-        img = img.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h)))
+class Figures:
+    """The book's real pictures: the bounding boxes of the image XObjects drawn on each page (PyMuPDF), never a page
+    region guessed by the model. The model only says that a page has a figure (and roughly where, used to pick
+    between several pictures of one page); the crop is the image's own box, rendered from the page.
+
+    Dropped: images under MIN_SHARE of the page (icons, bullets, logos); one image drawn on many pages (watermark,
+    page decoration); images with the page's text on top of them (a background panel, a scanned page, a handwritten
+    overlay: cropping those would put body text into the picture); a scanned page (one image covers the page) has no
+    picture boxes at all, so its figure becomes the caption only. Without PyMuPDF (`pip install pymupdf`), every
+    figure is its caption."""
+
+    MIN_SHARE = 0.05        # of the page area
+    MAX_SHARE = 0.85        # bigger: a page background or a scan
+    REPEAT = 0.3            # drawn on this share of the pages (and on 3+): decoration
+    MAX_WORDS = 6           # text-layer words on top of the image: labels are fine, paragraphs are not
+    MAX_WORD_AREA = 0.08    # share of the image covered by text-layer words
+
+    def __init__(self, pdf: Path):
+        try:
+            import fitz  # PyMuPDF (AGPL, a local tool only: nothing of it ships with the app)
+        except ImportError:
+            print("       PyMuPDF is not installed: figures are kept as captions (pip install --user pymupdf)", flush=True)
+            self.doc = None
+            return
+        self.fitz = fitz
+        self.doc = fitz.open(str(pdf))
+        self.used: set[tuple[int, int]] = set()
+        seen: dict[int, set[int]] = {}
+        for page in self.doc:
+            for info in page.get_image_info(xrefs=True):
+                if info.get("xref"):
+                    seen.setdefault(info["xref"], set()).add(page.number)
+        n = max(1, self.doc.page_count)
+        self.repeated = {x for x, pages in seen.items() if len(pages) >= 3 and len(pages) / n >= self.REPEAT}
+
+    def candidates(self, page_no: int) -> list[tuple[int, object]]:
+        """(index, rect) of the page's picture boxes that may be cropped"""
+        if not self.doc or not 1 <= page_no <= self.doc.page_count:
+            return []
+        fitz = self.fitz
+        page = self.doc[page_no - 1]
+        area = page.rect.width * page.rect.height
+        words = [fitz.Rect(w[:4]) for w in page.get_text("words")]
+        out = []
+        for i, info in enumerate(page.get_image_info(xrefs=True)):
+            r = fitz.Rect(info["bbox"]) & page.rect
+            if r.is_empty or info.get("xref") in self.repeated:
+                continue
+            share = r.get_area() / area
+            if share < self.MIN_SHARE or share > self.MAX_SHARE:
+                continue
+            on_top = [w for w in words if (w & r).get_area() > 0.6 * max(w.get_area(), 1e-6)]
+            if len(on_top) > self.MAX_WORDS or sum(w.get_area() for w in on_top) > self.MAX_WORD_AREA * r.get_area():
+                continue
+            out.append((i, r))
+        return out
+
+    def crop(self, page_no: int, box, dest: Path) -> tuple[int, int] | None:
+        """the picture of the page nearest to the model's box (0..1000, [ymin, xmin, ymax, xmax]) as WebP, or None"""
+        cands = [(i, r) for i, r in self.candidates(page_no) if (page_no, i) not in self.used]
+        if not cands:
+            return None
+        page = self.doc[page_no - 1]
+        W, H = page.rect.width, page.rect.height
+        pick = cands[0]
+        if len(cands) > 1 and isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+            y0, x0, y1, x1 = [max(0.0, min(1000.0, float(v))) / 1000 for v in box]
+            mb = self.fitz.Rect(x0 * W, y0 * H, x1 * W, y1 * H)
+
+            def score(c):
+                r = c[1]
+                inter = (r & mb).get_area() if r.intersects(mb) else 0.0
+                union = r.get_area() + mb.get_area() - inter
+                iou = inter / union if union else 0.0
+                dist = abs((r.y0 + r.y1) / 2 - (mb.y0 + mb.y1) / 2) / H + abs((r.x0 + r.x1) / 2 - (mb.x0 + mb.x1) / 2) / W
+                return (iou, -dist)
+            pick = max(cands, key=score)
+        i, r = pick
+        self.used.add((page_no, i))
+        pix = page.get_pixmap(clip=r, dpi=150, alpha=False)
+        try:
+            from PIL import Image
+        except ImportError:
+            return None
+        img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         if img.width > 1200:
             img = img.resize((1200, round(img.height * 1200 / img.width)))
         dest.parent.mkdir(parents=True, exist_ok=True)
-        img.convert("RGB").save(dest, "WEBP", quality=72, method=6)
+        img.save(dest, "WEBP", quality=75, method=6)
         return img.size
 
 
@@ -198,6 +268,10 @@ def convert(pdf: Path, fid: str, out: Path, model: str, chunk: int, figures: boo
     blocks: list[dict] = []
     per_page: dict[int, int] = {}
     stats = {"calls": 0, "promptTokens": 0, "outputTokens": 0, "skippedPages": 0, "figures": 0}
+    figs = Figures(pdf) if figures else None
+    if figs and (out / fid).is_dir():
+        for old in (out / fid).glob("fig-*.webp"):  # a re-run numbers the figures afresh
+            old.unlink()
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         todo = [(f, min(pages, f + chunk - 1)) for f in range(1, pages + 1, chunk)]
@@ -255,13 +329,13 @@ def convert(pdf: Path, fid: str, out: Path, model: str, chunk: int, figures: boo
                     b["rows"], b["head"] = rows, 1 if it.get("header") else 0
                 elif kind == "img":
                     cap = norm(str(it.get("caption", "")))[:300]
-                    if not figures:
+                    if not figs:
                         if not cap:
                             continue
                         b = {"t": "caption", "text": cap}
                     else:
                         n = stats["figures"] + 1
-                        size = figure(pdf, page, it.get("box"), out / fid / f"fig-{n}.webp")
+                        size = figs.crop(page, it.get("box"), out / fid / f"fig-{n}.webp")
                         if not size:
                             if not cap:
                                 continue
@@ -343,7 +417,7 @@ def main() -> int:
     ap.add_argument("--out", default=os.path.expanduser("~/my-new_project/backend/telegram-media-text"))
     ap.add_argument("--model", default="gemini-3-flash-preview")
     ap.add_argument("--chunk", type=int, default=20, help="pages per request (10-40; the free tier allows ~20 requests a day per model)")
-    ap.add_argument("--figures", action="store_true", help="crop figures into WebP files (pdftoppm + Pillow)")
+    ap.add_argument("--figures", action="store_true", help="save the book's pictures as WebP files (their real image boxes; PyMuPDF + Pillow)")
     ap.add_argument("--index", help="write the verdict map (frontend/src/features/reader/reflow-index.ts)")
     a = ap.parse_args()
     out = Path(a.out)
