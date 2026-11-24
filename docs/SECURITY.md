@@ -115,6 +115,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
+| DELETE | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS) | yes | yes | — |
 | DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists) | yes | no (no input) | platonus |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
@@ -255,6 +256,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
+| GET | `/api/me/opp-reminders` | signed-in (own rows, RLS) | no | no (no input) | — |
 | GET | `/api/me/platonus` | signed-in (own link only; never the ciphertext or tokens) | yes | no (no input) | platonus |
 | GET | `/api/me/platonus/certificates` | signed-in (own Platonus applications; read live at most once per 20 s, the stored copy otherwise or when Platonus fails) | yes (live read 1/user/20 s) | no (no input) | platonus |
 | GET | `/api/me/platonus/certificates/{id}/pdf` | signed-in (the id must be in the caller's own application list, certificate services 72-78 only; read with the student's own Platonus session); streamed, never stored | yes (10/user/10 min) | yes (id, lang) | platonus |
@@ -589,6 +591,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
 | PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
+| PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | PUT | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | PUT | `/api/print/staff/goods/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |
