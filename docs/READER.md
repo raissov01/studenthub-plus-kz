@@ -141,7 +141,12 @@ python3 tools/reflow-books.py --out ~/my-new_project/backend/telegram-media-text
 
 Тексерілді:
 - `go vet`, `go test ./...` (reader пакеті, deletion/security тесттері бірге), `eslint` (0 қате), `tsc`, `npm run test:ts`
-  (`reader.test.ts` ішінде), `next build`, `e2e/reader.spec.ts` (kk-390, ru-390, kk-1440; PDF тест ішінде жасалады).
+  (`reader.test.ts` ішінде), `next build`, `e2e/reader.spec.ts` (kk-390, ru-390, kk-1440; PDF тест ішінде жасалады),
+  `e2e/reader-shots.spec.ts` нақты 147 (1–10 бет) + оның reflow нәтижесімен (`READER_IDS=147`).
+- 390 px: төменгі жолақ көлденең айналмайды (e2e тексереді); түстер / ескерту — жеке жолда, бетбелгі, қайтару,
+  масштаб, PDF экспорт — «⋯» мәзірінде (`#rdToolMore`).
+- Каталогтағы атаулар URL-кодталған (`147_Writing%20IELTS.pdf`): `bookUrl` оларды қайта кодтамайды, тексеру
+  декодталған атауға жасалады (`reader.test.ts`).
 - Мәтін JSON-ы жоқ кітап: ауыстырғыш жоқ, қате жоқ, тек бет режимі (e2e: «no text version served»).
 - Суреттерді қию: 147-нің 1–10 беттерінде (бір рет Gemini, `gemini-3-flash-preview`, 317 с) 5 сурет — бәрі PDF-тің
   өз image box-ы, ішінде мәтін жоқ; 3358-де (су таңба + қолжазба қабаттары) бірде-бір сурет алынбайды — дұрыс.
