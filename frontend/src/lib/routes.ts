@@ -16,7 +16,7 @@ export const PLAIN = [
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
   'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'grades', 'applications', 'group',
-  'booth', 'v', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships',
+  'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships',
 ] as const;
 /** screens that need an id */
 export const WITH_ID = ['quiz', 'journey', 'job', 'opp', 'event', 'plan', 'deck', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;

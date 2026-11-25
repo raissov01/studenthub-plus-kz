@@ -34,7 +34,7 @@ test('five tabs in order; each is a root screen with a path of its own', () => {
 
 /** modules that live inside a page which is not a tab page: the map's own «Жақын маңда» switch, the sub-tabs of
     «Іс-шаралар», the rows of «Университет қызметтері» and the verification block of the «Мен» page */
-const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'verify', 'roadmap'];
+const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'certificates', 'verify', 'roadmap'];
 
 test('every former menu destination and every orphan module is still reachable: in a hub (primary or «Тағы») or inside its page, and found by search', () => {
   for (const v of LEGACY_DESTINATIONS) {

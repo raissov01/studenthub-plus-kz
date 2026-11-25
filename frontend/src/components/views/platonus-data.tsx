@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
+import { PlatonusConnectSheet } from '@/components/views/platonus-signin';
 import { CertificateSection } from '@/components/views/platonus-cert';
 import { GradebookView } from '@/components/views/gradebook';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
@@ -253,4 +254,30 @@ function EventRow({ e }: { e: CalendarEvent }) {
       <p className="tiny muted num">{range}{e.semester ? ` · ${e.semester}` : ''}</p>
     </li>
   );
+}
+
+/** «Анықтама»: the certificate list and form on their own screen (the same section as on the Platonus tab) */
+export function CertificatesScreen() {
+  const { tt, lang, openSheet } = useApp();
+  const cfg = useConfig();
+  const acc = useAccount();
+  const { data, loading, error, reload } = usePlatonusData(lang);
+  if (!cfg.platonusConnect) return <Empty icon="search">{tt('Platonus байланысы қосылмаған.', 'Подключение Platonus не включено.')}</Empty>;
+  if (!acc.loaded) return <Loading />;
+  if (!hasAccount(acc)) return <SignInCard text={tt('Анықтама алу үшін аккаунтқа кіріңіз.', 'Войдите, чтобы получить справку.')} />;
+  if (loading) return <Loading />;
+  if (error && !data) return <ErrorState kind={errKind(error)} err={error.message} retry={reload} />;
+  if (!data || data.status !== 'active') {
+    const expired = data?.status === 'expired';
+    return (
+      <section className="section" id="certsOff">
+        <div className="card" role={expired ? 'alert' : undefined}>
+          <b>{expired ? tt('Platonus сессиясы аяқталды', 'Сессия Platonus истекла') : tt('Platonus қосылмаған', 'Platonus не подключён')}</b>
+          <p className="small">{tt('Анықтама Platonus аккаунтыңыз арқылы алынады.', 'Справка заказывается через ваш аккаунт Platonus.')}</p>
+          <button className="btn" type="button" id="certsConnect" onClick={() => openSheet(<PlatonusConnectSheet relogin={expired} />)}>{expired ? tt('Қайта кіру', 'Войти снова') : tt('Platonus-ты қосу', 'Подключить Platonus')}</button>
+        </div>
+      </section>
+    );
+  }
+  return <CertificateSection />;
 }

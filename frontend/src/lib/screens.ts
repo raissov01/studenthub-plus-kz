@@ -59,6 +59,7 @@ const META: Record<string, Meta> = {
   edit: { title: (_, x) => t('Профильді өзгерту', 'Изменить профиль')(x), tab: 'profile' },
   gpa: { title: (_, x) => t('Менің оқуым', 'Моя учёба')(x), tab: 'profile' },
   docs: { title: (_, x) => t('Құжаттар мен анықтамалар', 'Документы и справки')(x), tab: 'profile' },
+  certificates: { title: (_, x) => t('Анықтама', 'Справка')(x), tab: 'profile' },
   doc: { title: (_, x) => t('Анықтама', 'Справка')(x), tab: 'profile' },
   admission: { title: (_, x) => t('Түсу', 'Поступление')(x), tab: 'profile' },
   map: { title: (prm, x) => (prm === 'near' ? t('Жақын маңда', 'Рядом с кампусом')(x) : t('Кампус картасы', 'Карта кампуса')(x)), tab: 'home' },
