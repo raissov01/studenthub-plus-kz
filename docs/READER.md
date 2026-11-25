@@ -136,3 +136,29 @@ python3 tools/reflow-books.py --out ~/my-new_project/backend/telegram-media-text
 - TS: `frontend/src/features/reader/reader.test.ts` (геометрия 0..1, якорь, кезек, экспорт) — `npm run test:ts` ішінде.
 - E2E: `frontend/e2e/reader.spec.ts` — 390 px (kk, ru) және `kk-1440`; PDF тест ішінде pdf-lib-пен жасалады.
   `READER_SHOTS=<dir>` скриншоттарды сақтайды.
+
+## Күйі (2026-11-25, `agent-reader-2`)
+
+Тексерілді:
+- `go vet`, `go test ./...` (reader пакеті, deletion/security тесттері бірге), `eslint` (0 қате), `tsc`, `npm run test:ts`
+  (`reader.test.ts` ішінде), `next build`, `e2e/reader.spec.ts` (kk-390, ru-390, kk-1440; PDF тест ішінде жасалады).
+- Мәтін JSON-ы жоқ кітап: ауыстырғыш жоқ, қате жоқ, тек бет режимі (e2e: «no text version served»).
+- Суреттерді қию: 147-нің 1–10 беттерінде (бір рет Gemini, `gemini-3-flash-preview`, 317 с) 5 сурет — бәрі PDF-тің
+  өз image box-ы, ішінде мәтін жоқ; 3358-де (су таңба + қолжазба қабаттары) бірде-бір сурет алынбайды — дұрыс.
+
+ТЕКСЕРІЛМЕГЕН (UNVERIFIED):
+- Продтағы Caddy `/files/swr-text/` static маршруты және `Accept-Ranges` (локалда тек Playwright mock).
+- Нақты телефондағы стилус / pinch, iOS Safari-де IndexedDB-нің жеке терезедегі әрекеті.
+- 100+ МБ скан кітаптың range-жүктеу жылдамдығы (тек кіші PDF-пен тексерілді).
+- Сканерленген беттердегі суреттер: әдейі тек жазуы қалады (XObject шекарасы жоқ); векторлық диаграммалар (image емес,
+  сызықтар) да тек жазуымен қалады.
+- `reflow-index.ts`-тегі 147/148/337 файлдары серверге әлі жүктелмеген: жүктелмегенше ауыстырғыш көрінбейді (дұрыс әрекет).
+
+## Тағы кітаптарды мәтін режиміне қосу
+
+1. Ноутбукта, бір-бірден (`flock`), `--figures`-пен: `python3 tools/reflow-books.py --chunk 20 --figures "<id>_<атауы>.pdf"`
+   (кілт `~/.gemini/.env`; желі керек). Ұзақ іске қосуға `timeout 900` қойыңыз — ұйықтаған ноутбукта сұраныс ілініп қалады;
+   қайта іске қосу `.cache`-тен жалғасады.
+2. `OUT/<id>.json` пен `OUT/<id>/`-ны көзбен қараңыз (суреттер, `quality.verdict`); қажет болса `tools/reflow-manual.json`.
+3. `--index frontend/src/features/reader/reflow-index.ts` → коммит; файлдарды серверге `/files/swr-text/` астына жүктеу
+   (иесінің қадамы). Тәртібі маңызды емес: JSON жоқ болса ауыстырғыш жай жасырын тұрады.
