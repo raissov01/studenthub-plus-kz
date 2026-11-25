@@ -7,13 +7,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { CertificateSection } from '@/components/views/platonus-cert';
+import { GradebookView } from '@/components/views/gradebook';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
 import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { instituteByKey, specCategory } from '@/lib/data/katu';
 import { getState, update } from '@/lib/store';
 import { useConfig } from '@/lib/config';
 import { getPlatonusData, syncPlatonus, usePlatonusData } from '@/lib/platonus-data';
-import { gpaTiles, profileFill, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type GradeSubject, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
+import { gpaTiles, profileFill, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** an API instant as Almaty wall time, «23.11.2026 14:05» */
@@ -112,7 +113,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
   const card = data.data.card?.data;
   const tr = shapeTranscript(data.data.transcript?.data);
   const exams = data.data.exams?.data.exams ?? [];
-  const book = data.data.gradebook?.data.subjects ?? [];
+  const gradebook = data.data.gradebook?.data;
   const iup = (data.data.iup?.data.periods ?? []).filter(p => p.subjects.length > 0);
   const events = upcomingEvents(data.data.calendar?.data.events, todayAlmaty());
   const last = lastUpdate(data);
@@ -178,9 +179,9 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
           : <p className="muted small" id="pltExamsEmpty">{tt('Емтихандар әлі қойылмаған', 'Экзамены ещё не назначены')}</p>}
       </Sec>
 
-      {book.length ? (
-        <Sec id="pltBook" title={tt('Ағымдағы бағалар', 'Текущие оценки')}>
-          <ul className="plt-list">{book.map(s => <BookRow key={s.name} s={s} />)}</ul>
+      {gradebook && gradebook.subjects.length ? (
+        <Sec id="pltBook" title={tt('Журнал', 'Журнал')}>
+          <GradebookView book={gradebook} events={data.data.calendar?.data.events} />
         </Sec>
       ) : null}
 
@@ -237,32 +238,6 @@ function ExamRow({ e }: { e: Exam }) {
     <li className="plt-item">
       <b className="row-title">{e.subject}</b>
       <p className="tiny muted">{[when, e.type, e.online ? tt('онлайн', 'онлайн') : where, e.examiner].filter(Boolean).join(' · ')}</p>
-    </li>
-  );
-}
-
-const MARKS: [keyof GradeSubject, string, string][] = [
-  ['tk1', 'ТК1', 'ТК1'], ['rk1', 'РК1', 'РК1'], ['r1', 'Р1', 'Р1'], ['tk2', 'ТК2', 'ТК2'], ['rk2', 'РК2', 'РК2'], ['r2', 'Р2', 'Р2'],
-  ['admission', 'Жіберілу рейтингі', 'Рейтинг допуска'], ['finalControl', 'Емтихан', 'Экзамен'], ['finalPercent', 'Қорытынды, %', 'Итог, %'], ['finalLetter', 'Әріп', 'Буква'],
-];
-/** the column Platonus names «attendance» (the data has no field of its own for it) */
-const attendanceOf = (s: GradeSubject) => Object.entries(s.columns ?? {}).find(([k, v]) => v && /посещ|attend|қатысу|қатысым/i.test(k));
-
-function BookRow({ s }: { s: GradeSubject }) {
-  const { tt } = useApp();
-  const att = attendanceOf(s);
-  const weeks = s.groups.flatMap(g => Object.entries(g.weeks).filter(([, v]) => v).map(([w, v]) => [Number(w), v] as const)).sort((a, b) => a[0] - b[0]);
-  const marks = MARKS.filter(([k]) => s[k]);
-  return (
-    <li className="plt-item" data-subject={s.name}>
-      <b className="row-title">{s.name}</b>
-      {marks.length || att ? (
-        <dl className="plt-marks">
-          {marks.map(([k, kk, ru]) => <div key={k}><dt>{tt(kk, ru)}</dt><dd className="num">{String(s[k])}</dd></div>)}
-          {att ? <div><dt>{tt('Қатысу', 'Посещаемость')}</dt><dd className="num">{att[1]}</dd></div> : null}
-        </dl>
-      ) : <p className="tiny muted">{tt('Баға әлі қойылмаған', 'Оценок пока нет')}</p>}
-      {weeks.length ? <p className="tiny muted num" aria-label={tt('Апталық бағалар', 'Оценки по неделям')}>{weeks.map(([w, v]) => `${w}: ${v}`).join(' · ')}</p> : null}
     </li>
   );
 }

@@ -1,0 +1,147 @@
+/* The Platonus gradebook on «Бағалар» and in the Platonus tab: cards on a phone, a full table on a laptop, the detail
+   sheet with «емтиханнан қанша керек». Mocked API. */
+import type { Page } from '@playwright/test';
+import { test, expect, onboard, fits, label } from './fixtures';
+import { config } from './content';
+
+const SHOTS = '/tmp/claude-1000/-home-midoriya/85bf25cd-a8eb-49a4-adab-5af0c6d3e262/scratchpad/ia';
+const UNIS = [{ id: 'kazatu', name: 'KATU', names: { kk: 'ҚАТУ', ru: 'КАТУ' } }];
+const user = (lang: string) => ({ id: 902, telegramId: null, email: null, emailVerified: false, platonusLinked: true, username: null, name: null, lang, role: 'student',
+  university: 'Сейфуллин университеті', faculty: null, course: null, city: null, consentAt: '2026-10-01T00:00:00Z', isAdult: true, createdAt: '2026-10-01T00:00:00Z', scopes: [], blocked: false });
+const wk = (o: Record<number, string>) => Object.fromEntries(Array.from({ length: 15 }, (_, i) => [String(i + 1), o[i + 1] ?? '']));
+const grp = (code: string, teacher: string, weeks: Record<number, string>) => ({ code, teacher, weeks: wk(weeks), tk1: '', tk2: '' });
+const subj = (name: string, groups: unknown[], p: Record<string, string>) => ({ name, groups, tk1: '', rk1: '', r1: '', tk2: '', rk2: '', r2: '', admission: '', finalControl: '', finalPercent: '', finalLetter: '', coursework: '', practice: '', research: '', columns: {}, ...p });
+const np = { 1: 'н.п.', 2: 'н.п.', 3: 'н.п.' };
+const BOOK = {
+  year: 2026, term: 1, subjects: [
+    subj('Вероятность и статистика в компьютерных науках', [grp('VSKN 112152-17-L', 'Преподавателев А.А.', { ...np, 4: 'н', 5: '95', 6: '90', 7: '72' }), grp('VSKN 112152-23-SRSP', 'Преподавателев А.А.', { 4: 'н', 8: '45' })],
+      { tk1: '80.0', rk1: '81', r1: '80.67', tk2: '21.08', admission: '80.67' }),
+    subj('Философия', [grp('PHIL-201-L', 'Сидорова С.С.', { 1: '88', 2: '76', 3: 'н', 4: '60', 5: 'н.п.', 6: '92' })], { tk1: '78', rk1: '70', r1: '75', rk2: '60', r2: '64.5', admission: '69.8' }),
+    subj('Физическая культура', [grp('PE-1-P', 'Петров П.П.', { 1: '100', 2: '100' })], { r1: '100', rk1: '100', rk2: '100', r2: '100', admission: '100', finalControl: '92', finalPercent: '96', finalLetter: 'A' }),
+    subj('Программирование на языке Python', [grp('PY-2-L', 'Иванов И.И.', {})], { finalControl: 'недоп.', finalPercent: '0', finalLetter: 'F', admission: '40' }),
+  ],
+};
+const DATA = { status: 'active', manualEvery: 600, sync: { dailyAt: '2026-11-23T05:00:00Z', semesterAt: null, semesterKey: '2026-1', status: 'ok', error: null, running: false },
+  data: {
+    gradebook: { fetchedAt: '2026-11-23T05:00:00Z', data: BOOK },
+    calendar: { fetchedAt: '2026-11-23T05:00:00Z', data: { title: 't', yearFrom: 2026, yearTo: 2027, events: [
+      { semester: 'Осенний', section: '', name: 'Рубежный контроль 2', kind: 'boundary', number: 2, raw: '', start: '2099-12-01', end: '2099-12-05' }] } },
+  } };
+
+async function mock(page: Page, lang: string) {
+  await page.route('**/api/config', r => r.fulfill({ json: { ...config, platonusLogin: true, platonusConnect: true, platonusUniversities: UNIS } }));
+  await page.route('**/api/me', r => r.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
+  await page.route('**/api/me/platonus', r => r.fulfill({ json: { connected: true, status: 'active', university: 'kazatu', loginMask: '2***5', connectedAt: null, lastCheckedAt: null } }));
+  await page.route('**/api/me/platonus/data', r => r.fulfill({ json: DATA }));
+  await page.route('**/api/me/platonus/certificates', r => r.fulfill({ json: { items: [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } }));
+  await page.route('**/api/me/notifications**', r => r.fulfill({ json: { items: [], unread: 0 } }));
+}
+
+test('phone: a card per subject with the week strip, chips, result, summary, legend; the table is not rendered', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mock(page, lang);
+  await onboard(page, lang);
+  await page.goto('/grades');
+  await expect(page.locator('#gradebook')).toBeVisible();
+  await expect(page.locator('#gbTable')).toHaveCount(0);
+  await expect(page.locator('.gb-card')).toHaveCount(4);
+  await expect(page.locator('#gbTerm')).toContainText('2026–2027');
+  await expect(page.locator('[data-tile="count"]')).toContainText('4');
+  await expect(page.locator('[data-tile="abs"]')).toContainText('3'); // н: two in the first subject (lecture + SRSP), one in Философия
+  await expect(page.locator('[data-tile="rk"]')).toContainText('РК2');
+  await expect(page.locator('#gbLegend')).toBeVisible();
+  const card = page.locator('.gb-card[data-subject^="Вероятность"]');
+  await expect(card.locator('.gb-row .gb-c')).toHaveCount(17);
+  // week 5 = 95 (band a), week 7 = 72 (band c), week 4 = «н», weeks 1–3 «н.п.», РК1 = 81
+  await expect(card.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
+  await expect(card.locator('[data-week="7"]')).toHaveClass(/gb-b-c/);
+  await expect(card.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
+  await expect(card.locator('[data-week="4"]')).toHaveAttribute('data-kind', 'abs');
+  await expect(card.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'np');
+  await expect(card.locator('[data-week="12"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(card.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
+  await expect(card.locator('[data-rk="РК1"]')).toHaveAttribute('aria-label', 'РК1: 81');
+  await expect(card.locator('[data-result="rating"]')).toContainText('80.7');
+  await expect(card.locator('[data-result="rating"]')).toContainText('Р1');
+  await expect(card.locator('[data-chip="r1"]')).toContainText('80.67');
+  // the final result shows % and letter; «недоп.» is flagged, not a result
+  await expect(page.locator('.gb-card[data-subject^="Физическая"] [data-result="final"]')).toContainText('96');
+  await expect(page.locator('.gb-card[data-subject^="Физическая"] [data-result="final"]')).toContainText('A');
+  await expect(page.locator('.gb-card[data-subject^="Программирование"] .gb-chip-bad')).toContainText('недоп.');
+  await expect(page.locator('.gb-card[data-subject^="Программирование"] [data-result]')).toHaveCount(0);
+  await fits(page);
+});
+
+test('phone: tapping a card opens the detail sheet with absences, groups and the exam maths', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mock(page, lang);
+  await onboard(page, lang);
+  await page.goto('/grades');
+  await page.locator('.gb-card[data-subject^="Философия"]').click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Философия' })).toBeVisible();
+  await expect(sheet.locator('#gbAbsCount')).toContainText('1');
+  await expect(sheet.locator('#gbNeedTable')).toBeVisible();
+  await expect(sheet.locator('#gbNeedTable')).toContainText('A');
+  await expect(sheet).toContainText(t('Емтиханнан қанша керек', 'Сколько нужно на экзамене'));
+  await fits(page);
+  // РК2 not in yet: no exam maths
+  await page.keyboard.press('Escape');
+  await page.locator('.gb-card[data-subject^="Вероятность"]').click();
+  await expect(page.getByRole('dialog').locator('#gbNeedTable')).toHaveCount(0);
+});
+
+test('laptop: a full table with a sticky subject column, week headers under ТК1/ТК2, labelled cells', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mock(page, lang);
+  await onboard(page, lang);
+  await page.goto('/grades');
+  const table = page.locator('#gbTable');
+  await expect(table).toBeVisible();
+  await expect(page.locator('.gb-card')).toHaveCount(0);
+  await expect(table.locator('thead th[scope="colgroup"]')).toHaveCount(2);
+  await expect(table.locator('tbody th[scope="row"]')).toHaveCount(4);
+  const row = table.locator('tr[data-subject^="Вероятность"]');
+  await expect(row.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
+  await expect(row.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
+  await expect(row.locator('[data-week="4"]')).toHaveText('н');
+  // the sticky first column stays put while the card scrolls sideways; the page itself does not
+  const sticky = await page.evaluate(() => {
+    const box = document.querySelector('.gb-scroll') as HTMLElement;
+    const th = document.querySelector('#gbTable tbody th') as HTMLElement;
+    const scrollable = box.scrollWidth > box.clientWidth;
+    box.scrollLeft = 300;
+    return { scrollable, left: Math.round(th.getBoundingClientRect().left - box.getBoundingClientRect().left), pageOverflow: document.documentElement.scrollWidth > window.innerWidth };
+  });
+  expect(sticky.scrollable).toBe(true);
+  expect(sticky.left).toBeLessThanOrEqual(1);
+  expect(sticky.pageOverflow).toBe(false);
+  await table.locator('tr[data-subject^="Философия"] .gb-name-btn').click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Философия' })).toBeVisible();
+});
+
+test('Platonus tab uses the same gradebook', async ({ page, lang }) => {
+  await mock(page, lang);
+  await onboard(page, lang);
+  await page.goto('/grades?t=platonus');
+  await expect(page.locator('#pltBook #gradebook')).toBeVisible();
+  await expect(page.locator('#pltBook')).toContainText('Философия');
+});
+
+test('screenshots: 390 and 1440', async ({ page, lang }, info) => {
+  test.skip(info.project.name !== 'kk-390' && info.project.name !== 'ru-390', 'one language pair is enough');
+  await mock(page, lang);
+  await onboard(page, lang);
+  await page.goto('/grades');
+  await expect(page.locator('.gb-card').first()).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/gradebook-390-${lang}.png`, fullPage: true });
+  await page.locator('.gb-card[data-subject^="Философия"]').click();
+  await expect(page.locator('#gbNeedTable')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/gradebook-390-${lang}-sheet.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Escape');
+  await page.goto('/grades');
+  await expect(page.locator('#gbTable')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/gradebook-1440-${lang}.png`, fullPage: true });
+});

@@ -218,6 +218,9 @@ test('Бағалар: the gradebook adds its subjects with РК1/РК2 and keeps
   await signedIn(page, lang, 'active', 'Сейфуллин университеті', GB([subj('Математика', '78', '85'), subj('Физика', '', '')]));
   await onboard(page, lang);
   await page.goto('/grades');
+  // the gradebook is the main content; the device calculator folds under «Өз есептеуім»
+  await expect(page.locator('#gradebook')).toContainText('Математика');
+  await page.locator('#gradeOwn > summary').click();
   const list = page.locator('#gradeList');
   await expect(list).toContainText('Математика');
   await expect(list).toContainText('Физика');

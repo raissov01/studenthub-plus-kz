@@ -21,7 +21,8 @@ import { useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { usePlatonusData } from '@/lib/platonus-data';
 import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
-import type { GradeSubject } from '@/lib/platonus-view';
+import type { Gradebook, GradeSubject } from '@/lib/platonus-view';
+import { GradebookView } from '@/components/views/gradebook';
 
 type TT = App['tt'];
 
@@ -79,9 +80,10 @@ function useGradesPlatonus() {
   const cfg = useConfig();
   const acc = useAccount();
   const pl = usePlatonusData(S.lang);
-  const subjects: GradeSubject[] = pl.data?.data.gradebook?.data.subjects ?? [];
+  const book: Gradebook | null = pl.data?.data.gradebook?.data ?? null;
+  const subjects: GradeSubject[] = book?.subjects ?? [];
   return {
-    loading: pl.loading, status: pl.data?.status ?? null, subjects,
+    loading: pl.loading, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events,
     signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
   };
 }
@@ -163,6 +165,17 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
     </>
   );
   // a laptop: the subjects' scores as tiles; adding a subject, the formula and GPA on the right
+  // Platonus connected with a gradebook: it is the main content, the device calculator folds under «Өз есептеуім»
+  if (gp.book && gp.book.subjects.length) {
+    const own = (
+      <details className="card gb-own" id="gradeOwn">
+        <summary className="row-title">{tt('Өз есептеуім', 'Мой расчёт')}</summary>
+        {intro}{listEl}{desktop ? null : side}
+      </details>
+    );
+    const main = <>{nudge}<GradebookView book={gp.book} events={gp.events} />{own}</>;
+    return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
+  }
   if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{intro}{listEl}</>} rail={side} />;
   return <>{nudge}{intro}{listEl}{side}</>;
 }
