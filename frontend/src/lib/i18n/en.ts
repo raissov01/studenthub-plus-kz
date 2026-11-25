@@ -5440,4 +5440,12 @@ export const EN: Record<string, string> = {
   "Сақталған көшірме: {0}": "Saved copy: {0}",
   "Семестр": "Semester",
   "Транскрипт: бұрынғы курстардың қорытынды бағалары": "Transcript: final marks of earlier courses",
+  "Platonus-ты қос немесе дедлайнды еске сал": "Connect Platonus or turn on a deadline reminder",
+  "Platonus-ты қос: транскрипт, GPA, журнал, анықтама": "Connect Platonus: transcript, GPA, gradebook, certificates",
+  "{0}, аудитория {1}": "{0}, room {1}",
+  "Аптаның кестесі күнтізбеде": "The week's timetable is in the calendar",
+  "Бүгін «{0}» өзгерді": "«{0}» changed today",
+  "Бүгін бос": "Today is free",
+  "Жаңа баға: {0}": "New grade: {0}",
+  "Деректер барлық құрылғыда сақталады": "Your data is kept on all your devices",
 };

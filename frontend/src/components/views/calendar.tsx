@@ -1026,13 +1026,14 @@ const DEADLINE_HINT = (tt: (kk: string, ru: string) => string) => tt('Мүмкі
 
 /** home: «Жақын дедлайндар», each with a checkbox to check it off, and a link to the calendar; `items`: the list to show
     instead of the next three (the «Бүгін» block, lib/today.ts); empty: how an opportunity gets here */
-export function UpcomingDeadlines({ items }: { items?: CalItem[] } = {}) {
+export function UpcomingDeadlines({ items, bare }: { items?: CalItem[]; bare?: boolean } = {}) {
   const { S, I, tt, go, content } = useApp();
   const openDay = useOpenDay();
   const toggle = useDoneToggle();
   const subjName = useSubjectName();
   const now = nowMs();
   const list = items ?? nextDeadlines(S, I, content, 3, now);
+  if (!list.length && bare) return null;
   if (!list.length) {
     // nothing the student asked for: say how an opportunity gets here instead of filling the strip with the catalogue
     return (
@@ -1041,6 +1042,25 @@ export function UpcomingDeadlines({ items }: { items?: CalItem[] } = {}) {
           more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
         <p className="small muted" id="homeDeadlinesHint">{DEADLINE_HINT(tt)}</p>
       </section>
+    );
+  }
+  // «Бүгін»: rows of its one list card (an own task keeps its checkbox in the icon square)
+  if (bare) {
+    return (
+      <div className="today-rows" id="homeDeadlines">
+        {list.map(it => (
+          <div key={it.key} className={`today-row cal-home-row cal-k-${it.kind} ${prioClass(it.prio)}`}>
+            <span className="ti-ico">
+              {it.own ? <input type="checkbox" className="task-check" checked={false} onChange={e => toggle(it, e.target.checked)}
+                aria-label={tt('Орындалды деп белгілеу: ', 'Отметить выполненным: ') + it.title} /> : <Icon n={KIND_STYLE[it.kind].icon} s={20} />}
+            </span>
+            <button className="ti-main" type="button" onClick={() => { if (it.go) { go(it.go); return; } openDay(it.date); }}>
+              <span className="row-main"><span className="row-title">{it.title}</span><span className="row-sub">{(it.own && subjName(it.own.subject)) || itemKindLabel(it, I)} · {isOverdue(it, now) ? tt('Мерзімі өтті', 'Просрочено') : it.date ? relLabel(it.date, I) : tt('Мерзімі жоқ', 'Без срока')}{it.time ? `, ${timeRange(it.time, it.end)}` : ''}</span></span>
+              <span className="chev"><Icon n="chev" s={18} /></span>
+            </button>
+          </div>
+        ))}
+      </div>
     );
   }
   return (

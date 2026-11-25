@@ -157,14 +157,17 @@ test('«Бүгін»: 2×4 grid, 2×2 actions, the day block (reminded deadlines
   await expect(page.locator('#homeActions .home-act')).toHaveText([t('ЖИ-ден сұра', 'Спроси ИИ'), t('GPA симулятор', 'Симулятор GPA'), t('Справка алу', 'Получить справку'), 'Platonus']);
   await expect(page.locator('#homePins [data-mod="tools"] .svc-label')).toHaveText(t('Оқу құралы', 'Инструменты'));
   await expect(page.locator('#homeActions .home-act')).toHaveCount(4);
-  // no timetable: a compact prompt inside «Бүгін», not a big first card
-  await expect(page.locator('#homeClasses')).toHaveCount(0);
-  await expect(page.locator('#homeToday #addTimetable')).toBeVisible();
+  // no «Барлық қызметтер» row above the grid: the «Барлығы» tab is the way to all of them
+  await expect(page.locator('#homePins').getByRole('button', { name: t('Барлық қызметтер', 'Все сервисы') })).toHaveCount(0);
+  // the tiles: one style (a primary-soft square, the icon in the primary colour), not a different colour each
+  expect(new Set(await page.locator('#homePins .svc-ico').evaluateAll(els => els.map(e => getComputedStyle(e).backgroundColor))).size).toBe(1);
+  // nothing to show today: no timetable card on home, one compact row instead; the catalogue's deadlines stay away
+  await expect(page.locator('#nextClass')).toHaveCount(0);
+  await expect(page.locator('#addTimetable')).toHaveCount(0);
+  await expect(page.locator('#homeToday .today-list #todayEmpty')).toContainText(t('Бүгін бос', 'Сегодня свободно'));
   await expect(page.locator('#homeBanner')).toHaveCount(0); // no Platonus offered in e2e, nothing reminded
-  // the catalogue's deadlines are not listed until the student asks for a reminder
-  await expect(page.locator('#homeDeadlinesHint')).toHaveText(t('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.'));
-  await expect(page.locator('#homeDeadlines .cal-home-row')).toHaveCount(0);
-  await page.getByRole('button', { name: t('Барлық қызметтер', 'Все сервисы'), exact: true }).click();
+  await expect(page.locator('#homeDeadlines')).toHaveCount(0);
+  await page.locator('nav.tabbar #tab-all').click();
   await expect(page).toHaveURL(/\/all$/);
   // a module opened shows up in the «Соңғы ашылғандар» row of «Бүгін»
   await page.locator('#all-cat-campus-life [data-mod="map"]').click();
@@ -177,12 +180,37 @@ test('«Бүгін»: 2×4 grid, 2×2 actions, the day block (reminded deadlines
   await page.getByRole('button', { name: t('Күнтізбеге қосу: ', 'Добавить в календарь: ') + oppTitle }).click();
   await page.goto('/');
   await expect(page.locator('#homeBanner')).toContainText(oppTitle);
-  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
-  // with a timetable: today's classes open the day block
+  await expect(page.locator('#homeToday .today-list #homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
+  await expect(page.locator('#todayEmpty')).toHaveCount(0);
+  // the order: banner, grid, actions, «Бүгін», «Соңғы ашылғандар»
+  const order = await page.locator('main > *').evaluateAll(els => els.map(e => e.id).filter(Boolean));
+  expect(order.slice(0, 5)).toEqual(['homeBanner', 'homePins', 'homeActions', 'homeToday', 'homeRecent']);
+  // with a timetable: the next class is the first row of the day block
   await seedTimetable(page);
-  await expect(page.locator('#homeClasses')).toBeVisible();
-  await expect(page.locator('#addTimetable')).toHaveCount(0);
+  await expect(page.locator('#homeToday .today-list > .today-row').first()).toHaveAttribute('id', 'nextClass');
   await fits(page);
+});
+
+test('phones: no page wider than the screen on any tab, the tab bar on screen before and after a scroll', async ({ page, lang }) => {
+  await onboard(page, lang);
+  await seedTimetable(page);
+  for (const width of [360, 412]) {
+    await page.setViewportSize({ width, height: 780 });
+    for (const path of ['/', '/learn', '/ai', '/all', '/profile']) {
+      await page.goto(path);
+      await expect(page.locator('main > *').first()).toBeVisible();
+      const r = await page.evaluate(() => ({ sw: document.scrollingElement!.scrollWidth, iw: innerWidth,
+        wide: [...document.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.tagName + '#' + e.id + '.' + e.className).slice(0, 5) }));
+      expect(r.sw, `${width}px ${path}: ${r.wide.join(', ')}`).toBeLessThanOrEqual(r.iw);
+      if (path === '/profile') continue;
+      const bar = page.locator('nav.tabbar');
+      await expect(bar).toBeInViewport();
+      await page.mouse.wheel(0, 2000);
+      await expect(bar).toBeInViewport();
+      const box = (await bar.boundingBox())!;
+      expect(Math.round(box.y + box.height)).toBe(780);
+    }
+  }
 });
 
 test('every former menu destination and every orphan module is reachable: its page (tile or row) and search «Бөлімдер»', async ({ page, lang }) => {
@@ -241,7 +269,7 @@ test('«Оқу құралдары» and the other merged pages: one entry, tabs 
   // the hub row opens the page on its first tab; the tab is written into the URL and survives a reload
   await openFromHub(page, 'learn', t('Оқу құралдары', 'Учебные инструменты'));
   await expect(page).toHaveURL(/\/tools$/);
-  const names = [t('Конспектілер', 'Конспекты'), t('Карточкалар', 'Карточки'), t('Қайталау', 'Повторение'), t('Файлдан оқу', 'Учёба по файлам'), t('Оқу материалдары', 'Учебные материалы')];
+  const names = [t('Конспектілер', 'Конспекты'), t('Карточкалар', 'Карточки'), t('Қайталау', 'Повторение'), t('Файлдан оқу', 'Учёба по файлам'), t('Оқу материалдары', 'Учебные материалы'), t('Менің кітаптарым', 'Мои книги')];
   await expect(tabs(t('Оқу құралдары', 'Учебные инструменты'))).toHaveText(names);
   await expect(tabs(t('Оқу құралдары', 'Учебные инструменты')).first()).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: names[1], exact: true }).click();

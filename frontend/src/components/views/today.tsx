@@ -1,19 +1,22 @@
 'use client';
-/* The blocks of «Бүгін» (the home tab, views/home.tsx), owner's Kaspi-style layout: one banner card (connect Platonus,
-   else the most urgent reminded deadline), the 2×4 grid of pinned services, 2×2 quick actions, the reminded deadlines
-   and the current Platonus grades of the «Бүгін» block (lib/today.ts), a compact «add your timetable» prompt and the
-   «Соңғы ашылғандар» row. Every block hides itself when it has nothing to say. */
+/* The blocks of «Бүгін» (the home tab, views/home.tsx), owner-approved Figma (node 2:2): one solid banner card (connect
+   Platonus, else the most urgent reminded deadline), the 2×4 grid of pinned services, 2×2 quick actions, the «Бүгін»
+   block as ONE bordered list (next class if there is a timetable, reminded deadlines: lib/today.ts, new Platonus
+   grades; one compact hint row when there is nothing), then «Соңғы ашылғандар» as horizontal cards. */
 import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
 import { calItems, relLabel, todayYmd, UpcomingDeadlines } from '@/components/views/calendar';
 import { SignInSheet } from '@/components/views/account';
 import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
 import { hasAccount } from '@/components/views/common';
+import { kindLabel } from '@/components/views/group';
 import { usePins, useRecent } from '@/components/pins';
 import { useNavCtx } from '@/components/views/hub';
 import { Tile, TileGrid, usePinToggle } from '@/components/views/tiles';
 import { useAccount } from '@/lib/account';
+import { classWhere } from '@/lib/campus';
 import { useConfig } from '@/lib/config';
+import { classesForDate, nextOf, ymdOf, type DayClass } from '@/lib/groups';
 import { useMyGroups } from '@/lib/groupstore';
 import { usePlatonusData } from '@/lib/platonus-data';
 import { resolveIds } from '@/lib/pins';
@@ -47,45 +50,45 @@ export function HomeBanner() {
   const pl = usePlatonusState();
   const next = useReminded()[0];
   if (pl === 'loading') return null;
-  // signed in and not connected: the Platonus nudge (it handles «later» and an expired session itself)
+  // signed in and not connected: the Platonus nudge, drawn as this banner (it handles «later» and an expired session)
   if (pl === 'none' && hasAccount(acc)) return <PlatonusNudge surface="home" />;
   if (pl === 'none') {
     return (
-      <section className="card home-banner" id="homeBanner">
-        <span className="hb-ico" aria-hidden="true"><Icon n="chart" s={22} /></span>
-        <span className="hb-txt">
-          <b>{tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</b>
-          <span className="row-sub">{tt('Platonus-ты бір рет қос: бағалар, GPA, емтихандар', 'Подключи Platonus один раз: оценки, GPA, экзамены')}</span>
-        </span>
-        <button type="button" className="btn" onClick={() => openSheet(<SignInSheet />)}>{tt('Қосу', 'Подключить')}</button>
+      <section className="home-banner" id="homeBanner" aria-labelledby="homeBannerH">
+        <div className="hb-txt">
+          <h2 id="homeBannerH" className="hb-title">{tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</h2>
+          <p className="hb-sub">{tt('Platonus-ты қос: транскрипт, GPA, журнал, анықтама', 'Подключи Platonus: транскрипт, GPA, журнал, справка')}</p>
+          <div className="hb-btns"><button type="button" className="hb-pill" onClick={() => openSheet(<SignInSheet />)}>{tt('Қосу', 'Подключить')}</button></div>
+        </div>
+        <span className="hb-ico" aria-hidden="true"><Icon n="link" s={26} /></span>
       </section>
     );
   }
   if (!next) return null;
   return (
-    <button type="button" className="card home-banner hb-deadline" id="homeBanner" onClick={() => go(next.go || 'calendar')}>
-      <span className="hb-ico" aria-hidden="true"><Icon n="clock" s={22} /></span>
-      <span className="hb-txt">
-        <span className="tiny muted">{tt('Ең жақын мерзім', 'Ближайший срок')}</span>
-        <b>{next.title}</b>
-      </span>
-      <span className="tag tag-warn">{relLabel(next.date, I)}</span>
-    </button>
+    <section className="home-banner hb-deadline" id="homeBanner" aria-labelledby="homeBannerH">
+      <div className="hb-txt">
+        <h2 id="homeBannerH" className="hb-title">{next.title}</h2>
+        <p className="hb-sub">{tt('Ең жақын мерзім', 'Ближайший срок')} · {relLabel(next.date, I)}</p>
+        <div className="hb-btns"><button type="button" className="hb-pill" onClick={() => go(next.go || 'calendar')}>{tt('Ашу', 'Открыть')}</button></div>
+      </div>
+      <span className="hb-ico" aria-hidden="true"><Icon n="clock" s={26} /></span>
+    </section>
   );
 }
 
 /** the pinned services as the 2×4 home grid (the owner's defaults until the student pins their own in «Барлығы») */
 export function TodayPins() {
-  const { tt, go } = useApp();
+  const { tt } = useApp();
   const ctx = useNavCtx();
   const { pins } = usePins();
   const onPin = usePinToggle();
   const list = resolveIds(pins, ctx);
   if (!list.length) return null;
+  // no «Барлық қызметтер» row: the «Барлығы» tab is the way to all of them
   return (
     <section className="section home-quick" id="homePins" aria-labelledby="homePinsH">
-      <SectionHead title={<span id="homePinsH" className="sr-only">{tt('Бекітілгендер', 'Закреплённые')}</span>}
-        more={<button type="button" className="link-btn" onClick={() => go('all')}>{tt('Барлық қызметтер', 'Все сервисы')}</button>} />
+      <h2 id="homePinsH" className="sr-only">{tt('Бекітілгендер', 'Закреплённые')}</h2>
       <TileGrid label={tt('Бекітілгендер', 'Закреплённые')}>{list.map(x => <Tile key={x.id} x={x} onPin={onPin} />)}</TileGrid>
     </section>
   );
@@ -117,30 +120,67 @@ export function HomeActions() {
   );
 }
 
-/** «Мерзімі жақын» inside the «Бүгін» block */
-export function TodayDeadlines() {
-  return <UpcomingDeadlines items={useReminded()} />;
+/** one row of the «Бүгін» list: an icon square, a title, a line, a chevron */
+function TodayRow({ id, icon, title, sub, onClick, cls = '' }: { id?: string; icon: IconName; title: string; sub: string; onClick?: () => void; cls?: string }) {
+  const inner = (
+    <>
+      <span className="ti-ico" aria-hidden="true"><Icon n={icon} s={20} /></span>
+      <span className="row-main"><span className="row-title">{title}</span><span className="row-sub">{sub}</span></span>
+      {onClick ? <span className="chev"><Icon n="chev" s={18} /></span> : null}
+    </>
+  );
+  return onClick
+    ? <button type="button" className={`today-row ti-main ${cls}`.trim()} id={id} onClick={onClick}>{inner}</button>
+    : <div className={`today-row ${cls}`.trim()} id={id} role="status">{inner}</div>;
 }
 
-/** the latest marks of the term from Platonus (only with a Platonus link) */
-export function TodayGrades() {
-  const { tt, lang, go } = useApp();
+/** the «Бүгін» block: one bordered list — the next class (with a timetable), the class changes of the day, the reminded
+    deadlines, the latest Platonus marks; nothing to show: one compact hint row. The «add your timetable» step lives in
+    Оқу → Кесте, not here. */
+export function TodayBlock() {
+  const { S, tt, I, go, setUi, lang } = useApp();
+  const now = new Date();
+  // the group timetable (FEATURE_GROUPS: parity and the starosta's one-day changes applied) merged with the own one
+  const groups = useMyGroups();
+  const today: DayClass[] = classesForDate(S.timetable, groups, ymdOf(now), k => kindLabel(k, tt));
+  const hasTT = S.timetable.length > 0 || (groups?.entries.length ?? 0) > 0;
+  const items = useReminded();
   const { data } = usePlatonusData(lang);
-  if (!data || data.status !== 'active') return null;
-  const gpa = data.data.transcript?.data.gpa ?? data.data.card?.data.academicGpa;
-  const subjects = (data.data.gradebook?.data.subjects ?? []).map(s => ({ name: s.name, mark: [s.finalLetter, s.r2, s.rk2, s.r1, s.rk1].find(v => v && v.trim()) ?? '' }))
-    .filter(s => s.mark).slice(0, 3);
-  if (gpa == null && !subjects.length) return null;
+  const marks = data?.status === 'active'
+    ? (data.data.gradebook?.data.subjects ?? []).map(s => ({ name: s.name, mark: [s.finalLetter, s.r2, s.rk2, s.r1, s.rk1].find(v => v && v.trim()) ?? '' })).filter(s => s.mark).slice(0, 2)
+    : [];
+  const next = hasTT ? nextOf(today, now.getHours() * 60 + now.getMinutes()) : null;
+  let classRow = null;
+  if (hasTT && next) {
+    const [h, m] = next.t.split(':').map(Number), start = new Date(now);
+    start.setHours(h, m, 0, 0);
+    const left = Math.round((start.getTime() - now.getTime()) / 60000);
+    const when = left >= 60 ? tt(`${Math.floor(left / 60)} сағ ${left % 60} мин кейін`, `через ${Math.floor(left / 60)} ч ${left % 60} мин`) : tt(`${left} минуттан кейін`, `через ${left} мин`);
+    const where = classWhere(next, I);
+    classRow = (
+      <TodayRow id="nextClass" icon="timetable" title={`${next.t} · ${next.name}`}
+        sub={[left > 0 ? tt('Келесі сабақ', 'Следующая пара') + ', ' + when : tt('Қазір жүріп жатыр', 'Идёт сейчас'), where].filter(Boolean).join(' · ')}
+        onClick={() => { if (next.room) { setUi({ mapQ: next.room, mapSel: null, geoAuto: true }); go('map:campus'); } else go('timetable'); }} />
+    );
+  } else if (hasTT) {
+    classRow = <TodayRow id="nextClass" icon="timetable" title={tt('Бүгін басқа сабақ жоқ', 'Сегодня больше нет пар')} sub={tt('Аптаның кестесі күнтізбеде', 'Расписание недели — в календаре')} onClick={() => go('calendar')} />;
+  }
+  const changes = today.filter(c => c.changed);
+  const empty = !classRow && !changes.length && !items.length && !marks.length;
   return (
-    <section className="section" id="todayGrades">
-      <SectionHead title={tt('Бағалар', 'Оценки')} more={<button className="link-btn" type="button" onClick={() => go('grades?t=platonus')}>{tt('Барлығы', 'Все')}</button>} />
-      <div className="card today-grades">
-        {gpa != null ? <span className="grd-gpa"><span className="tiny muted">GPA</span><b className="num">{gpa.toFixed(2)}</b></span> : null}
-        {subjects.length ? (
-          <ul className="grd-list">
-            {subjects.map(s => <li key={s.name}><span className="grd-name">{s.name}</span><b className="num">{s.mark}</b></li>)}
-          </ul>
-        ) : null}
+    <section className="section" id="homeToday" aria-labelledby="homeTodayH">
+      <SectionHead title={<span id="homeTodayH">{tt('Бүгін', 'Сегодня')}</span>}
+        more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
+      <div className="today-list">
+        {classRow}
+        {changes.map(c => (
+          <TodayRow key={'chg' + c.key} cls="tt-change" icon="bell"
+            title={c.cancelled ? tt(`Бүгін ${c.t} «${c.name}» болмайды`, `Сегодня пара «${c.name}» в ${c.t} отменена`) : tt(`Бүгін «${c.name}» өзгерді`, `Сегодня «${c.name}» изменена`)}
+            sub={(c.cancelled ? '' : tt(`${c.t}, аудитория ${c.room || '—'}`, `${c.t}, аудитория ${c.room || '—'}`)) + (c.note ? (c.cancelled ? '' : ' — ') + c.note : '')} />
+        ))}
+        {items.length ? <UpcomingDeadlines items={items} bare /> : null}
+        {marks.map(s => <TodayRow key={'mk' + s.name} cls="today-mark" icon="chart" title={s.name} sub={tt(`Жаңа баға: ${s.mark}`, `Новая оценка: ${s.mark}`)} onClick={() => go('grades?t=platonus')} />)}
+        {empty ? <TodayRow id="todayEmpty" icon="check" title={tt('Бүгін бос', 'Сегодня свободно')} sub={tt('Platonus-ты қос немесе дедлайнды еске сал', 'Подключи Platonus или включи напоминание о дедлайне')} /> : null}
       </div>
     </section>
   );
@@ -156,20 +196,7 @@ export function TodayRecent() {
   return (
     <section className="section" id="homeRecent" aria-labelledby="homeRecentH">
       <SectionHead title={<span id="homeRecentH">{tt('Соңғы ашылғандар', 'Недавние')}</span>} />
-      <div className="svc-row" role="group" aria-label={tt('Соңғы ашылғандар', 'Недавние')}>{list.map(x => <Tile key={x.id} x={x} onPin={onPin} />)}</div>
+      <div className="svc-row svc-cards" role="group" aria-label={tt('Соңғы ашылғандар', 'Недавние')}>{list.map(x => <Tile key={x.id} x={x} onPin={onPin} />)}</div>
     </section>
-  );
-}
-
-/** no timetable: one compact row inside «Бүгін» (KATU has no timetable in Platonus) */
-export function AddTimetablePrompt() {
-  const { tt, go } = useApp();
-  return (
-    <div className="card today-tt" id="addTimetable">
-      <span className="ico" aria-hidden="true"><Icon n="timetable" /></span>
-      <span className="row-main"><span className="row-title">{tt('Кестеңізді қосыңыз', 'Добавьте своё расписание')}</span>
-        <span className="row-sub">{tt('Мұнда бүгінгі сабақтар шығады', 'Здесь появятся пары на сегодня')}</span></span>
-      <button className="btn ghost" type="button" onClick={() => go('timetable')}>{tt('Кестені қосу', 'Добавить расписание')}</button>
-    </div>
   );
 }

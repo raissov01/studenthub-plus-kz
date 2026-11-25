@@ -113,7 +113,7 @@ test('digital student card: «Расталмаған» until verified, no valid-
   await fits(page);
 });
 
-test('home tiles: no word broken in two at phone widths; deadline checkboxes are 24px with a label', async ({ page, lang }) => {
+test('home tiles: no word broken in two at phone widths; a deadline row is a 44px target with its name', async ({ page, lang }) => {
   await withContent(page, { opportunities: [{ ...opportunity, deadline: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }] });
   await onboard(page, lang);
   // the deadline shows on home once the student asks for a reminder («Дедлайнды еске сал»)
@@ -126,9 +126,9 @@ test('home tiles: no word broken in two at phone widths; deadline checkboxes are
     const over = await labels.evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().width > (e.parentElement!.clientWidth)).map(e => e.textContent));
     expect(over, `${width}px`).toEqual([]);
   }
-  const box = await page.locator('#homeDeadlines .task-check').first().boundingBox();
-  expect(box!.width).toBeGreaterThanOrEqual(24);
-  await expect(page.locator('#homeDeadlines .task-check').first()).toHaveAttribute('aria-label', /.+/);
+  const row = page.locator('#homeDeadlines .ti-main').first();
+  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(row).toContainText(opportunity.title[lang]);
 });
 
 test('calendar on a phone opens as a day-by-day list, not the month grid', async ({ page, lang }) => {

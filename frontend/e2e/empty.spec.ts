@@ -23,9 +23,10 @@ test('fresh student, empty feed: empty states with a next step, no demo text on 
     await fits(page);
   };
 
-  // home: no news carousel, no placeholder schedule — the «add your timetable» step instead
+  // home: no news carousel, no placeholder schedule, no big «add your timetable» card — «Бүгін» says it is free
   await page.goto('/');
-  await expect(page.locator('#addTimetable')).toBeVisible();
+  await expect(page.locator('#todayEmpty')).toBeVisible();
+  await expect(page.locator('#addTimetable')).toHaveCount(0);
   await expect(page.locator('#homeNews')).toHaveCount(0);
   await expect(page.locator('#nextClass')).toHaveCount(0);
   await expect(page.locator('#scheduleIcs')).toHaveCount(0);
@@ -100,7 +101,9 @@ test('own timetable: add, validate, edit, delete; it feeds the next-class card, 
   await withContent(page, EMPTY);
   await onboard(page, lang);
 
-  await page.locator('#addTimetable').getByRole('button', { name: t('Кестені қосу', 'Добавить расписание') }).click();
+  // the timetable is added from Оқу → Кесте
+  await page.locator('nav.tabbar #tab-learn').click();
+  await page.locator('#hub-learn [data-mod="timetable"]').click();
   await expect(page).toHaveURL(/\/timetable$/);
   await expect(page.locator('#title')).toHaveText(t('Сабақ кестесі', 'Расписание занятий'));
   const form = page.locator('#timetableForm');
@@ -147,7 +150,10 @@ test('own timetable: add, validate, edit, delete; it feeds the next-class card, 
   await expect(card).toContainText('09:00');
   await expect(card).toContainText(t('Келесі сабақ', 'Следующая пара'));
   await expect(page.locator('#addTimetable')).toHaveCount(0);
-  await expect(card.getByRole('button', { name: t('Картадан жолды көру', 'Показать путь на карте') })).toBeVisible();
+  // the row opens the room on the campus map
+  await card.click();
+  await expect(page).toHaveURL(/\/map$/);
+  await page.goto('/');
   await expect(page.locator('#ncSubject')).toHaveCount(0); // subjects have no entry points from home any more
   await page.goto('/subjects');
   await expect(page.locator('#subjectList .row')).toHaveCount(2);

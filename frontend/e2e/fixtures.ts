@@ -140,6 +140,12 @@ export async function openTab(page: Page, tab: TabId, opts: { more?: boolean } =
   await expect(page).toHaveURL(new RegExp(`/${tab === 'home' ? '' : tab}$`));
   if (opts.more !== false && (tab === 'opportunities' || tab === 'campus-life')) await openMore(page);
 }
+/** open the sign-in sheet as a signed-out student does on a phone: the header avatar -> «Мен» -> «Кіру» */
+export async function openSignIn(page: Page) {
+  if (!(await page.locator('#me-btn').isVisible())) await page.locator('nav.tabbar #tab-home').click();
+  await page.locator('#me-btn').click();
+  await page.locator('#meSignIn').click();
+}
 /** unfold the hub page's collapsed «Тағы» group. The hub renders on the client once the config is in, so wait for it
     first; `required`: the group must exist (a module is expected inside it), else it is only opened when there is one. */
 export async function openMore(page: Page, opts: { required?: boolean } = {}) {

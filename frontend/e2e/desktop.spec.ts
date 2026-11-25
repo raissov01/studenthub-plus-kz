@@ -79,14 +79,15 @@ test('sidebar: search on top, the five tabs as flat items, the pinned services, 
 test('home is a dashboard grid; «/» focuses search', async ({ page }) => {
   await onboard(page, 'kk');
   await seedTimetable(page);
-  const classes = page.locator('#homeClasses'), week = page.locator('#homeWeek');
+  const classes = page.locator('#homeToday'), week = page.locator('#homeWeek');
   await expect(classes).toBeVisible();
   await expect(week).toBeVisible();
   await expect(page.locator('#homePins')).toBeVisible();
-  // the week takes the whole width above today's classes (seven readable days)
+  // the week takes the whole width above the «Бүгін» list (seven readable days)
   const a = (await classes.boundingBox())!, b = (await week.boundingBox())!;
   expect(b.y + b.height).toBeLessThanOrEqual(a.y + 1);
-  expect(b.width).toBeGreaterThan(a.width * 1.5);
+  expect(b.width).toBeGreaterThanOrEqual(a.width - 1);
+  await expect(page.locator('#nextClass')).toBeVisible();
   await expect(week.locator('.hw-day')).toHaveCount(7);
   await expect(week.locator('.hw-day[aria-current="date"]')).toHaveCount(1);
   await fits(page);

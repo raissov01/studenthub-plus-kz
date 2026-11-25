@@ -14,6 +14,8 @@ import { useAccount } from '@/lib/account';
 import { hubById, hubMenu, learnLayout, MORE_LABEL, searchModules, tileLabel, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
 import { Tile, TileGrid, usePinToggle } from '@/components/views/tiles';
 import type { SectionData } from '@/lib/sections';
+import { ConsentSheet, SignInSheet } from '@/components/views/account';
+import { hasAccount } from '@/components/views/common';
 
 /** what the section counts are taken from: the feed and the switches (lib/sections.ts SectionData) */
 export function useSectionData(): SectionData {
@@ -59,9 +61,22 @@ export function HubScreen({ hub }: { hub: Exclude<HubId, 'profile'> }) {
 
 /** the «Мен» modules under the profile header (the profile page is the «Мен» tab), then «SIVA туралы» */
 export function MeHub() {
-  const { tt } = useApp();
+  const { tt, openSheet } = useApp();
+  const acc = useAccount();
   return (
     <div className="hub hub-me" id="hub-profile">
+      {/* signed out: «Кіру» first (the phone header has no sign-in button: the avatar leads here) */}
+      {acc.loaded && !hasAccount(acc) ? (
+        <section className="section hub-sec hub-signin">
+          <div className="group">
+            <button type="button" className="row" id="meSignIn" onClick={() => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />)}>
+              <span className="ico"><Icon n="user" /></span>
+              <span className="row-main"><span className="row-title">{tt('Кіру', 'Вход')}</span><span className="row-sub">{tt('Деректер барлық құрылғыда сақталады', 'Данные сохранятся на всех устройствах')}</span></span>
+              <span className="chev"><Icon n="chev" s={18} /></span>
+            </button>
+          </div>
+        </section>
+      ) : null}
       <HubBody hub="profile" />
       <section className="section hub-sec hub-about">
         <div className="group">

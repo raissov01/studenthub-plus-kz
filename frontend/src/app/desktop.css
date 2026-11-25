@@ -279,9 +279,6 @@
   main[data-screen="home"] #homePins .svc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   main[data-screen="home"] > #homeWeek { grid-row: 3; }
   main[data-screen="home"] > #homeToday { grid-row: 4; }
-  main[data-screen="home"] #homeToday { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px 28px; align-items: start; }
-  main[data-screen="home"] #homeToday > .section-head { grid-column: 1 / -1; }
-  main[data-screen="home"] #homeToday > #todayGrades { grid-column: 1; }
   main[data-screen="home"] > #homeReview, main[data-screen="home"] > .points-chip { grid-column: 1 / span 5; }
   main[data-screen="home"] .news-card { flex-basis: calc((100% - 24px) / 3); }
 
