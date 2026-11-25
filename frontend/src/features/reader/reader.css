@@ -190,7 +190,28 @@
   .rd-dialog { place-items: center; }
   .rd-dialog > div { border-radius: 18px; }
 }
+/* the phone's bottom bar: one row of tools that never scrolls sideways; colours and hints get a row of their own
+   above it, the rest is in the «⋯» menu (.rd-toolmenu) */
+.rd-foldbtn { display: none; }
+.rd-toolmenu {
+  position: fixed; z-index: 80; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); min-width: 220px; max-width: calc(100vw - 16px);
+  display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong);
+}
+.rd-toolmenu button {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text); font: inherit; font-size: 15px; text-align: left;
+}
+.rd-toolmenu button:hover { background: var(--surface-2); }
+.rd-toolmenu button[disabled] { opacity: .4; }
+.rd-toolmenu button[aria-checked="true"] { color: var(--primary); }
+@media (min-width: 601px) { .rd-toolmenu { display: none; } }
 @media (max-width: 600px) {
   .rd-hide-sm { display: none; }
+  .rd-tools { flex-wrap: wrap; justify-content: space-between; overflow-x: visible; row-gap: 6px; }
+  .rd-tools .rd-fold { display: none; }
+  .rd-tools .rd-foldbtn { display: inline-grid; margin-left: auto; }
+  .rd-tools .rd-ib { width: 38px; }
+  .rd-tools .rd-dots, .rd-tools .rd-text-note { order: -1; flex: 1 0 100%; justify-content: center; }
+  .rd-tools .rd-text-note { white-space: normal; text-align: center; }
   .rd-panel { width: 100%; }
 }

@@ -165,6 +165,8 @@ export function Reader({ id }: { id: string }) {
   const [lineHeight, setLineHeight] = useState<number>(() => readPref('lh', 1.65));
   const [zoom, setZoom] = useState<number>(1);
   const [panel, setPanel] = useState<Panel>(null);
+  /** the phone's «⋯» menu of the bottom bar: what does not fit in one row at ≤600 px (bookmark, redo, zoom, export) */
+  const [toolMenu, setToolMenu] = useState(false);
   const [thumbs, setThumbs] = useState<boolean>(() => readPref('thumbs', true));
   const [pageNow, setPageNow] = useState(1);
   const [pct, setPct] = useState(0);
@@ -411,7 +413,7 @@ export function Reader({ id }: { id: string }) {
       if (t.closest('input, textarea, select, [contenteditable]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setPanel('search'); return; }
-      if (e.key === 'Escape') { setPanel(null); setSel(null); setDialog(null); return; }
+      if (e.key === 'Escape') { setPanel(null); setSel(null); setDialog(null); setToolMenu(false); return; }
       if (mode !== 'page') return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); goPage(pageNow + 1, true); }
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goPage(pageNow - 1, true); }
@@ -638,7 +640,7 @@ export function Reader({ id }: { id: string }) {
               </span>
             ) : null}
             <IB id="rdNote" n="note" label={tt('Жазба қалдыру', 'Оставить заметку')} pressed={tool === 'note'} onClick={() => setTool('note')} />
-            <IB id="rdBookmark" n="bookmark" label={bookmark ? tt('Бетбелгіні алу', 'Убрать закладку') : tt('Бетбелгі қою', 'Добавить закладку')} pressed={!!bookmark} onClick={toggleBookmark} />
+            <IB id="rdBookmark" className="rd-fold" n="bookmark" label={bookmark ? tt('Бетбелгіні алу', 'Убрать закладку') : tt('Бетбелгі қою', 'Добавить закладку')} pressed={!!bookmark} onClick={toggleBookmark} />
           </>
         ) : (
           <>
@@ -646,18 +648,33 @@ export function Reader({ id }: { id: string }) {
             <span className="rd-text-note">{tt('Қаламмен сызу — тек бет режимінде', 'Рисовать пером — только в режиме страниц')}</span>
           </>
         )}
-        <span className="rd-sep" aria-hidden="true" />
+        <span className="rd-sep rd-fold" aria-hidden="true" />
         <IB id="rdUndo" n="undo" label={tt('Болдырмау', 'Отменить')} onClick={doUndo} disabled={!undo.length} />
-        <IB id="rdRedo" n="redo" label={tt('Қайтару', 'Повторить')} onClick={doRedo} disabled={!redo.length} />
+        <IB id="rdRedo" className="rd-fold" n="redo" label={tt('Қайтару', 'Повторить')} onClick={doRedo} disabled={!redo.length} />
         {mode === 'page' ? (
           <>
-            <span className="rd-sep" aria-hidden="true" />
-            <IB n="zoomOut" label={tt('Кішірейту', 'Уменьшить')} onClick={() => setZoom(z => Math.max(0.3, z / 1.2))} />
-            <IB n="zoomIn" label={tt('Үлкейту', 'Увеличить')} onClick={() => setZoom(z => Math.min(4, z * 1.2))} />
+            <span className="rd-sep rd-fold" aria-hidden="true" />
+            <IB className="rd-fold" n="zoomOut" label={tt('Кішірейту', 'Уменьшить')} onClick={() => setZoom(z => Math.max(0.3, z / 1.2))} />
+            <IB className="rd-fold" n="zoomIn" label={tt('Үлкейту', 'Увеличить')} onClick={() => setZoom(z => Math.min(4, z * 1.2))} />
           </>
         ) : null}
+        <IB id="rdToolMore" className="rd-foldbtn" n="more" label={tt('Тағы құралдар', 'Ещё инструменты')} pressed={toolMenu} onClick={() => setToolMenu(v => !v)} />
         {pageHasNoText && (tool === 'highlight' || tool === 'select') ? <span className="rd-text-note" role="status">{tt('Бұл бет сканерленген: мәтінді белгілеу жоқ, қаламмен сызуға болады', 'Страница отсканирована: выделять текст нельзя, можно рисовать пером')}</span> : null}
       </div>
+
+      {toolMenu ? (
+        <div className="rd-toolmenu" role="menu" id="rdToolMenu" aria-label={tt('Тағы құралдар', 'Ещё инструменты')} onClick={() => setToolMenu(false)}>
+          {mode === 'page' ? <button type="button" role="menuitemcheckbox" id="rdBookmarkM" aria-checked={!!bookmark} onClick={toggleBookmark}><RIcon n="bookmark" s={20} /> {bookmark ? tt('Бетбелгіні алу', 'Убрать закладку') : tt('Бетбелгі қою', 'Добавить закладку')}</button> : null}
+          <button type="button" role="menuitem" id="rdRedoM" disabled={!redo.length} onClick={doRedo}><RIcon n="redo" s={20} /> {tt('Қайтару', 'Повторить')}</button>
+          {mode === 'page' ? (
+            <>
+              <button type="button" role="menuitem" onClick={() => setZoom(z => Math.min(4, z * 1.2))}><RIcon n="zoomIn" s={20} /> {tt('Үлкейту', 'Увеличить')}</button>
+              <button type="button" role="menuitem" onClick={() => setZoom(z => Math.max(0.3, z / 1.2))}><RIcon n="zoomOut" s={20} /> {tt('Кішірейту', 'Уменьшить')}</button>
+            </>
+          ) : null}
+          <button type="button" role="menuitem" id="rdExportM" disabled={exporting} onClick={() => void exportPdf()}><RIcon n="download" s={20} /> {tt('Белгілерімен PDF жүктеу', 'Скачать PDF с пометками')}</button>
+        </div>
+      ) : null}
 
       {sel ? (
         <div className="rd-pop" role="toolbar" aria-label={tt('Белгіленген мәтін', 'Выделенный текст')} id="rdPop"

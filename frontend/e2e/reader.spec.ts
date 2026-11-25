@@ -135,7 +135,9 @@ test('signed out: highlight, draw, note and card stay after a reload; export bur
   // undo / redo the stroke
   await page.locator('#rdUndo').click();
   await expect(page.locator('.rd-page[data-page="1"] .rd-ink path[d^="M"]')).toHaveCount(0);
-  await page.locator('#rdRedo').click();
+  // at 390 px redo sits in the bottom bar's «⋯» menu (the bar never scrolls sideways)
+  if (await page.locator('#rdRedo').isVisible()) await page.locator('#rdRedo').click();
+  else { await page.locator('#rdToolMore').click(); await page.locator('#rdRedoM').click(); }
   await expect(page.locator('.rd-page[data-page="1"] .rd-ink path[d^="M"]')).toHaveCount(1);
 
   // sticky note
@@ -163,6 +165,10 @@ test('signed out: highlight, draw, note and card stay after a reload; export bur
   await expect(page.locator('.rd-page[data-page="1"] .rd-ink path[d^="M"]')).toHaveCount(1);
   await expect(page.locator('.rd-page[data-page="1"] .rd-notepin')).toHaveCount(1);
   await expect(page.locator('#rdSignIn')).toBeVisible();
+  // the bottom bar fits the screen: no sideways scroll, with the colour row open too
+  await page.locator('#rdHl').click();
+  expect(await page.locator('.rd-tools').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.getByRole('button', { name: t('Оқу және белгілеу', 'Чтение и выделение') }).click();
   await page.locator('#rdMarks').click();
   await expect(page.locator('#rdMarksPanel .rd-item')).toHaveCount(3);
   await shot(page, 'marks', info);

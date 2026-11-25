@@ -5360,5 +5360,6 @@ export const EN: Record<string, string> = {
   "Өшіргіш": "Eraser",
   "Ашылған кітаптар, соңғы бет": "Books you opened, the last page",
   "Файлдар кітапханасына": "To the file library",
+  "Тағы құралдар": "More tools",
   "Әзірге кітап ашылмаған. «Файлдар кітапханасынан» PDF кітаптың «Оқу» батырмасын басыңыз: соңғы бет, белгілер мен жазбалар осында сақталады.": "You have not opened a book yet. Press «Read» on a PDF in the «File library»: the last page, highlights and notes are kept here.",
 };
