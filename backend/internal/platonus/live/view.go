@@ -437,11 +437,15 @@ type Names struct {
 	ByName map[string]string      `json:"byName"`
 }
 
-// SubjectName is one subject's name per UI language (kk = Platonus kz).
+// SubjectName is one subject's name per UI language (kk = Platonus kz) and its code in each language: Platonus
+// localises the code too (ru ASDP 1201 / kz ADKB 1201 / en ADSAP 1201), the map key is the Russian one.
 type SubjectName struct {
-	KK string `json:"kk,omitempty"`
-	RU string `json:"ru,omitempty"`
-	EN string `json:"en,omitempty"`
+	KK     string `json:"kk,omitempty"`
+	RU     string `json:"ru,omitempty"`
+	EN     string `json:"en,omitempty"`
+	CodeKK string `json:"codeKk,omitempty"`
+	CodeRU string `json:"codeRu,omitempty"`
+	CodeEN string `json:"codeEn,omitempty"`
 }
 
 // NameKey normalises a name for the name -> code map: collapsed whitespace, lower case, ё as е.
@@ -449,36 +453,140 @@ func NameKey(s string) string {
 	return strings.ToLower(strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "ё", "е"))
 }
 
-// buildNames joins the transcripts (any may be nil) and the extra (code, Russian name) pairs (IUP, exams).
-func buildNames(ru, kz, en *client.Transcript, pairs [][2]string) Names {
-	n := Names{ByCode: map[string]SubjectName{}, ByName: map[string]string{}}
-	add := func(t *client.Transcript, set func(*SubjectName, string), russian bool) {
-		if t == nil {
-			return
+// codeSuffix: the language-independent tail of a subject code, from the first digit of its last word
+// («ASDP 1201» / «ADKB 1201» / «ADSAP1201» -> 1201).
+func codeSuffix(code string) string {
+	f := strings.Fields(code)
+	if len(f) == 0 {
+		return ""
+	}
+	w := f[len(f)-1]
+	if i := strings.IndexAny(w, "0123456789"); i >= 0 {
+		return w[i:]
+	}
+	return ""
+}
+
+func samePercent(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// sameSubject: the numeric code tail and the total mark agree (a sanity check of the structural alignment).
+func sameSubject(a, b client.TranscriptSubject) bool {
+	sa, sb := codeSuffix(a.Code), codeSuffix(b.Code)
+	return sa != "" && sa == sb && samePercent(a.Percentage, b.Percentage)
+}
+
+// alignTerm pairs the subjects of one term in two languages: by index when the counts are equal and every pair
+// checks out, else (and only within this term) by code tail + mark, each other-language subject used once and only
+// when the match is unambiguous. Returns for every ru subject index the other subject, or nil.
+func alignTerm(ru, other []client.TranscriptSubject) []*client.TranscriptSubject {
+	out := make([]*client.TranscriptSubject, len(ru))
+	if len(ru) == len(other) {
+		ok := true
+		for i := range ru {
+			if !sameSubject(ru[i], other[i]) {
+				ok = false
+				break
+			}
 		}
-		for _, c := range t.Courses {
-			for _, tm := range c.Terms {
-				for _, s := range tm.Subjects {
-					code := strings.TrimSpace(s.Code)
-					name := strings.Join(strings.Fields(s.Name), " ")
-					if code == "" || name == "" {
-						continue
-					}
-					v := n.ByCode[code]
-					set(&v, name)
-					n.ByCode[code] = v
-					if russian {
-						n.ByName[NameKey(name)] = code
-					}
+		if ok {
+			for i := range other {
+				out[i] = &other[i]
+			}
+			return out
+		}
+	}
+	used := make([]bool, len(other))
+	for i := range ru {
+		cand := -1
+		for j := range other {
+			if used[j] || !sameSubject(ru[i], other[j]) {
+				continue
+			}
+			if cand >= 0 {
+				cand = -2
+				break
+			}
+			cand = j
+		}
+		if cand >= 0 {
+			used[cand] = true
+			out[i] = &other[cand]
+		}
+	}
+	return out
+}
+
+// alignTranscripts walks the ru transcript and calls fn for every subject with its counterpart in `other` (nil when
+// none): courses by number (else by index when the counts are equal), terms by index (only when the term counts are
+// equal), subjects by alignTerm. Nothing is ever matched across terms.
+func alignTranscripts(ru, other *client.Transcript, fn func(r client.TranscriptSubject, o *client.TranscriptSubject)) {
+	for ci, rc := range ru.Courses {
+		var oc *client.TranscriptCourse
+		if other != nil {
+			for i := range other.Courses {
+				if rc.Number != 0 && other.Courses[i].Number == rc.Number {
+					oc = &other.Courses[i]
+					break
 				}
+			}
+			if oc == nil && len(other.Courses) == len(ru.Courses) {
+				oc = &other.Courses[ci]
+			}
+		}
+		for ti, rt := range rc.Terms {
+			var m []*client.TranscriptSubject
+			if oc != nil && len(oc.Terms) == len(rc.Terms) {
+				m = alignTerm(rt.Subjects, oc.Terms[ti].Subjects)
+			}
+			for si, s := range rt.Subjects {
+				var o *client.TranscriptSubject
+				if m != nil {
+					o = m[si]
+				}
+				fn(s, o)
 			}
 		}
 	}
-	add(ru, func(v *SubjectName, s string) { v.RU = s }, true)
-	add(kz, func(v *SubjectName, s string) { v.KK = s }, false)
-	add(en, func(v *SubjectName, s string) { v.EN = s }, false)
+}
+
+func cleanName(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// buildNames joins the transcripts (any may be nil) and the extra (code, Russian name) pairs (IUP, exams). The
+// kz and en transcripts carry their own localised codes, so they are aligned to the ru one by structure (see
+// alignTranscripts); the map is keyed by the Russian code.
+func buildNames(ru, kz, en *client.Transcript, pairs [][2]string) Names {
+	n := Names{ByCode: map[string]SubjectName{}, ByName: map[string]string{}}
+	if ru != nil {
+		alignTranscripts(ru, kz, func(r client.TranscriptSubject, o *client.TranscriptSubject) {
+			code, name := strings.TrimSpace(r.Code), cleanName(r.Name)
+			if code == "" || name == "" {
+				return
+			}
+			v := n.ByCode[code]
+			v.RU, v.CodeRU = name, code
+			if o != nil {
+				v.KK, v.CodeKK = cleanName(o.Name), strings.TrimSpace(o.Code)
+			}
+			n.ByCode[code] = v
+			n.ByName[NameKey(name)] = code
+		})
+		alignTranscripts(ru, en, func(r client.TranscriptSubject, o *client.TranscriptSubject) {
+			code := strings.TrimSpace(r.Code)
+			if code == "" || o == nil || cleanName(r.Name) == "" {
+				return
+			}
+			v := n.ByCode[code]
+			v.EN, v.CodeEN = cleanName(o.Name), strings.TrimSpace(o.Code)
+			n.ByCode[code] = v
+		})
+	}
 	for _, p := range pairs {
-		code, name := strings.TrimSpace(p[0]), strings.Join(strings.Fields(p[1]), " ")
+		code, name := strings.TrimSpace(p[0]), cleanName(p[1])
 		if code == "" || name == "" {
 			continue
 		}
@@ -486,7 +594,7 @@ func buildNames(ru, kz, en *client.Transcript, pairs [][2]string) Names {
 			n.ByName[NameKey(name)] = code
 		}
 		if v, ok := n.ByCode[code]; !ok || v.RU == "" {
-			v.RU = name
+			v.RU, v.CodeRU = name, code
 			n.ByCode[code] = v
 		}
 	}

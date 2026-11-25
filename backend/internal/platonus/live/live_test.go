@@ -120,7 +120,7 @@ func newMini(t *testing.T) *mini {
 			}
 			w.Write(fixture(t, "client/testdata/gpa_card.json"))
 		case r.URL.Path == "/rest/api/studentTranscript/kz" || r.URL.Path == "/rest/api/studentTranscript/en":
-			// the same transcript with the names in that language (prefixed, codes unchanged); en lacks one name
+			// the same transcript with the names in that language (names and codes prefixed, the numeric code tail unchanged); en lacks one name
 			l := strings.ToUpper(r.URL.Path[len(r.URL.Path)-2:])
 			var top map[string]any
 			_ = json.Unmarshal(fixture(t, "client/testdata/transcript.json"), &top)
@@ -134,6 +134,9 @@ func newMini(t *testing.T) *mini {
 							continue
 						}
 						m["subjectName"] = l + " " + m["subjectName"].(string)
+						if c, _ := m["subjectCode"].(string); c != "" {
+							m["subjectCode"] = l + "X " + c // Platonus localises the code too; the numeric tail stays
+						}
 					}
 				}
 			}
@@ -1417,7 +1420,7 @@ func TestNamesMapInThreeLanguages(t *testing.T) {
 		}
 	}
 	v := n.ByCode[s.Code]
-	if v.RU != strings.Join(strings.Fields(s.Name), " ") || v.KK != "KZ "+v.RU || v.EN != "" {
+	if v.RU != strings.Join(strings.Fields(s.Name), " ") || v.KK != "KZ "+v.RU || v.EN != "" || v.CodeRU != s.Code || v.CodeKK != "KZX "+s.Code || v.CodeEN != "ENX "+s.Code {
 		t.Fatalf("by code %s: %+v", s.Code, v)
 	}
 	if n.ByName[NameKey(s.Name)] != s.Code || n.ByName[NameKey("  "+strings.ToUpper(s.Name)+" ")] != s.Code {
@@ -1442,5 +1445,42 @@ func TestBuildNamesPairsAndCodelessRows(t *testing.T) {
 	}
 	if _, ok := n.ByName[NameKey("Без кода")]; ok {
 		t.Fatal("a codeless pair mapped")
+	}
+}
+
+func tsub(code, name string, mark float64) client.TranscriptSubject {
+	m := mark
+	return client.TranscriptSubject{Code: code, Name: name, Percentage: &m}
+}
+
+func tr1(term ...client.TranscriptSubject) *client.Transcript {
+	return &client.Transcript{Courses: []client.TranscriptCourse{{Number: 1, Terms: []client.TranscriptTerm{{Subjects: term}}}}}
+}
+
+func TestBuildNamesAlignsLocalisedCodesByStructure(t *testing.T) {
+	ru := tr1(tsub("ASDP 1201", "Алгоритмы, структуры данных и программирование", 88), tsub("VSKN 2203", "Вероятность и статистика в компьютерных науках", 71))
+	kz := tr1(tsub("ADKB 1201", "Алгоритм, деректер құрылымы және бағдарламалау", 88), tsub("EKSB 2203", "Компьютерлік ғылымдардағы ықтималдық және статистика", 71))
+	en := tr1(tsub("ADSAP 1201", "Algorithms, Data Structures and Programming", 88), tsub("PSCS 2203", "Probability and Statistics in CS", 71))
+	n := buildNames(ru, kz, en, nil)
+	v := n.ByCode["ASDP 1201"]
+	if v.KK != "Алгоритм, деректер құрылымы және бағдарламалау" || v.EN != "Algorithms, Data Structures and Programming" ||
+		v.CodeKK != "ADKB 1201" || v.CodeEN != "ADSAP 1201" || v.CodeRU != "ASDP 1201" {
+		t.Fatalf("%+v", v)
+	}
+	if len(n.ByCode) != 2 || n.ByCode["VSKN 2203"].EN != "Probability and Statistics in CS" || n.ByName[NameKey("Алгоритмы, структуры данных и программирование")] != "ASDP 1201" {
+		t.Fatalf("%+v", n)
+	}
+	// differing counts in a term: matched by code tail + mark, the unmatched one stays ru-only
+	kz2 := tr1(tsub("EKSB 2203", "Ықтималдық", 71), tsub("XXX 9999", "Артық", 50))
+	n = buildNames(ru, kz2, nil, nil)
+	if n.ByCode["VSKN 2203"].KK != "Ықтималдық" || n.ByCode["ASDP 1201"].KK != "" || n.ByCode["ASDP 1201"].RU == "" {
+		t.Fatalf("%+v", n.ByCode)
+	}
+	// same tail, different marks: not a match; never across terms
+	ru3 := &client.Transcript{Courses: []client.TranscriptCourse{{Number: 1, Terms: []client.TranscriptTerm{{Subjects: []client.TranscriptSubject{tsub("A 1", "Один", 90)}}, {Subjects: []client.TranscriptSubject{tsub("B 2", "Два", 80)}}}}}}
+	kz3 := &client.Transcript{Courses: []client.TranscriptCourse{{Number: 1, Terms: []client.TranscriptTerm{{Subjects: []client.TranscriptSubject{tsub("Б 2", "Екі", 80)}}, {Subjects: []client.TranscriptSubject{tsub("А 1", "Бір", 91)}}}}}}
+	n = buildNames(ru3, kz3, nil, nil)
+	if n.ByCode["A 1"].KK != "" || n.ByCode["B 2"].KK != "" {
+		t.Fatalf("matched across terms or marks: %+v", n.ByCode)
 	}
 }
