@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/client"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
@@ -131,6 +132,9 @@ func newMini(t *testing.T) *mini {
 						m := sj.(map[string]any)
 						if l == "EN" && first {
 							m["subjectName"], first = "", false
+							if c, _ := m["subjectCode"].(string); c != "" {
+								m["subjectCode"] = l + "X " + c
+							}
 							continue
 						}
 						m["subjectName"] = l + " " + m["subjectName"].(string)

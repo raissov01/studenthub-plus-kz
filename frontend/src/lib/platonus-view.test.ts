@@ -169,5 +169,10 @@ test('subject names: requested -> ru -> kk -> raw, code from the row or the Russ
   assert.equal(subjectTitle(names, 'x', 'KZ 1', 'en').title, 'Қазақ тілі'); // no en, no ru: kk
   assert.deepEqual(subjectTitle(names, 'Вероятность  и статистика (VSKN 112152-17-L)', undefined, 'kk'), { title: 'Вероятность и статистика', code: 'VSKN 112152-17-L' });
   assert.deepEqual(subjectTitle(null, 'Иностранный язык (английский)', undefined, 'ru'), { title: 'Иностранный язык (английский)', code: '' });
+  // localised codes: the code line follows the language, lookup stays by the ru code
+  const n2 = { byCode: { 'ASDP 1201': { kk: 'Алгоритм', ru: 'Алгоритмы', en: 'Algorithms', codeKk: 'ADKB 1201', codeRu: 'ASDP 1201', codeEn: 'ADSAP 1201' } }, byName: { [nameKey('Алгоритмы')]: 'ASDP 1201' } };
+  assert.deepEqual(subjectTitle(n2, 'Алгоритмы', 'ASDP 1201', 'kk'), { title: 'Алгоритм', code: 'ADKB 1201' });
+  assert.deepEqual(subjectTitle(n2, 'Алгоритмы', undefined, 'en'), { title: 'Algorithms', code: 'ADSAP 1201' });
+  assert.deepEqual(subjectTitle(n2, 'Алгоритмы', undefined, 'ru'), { title: 'Алгоритмы', code: 'ASDP 1201' });
   assert.deepEqual(cleanSubjectName('Физика (PHYS-1-L) (ЛК)'), { name: 'Физика (ЛК)', codes: ['PHYS-1-L'] });
 });
