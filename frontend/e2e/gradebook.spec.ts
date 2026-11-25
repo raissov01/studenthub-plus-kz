@@ -138,6 +138,7 @@ test('screenshots: 390 and 1440', async ({ page, lang }, info) => {
   await page.screenshot({ path: `${SHOTS}/gradebook-390-${lang}.png`, fullPage: true });
   await page.locator('.gb-card[data-subject^="Философия"]').click();
   await expect(page.locator('#gbNeedTable')).toBeVisible();
+  await page.waitForTimeout(600); // the sheet slides in
   await page.screenshot({ path: `${SHOTS}/gradebook-390-${lang}-sheet.png` });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press('Escape');
