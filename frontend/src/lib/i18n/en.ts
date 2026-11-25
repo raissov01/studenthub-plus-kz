@@ -5434,4 +5434,12 @@ export const EN: Record<string, string> = {
   "Файлдар кітапханасына": "To the file library",
   "Тағы құралдар": "More tools",
   "Әзірге кітап ашылмаған. «Файлдар кітапханасынан» PDF кітаптың «Оқу» батырмасын басыңыз: соңғы бет, белгілер мен жазбалар осында сақталады.": "You have not opened a book yet. Press «Read» on a PDF in the «File library»: the last page, highlights and notes are kept here.",
+  "Platonus-ты қос немесе дедлайнды еске сал": "Connect Platonus or turn on a deadline reminder",
+  "Platonus-ты қос: транскрипт, GPA, журнал, анықтама": "Connect Platonus: transcript, GPA, gradebook, certificates",
+  "{0}, аудитория {1}": "{0}, room {1}",
+  "Аптаның кестесі күнтізбеде": "The week's timetable is in the calendar",
+  "Бүгін «{0}» өзгерді": "«{0}» changed today",
+  "Бүгін бос": "Today is free",
+  "Жаңа баға: {0}": "New grade: {0}",
+  "Деректер барлық құрылғыда сақталады": "Your data is kept on all your devices",
 };

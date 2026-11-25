@@ -59,6 +59,8 @@ export function applyTelegramTheme(app: TgWebApp): void {
   for (const [k, v] of Object.entries(map)) if (v) r.style.setProperty(k, v);
   const top = (app.contentSafeAreaInset?.top ?? 0) + (app.safeAreaInset?.top ?? 0);
   r.style.setProperty("--tg-top", `${top}px`);
+  // the Mini App marker: the tab bar follows Telegram's stable viewport height (globals.css)
+  r.setAttribute("data-tg", "");
 }
 
 /** Shows Telegram's own back button on inner screens and wires it to the app's back action. */

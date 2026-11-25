@@ -281,3 +281,40 @@ export function CertificatesScreen() {
   }
   return <CertificateSection />;
 }
+
+/** «Жаңарту» in the header of «Бағалар» while Platonus is connected: asks the server to refresh now (POST
+    /api/me/platonus/sync, once per manualEvery seconds; a 429 says so), then looks at the data every 3 s, at most a
+    minute, and reloads the screen's copy when the refresh is done. */
+export function PlatonusSyncButton({ onUpdated }: { onUpdated: () => void }) {
+  const { tt, lang, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const started = useRef(0);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => {
+      if (Date.now() - started.current > 60_000) { clearInterval(t); setBusy(false); onUpdated(); return; }
+      void getPlatonusData(lang).then(d => { if (!d.sync.running && Date.now() - started.current >= 2500) { setBusy(false); onUpdated(); } }, () => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [busy, lang, onUpdated]);
+  const run = async () => {
+    setErr(''); setBusy(true); started.current = Date.now();
+    try { await syncPlatonus(lang); toast(tt('Жаңартылуда…', 'Обновляем…')); }
+    catch (e) {
+      setBusy(false);
+      if (e instanceof ApiError && e.code === 'platonus_expired') onUpdated();
+      setErr(e instanceof ApiError && e.status === 429
+        ? tt('Жаңартуды 10 минутта бір рет қана жасауға болады. ', 'Обновлять можно раз в 10 минут. ') + (e.message || '')
+        : errText(e, tt('Болмады', 'Не получилось')));
+    }
+  };
+  return (
+    <>
+      <button className="btn ghost plt-sync" type="button" id="gradesSync" onClick={() => void run()} disabled={busy} aria-busy={busy}>
+        <Icon n="sync" s={18} /> {busy ? tt('Жаңартылуда…', 'Обновляем…') : tt('Жаңарту', 'Обновить')}
+      </button>
+      {err ? <p className="small plt-sync-err" role="alert" id="gradesSyncErr">{err}</p> : null}
+    </>
+  );
+}

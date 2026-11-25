@@ -2494,11 +2494,8 @@ a.side-item { color: inherit; text-decoration: none; }
 }
 .svc:hover { background: var(--surface-2); }
 .svc:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.svc-ico { position: relative; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex: none; background: var(--p-violet); color: var(--p-violet-ink); }
-.svc:nth-child(5n+2) .svc-ico { background: var(--p-sky); color: var(--p-sky-ink); }
-.svc:nth-child(5n+3) .svc-ico { background: var(--p-mint); color: var(--p-mint-ink); }
-.svc:nth-child(5n+4) .svc-ico { background: var(--p-peach); color: var(--p-peach-ink); }
-.svc:nth-child(5n+5) .svc-ico { background: var(--p-rose); color: var(--p-rose-ink); }
+/* one tile style (owner's Figma): a primary-soft square with the icon in the primary colour */
+.svc-ico { position: relative; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex: none; background: var(--primary-soft); color: var(--primary); }
 /* a 1–2 word name, at most two lines, never broken inside a word («Кофех-ана») */
 .svc-label {
   font-size: var(--fs-micro); font-weight: 500; line-height: 1.25; max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual;
@@ -2533,15 +2530,8 @@ a.side-item { color: inherit; text-decoration: none; }
 .today-ai:focus-within { border-color: var(--primary); }
 .today-ai-ico { color: var(--primary); display: grid; place-items: center; flex: none; }
 .today-ai .icon-btn { width: 44px; height: 44px; flex: none; color: var(--primary); }
-.today-grades { display: flex; gap: 16px; align-items: flex-start; }
-.grd-gpa { display: flex; flex-direction: column; flex: none; }
-.grd-gpa b { font-family: var(--font-display); font-size: var(--fs-xl); line-height: 1.1; }
-.grd-list { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.grd-list li { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); }
-.grd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .today-ann { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; width: 100%; color: var(--text); }
 .today-ann-body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.today-tt { width: 100%; }
 
 /* ---------- four tabs: Бүгін · Оқу · ЖИ · Барлығы (the profile is the header avatar) ---------- */
 .tabbar .tabbar-in { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -2563,12 +2553,6 @@ a.side-item { color: inherit; text-decoration: none; }
 .top-avatar[hidden] { display: none; }
 
 /* ---------- «Бүгін»: banner, 2×2 actions, recents row ---------- */
-.home-banner { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: var(--text); border: 1px solid var(--line); background: var(--p-violet); }
-.home-banner .btn { flex: none; min-height: 44px; }
-.hb-ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--surface); color: var(--p-violet-ink); }
-.hb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.hb-txt b { overflow-wrap: anywhere; }
-.hb-deadline .tag { flex: none; }
 .home-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .home-act {
   display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; min-width: 0;
@@ -2580,18 +2564,61 @@ a.side-item { color: inherit; text-decoration: none; }
 .home-act:nth-child(3) .ha-ico { background: var(--p-peach); color: var(--p-peach-ink); }
 .home-act:nth-child(4) .ha-ico { background: var(--p-violet); color: var(--p-violet-ink); }
 .ha-label { min-width: 0; font-size: var(--fs-sm); line-height: 1.25; }
-#homeToday { display: flex; flex-direction: column; gap: 12px; }
-#homeToday > .section { margin: 0; }
-.home-classes { display: flex; flex-direction: column; gap: 10px; }
-.today-tt { display: flex; align-items: center; gap: 12px; }
-.today-tt .row-main { flex: 1; min-width: 0; }
-.today-tt .btn { flex: none; min-height: 44px; }
 .svc-row { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
 .svc-row::-webkit-scrollbar { display: none; }
 .svc-row .svc { flex: 0 0 84px; }
 .scope-chip { cursor: default; }
-/* the banner stays one row: icon, text, action (the .card layer stacks its children) */
-.card.home-banner { flex-direction: row; align-items: center; padding: 12px 14px; }
-.card.home-banner .btn { width: auto; align-self: center; padding: 10px 16px; }
-.card.today-tt { flex-direction: row; }
-.card.today-tt .btn { width: auto; }
+
+
+/* ---------- «Бүгін» per the owner-approved Figma (node 2:2): flat, solid colours, 1px borders ---------- */
+/* the banner: a solid primary card, white title, a light line, a white «Қосу» pill, the link square on the right */
+.home-banner {
+  display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: var(--r); border: 0; min-width: 0;
+  background: var(--primary); color: var(--on-primary);
+}
+.hb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hb-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; line-height: 1.25; color: var(--on-primary); overflow-wrap: anywhere; }
+.hb-sub { margin: 0; font-size: var(--fs-sm); line-height: 1.35; color: color-mix(in srgb, var(--on-primary) 82%, var(--primary)); overflow-wrap: anywhere; }
+.hb-btns { display: flex; align-items: center; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.hb-pill {
+  min-height: 40px; padding: 8px 20px; border: 0; border-radius: var(--r-pill, 999px); background: var(--on-primary); color: var(--primary);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.hb-pill:focus-visible, .hb-later:focus-visible { outline: 2px solid var(--on-primary); outline-offset: 2px; }
+.hb-later { min-height: 40px; padding: 8px 12px; border: 0; background: transparent; color: color-mix(in srgb, var(--on-primary) 82%, var(--primary)); font: inherit; cursor: pointer; }
+.hb-ico {
+  width: 56px; height: 56px; border-radius: 14px; flex: none; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--on-primary) 22%, var(--primary)); color: var(--on-primary);
+}
+/* the «Бүгін» block: one bordered list, each row an icon square, a title and a line, a chevron */
+.today-list { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; min-width: 0; }
+.today-rows { display: contents; }
+.today-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; min-width: 0; width: 100%; }
+.today-list > * + *, .today-rows > * + *, .today-list > .today-rows:not(:first-child) > :first-child { border-top: 1px solid var(--line); }
+button.today-row, .today-row .ti-main { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.today-row .ti-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; min-height: 44px; }
+button.today-row:hover, .today-row .ti-main:hover { background: var(--surface-2); }
+.today-row .row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.today-row .row-title { overflow-wrap: anywhere; }
+.today-row .chev { color: var(--muted); flex: none; display: grid; }
+.ti-ico { width: 40px; height: 40px; border-radius: 10px; flex: none; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+.ti-ico .task-check { width: 24px; height: 24px; margin: 0; }
+/* «Соңғы ашылғандар»: horizontal cards */
+.svc-cards { gap: 8px; }
+.svc-cards .svc { flex: 0 0 96px; min-height: 96px; padding: 12px 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+
+/* ---------- phones: nothing wider than the screen, the tab bar always on screen ----------
+   A real Android phone (Telegram in-app browser, large system font) zoomed the page out: something overflowed the
+   width, so the page became wider than the screen and the fixed tab bar sat below the visible area until a scroll.
+   No horizontal overflow at the root (clip, not hidden: no scroll container, sticky keeps working), no text boosting,
+   a long unbreakable word wraps, a flex child of the page may shrink. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: clip; }
+body { min-height: 100dvh; overflow-wrap: break-word; }
+main > * { min-width: 0; max-width: 100%; }
+/* Telegram Mini App: the WebView can be taller than what is shown while it expands; pin the bar to the stable height
+   Telegram publishes (--tg-viewport-stable-height, set by telegram-web-app.js; data-tg by features/telegram) */
+:root[data-tg] .tabbar { bottom: auto; top: calc(var(--tg-viewport-stable-height, 100dvh) - var(--nav-h) - env(safe-area-inset-bottom, 0px)); }
+/* «Бағалар»: «Жаңарту» (refresh Platonus now) at the top while Platonus is connected */
+.grades-sync { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.grades-sync .plt-sync { min-height: 44px; }
+.plt-sync-err { flex-basis: 100%; margin: 0; color: var(--danger); }

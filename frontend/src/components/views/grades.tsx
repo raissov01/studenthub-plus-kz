@@ -23,6 +23,7 @@ import { usePlatonusData } from '@/lib/platonus-data';
 import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
 import type { Gradebook, GradeSubject } from '@/lib/platonus-view';
 import { GradebookView } from '@/components/views/gradebook';
+import { PlatonusSyncButton } from '@/components/views/platonus-data';
 
 type TT = App['tt'];
 
@@ -83,7 +84,7 @@ function useGradesPlatonus() {
   const book: Gradebook | null = pl.data?.data.gradebook?.data ?? null;
   const subjects: GradeSubject[] = book?.subjects ?? [];
   return {
-    loading: pl.loading, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events,
+    loading: pl.loading, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events, reload: pl.reload,
     signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
   };
 }
@@ -126,6 +127,10 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
   };
   const emptyKind = gradesEmptyKind({ offered: gp.offered, signedIn: gp.signedIn, status: gp.status, gradebookSubjects: gp.subjects.length });
   const nudge = <PlatonusNudge surface="grades" />;
+  // Platonus connected: «Жаңарту» at the top of the screen (refresh the marks now)
+  const sync = gp.status === 'active' ? (
+    <div className="grades-sync" id="gradesSyncBar"><span className="small muted">Platonus</span><PlatonusSyncButton onUpdated={gp.reload} /></div>
+  ) : null;
   const intro = (
       <p className="small muted">{tt('Аралық бақылау (АБ), емтихан мен қорытынды балл және сабақтан қалғаныңыз — өз есебіңіз. Деректер тек осы құрылғыда.',
         'Рубежные контроли (РК), экзамен, итог и пропуски — ваш личный учёт. Данные только на этом устройстве.')}</p>
@@ -173,11 +178,11 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
         {intro}{listEl}{desktop ? null : side}
       </details>
     );
-    const main = <>{nudge}<GradebookView book={gp.book} events={gp.events} />{own}</>;
+    const main = <>{nudge}{sync}<GradebookView book={gp.book} events={gp.events} />{own}</>;
     return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
   }
-  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{intro}{listEl}</>} rail={side} />;
-  return <>{nudge}{intro}{listEl}{side}</>;
+  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{sync}{intro}{listEl}</>} rail={side} />;
+  return <>{nudge}{sync}{intro}{listEl}{side}</>;
 }
 
 function FormulaCard({ g }: { g: Grading }) {

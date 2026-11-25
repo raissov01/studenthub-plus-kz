@@ -156,7 +156,7 @@ test('groups: starosta creates a group, enters the timetable fast, changes today
   // home: today's group class with the changed room, and the change notice
   await page.goto('/');
   await expect(page.locator('#nextClass')).toContainText('Математика');
-  await expect(page.locator('#homeClasses .tt-change')).toContainText('412');
+  await expect(page.locator('#homeToday .tt-change')).toContainText('412');
   // the announcement's date is in the calendar
   await page.goto('/calendar');
   await expect(page.locator('.cal-day .cal-item', { hasText: 'СӨЖ-ді тапсыру' }).first()).toBeVisible();

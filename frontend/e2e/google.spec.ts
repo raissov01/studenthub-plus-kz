@@ -3,7 +3,7 @@
    /api/auth/google/start with this page as `next`, the ?google=<status> the callback appends becomes a message (or the
    consent screen) and leaves the address, and Settings → Аккаунт links and unlinks Google. */
 import type { Page, Route } from '@playwright/test';
-import { test, expect, label, onboard } from './fixtures';
+import { test, expect, label, onboard, openSignIn } from './fixtures';
 import { config } from './content';
 
 const user = (lang: string, extra: Record<string, unknown> = {}) => ({
@@ -31,7 +31,7 @@ function fakeStart(page: Page, back: (q: URLSearchParams) => string) {
 
 test('Google button: hidden while the server has it off', async ({ page, lang }) => {
   await onboard(page, lang);
-  await page.getByRole('button', { name: label(lang, 'Кіру', 'Вход'), exact: true }).click();
+  await openSignIn(page);
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading')).toBeVisible();
   await expect(dialog.getByRole('button', { name: label(lang, 'Google арқылы кіру', 'Войти через Google') })).toHaveCount(0);
@@ -44,8 +44,8 @@ test('Google button: shown when on; the round trip comes back signed in to the s
   await page.route('**/api/me', route => route.fulfill({ json: signedIn ? { user: user(lang), needsConsent: false, inboxUnread: 0 } : { user: null, needsConsent: false } }));
   const seen = fakeStart(page, q => { signedIn = true; return `${q.get('next')}${q.get('next')!.includes('?') ? '&' : '?'}google=ok`; });
   await onboard(page, lang);
-  await page.goto('/learn?s=week'); // a tab page: «Кіру» sits in its header
-  await page.getByRole('button', { name: label(lang, 'Кіру', 'Вход'), exact: true }).click();
+  await page.goto('/profile?s=week'); // «Мен» (the header avatar): «Кіру» is its first row
+  await page.locator('#meSignIn').click();
   const dialog = page.getByRole('dialog');
   const btn = dialog.getByRole('button', { name: label(lang, 'Google арқылы кіру', 'Войти через Google') });
   await expect(btn).toBeVisible();
@@ -55,12 +55,12 @@ test('Google button: shown when on; the round trip comes back signed in to the s
   await expect(btn.locator('svg.google-g path')).toHaveCount(4);
   await btn.click();
   await expect.poll(() => seen.length).toBe(1);
-  expect(seen[0].get('next')).toBe('/learn?s=week');
+  expect(seen[0].get('next')).toBe('/profile?s=week');
   expect(seen[0].get('lang')).toBe(lang);
   expect(seen[0].has('link')).toBe(false);
   // back on the page it started on: a message, and ?google= gone from the address
   await expect(page.locator('.toast')).toHaveText(label(lang, 'Кірдіңіз', 'Вы вошли'));
-  await expect(page).toHaveURL(/\/learn\?s=week$/);
+  await expect(page).toHaveURL(/\/profile\?s=week$/);
 });
 
 test('Google: a new account gets the consent screen, an error comes back as a message', async ({ page, lang }) => {

@@ -17,10 +17,10 @@ test('calendar: menu entry, month navigation, a seeded deadline, own deadline su
   await onboard(page, lang);
   await remindOpps(page, 'e2e-intern'); // the calendar shows only what the student asked to be reminded about
 
-  // home: a short «Жақын дедлайндар» card in the «Бүгін» block with the reminded opportunity and a link to the calendar
-  const card = page.locator('#homeDeadlines');
-  await expect(card.getByRole('heading', { name: t('Жақын дедлайндар', 'Ближайшие дедлайны') })).toBeVisible();
-  await expect(card.getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
+  // home: the reminded opportunity is a row of the «Бүгін» list, with a link to the calendar beside the heading
+  const card = page.locator('#homeToday');
+  await expect(card.getByRole('heading', { name: t('Бүгін', 'Сегодня') })).toBeVisible();
+  await expect(card.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
   await expect(card.getByRole('button', { name: t('Күнтізбе', 'Календарь'), exact: true })).toBeVisible();
 
   // open from the home card (the calendar is a bottom tab, not a hamburger-menu item)
@@ -499,9 +499,9 @@ test('calendar and home show an opportunity only after «Дедлайнды ес
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const oppTitle = t('Зерттеу тағылымдамасы', 'Исследовательская стажировка');
   await onboard(page, lang);
-  const card = page.locator('#homeDeadlines');
-  // nothing chosen yet: the strip says how an opportunity gets here, and lists none
-  await expect(card.locator('#homeDeadlinesHint')).toHaveText(t('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.'));
+  const card = page.locator('#homeToday');
+  // nothing chosen yet: «Бүгін» has one compact row saying how something gets here, and lists none
+  await expect(card.locator('#todayEmpty')).toContainText(t('дедлайнды еске сал', 'напоминание о дедлайне'));
   await expect(card.getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
 
   // save only: still not in the calendar or on home, and no reminder switch is on
@@ -511,7 +511,7 @@ test('calendar and home show an opportunity only after «Дедлайнды ес
   await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'false');
   expect(Object.keys((await deviceState(page)).remind)).toEqual([]);
   await page.goto('/');
-  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
+  await expect(page.locator('#homeToday').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
 
   // «Дедлайнды еске сал»: now it is on home and survives a reload
   await page.goto('/opportunity/e2e-intern');
@@ -526,6 +526,6 @@ test('calendar and home show an opportunity only after «Дедлайнды ес
   await page.locator('#oppRemind').click();
   await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'false');
   await page.goto('/');
-  await expect(page.locator('#homeDeadlines').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
+  await expect(page.locator('#homeToday').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
   await fits(page);
 });

@@ -15,16 +15,12 @@ import { PinButton, saveFile } from '@/components/views/calendar';
 import { useAccount } from '@/lib/account';
 import { CourseSheet, DealSheet } from '@/components/views/sheets';
 import { classWhere } from '@/lib/campus';
-import { classesForDate, nextOf, ymdOf, type DayClass } from '@/lib/groups';
-import { useMyGroups } from '@/lib/groupstore';
-import { kindLabel } from '@/components/views/group';
 import { hue, notifs, OPP_KINDS, plainOrg, searchItems, type Notif, type SearchItem } from '@/lib/domain';
 import { pathOf } from '@/lib/routes';
 import { buildScheduleIcs } from '@/lib/ics';
-import type { ClassItem } from '@/lib/types';
 import { HomeReviewDue } from '@/components/views/review';
 import { HomeDesk } from '@/components/views/home-desk';
-import { AddTimetablePrompt, HomeActions, HomeBanner, TodayDeadlines, TodayGrades, TodayPins, TodayRecent } from '@/components/views/today';
+import { HomeActions, HomeBanner, TodayBlock, TodayPins, TodayRecent } from '@/components/views/today';
 import { useDesktop } from '@/lib/desktop';
 
 const Mark = ({ id, label }: { id: string; label: string }) => (
@@ -38,36 +34,6 @@ const agoTxt = (h: number, tt: (a: string, b: string) => string) =>
    services, 2×2 quick actions, the «Бүгін» block (next class · reminded deadlines · new grades: lib/today.ts — never
    the whole catalogue), «Соңғы ашылғандар»; the contextual cards (points, journey stage, review due, café, campus)
    after that. Search, the bell and the profile avatar are in the header. Blocks with nothing to say are left out. */
-function NextClassCard({ c }: { c: ClassItem | null }) {
-  const { tt, I, go, setUi } = useApp();
-  if (!c) {
-    return (
-      <div className="card next-class">
-        <span className="row-title">{tt('Бүгін басқа сабақ жоқ', 'Сегодня больше нет пар')}</span>
-        <span className="row-sub">{tt('Аптаның кестесі күнтізбеде.', 'Расписание недели — в календаре.')}</span>
-        <button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбені ашу', 'Открыть календарь')}</button>
-      </div>
-    );
-  }
-  const now = new Date(), [h, m] = c.t.split(':').map(Number), start = new Date(now);
-  start.setHours(h, m, 0, 0);
-  const left = Math.round((start.getTime() - now.getTime()) / 60000);
-  const when = left >= 60 ? tt(`${Math.floor(left / 60)} сағ ${left % 60} мин кейін`, `через ${Math.floor(left / 60)} ч ${left % 60} мин`) : tt(`${left} минуттан кейін`, `через ${left} мин`);
-  const where = classWhere(c, I);
-  return (
-    <div className="card next-class" id="nextClass">
-      <span className="nc-top"><span className="tiny muted">{left > 0 ? tt('Келесі сабақ', 'Следующая пара') + ', ' + when : tt('Қазір жүріп жатыр', 'Идёт сейчас')}</span><b className="num">{c.t}</b></span>
-      <span className="row-title">{c.name}</span>
-      {c.kind || where ? <span className="row-sub">{[c.kind, where].filter(Boolean).join(', ')}</span> : null}
-      {c.room ? (
-        <button className="btn" type="button" onClick={() => { setUi({ mapQ: c.room, mapSel: null, geoAuto: true }); go('map:campus'); }}>
-          <Icon n="pin" s={18} /> {tt('Картадан жолды көру', 'Показать путь на карте')}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 /** F5 «Кестені күнтізбеге қосу»: the student's own timetable as an .ics file, made on the device (lib/ics.ts) */
 export function ScheduleIcsButton() {
   const { S, tt, I, lang, toast } = useApp();
@@ -89,12 +55,7 @@ export function ScheduleIcsButton() {
 }
 
 export function Home() {
-  const { S, tt, go, setUi } = useApp();
-  const now = new Date();
-  // the group timetable (FEATURE_GROUPS: parity and the starosta's one-day changes applied) merged with the own one
-  const groups = useMyGroups();
-  const today: DayClass[] = classesForDate(S.timetable, groups, ymdOf(now), k => kindLabel(k, tt));
-  const hasTT = S.timetable.length > 0 || (groups?.entries.length ?? 0) > 0;
+  const { S } = useApp();
   const campusOn = useFeature('campus');
   const desktop = useDesktop();
   // north star: the student looked at today's classes (once a day per device)
@@ -106,37 +67,7 @@ export function Home() {
       <TodayPins />
       <HomeActions />
 
-      <section className="section" id="homeToday" aria-labelledby="homeTodayH">
-        <SectionHead title={<span id="homeTodayH">{tt('Бүгін', 'Сегодня')}</span>} />
-        {hasTT ? (
-          <div className="home-classes" id="homeClasses">
-            <NextClassCard c={nextOf(today, now.getHours() * 60 + now.getMinutes())} />
-            {today.filter(c => c.changed).map(c => (
-              <p key={'chg' + c.key} className="card tt-change" role="status">
-                <Icon n="bell" s={16} /> {c.cancelled ? tt(`Бүгін ${c.t} «${c.name}» болмайды`, `Сегодня пара «${c.name}» в ${c.t} отменена`)
-                  : tt(`Бүгін «${c.name}» өзгерді: ${c.t}, аудитория ${c.room || '—'}`, `Сегодня «${c.name}» изменена: ${c.t}, аудитория ${c.room || '—'}`)}{c.note ? ` — ${c.note}` : ''}
-              </p>
-            ))}
-            {today.length ? (
-              <details className="day-more">
-                <summary className="link-btn">{tt(`Бүгінгі барлық сабақ (${today.length})`, `Все пары сегодня (${today.length})`)}</summary>
-                <div className="group">
-                  {today.map(c => (
-                    <button key={c.key} className={c.cancelled ? 'row tt-cancelled' : 'row'} type="button" onClick={() => { if (c.room) { setUi({ mapQ: c.room, mapSel: null }); go('map:campus'); } }}>
-                      <span className="up-when"><b className="num">{c.t}</b><span className="num">{c.end}</span></span>
-                      <span className="row-main"><span className="row-title">{c.name}</span><span className="row-sub">{[c.kind, c.room ? tt('аудитория', 'аудитория') + ' ' + c.room : ''].filter(Boolean).join(', ')}</span></span>
-                      {c.room ? <span className="chev"><Icon n="pin" s={18} /></span> : null}
-                    </button>
-                  ))}
-                </div>
-                <ScheduleIcsButton />
-              </details>
-            ) : null}
-          </div>
-        ) : <AddTimetablePrompt />}
-        <TodayDeadlines />
-        <TodayGrades />
-      </section>
+      <TodayBlock />
 
       <TodayRecent />
       <StageBlock />

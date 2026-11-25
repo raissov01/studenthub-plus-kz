@@ -6,7 +6,7 @@
    cleared as soon as the request leaves, and is never written to the app state, storage or a log. */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
-import { Row } from '@/components/ui';
+import { Icon, Row } from '@/components/ui';
 import { hasAccount } from '@/components/views/common';
 import { connectPlatonus, getPlatonusStatus, platonusSignIn, useAccount, type PlatonusStatus } from '@/lib/account';
 import { useConfig } from '@/lib/config';
@@ -254,6 +254,24 @@ export function PlatonusNudge({ surface }: { surface: 'home' | 'grades' }) {
       </div>
     );
   }
+  const later = () => { dismiss(storage(), Date.now()); dsubs.forEach(f => f()); };
+  // «Бүгін»: the solid banner card (owner's Figma): title, one line, a white «Қосу» pill, the link square on the right
+  if (surface === 'home') {
+    return (
+      <section className="home-banner" id="pltNudge" aria-labelledby="pltNudgeH" data-status={link.status}>
+        <div className="hb-txt">
+          <h2 id="pltNudgeH" className="hb-title">{expired ? tt('Platonus сессиясы аяқталды', 'Сессия Platonus истекла') : tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</h2>
+          <p className="hb-sub">{expired ? tt('Қайта кіріңіз: SIVA сессияны қазір өзі жаңарта алмады.', 'Войдите снова: SIVA не смог сейчас сам обновить сессию.')
+            : tt('Platonus-ты қос: транскрипт, GPA, журнал, анықтама', 'Подключи Platonus: транскрипт, GPA, журнал, справка')}</p>
+          <div className="hb-btns">
+            <button className="hb-pill" type="button" id="pltNudgeGo" onClick={open}>{expired ? tt('Қайта кіру', 'Войти снова') : tt('Қосу', 'Подключить')}</button>
+            <button className="hb-later" type="button" id="pltNudgeLater" onClick={later}>{tt('Кейін', 'Позже')}</button>
+          </div>
+        </div>
+        <span className="hb-ico" aria-hidden="true"><Icon n="link" s={26} /></span>
+      </section>
+    );
+  }
   return (
     <section className="card plt-nudge" id="pltNudge" aria-labelledby="pltNudgeH" data-status={link.status}>
       <div className="plt-nudge-head">
@@ -266,7 +284,7 @@ export function PlatonusNudge({ surface }: { surface: 'home' | 'grades' }) {
         </div>
       </div>
       <div className="btn-row">
-        <button className="btn ghost" type="button" id="pltNudgeLater" onClick={() => { dismiss(storage(), Date.now()); dsubs.forEach(f => f()); }}>{tt('Кейін', 'Позже')}</button>
+        <button className="btn ghost" type="button" id="pltNudgeLater" onClick={later}>{tt('Кейін', 'Позже')}</button>
         <button className="btn" type="button" id="pltNudgeGo" onClick={open}>{expired ? tt('Қайта кіру', 'Войти снова') : tt('Platonus-ты қосу', 'Подключить Platonus')}</button>
       </div>
     </section>
