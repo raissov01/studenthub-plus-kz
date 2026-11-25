@@ -84,9 +84,12 @@ type certBody struct {
 	Languages  json.RawMessage `json:"languages"`
 	RegionID   int             `json:"regionCatoID"`
 	RegionName string          `json:"regionName"`
-	OrgType    int             `json:"orgType"`
-	OrgName    string          `json:"orgName"`
-	Confirm    bool            `json:"confirm"`
+	// the region's Russian / Kazakh names (documentForRegionCatoRu / Kz) when the lookup gave them
+	RegionNameRu string `json:"regionNameRu"`
+	RegionNameKz string `json:"regionNameKz"`
+	OrgType      int    `json:"orgType"`
+	OrgName      string `json:"orgName"`
+	Confirm      bool   `json:"confirm"`
 }
 
 // ParseLanguages accepts ids (1 ru, 2 kz, 3 en) or codes ("kz", "kk", "ru", "en"); unique, 1..3 of them.
@@ -397,8 +400,9 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if b.OrgType == 0 {
 		b.OrgType = OrgTypeOther
 	}
-	regionName := strings.TrimSpace(b.RegionName)
-	if !okL || !okO || b.RegionID <= 0 || b.RegionID > 1<<30 || !slices.Contains(OrgTypes, b.OrgType) || utf8.RuneCountInString(regionName) > 200 {
+	regionName, regionRu, regionKz := strings.TrimSpace(b.RegionName), strings.TrimSpace(b.RegionNameRu), strings.TrimSpace(b.RegionNameKz)
+	if !okL || !okO || b.RegionID <= 0 || b.RegionID > 1<<30 || !slices.Contains(OrgTypes, b.OrgType) || utf8.RuneCountInString(regionName) > 200 ||
+		utf8.RuneCountInString(regionRu) > 200 || utf8.RuneCountInString(regionKz) > 200 || (regionName == "" && regionRu == "" && regionKz == "") {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid", msgCertBad)
 		return
 	}
@@ -464,7 +468,7 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	defer cancel()
 	cl := t.sscClient(platonusLang, ssc.WithPollInterval(CertPoll))
 	req := ssc.CertificateRequest{
-		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, OrgType: b.OrgType, OrgName: org,
+		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, RegionCatoRu: regionRu, RegionCatoKz: regionKz, OrgType: b.OrgType, OrgName: org,
 		// faculty/cafedra/profession: 0 = taken from the application's student block, as the Platonus UI does
 		// (the student card answers 0 at KATU)
 	}

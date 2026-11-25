@@ -119,6 +119,26 @@ func newMini(t *testing.T) *mini {
 				return
 			}
 			w.Write(fixture(t, "client/testdata/gpa_card.json"))
+		case r.URL.Path == "/rest/api/studentTranscript/kz" || r.URL.Path == "/rest/api/studentTranscript/en":
+			// the same transcript with the names in that language (prefixed, codes unchanged); en lacks one name
+			l := strings.ToUpper(r.URL.Path[len(r.URL.Path)-2:])
+			var top map[string]any
+			_ = json.Unmarshal(fixture(t, "client/testdata/transcript.json"), &top)
+			first := true
+			for _, c := range top["studentTranscript"].(map[string]any)["courses"].([]any) {
+				for _, tm := range c.(map[string]any)["terms"].([]any) {
+					for _, sj := range tm.(map[string]any)["subjects"].([]any) {
+						m := sj.(map[string]any)
+						if l == "EN" && first {
+							m["subjectName"], first = "", false
+							continue
+						}
+						m["subjectName"] = l + " " + m["subjectName"].(string)
+					}
+				}
+			}
+			b, _ := json.Marshal(top)
+			w.Write(b)
 		case r.URL.Path == "/rest/api/studentTranscript/ru":
 			w.Write(fixture(t, "client/testdata/transcript.json"))
 		case strings.HasPrefix(r.URL.Path, "/rest/schedule/userSchedule/student/exam/initial/"):
@@ -126,6 +146,11 @@ func newMini(t *testing.T) *mini {
 		case strings.HasPrefix(r.URL.Path, "/rest/schedule/"):
 			t.Errorf("the class timetable must not be fetched: %s", r.URL.Path)
 			w.WriteHeader(500)
+		case r.URL.Path == "/current_progress_gradebook_student" && r.URL.Query().Get("year") != "":
+			m.mu.Lock()
+			m.paths = append(m.paths, "GB "+r.URL.Query().Get("year")+":"+r.URL.Query().Get("term"))
+			m.mu.Unlock()
+			jsp(m.gradebook.Load().([]byte))
 		case r.URL.Path == "/current_progress_gradebook_student":
 			jsp(m.gradebook.Load().([]byte))
 		case r.URL.Path == "/indcur":
@@ -1316,5 +1341,106 @@ func TestPasswordChangedReasonReachesTheAPI(t *testing.T) {
 	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid) // the fake Open has no re-login
 	if w := call(t, "POST", "/api/me/platonus/sync", uid, nil); w.Code != 202 {
 		t.Fatalf("sync with password: %d %s", w.Code, w.Body)
+	}
+}
+
+/* ---------- gradebook of another term ---------- */
+
+func TestGradebookOfAnotherTerm(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	// the data endpoint exposes the page's pickers
+	d := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t)
+	gb := d["data"].(map[string]any)["gradebook"].(map[string]any)["data"].(map[string]any)
+	years, _ := gb["years"].([]any)
+	terms, _ := gb["terms"].([]any)
+	if len(years) < 2 || len(terms) != 4 {
+		t.Fatalf("options: %v %v", gb["years"], gb["terms"])
+	}
+	for _, bad := range []string{"?year=2025", "?year=1999&term=1", "?year=2025&term=3", "?year=x&term=1"} {
+		if w := call(t, "GET", "/api/me/platonus/gradebook"+bad, uid, nil); w.Code != 400 {
+			t.Errorf("%s: %d", bad, w.Code)
+		}
+	}
+	w := call(t, "GET", "/api/me/platonus/gradebook?year=2025&term=-2", uid, nil)
+	if w.Code != 200 || w.json(t)["cached"] != false || m.count("GB 2025:-2") != 1 {
+		t.Fatalf("live: %d %s", w.Code, w.Body)
+	}
+	if n := scalar[int](t, `select count(*) from platonus_snapshots where user_id = $1 and kind = 'gradebook:2025:-2'`, uid); n != 1 {
+		t.Fatal("not cached")
+	}
+	// within 20 s: the stored copy, no second Platonus call
+	if w := call(t, "GET", "/api/me/platonus/gradebook?year=2025&term=-2", uid, nil); w.Code != 200 || w.json(t)["cached"] != true || m.count("GB 2025:-2") != 1 {
+		t.Fatalf("cached: %d %s", w.Code, w.Body)
+	}
+	// another term within 20 s and nothing stored: 429
+	if w := call(t, "GET", "/api/me/platonus/gradebook?year=2024&term=1", uid, nil); w.Code != 429 {
+		t.Fatalf("limited: %d", w.Code)
+	}
+	// the other terms do not leak into the data endpoint
+	if _, ok := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t)["data"].(map[string]any)["gradebook:2025:-2"]; ok {
+		t.Fatal("term snapshot in data")
+	}
+	if len(notesFor(uid)) != 0 {
+		t.Fatal("a past term announced marks")
+	}
+}
+
+func TestGradebookOfAnotherTermExpired(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.tokenExpired.Store(true)
+	m.jspLogin.Store(true)
+	w := call(t, "GET", "/api/me/platonus/gradebook?year=2025&term=1", uid, nil)
+	if w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("expired: %d %s", w.Code, w.Body)
+	}
+}
+
+/* ---------- subject names in three languages ---------- */
+
+func TestNamesMapInThreeLanguages(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "")
+	var n Names
+	if ok, err := loadOne(ctx(), uid, KindNames, &n); !ok || err != nil {
+		t.Fatalf("names: %v %v", ok, err)
+	}
+	var tr Transcript
+	_, _ = loadOne(ctx(), uid, KindTranscript, &tr)
+	var s TranscriptSubject
+	for _, c := range tr.Courses {
+		for _, tm := range c.Terms {
+			if len(tm.Subjects) > 0 && s.Code == "" {
+				s = tm.Subjects[0]
+			}
+		}
+	}
+	v := n.ByCode[s.Code]
+	if v.RU != strings.Join(strings.Fields(s.Name), " ") || v.KK != "KZ "+v.RU || v.EN != "" {
+		t.Fatalf("by code %s: %+v", s.Code, v)
+	}
+	if n.ByName[NameKey(s.Name)] != s.Code || n.ByName[NameKey("  "+strings.ToUpper(s.Name)+" ")] != s.Code {
+		t.Fatalf("by name: %v", n.ByName[NameKey(s.Name)])
+	}
+	if len(n.ByCode) < 3 {
+		t.Fatalf("few codes: %d", len(n.ByCode))
+	}
+	// the data endpoint carries it; three extra cheap calls at most per sync
+	if _, ok := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t)["data"].(map[string]any)["names"]; !ok {
+		t.Fatal("names not in data")
+	}
+	if m.count("GET /rest/api/studentTranscript/") != 3 {
+		t.Fatalf("transcript calls %d", m.count("GET /rest/api/studentTranscript/"))
+	}
+}
+
+func TestBuildNamesPairsAndCodelessRows(t *testing.T) {
+	n := buildNames(nil, nil, nil, [][2]string{{"INF2201", "Базы  данных"}, {"", "Без кода"}, {"INF2201", "Другое имя"}})
+	if n.ByCode["INF2201"].RU != "Базы данных" || n.ByName[NameKey("базы данных")] != "INF2201" || n.ByName[NameKey("Другое имя")] != "INF2201" {
+		t.Fatalf("%+v", n)
+	}
+	if _, ok := n.ByName[NameKey("Без кода")]; ok {
+		t.Fatal("a codeless pair mapped")
 	}
 }

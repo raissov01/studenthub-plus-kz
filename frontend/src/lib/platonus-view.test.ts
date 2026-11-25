@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/platonus-view.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { certAcceptedId, certBody, certErrorText, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { certAcceptedId, certBody, certErrorText, cleanSubjectName, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
 import { fromTranscript } from './gpa-sim';
 
 const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
@@ -81,6 +81,8 @@ test('chat action: a certificate draft in ids or codes, junk dropped', () => {
   const ok = parseCertAction({ type: 'platonus_certificate', draft: { languages: ['en'], orgName: 'X', regionCatoID: 1889, regionName: 'г.Астана' } });
   assert.equal(certDraftReady(ok!), true);
   assert.deepEqual(certBody(ok!), { languages: ['en'], orgName: 'X', regionCatoID: 1889, regionName: 'г.Астана', confirm: true });
+  assert.deepEqual(certBody({ ...ok!, regionNameRu: '710000000 г.Астана', regionNameKz: '710000000 Астана қ.' }),
+    { languages: ['en'], orgName: 'X', regionCatoID: 1889, regionName: 'г.Астана', regionNameRu: '710000000 г.Астана', regionNameKz: '710000000 Астана қ.', confirm: true });
   assert.equal(certDraftReady(emptyCertDraft()), false);
 });
 
@@ -147,4 +149,25 @@ test('certAcceptedId: «sent» only for a server answer that names the applicati
   assert.equal(certAcceptedId({ application: { id: 3 } }), null);
   assert.equal(certAcceptedId(null), null);
   assert.equal(certAcceptedId(undefined), null);
+});
+
+test('gradebook term picker: Platonus options as numbers, newest year first, additional periods last', () => {
+  const opt = (value: string, label = value) => ({ value, label });
+  assert.deepEqual(termChoices({ year: 2026, term: 1, years: [opt('2025', '2025 - 2026'), opt('2026', '2026 - 2027'), opt('x')], terms: [opt('-1'), opt('1'), opt('2'), opt('-2'), opt('7')] }),
+    { years: [2026, 2025], terms: [1, 2, -1, -2] });
+  // an old snapshot without pickers: the current term only
+  assert.deepEqual(termChoices({ year: 2026, term: 2 }), { years: [2026], terms: [2] });
+});
+
+test('subject names: requested -> ru -> kk -> raw, code from the row or the Russian name, codes out of the name', () => {
+  const names = { byCode: { 'MAT 1101': { kk: 'Математика (каз)', ru: 'Математика', en: 'Mathematics' }, 'FIL 2': { ru: 'Философия' }, 'KZ 1': { kk: 'Қазақ тілі' } },
+    byName: { [nameKey('Математика')]: 'MAT 1101', [nameKey('Философия')]: 'FIL 2' } };
+  assert.deepEqual(subjectTitle(names, 'Математика', 'MAT 1101', 'en'), { title: 'Mathematics', code: 'MAT 1101' });
+  // the JSP gradebook has no code: the Russian name finds it (case, spaces, ё)
+  assert.deepEqual(subjectTitle(names, '  МАТЕМАТИКА ', undefined, 'en'), { title: 'Mathematics', code: 'MAT 1101' });
+  assert.equal(subjectTitle(names, 'Философия', undefined, 'kk').title, 'Философия'); // no kk: ru
+  assert.equal(subjectTitle(names, 'x', 'KZ 1', 'en').title, 'Қазақ тілі'); // no en, no ru: kk
+  assert.deepEqual(subjectTitle(names, 'Вероятность  и статистика (VSKN 112152-17-L)', undefined, 'kk'), { title: 'Вероятность и статистика', code: 'VSKN 112152-17-L' });
+  assert.deepEqual(subjectTitle(null, 'Иностранный язык (английский)', undefined, 'ru'), { title: 'Иностранный язык (английский)', code: '' });
+  assert.deepEqual(cleanSubjectName('Физика (PHYS-1-L) (ЛК)'), { name: 'Физика (ЛК)', codes: ['PHYS-1-L'] });
 });

@@ -266,6 +266,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/platonus/certificates` | signed-in (own Platonus applications; read live at most once per 20 s, the stored copy otherwise or when Platonus fails) | yes (live read 1/user/20 s) | no (no input) | platonus |
 | GET | `/api/me/platonus/certificates/{id}/pdf` | signed-in (the id must be in the caller's own application list, certificate services 72-78 only; read with the student's own Platonus session); streamed, never stored | yes (10/user/10 min) | yes (id, lang) | platonus |
 | GET | `/api/me/platonus/data` | signed-in (own cached Platonus data, RLS; also while the link is expired) | no | no (no input) | platonus |
+| GET | `/api/me/platonus/gradebook` | signed-in (own Platonus gradebook of another term, read with the student's own session; cached per term) | yes (live read 1/user/20 s, the stored copy otherwise) | yes (year 2000-2100, term 1|2|-1|-2) | platonus |
 | GET | `/api/me/platonus/regions` | signed-in with an active Platonus link (proxy to Platonus CATO search) | yes (30/user/min) | yes (q 2-60 chars) | platonus |
 | GET | `/api/me/saved-searches` | signed-in (own rows, RLS) | no | no (no input) | alerts |
 | GET | `/api/me/verification` | signed-in (own row, RLS) | no | no (no input) | verify |

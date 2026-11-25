@@ -103,7 +103,7 @@ export function CertForm(props: {
   const uid = useId();
   const [d, setD] = useState<CertDraft>({ ...emptyCertDraft(), ...initial });
   const [q, setQ] = useState(initial?.regionName || initial?.regionQuery || '');
-  const [found, setFound] = useState<{ id: number; name: string }[] | null>(null);
+  const [found, setFound] = useState<{ id: number; name: string; nameRu?: string; nameKz?: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [step, setStep] = useState<'edit' | 'review'>('edit');
   const [busy, setBusy] = useState(false);
@@ -190,7 +190,7 @@ export function CertForm(props: {
       <div className="field"><label htmlFor={`${uid}-reg`}>{tt('Аймақ (қала, ауыл)', 'Регион (город, село)')}</label>
         <input className="input" id={`${uid}-reg`} value={q} maxLength={60} autoComplete="off"
           placeholder={tt('Кемінде 2 әріп', 'Минимум 2 буквы')}
-          onChange={e => { edit(); setQ(e.target.value); setD(x => ({ ...x, regionId: 0, regionName: '' })); }} />
+          onChange={e => { edit(); setQ(e.target.value); setD(x => ({ ...x, regionId: 0, regionName: '', regionNameRu: undefined, regionNameKz: undefined })); }} />
         {d.regionId > 0 ? <p className="tiny" role="status"><span className="badge b-ok">{tt('Таңдалды', 'Выбрано')}</span> {d.regionName}</p> : null}
         {d.regionId === 0 && searching ? <p className="tiny muted" role="status">{tt('Іздеу…', 'Ищем…')}</p> : null}
         {d.regionId === 0 && q.trim().length >= 2 && found ? (
@@ -198,7 +198,7 @@ export function CertForm(props: {
             <ul className="plt-regions" aria-label={tt('Аймақ нәтижелері', 'Результаты поиска региона')}>
               {found.map(r => (
                 <li key={r.id}>
-                  <button type="button" className="row" onClick={() => { edit(); setD(x => ({ ...x, regionId: r.id, regionName: r.name })); setQ(r.name); }}>{r.name}</button>
+                  <button type="button" className="row" onClick={() => { edit(); setD(x => ({ ...x, regionId: r.id, regionName: r.name, regionNameRu: r.nameRu, regionNameKz: r.nameKz })); setQ(r.name); }}>{r.name}</button>
                 </li>
               ))}
             </ul>

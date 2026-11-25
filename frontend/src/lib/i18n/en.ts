@@ -5434,4 +5434,10 @@ export const EN: Record<string, string> = {
   "Файлдар кітапханасына": "To the file library",
   "Тағы құралдар": "More tools",
   "Әзірге кітап ашылмаған. «Файлдар кітапханасынан» PDF кітаптың «Оқу» батырмасын басыңыз: соңғы бет, белгілер мен жазбалар осында сақталады.": "You have not opened a book yet. Press «Read» on a PDF in the «File library»: the last page, highlights and notes are kept here.",
+  "Platonus сессиясы аяқталды — сақталған көшірме көрсетілді.": "The Platonus session expired, the saved copy is shown.",
+  "Platonus-тан жүктеліп жатыр…": "Loading from Platonus…",
+  "Оқу жылы": "Academic year",
+  "Сақталған көшірме: {0}": "Saved copy: {0}",
+  "Семестр": "Semester",
+  "Транскрипт: бұрынғы курстардың қорытынды бағалары": "Transcript: final marks of earlier courses",
 };

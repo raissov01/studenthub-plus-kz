@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
 	"log"
 	"net/http"
 	"strconv"
@@ -88,6 +90,7 @@ func Routes(mux httpx.Router) {
 	mux.HandleFunc("POST /api/me/platonus/certificates", gate(auth.Write(auth.Need(keyed(createCertificate)))))
 	mux.HandleFunc("GET /api/me/platonus/certificates/{id}/pdf", gate(auth.Need(keyed(certificatePDF))))
 	mux.HandleFunc("GET /api/me/platonus/regions", gate(auth.Need(keyed(regions))))
+	mux.HandleFunc("GET /api/me/platonus/gradebook", gate(auth.Need(keyed(gradebookTerm))))
 	mux.HandleFunc("GET /api/cron/platonus", gate(cronHandler))
 }
 
@@ -344,4 +347,86 @@ func RunCron(ctx context.Context) (*CronResult, error) {
 		}
 	}
 	return res, nil
+}
+
+/* ---------- gradebook of another term ---------- */
+
+// GradebookEvery: one live gradebook fetch per student in this window; the stored copy otherwise.
+var GradebookEvery = 20 * time.Second
+
+// gradebookTerm: GET /api/me/platonus/gradebook?year=<start year>&term=<1|2|-1|-2> -> {data, fetchedAt, cached}.
+// Read live from the JSP page (the same parser as the daily sync), kept as 'gradebook:<year>:<term>'. No «new mark»
+// messages from here.
+func gradebookTerm(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	ctx := r.Context()
+	year, err1 := strconv.Atoi(r.URL.Query().Get("year"))
+	term, err2 := strconv.Atoi(r.URL.Query().Get("term"))
+	if err1 != nil || err2 != nil || year < 2000 || year > 2100 || (term != 1 && term != 2 && term != -1 && term != -2) {
+		httpx.Error(w, r, http.StatusBadRequest, "invalid", httpx.Msg{KK: "Жыл мен семестрді тізімнен таңдаңыз.", RU: "Выберите год и семестр из списка."})
+		return
+	}
+	kind := fmt.Sprintf("gradebook:%d:%d", year, term)
+	cached, had, err := loadSnap(ctx, u.ID, kind)
+	if err != nil {
+		fail(w, r, "gradebook cache", err)
+		return
+	}
+	serveCached := func(extra map[string]any) {
+		out := map[string]any{"data": cached.Data, "fetchedAt": cached.FetchedAt, "cached": true}
+		for k, v := range extra {
+			out[k] = v
+		}
+		httpx.JSON(w, http.StatusOK, out)
+	}
+	if ok, retry := ratelimit.Allow(ctx, "platonus:gb:"+strconv.FormatInt(u.ID, 10), 1, GradebookEvery); !ok {
+		if had {
+			serveCached(nil)
+			return
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
+		return
+	}
+	t, err := open(ctx, u.ID)
+	if err != nil {
+		if had && errors.Is(err, ErrExpired) {
+			serveCached(map[string]any{"expired": true})
+			return
+		}
+		fail(w, r, "gradebook open", err)
+		return
+	}
+	var opts []legacy.FetchOption
+	var card Card
+	if ok, _ := loadOne(ctx, u.ID, KindCard, &card); ok && card.StudentID > 0 {
+		opts = append(opts, legacy.WithStudentID(strconv.FormatInt(card.StudentID, 10)))
+	}
+	g, err := legacy.FetchGradebook(ctx, t, t.Base(), year, term, opts...)
+	if errors.Is(err, legacy.ErrSessionExpired) {
+		if herr := t.health(ctx); errors.Is(herr, ErrExpired) {
+			err = ErrExpired
+		}
+	}
+	if err != nil {
+		if t.isExpired(err) || errors.Is(err, ErrExpired) {
+			markExpired(ctx, u.ID)
+			err = ErrExpired
+		}
+		if had {
+			extra := map[string]any{}
+			if errors.Is(err, ErrExpired) {
+				extra["expired"] = true
+			}
+			serveCached(extra)
+			return
+		}
+		fail(w, r, "gradebook", err)
+		return
+	}
+	v := gradebookView(g)
+	if err := saveSnapshot(ctx, u.ID, kind, v, ""); err != nil {
+		fail(w, r, "gradebook save", err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"data": v, "fetchedAt": time.Now().UTC(), "cached": false})
 }

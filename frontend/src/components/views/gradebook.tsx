@@ -3,14 +3,17 @@
    weekly marks, ТК/РК/Р, admission rating, exam and the final result (docs/PLATONUS.md, lib/gradebook.ts).
    A phone gets one card per subject (a two-row week strip, chips, tap → detail sheet); a laptop gets a full table with a
    sticky subject column that scrolls sideways inside its card. Data is Platonus' own, read-only. */
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useApp, type App } from '@/components/app';
-import { almatyWall } from '@/components/views/common';
+import { almatyWall, hhmm } from '@/components/views/common';
 import {
   absences, averageRating, band, currentResult, FIRST_HALF, mark, nextBoundary, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
   type Cell, type Result,
 } from '@/lib/gradebook';
-import type { CalendarEvent, Gradebook, GradeGroup, GradeSubject } from '@/lib/platonus-view';
+import { termChoices, type CalendarEvent, type Gradebook, type GradeGroup, type GradeSubject } from '@/lib/platonus-view';
+import { getGradebookTerm } from '@/lib/platonus-data';
+import { SubjectName, useSubjectTitle } from '@/components/views/subject-name';
+import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
 
 type TT = App['tt'];
@@ -91,13 +94,14 @@ function Chips({ s, all }: { s: GradeSubject; all?: boolean }) {
 /* ---------- phone: a card per subject ---------- */
 function SubjectCard({ s, open }: { s: GradeSubject; open: () => void }) {
   const { tt } = useApp();
+  const title = useSubjectTitle()(s.name).title;
   const t = teacherLine(s);
   const abs = absences(s.groups);
   return (
     <article className="gb-card" data-subject={s.name} onClick={open}>
-      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${s.name}: толық мәлімет`, `${s.name}: подробности`)}>
+      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${title}: толық мәлімет`, `${title}: подробности`)}>
         <span className="gb-main">
-          <span className="gb-name">{s.name}</span>
+          <SubjectName className="gb-name" raw={s.name} />
           {t.teacher || t.code ? <span className="gb-sub tiny muted">{[t.teacher, t.code].filter(Boolean).join(' · ')}</span> : null}
         </span>
         <ResultBadge r={currentResult(s)} tt={tt} />
@@ -150,7 +154,7 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
               <tr key={s.name} data-subject={s.name}>
                 <th scope="row" className="gb-sticky">
                   <button type="button" className="gb-name-btn" onClick={() => open(s)}>
-                    <span className="gb-name">{s.name}</span>
+                    <SubjectName className="gb-name" raw={s.name} />
                     {t.teacher || t.code ? <span className="tiny muted gb-sub">{[t.teacher, t.code].filter(Boolean).join(' · ')}</span> : null}
                   </button>
                 </th>
@@ -184,7 +188,7 @@ function DetailSheet({ s }: { s: GradeSubject }) {
   const reach = need ? nextReachable(e) : null;
   return (
     <>
-      <h2>{s.name}</h2>
+      <h2><SubjectName raw={s.name} /></h2>
       <div className="gb-det-top">
         <ResultBadge r={r} tt={tt} />
         <div className="tiny muted gb-det-who">{s.groups.length ? s.groups.map((g, i) => <span key={i}>{[g.teacher, g.code].filter(Boolean).join(' · ')}</span>) : null}</div>
@@ -240,7 +244,7 @@ function Legend() {
 }
 
 /** the whole gradebook: term, summary, legend and the cards or the table */
-export function GradebookView({ book, events }: { book: Gradebook; events?: CalendarEvent[] }) {
+export function GradebookView({ book, events, header }: { book: Gradebook; events?: CalendarEvent[]; header?: ReactNode }) {
   const { tt, openSheet } = useApp();
   const wide = useWide();
   const subjects = book.subjects;
@@ -251,10 +255,12 @@ export function GradebookView({ book, events }: { book: Gradebook; events?: Cale
   const open = (s: GradeSubject) => openSheet(<DetailSheet s={s} />);
   return (
     <div className="gb" id="gradebook">
-      <p className="gb-term" id="gbTerm">
-        <span className="badge b-sky">{term.years}</span>{' '}
-        <span className="small">{term.additional ? tt(`Қосымша кезең ${term.term}`, `Дополнительный период ${term.term}`) : tt(`${term.term}-семестр`, `${term.term}-й семестр`)}</span>
-      </p>
+      {header ?? (
+        <p className="gb-term" id="gbTerm">
+          <span className="badge b-sky">{term.years}</span>{' '}
+          <span className="small">{term.additional ? tt(`Қосымша кезең ${term.term}`, `Дополнительный период ${term.term}`) : tt(`${term.term}-семестр`, `${term.term}-й семестр`)}</span>
+        </p>
+      )}
       <div className="gb-tiles">
         <Tile id="avg" label={tt('Орташа рейтинг', 'Средний рейтинг')} value={avg == null ? '—' : shown(avg)} />
         <Tile id="count" label={tt('Пәндер', 'Предметы')} value={subjects.length} />
@@ -265,6 +271,80 @@ export function GradebookView({ book, events }: { book: Gradebook; events?: Cale
       {subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
         : wide ? <Table subjects={subjects} open={open} />
           : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} />)}</div>}
+    </div>
+  );
+}
+
+const termName = (tt: TT, n: number) => (n < 0 ? tt(`Қосымша кезең ${-n}`, `Дополнительный период ${-n}`) : tt(`${n}-семестр`, `${n}-й семестр`));
+
+/** the gradebook with Platonus' year / term picker («Платонустағыдай»): another term is read through
+    GET /api/me/platonus/gradebook (live at most every 20 s, else the stored copy); the current term is `book` */
+export function GradebookTerms({ book, events }: { book: Gradebook; events?: CalendarEvent[] }) {
+  const { tt, go, S } = useApp();
+  const ch = termChoices(book);
+  const [sel, setSel] = useState({ year: book.year, term: book.term });
+  // the gradebook of a picked other term; the current term always shows `book` (it follows the daily sync)
+  const [other, setOther] = useState<Gradebook | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ text: string; expired: boolean } | null>(null);
+  const [cachedAt, setCachedAt] = useState('');
+  const ac = useRef<AbortController | null>(null);
+  const pick = (year: number, term: number) => {
+    setSel({ year, term }); setErr(null); setCachedAt('');
+    ac.current?.abort();
+    if (year === book.year && term === book.term) { setOther(null); setBusy(false); return; }
+    const c = new AbortController(); ac.current = c;
+    setBusy(true);
+    getGradebookTerm(year, term, S.lang, c.signal).then(r => {
+      if (c.signal.aborted) return;
+      setOther(r.data); setBusy(false);
+      if (r.cached) { const d = almatyWall(r.fetchedAt); setCachedAt(`${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${hhmm(r.fetchedAt)}`); }
+      if (r.expired) setErr({ text: tt('Platonus сессиясы аяқталды — сақталған көшірме көрсетілді.', 'Сессия Platonus истекла — показана сохранённая копия.'), expired: true });
+    }, e => {
+      if (c.signal.aborted) return;
+      setBusy(false);
+      const expired = e instanceof ApiError && e.code === 'platonus_expired';
+      setErr({ text: e instanceof Error ? e.message : tt('Болмады', 'Не получилось'), expired });
+    });
+  };
+  useEffect(() => () => ac.current?.abort(), []);
+  const current = sel.year === book.year && sel.term === book.term;
+  const toTranscript = () => {
+    const el = document.getElementById('pltTranscript');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else go('grades?t=platonus');
+  };
+  const header = (
+    <div className="gb-term gb-picker" id="gbTerm">
+      {ch.years.length > 1 || ch.terms.length > 1 ? (
+        <>
+          <label className="sr-only" htmlFor="gbYear">{tt('Оқу жылы', 'Учебный год')}</label>
+          <select className="input gb-sel" id="gbYear" value={sel.year} disabled={busy} onChange={e => pick(Number(e.target.value), sel.term)}>
+            {ch.years.map(y => <option key={y} value={y}>{`${y}–${y + 1}`}</option>)}
+          </select>
+          <label className="sr-only" htmlFor="gbTermSel">{tt('Семестр', 'Семестр')}</label>
+          <select className="input gb-sel" id="gbTermSel" value={sel.term} disabled={busy} onChange={e => pick(sel.year, Number(e.target.value))}>
+            {ch.terms.map(n => <option key={n} value={n}>{termName(tt, n)}</option>)}
+          </select>
+        </>
+      ) : (
+        <><span className="badge b-sky">{`${book.year}–${book.year + 1}`}</span> <span className="small">{termName(tt, book.term)}</span></>
+      )}
+      <button className="link-btn small" type="button" id="gbTranscript" onClick={toTranscript}>{tt('Транскрипт: бұрынғы курстардың қорытынды бағалары', 'Транскрипт: итоговые оценки прошлых курсов')}</button>
+    </div>
+  );
+  return (
+    <div aria-busy={busy || undefined}>
+      {busy ? <>{header}<p className="small muted" id="gbLoading" role="status">{tt('Platonus-тан жүктеліп жатыр…', 'Загружаем из Platonus…')}</p></> : (
+        <>
+          <GradebookView book={current ? book : other ?? book} events={current ? events : undefined} header={header} />
+          {cachedAt ? <p className="tiny muted" id="gbCached">{tt(`Сақталған көшірме: ${cachedAt}`, `Сохранённая копия: ${cachedAt}`)}</p> : null}
+        </>
+      )}
+      {err ? (
+        <p className="small urgent" role="alert" id="gbErr">{err.text}{' '}
+          {err.expired ? <button className="link-btn" type="button" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button> : null}
+        </p>
+      ) : null}
     </div>
   );
 }

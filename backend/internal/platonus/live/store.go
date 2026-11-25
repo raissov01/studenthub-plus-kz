@@ -19,10 +19,12 @@ const (
 	KindIUP          = "iup"
 	KindCalendar     = "calendar"
 	KindApplications = "applications"
+	// KindNames: subject names in kk/ru/en (Names)
+	KindNames = "names"
 )
 
 // Kinds lists every snapshot kind.
-var Kinds = []string{KindCard, KindTranscript, KindExams, KindGradebook, KindIUP, KindCalendar, KindApplications}
+var Kinds = []string{KindCard, KindTranscript, KindExams, KindGradebook, KindIUP, KindCalendar, KindApplications, KindNames}
 
 // Snapshot is one stored answer.
 type Snapshot struct {
@@ -55,7 +57,8 @@ func saveSnapshot(ctx context.Context, userID int64, kind string, v any, semeste
 func loadSnapshots(ctx context.Context, userID int64) (map[string]Snapshot, error) {
 	out := map[string]Snapshot{}
 	err := db.WithUser(ctx, userID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select kind, data, fetched_at, semester_key from platonus_snapshots where user_id = $1`, userID)
+		// other terms' gradebooks ('gradebook:<year>:<term>') are served by GET /api/me/platonus/gradebook only
+		rows, err := tx.Query(ctx, `select kind, data, fetched_at, semester_key from platonus_snapshots where user_id = $1 and kind not like 'gradebook:%'`, userID)
 		if err != nil {
 			return err
 		}
@@ -200,4 +203,16 @@ func sessionLock(ctx context.Context, key string) (bool, func(), error) {
 		}
 		conn.Release()
 	}, nil
+}
+
+// loadSnap reads one stored kind with its time; false when there is none.
+func loadSnap(ctx context.Context, userID int64, kind string) (Snapshot, bool, error) {
+	var s Snapshot
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select data, fetched_at from platonus_snapshots where user_id = $1 and kind = $2`, userID, kind).Scan(&s.Data, &s.FetchedAt)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, false, nil
+	}
+	return s, err == nil, err
 }

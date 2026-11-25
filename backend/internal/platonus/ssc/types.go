@@ -94,6 +94,10 @@ type StudentBrief struct {
 	CafedraID    int `json:"cafedraID"`
 	ProfessionID int `json:"professionID"`
 	Course       int `json:"course"`
+	// required by submit (verified 2026-11-25: without them «Заполните все обязательные поля»); copied into the
+	// application, never stored by SIVA
+	MobilePhone string `json:"mobilePhone"`
+	Email       string `json:"email"`
 	// verified live 2026-11-23 (the student card answers 0 for the ids above at KATU)
 	SpecializationID int    `json:"specializationID"`
 	GroupName        string `json:"groupName"`
@@ -113,7 +117,14 @@ func (d *ApplicationDetail) Set(key string, v any) error {
 }
 
 // TemplateFor returns the ready-document template for a document language.
+//
+// Verified live 2026-11-25 (an issued PDF was downloaded): with the usual three templates the UI picks by position,
+// ru (1) -> templates[1], kz (2) -> templates[0], en (3) -> templates[2]; that position is used when it holds a
+// file, else the template whose lang field matches.
 func (d *ApplicationDetail) TemplateFor(lang int) (Template, bool) {
+	if pos, ok := map[int]int{LangRU: 1, LangKZ: 0, LangEN: 2}[lang]; ok && len(d.Templates) == 3 && d.Templates[pos].CryptFileID != "" {
+		return d.Templates[pos], true
+	}
 	for _, t := range d.Templates {
 		if t.Lang == lang && t.CryptFileID != "" {
 			return t, true
@@ -126,6 +137,10 @@ func (d *ApplicationDetail) TemplateFor(lang int) (Template, bool) {
 type Region struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
+	// NameRu / NameKz: the language variants when the lookup gives them (documentForRegionCatoRu / Kz, e.g.
+	// "710000000 г.Астана" / "710000000 Астана қ."); empty otherwise, then Name stands for both.
+	NameRu string `json:"nameRu,omitempty"`
+	NameKz string `json:"nameKz,omitempty"`
 }
 
 // ParsePlatTime parses "dd-mm-yyyy HH:MM" (also "dd.mm.yyyy HH:MM") as Kazakhstan time (UTC+5).

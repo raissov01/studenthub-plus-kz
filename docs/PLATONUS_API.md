@@ -93,3 +93,23 @@ Flow (from v6 `ssc_is_services_ctrl.js` + `ssc_application_ctrl.js`):
 - Faculty/cafedra/profession dictionaries for staff (`academic_protocol/*`, `academicDegree`) → 403 for students.
 - A connected student's own `facultyID/professionID/courseNumber/groupID` come from `selfStudentCard`; names need a
   dictionary (not yet found for students) — map IDs → names as students connect, or from the 7-institute list.
+
+## Certificate submit + download — VERIFIED live 2026-11-25
+
+A real «СПРАВКА по месту требования» (draft 409833, service of the student's institute) was submitted and **issued**,
+the PDF downloaded:
+
+- **Submit answer**: `{"message": {"messageHeader": "…", "reasonList": ["…"], "messageType": 1|4, …}}`. The human text
+  is `messageHeader` (e.g. «Невозможно сохранить данные. Заполните все обязательные поля»), details in `reasonList`;
+  `message.message` may be empty. `messageType` 4 = success, 1 = error.
+- **Required fields** of the application object (diffed against an issued one; with exactly these the submit succeeded
+  and the automatic service went to «Выполнена» (5)): `selectedLanguagesIssuedDocument` (e.g. `[1]`),
+  `documentForRegionCatoId` (1889) **and the three names** `documentForRegionCato`, `documentForRegionCatoRu`
+  («710000000 г.Астана»), `documentForRegionCatoKz` («710000000 Астана қ.»), `documentForRegionOrgType` (3),
+  `documentForRegionOrgName`, `facultyID`/`cafedraID`/`professionID` and **`mobilePhone`, `email`** — the last five from
+  the wrapper's `student` block. SIVA copies phone/email into the request only, never stores them.
+- **Download**: `GET /rest/student_service_centre/ssc_application_card/downloadReadyDoc/{application cryptID}/{fileCryptID}?docLang={lang}`
+  -> `application/pdf`. `fileCryptID` = `service.applicationReadyDocumentTemplates[i].cryptFileID` by position:
+  ru (1) -> `[1]`, kz (2) -> `[0]`, en (3) -> `[2]`.
+- Region names per language: the AutoCompleteServlet answer seen so far has one `label`; ru/kz variants are read if the
+  servlet sends them (field names UNVERIFIED), otherwise the one label is used for all three.

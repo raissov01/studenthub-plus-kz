@@ -235,6 +235,28 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	}); err != nil {
 		return false, "", err
 	}
+	// the same transcript in the other two Platonus languages: names only (the UI switches language instantly)
+	var trKZ, trEN *client.Transcript
+	for _, l := range []string{"kz", "en"} {
+		if err := r.step("transcript_"+l, func() error {
+			c, err := r.t.restClient(l)
+			if err != nil {
+				return err
+			}
+			t, err := c.Transcript(ctx)
+			if err != nil {
+				return err
+			}
+			if l == "kz" {
+				trKZ = t
+			} else {
+				trEN = t
+			}
+			return nil
+		}); err != nil {
+			return false, "", err
+		}
+	}
 	var exams *client.ExamSchedule
 	if err := r.step(KindExams, func() error {
 		e, err := rest.ExamSchedule(ctx, personID)
@@ -341,6 +363,26 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return true, "", err
 		}
 		semDone = okIUP && okCal
+	}
+	// subject names by code in kk/ru/en + the Russian name -> code map (IUP and exams add their codes)
+	var pairs [][2]string
+	var iupNow IUP
+	if ok, _ := loadOne(ctx, uid, KindIUP, &iupNow); ok {
+		for _, p := range iupNow.Periods {
+			for _, s := range p.Subjects {
+				pairs = append(pairs, [2]string{s.Code, s.Name})
+			}
+		}
+	}
+	if exams != nil {
+		for _, e := range exams.Exams {
+			pairs = append(pairs, [2]string{e.SubjectCode, e.Subject})
+		}
+	}
+	if tr != nil {
+		if err := saveSnapshot(ctx, uid, KindNames, buildNames(tr, trKZ, trEN, pairs), ""); err != nil {
+			r.res.Errors = append(r.res.Errors, "names")
+		}
 	}
 	fillProfile(ctx, uid, f)
 	if semDone {
