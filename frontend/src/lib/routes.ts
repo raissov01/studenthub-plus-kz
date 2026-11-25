@@ -19,7 +19,7 @@ export const PLAIN = [
   'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships', 'all',
 ] as const;
 /** screens that need an id */
-export const WITH_ID = ['quiz', 'journey', 'job', 'opp', 'event', 'plan', 'deck', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
+export const WITH_ID = ['quiz', 'journey', 'job', 'opp', 'event', 'plan', 'deck', 'read', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
 /** fixed sub-screens served by the catch-all route (market/<id>, organize/<id>, certificate/<code> have their own dynamic routes) */
 export const SUB_SCREENS = [
   'admin:health', 'admin:queue', 'admin:reports', 'admin:mentors', 'admin:ambassadors', 'admin:market',

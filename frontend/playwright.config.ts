@@ -26,6 +26,8 @@ export default defineConfig({
     }))),
     // the laptop layout (app/desktop.css): a few key flows only, so the suite's runtime stays close to the phone one
     ...(realApi ? [] : [{ name: 'kk-1280', metadata: { lang: 'kk' }, testMatch: /desktop\.spec\.ts$/, use: { viewport: { width: 1280, height: 800 }, locale: 'kk-KZ' } }]),
+    // the book reader on a laptop (thumbnails sidebar, side panels)
+    ...(realApi ? [] : [{ name: 'kk-1440', metadata: { lang: 'kk' }, testMatch: /reader(-shots)?\.spec\.ts$/, use: { viewport: { width: 1440, height: 900 }, locale: 'kk-KZ' } }]),
   ],
   webServer: [
     ...(!realApi ? [{ command: 'npx tsx e2e/server.ts', url: `http://127.0.0.1:${apiPort}/api/content`, reuseExistingServer: false }] : []),

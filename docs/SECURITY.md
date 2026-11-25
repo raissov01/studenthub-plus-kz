@@ -132,6 +132,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/qa/questions/{id}` | signed-in | yes | yes | courseqa |
 | DELETE | `/api/quiz/homework/{id}` | homework owner (RLS) | yes | yes | quiz+quizhw |
 | DELETE | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
+| DELETE | `/api/reader/books/{file}/annotations/{id}` | signed-in (own row, RLS) | yes (+ 600/user/hour) | yes | reader |
 | DELETE | `/api/staff/surveys/{id}` | university_staff (bound university), admin; draft or closed | yes | yes | surveys |
 | DELETE | `/api/university/posts/{id}` | university_staff (bound university) | yes | yes | b2b |
 | GET | `/api/admin/ambassadors` | admin | no | yes | ambassador |
@@ -309,6 +310,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/quiz/quizzes/{id}/stats` | signed-in (owner only; aggregates, no player identities) | no | yes | quiz |
 | GET | `/api/quiz/s/{code}` | anonymous (share link: published public/unlisted quizzes by 10-char code, no answer keys) | no | yes | quiz |
 | GET | `/api/quiz/s/{code}/meta` | anonymous (share preview for generateMetadata: title, description, counts, cover; no author, no questions) | no | yes | quiz |
+| GET | `/api/reader/books` | signed-in (own rows, RLS) | no | no (no input) | reader |
+| GET | `/api/reader/books/{file}` | signed-in (own rows, RLS) | no | yes | reader |
 | GET | `/api/roommates/listings` | signed-in (strict gender rule applied) | no | yes | roommates |
 | GET | `/api/roommates/listings/{id}` | signed-in (strict gender rule applied) | no | yes | roommates |
 | GET | `/api/roommates/me` | signed-in | no | no (no input) | roommates |
@@ -570,6 +573,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/quiz/quizzes/{id}/homework` | quiz owner (consented, RLS); for a group only its starosta (RLS app_is_group_starosta); group members notified once (notify key) | yes (+ 20/owner/day) | yes | quiz+quizhw |
 | POST | `/api/quiz/quizzes/{id}/share/reset` | signed-in (owner only) | yes | yes | quiz |
 | POST | `/api/quiz/s/{code}/clone` | signed-in (consented; share code grants read) | yes | yes | quiz |
+| POST | `/api/reader/books/{file}/sync` | signed-in (consented; own rows, RLS); ≤ 100 upserts + 100 deletes, ≤ 3000 marks per book, older revisions ignored | yes (+ 600/user/hour) | yes | reader |
 | POST | `/api/reports` | signed-in | yes | yes | — |
 | POST | `/api/roommates/gender` | signed-in | yes | yes | roommates |
 | POST | `/api/roommates/listings` | signed-in | yes | yes | roommates |
@@ -601,5 +605,6 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/print/staff/goods/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |
 | PUT | `/api/print/staff/services/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |
 | PUT | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
+| PUT | `/api/reader/books/{file}/progress` | signed-in (consented; own row, RLS) | yes (+ 1200/user/hour) | yes | reader |
 | PUT | `/api/staff/surveys/{id}` | university_staff (bound university), admin; drafts only (published: closing date) | yes | yes | surveys |
 | PUT | `/api/staff/wellbeing/contacts` | university_staff (bound university), admin | yes | yes | wellbeing |

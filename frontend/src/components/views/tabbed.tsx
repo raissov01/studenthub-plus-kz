@@ -29,6 +29,10 @@ import { StudyFromFilesSheet } from '@/components/views/study-files';
 import { VerifySection } from '@/components/views/verify';
 import { PlatonusScreen } from '@/components/views/platonus-data';
 import { hasAccount, useFeature } from '@/components/views/common';
+import dynamic from 'next/dynamic';
+
+/* «Менің кітаптарым» reads the library catalogue (big): its own chunk, loaded only on that tab */
+const MyBooks = dynamic(() => import('@/components/views/useful-files').then(m => m.MyBooks), { ssr: false });
 
 /** «Файлдан оқу»: the sheet that makes cards, a summary and a quiz from a file, offered from a tab of its own */
 function FilesTab() {
@@ -51,6 +55,7 @@ const SCREENS: Record<string, () => ReactNode> = {
   review: () => <ReviewScreen />,
   files: () => <FilesTab />,
   materials: () => <Materials />,
+  books: () => <MyBooks tab />,
   grades: () => <GradesScreen />,
   gpa: () => <Gpa />,
   platonus: () => <PlatonusScreen />,
