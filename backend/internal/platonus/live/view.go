@@ -402,11 +402,20 @@ type Application struct {
 	Languages    []int  `json:"languages"`
 	Certificate  bool   `json:"certificate"` // a «справка по месту требования» (services 72-78)
 	Downloadable bool   `json:"downloadable"`
+	// PlannedDate: Platonus' planned ready date ("dd-mm-yyyy HH:MM", UTC+5); "" when none
+	PlannedDate string `json:"plannedDate,omitempty"`
+	// Delivery: "pdf" (download in SIVA when ready) | "office" (collect at ЦОО) | "unknown"
+	Delivery string `json:"delivery"`
+	Tier     int    `json:"tier"`
+	Group    string `json:"group"`
 }
 
 func applicationsView(list []ssc.Application) Applications {
 	out := Applications{Items: []Application{}}
 	for _, a := range list {
+		if !Allowed(a.ServiceID) { // contracts, заявления etc. outside the allowlist are never shown
+			continue
+		}
 		out.Items = append(out.Items, applicationView(a))
 	}
 	sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].ID > out.Items[j].ID })
@@ -423,8 +432,18 @@ func applicationView(a ssc.Application) Application {
 	}
 	langs := append([]int{}, a.Languages...)
 	cert := ssc.IsCertificateService(a.ServiceID)
+	svc, _ := ServiceInfo(a.ServiceID)
+	delivery := svc.Delivery
+	if delivery == "" || delivery == "unknown" {
+		if a.OnlineDownloadAllowed && cert {
+			delivery = "pdf"
+		} else {
+			delivery = "unknown"
+		}
+	}
 	return Application{ID: a.ID, ServiceID: a.ServiceID, Service: a.ServiceName, Created: a.Created, StatusID: a.StatusID,
-		Status: a.Status, State: st, Languages: langs, Certificate: cert, Downloadable: cert && a.Done()}
+		Status: a.Status, State: st, Languages: langs, Certificate: cert, Downloadable: cert && a.Done(),
+		PlannedDate: a.PlannedDate, Delivery: delivery, Tier: svc.Tier, Group: svc.Group}
 }
 
 /* ---------- subject names in three languages ---------- */
