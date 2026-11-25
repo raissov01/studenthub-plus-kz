@@ -5306,4 +5306,10 @@ export const EN: Record<string, string> = {
   "Осы аптада сабақ та, мерзім де жоқ. Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.": "No classes or deadlines this week. Tap “Remind me of the deadline” on an opportunity and it will show up here.",
   "Тек өзің «Дедлайнды еске сал» басқан мүмкіндіктер: мерзімге 7, 3 және 1 күн қалғанда": "Only for opportunities where you tapped “Remind me of the deadline”: 7, 3 and 1 day before",
   "Тізім:": "List:",
+  "Сервер өтінімді қабылдағанын растамады. Қайталап көріңіз.": "The server did not confirm the request. Try again.",
+  "Platonus сессиясы аяқталды — қайта кіру": "Platonus session ended — sign in again",
+  "Күй тексерілуде… Нәтиже «Анықтама» бөлімінде көрінеді.": "Checking status… The result will be in the “Certificate” section.",
+  "Анықтама алу үшін аккаунтқа кіріңіз.": "Sign in to get a certificate.",
+  "Анықтама Platonus аккаунтыңыз арқылы алынады.": "The certificate is ordered through your Platonus account.",
+  "Platonus арқылы анықтама алу және өтінімдер күйі": "Get a certificate through Platonus and follow its status",
 };

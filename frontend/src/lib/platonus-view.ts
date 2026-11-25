@@ -189,3 +189,12 @@ export function certErrorText(message: string, detail: Record<string, unknown> |
   const pm = typeof detail?.platonusMessage === 'string' ? detail.platonusMessage.trim().slice(0, 300) : '';
   return pm && !message.includes(pm) ? `${message} Platonus: «${pm}»` : message;
 }
+
+/** Did the server take the certificate request? Only a 201/202 that names the application counts; the card goes to its
+    «sent» state on this and on nothing else (an error, a missing id or an empty answer keeps the form open). Returns the id. */
+export function certAcceptedId(r: { application?: { id?: number } | null; applicationId?: number; state?: string } | null | undefined): number | null {
+  if (!r || typeof r !== 'object') return null;
+  if (r.state !== 'ready' && r.state !== 'pending' && r.state !== 'unknown' && r.state !== 'failed') return null;
+  const id = r.application?.id ?? r.applicationId;
+  return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null;
+}

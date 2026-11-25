@@ -12,7 +12,8 @@ import { ApiError } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { createCertificate, downloadCertificate, getCertificates, getRegions, POLL_MAX_MS, POLL_MS, type CertList } from '@/lib/platonus-data';
 import { instituteName } from '@/lib/data/katu';
-import { certDraftReady, certErrorText, CERT_LANGS, emptyCertDraft, langCode, type CertApplication, type CertDraft, type CertLang, type CertState } from '@/lib/platonus-view';
+import { PlatonusConnectSheet } from '@/components/views/platonus-signin';
+import { certAcceptedId, certDraftReady, certErrorText, CERT_LANGS, emptyCertDraft, langCode, type CertApplication, type CertDraft, type CertLang, type CertState } from '@/lib/platonus-view';
 
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const LANG_NAME: Record<CertLang, [string, string]> = { kz: ['Қазақша', 'Казахский'], ru: ['Орысша', 'Русский'], en: ['Ағылшынша', 'Английский'] };
@@ -97,7 +98,7 @@ export function CertForm(props: {
   initial?: Partial<CertDraft>; direct?: boolean; institute?: string; profileInstitute?: string; onSubmitted: (r: { app: CertApplication | null; id: number | null; state: CertState }) => void; onCancel?: () => void;
 }) {
   const { initial, direct = false, onSubmitted, onCancel } = props;
-  const { tt, lang, go } = useApp();
+  const { tt, lang, go, openSheet } = useApp();
   const cfg = useConfig();
   const uid = useId();
   const [d, setD] = useState<CertDraft>({ ...emptyCertDraft(), ...initial });
@@ -137,12 +138,13 @@ export function CertForm(props: {
     try {
       key.current ||= newKey();
       const r = await createCertificate(d, key.current, lang);
+      const id = certAcceptedId(r);
+      // «sent» only when the server named the application; anything else keeps the form (the key stays for a retry)
+      if (id == null) { setErr(tt('Сервер өтінімді қабылдағанын растамады. Қайталап көріңіз.', 'Сервер не подтвердил приём заявки. Попробуйте ещё раз.')); return; }
       key.current = '';
-      onSubmitted({ app: r.application ?? null, id: r.application?.id ?? r.applicationId ?? null, state: r.state });
+      onSubmitted({ app: r.application ?? null, id, state: r.state });
     } catch (e) {
       if (errCode(e) === 'platonus_expired') setExpired(true);
-      // a request already running for this student: the list will show it, a retry would only repeat it
-      if (errCode(e) === 'cert_in_progress') onSubmitted({ app: null, id: null, state: 'unknown' });
       if (errCode(e) === 'institute_required') setNoInst(true);
       setErr(e instanceof ApiError ? certErrorText(e.message, e.detail) : errText(e, tt('Болмады', 'Не получилось')));
     } finally { setBusy(false); }
@@ -163,7 +165,8 @@ export function CertForm(props: {
         <p className="small">{tt('«Растау» басқанда өтінім Platonus-қа жіберіледі. Тәулігіне ең көбі 3 анықтама.', 'После «Подтвердить» заявка уйдёт в Platonus. Не больше 3 справок в сутки.')}</p>
         <CertDisclaimer />
         <ErrorLine err={err} />
-        {expired ? <button className="link-btn" type="button" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button> : null}
+        {expired ? <div role="alert"><p className="small urgent">{tt('Platonus сессиясы аяқталды — қайта кіру', 'Сессия Platonus истекла — войдите снова')}</p>
+          <button className="btn secondary" type="button" id="certRelogin" onClick={() => openSheet(<PlatonusConnectSheet relogin />)}>{tt('Қайта кіру', 'Войти снова')}</button></div> : null}
         {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
         <div className="btn-row">
           <button className="btn ghost" type="button" disabled={busy} onClick={() => setStep('edit')}>{tt('Өзгерту', 'Изменить')}</button>
@@ -212,7 +215,8 @@ export function CertForm(props: {
       </fieldset>
       <CertDisclaimer />
       <ErrorLine err={err} />
-      {expired ? <button className="link-btn" type="button" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button> : null}
+      {expired ? <div role="alert"><p className="small urgent">{tt('Platonus сессиясы аяқталды — қайта кіру', 'Сессия Platonus истекла — войдите снова')}</p>
+          <button className="btn secondary" type="button" id="certRelogin" onClick={() => openSheet(<PlatonusConnectSheet relogin />)}>{tt('Қайта кіру', 'Войти снова')}</button></div> : null}
         {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
       <div className="btn-row">
         {onCancel ? <button className="btn ghost" type="button" disabled={busy} onClick={onCancel}>{tt('Бас тарту', 'Отмена')}</button> : null}
@@ -257,16 +261,16 @@ export function CertificateSection() {
 
 /** the card under an AI chat answer that carries a certificate draft: the fields stay editable and nothing is sent
     before «Растау»; afterwards it follows the application (pending → «Дайын» + PDF) */
-export function CertChatCard({ draft, appId, done, onSubmitted }: { draft: Partial<CertDraft>; appId?: number; done?: boolean; onSubmitted: (id: number | null) => void }) {
+export function CertChatCard({ draft, appId, onSubmitted }: { draft: Partial<CertDraft>; appId?: number; onSubmitted: (id: number) => void }) {
   const { tt } = useApp();
-  const sent = done || appId != null;
+  const sent = appId != null; // a card marked done without an application (older builds) is a draft again
   const c = useCertList(sent);
   const app = appId != null ? c.list?.items.find(a => a.id === appId) : undefined;
   if (sent) {
     return (
       <div className="card plt-chat-card" id="certChatDone">
         <b>{tt('Анықтама өтінімі жіберілді', 'Заявка на справку отправлена')}</b>
-        {app ? <ul className="plt-certs"><CertRow a={app} /></ul> : <p className="tiny muted" role="status">{tt('Күй тексерілуде… Нәтиже «Бағалар → Platonus» бөлімінде де көрінеді.', 'Проверяем статус… Результат виден и в «Оценки → Platonus».')}</p>}
+        {app ? <ul className="plt-certs"><CertRow a={app} /></ul> : <p className="tiny muted" role="status">{tt('Күй тексерілуде… Нәтиже «Анықтама» бөлімінде көрінеді.', 'Проверяем статус… Результат будет в разделе «Справка».')}</p>}
         {c.timedOut ? <button className="link-btn" type="button" onClick={c.restart}>{tt('Күйді тексеру', 'Проверить статус')}</button> : null}
       </div>
     );
@@ -274,7 +278,7 @@ export function CertChatCard({ draft, appId, done, onSubmitted }: { draft: Parti
   return (
     <div className="plt-chat-card" id="certChatCard">
       <p className="small"><b>{tt('Анықтама өтінімінің жобасы', 'Черновик заявки на справку')}</b>: {tt('тексеріп, қажет болса түзетіңіз. «Растау» басқанша ештеңе жіберілмейді.', 'проверьте и при необходимости поправьте. Пока вы не нажмёте «Подтвердить», ничего не отправляется.')}</p>
-      <CertForm initial={draft} direct onSubmitted={r => onSubmitted(r.id)} />
+      <CertForm initial={draft} direct onSubmitted={r => { if (r.id != null) onSubmitted(r.id); }} />
     </div>
   );
 }

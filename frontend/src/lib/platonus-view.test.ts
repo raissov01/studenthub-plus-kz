@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/platonus-view.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { certBody, certErrorText, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { certAcceptedId, certBody, certErrorText, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
 import { fromTranscript } from './gpa-sim';
 
 const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
@@ -133,4 +133,18 @@ test('certificate errors show Platonus\'s own words once', () => {
     'Platonus өтінішті қабылдамады. Platonus: «У вас имеется невыполненная заявка»');
   assert.equal(certErrorText('Өтінім бар (статус: В работе).', {}), 'Өтінім бар (статус: В работе).');
   assert.equal(certErrorText('x', undefined), 'x');
+});
+
+test('certAcceptedId: «sent» only for a server answer that names the application', () => {
+  assert.equal(certAcceptedId({ application: { id: 9 }, state: 'pending' }), 9);
+  assert.equal(certAcceptedId({ application: { id: 9 }, state: 'ready' }), 9);
+  assert.equal(certAcceptedId({ state: 'unknown', applicationId: 12 }), 12, '202 with applicationId');
+  assert.equal(certAcceptedId({ application: { id: 5 }, state: 'failed' }), 5, 'a created application the university refused is still on the list');
+  assert.equal(certAcceptedId({ state: 'unknown' }), null, 'no application id: nothing known to follow');
+  assert.equal(certAcceptedId({ application: null, state: 'pending' }), null);
+  assert.equal(certAcceptedId({ application: { id: 0 }, state: 'pending' }), null);
+  assert.equal(certAcceptedId({ application: { id: 3 }, state: 'weird' }), null);
+  assert.equal(certAcceptedId({ application: { id: 3 } }), null);
+  assert.equal(certAcceptedId(null), null);
+  assert.equal(certAcceptedId(undefined), null);
 });

@@ -49,6 +49,7 @@ import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
 import { sectionOfView } from '@/lib/sections';
 import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
+import { CertificatesScreen } from '@/components/views/platonus-data';
 import { DocQueue } from '@/components/views/docreq';
 import { DeanDash } from '@/components/views/deandash';
 import { HubScreen, LearnScreen } from '@/components/views/hub';
@@ -119,8 +120,7 @@ export function Screen({ v }: { v: string }) {
     case 'study': return <Study />;
     case 'match': return <Match id={prm || undefined} />;
     case 'docs': return <Docs />;
-    // «Анықтама» (/certificates): the dedicated screen comes with branch agent-certcard; until then the documents page
-    case 'certificates': return <Docs />;
+    case 'certificates': return <CertificatesScreen />;
     case 'doc': return <DocView id={prm} />;
     case 'admission': return <Admission />;
     case 'map': return <MapView tab={prm === 'near' ? 'near' : 'campus'} />;
