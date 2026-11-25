@@ -22,7 +22,7 @@ import { useConfig } from '@/lib/config';
 import { usePlatonusData } from '@/lib/platonus-data';
 import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
 import type { Gradebook, GradeSubject } from '@/lib/platonus-view';
-import { GradebookView } from '@/components/views/gradebook';
+import { GradebookTerms } from '@/components/views/gradebook';
 
 type TT = App['tt'];
 
@@ -173,7 +173,7 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
         {intro}{listEl}{desktop ? null : side}
       </details>
     );
-    const main = <>{nudge}<GradebookView book={gp.book} events={gp.events} />{own}</>;
+    const main = <>{nudge}<GradebookTerms book={gp.book} events={gp.events} />{own}</>;
     return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
   }
   if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{intro}{listEl}</>} rail={side} />;

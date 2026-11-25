@@ -24,8 +24,13 @@ func (c *Client) Regions(ctx context.Context, query string) ([]Region, error) {
 		return nil, err
 	}
 	var items []struct {
-		Label string          `json:"label"`
-		Value json.RawMessage `json:"value"`
+		Label string `json:"label"`
+		// language variants, if the servlet sends them (UNVERIFIED field names; absent in the known answer)
+		LabelRu string          `json:"labelRu"`
+		LabelKz string          `json:"labelKz"`
+		NameRu  string          `json:"nameRu"`
+		NameKz  string          `json:"nameKz"`
+		Value   json.RawMessage `json:"value"`
 	}
 	if err := json.Unmarshal(body, &items); err != nil {
 		return nil, fmt.Errorf("platonus ssc: decode regions: %w", err)
@@ -37,7 +42,17 @@ func (c *Client) Regions(ctx context.Context, query string) ([]Region, error) {
 		if err != nil || id <= 0 {
 			continue
 		}
-		out = append(out, Region{ID: id, Name: it.Label})
+		r := Region{ID: id, Name: it.Label, NameRu: firstNonEmpty(it.LabelRu, it.NameRu), NameKz: firstNonEmpty(it.LabelKz, it.NameKz)}
+		out = append(out, r)
 	}
 	return out, nil
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if s = strings.TrimSpace(s); s != "" {
+			return s
+		}
+	}
+	return ""
 }

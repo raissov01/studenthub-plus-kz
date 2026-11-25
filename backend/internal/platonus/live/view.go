@@ -7,6 +7,7 @@ package live
 import (
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/client"
@@ -176,6 +177,28 @@ type Gradebook struct {
 	Year     int            `json:"year"`
 	Term     int            `json:"term"`
 	Subjects []GradeSubject `json:"subjects"`
+	// the page's own pickers (start years of academic years; terms 1, 2, -1, -2 = additional periods), for
+	// GET /api/me/platonus/gradebook?year=&term=
+	Years []TermOption `json:"years"`
+	Terms []TermOption `json:"terms"`
+}
+
+// TermOption is one option of the gradebook's year / term picker as Platonus offers it.
+type TermOption struct {
+	Value    string `json:"value"`
+	Label    string `json:"label"`
+	Selected bool   `json:"selected,omitempty"`
+}
+
+func termOptions(in []legacy.Option) []TermOption {
+	out := []TermOption{}
+	for _, o := range in {
+		if strings.TrimSpace(o.Value) == "" {
+			continue
+		}
+		out = append(out, TermOption{Value: strings.TrimSpace(o.Value), Label: strings.TrimSpace(o.Label), Selected: o.Selected})
+	}
+	return out
 }
 
 // GradeSubject: the subject-level marks by role, every subject-level column by its label (Columns, for the
@@ -209,7 +232,7 @@ type GradeGroup struct {
 }
 
 func gradebookView(g *legacy.Gradebook) Gradebook {
-	out := Gradebook{Year: g.Year, Term: g.Term, Subjects: []GradeSubject{}}
+	out := Gradebook{Year: g.Year, Term: g.Term, Subjects: []GradeSubject{}, Years: termOptions(g.Years), Terms: termOptions(g.Terms)}
 	for _, s := range g.Subjects {
 		v := GradeSubject{Name: s.Name, Groups: []GradeGroup{}, TK1: s.TK1Total.Raw, RK1: s.RK1.Raw, R1: s.R1.Raw, TK2: s.TK2Total.Raw,
 			RK2: s.RK2.Raw, R2: s.R2.Raw, Admission: s.AdmissionRating.Raw, FinalControl: s.FinalControl.Raw,

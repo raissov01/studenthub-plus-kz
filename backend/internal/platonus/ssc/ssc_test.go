@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -406,14 +407,70 @@ func TestLangMapping(t *testing.T) {
 
 func TestParseMessageShapes(t *testing.T) {
 	cases := map[string]Message{
-		`{"message":{"message":"a","messageHeader":"h","messageType":1}}`: {Text: "a", Header: "h", Type: 1},
-		`{"message":"plain","messageType":4}`:                             {Text: "plain", Type: 4},
-		`{"message":"x"}`:                                                 {Text: "x"},
-		`not json`:                                                        {Text: "not json"},
+		// the real submit answers (verified 2026-11-25): the text is messageHeader / reasonList
+		`{"message":{"messageHeader":"Невозможно сохранить данные. Заполните все обязательные поля","reasonList":[],"messageType":1,"message":""}}`: {
+			Text: "Невозможно сохранить данные. Заполните все обязательные поля", Header: "Невозможно сохранить данные. Заполните все обязательные поля", Type: 1},
+		`{"message":{"messageHeader":"Ошибка","reasonList":["Не указан телефон"," "],"messageType":1}}`: {
+			Text: "Ошибка: Не указан телефон", Header: "Ошибка", Reasons: []string{"Не указан телефон"}, Type: 1},
+		`{"message":{"reasonList":["Заявка подана"],"messageType":4}}`: {Text: "Заявка подана", Reasons: []string{"Заявка подана"}, Type: 4},
+		`{"message":{"message":"a","messageType":1}}`:                  {Text: "a", Type: 1},
+		`{"message":"plain","messageType":4}`:                          {Text: "plain", Type: 4},
+		`{"message":"x"}`:                                              {Text: "x"},
+		`not json`:                                                     {Text: "not json"},
 	}
 	for in, want := range cases {
-		if got := parseMessage([]byte(in)); got != want {
+		if got := parseMessage([]byte(in)); fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
 			t.Errorf("%s: got %+v want %+v", in, got, want)
+		}
+	}
+}
+
+func TestSubmitCarriesTheRequiredFields(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"messageHeader":"Заявка подана","reasonList":[],"messageType":4}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	r := goodReq()
+	r.RegionCato, r.RegionCatoRu, r.RegionCatoKz = "710000000 г.Астана", "710000000 г.Астана", "710000000 Астана қ."
+	r.Languages = []int{LangRU}
+	if _, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{
+		"mobilePhone": `"+7(700)000-00-00"`, "email": `"25B00000@example.test"`, // from the wrapper's student block
+		"documentForRegionCatoId": "1889", "documentForRegionCato": `"710000000 г.Астана"`,
+		"documentForRegionCatoRu": `"710000000 г.Астана"`, "documentForRegionCatoKz": `"710000000 Астана қ."`,
+		"selectedLanguagesIssuedDocument": "[1]", "documentForRegionOrgType": "3",
+	} {
+		if got := string(f.submitted[k]); got != want {
+			t.Errorf("%s = %s, want %s", k, got, want)
+		}
+	}
+	// one name known: it stands for all three
+	r.RegionCatoRu, r.RegionCatoKz = "", ""
+	if _, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	if string(f.submitted["documentForRegionCatoKz"]) != `"710000000 г.Астана"` {
+		t.Fatalf("kz name: %s", f.submitted["documentForRegionCatoKz"])
+	}
+}
+
+func TestSubmitErrorTextIsTheHeader(t *testing.T) {
+	f := &fakeServer{t: t, submitReply: `{"message":{"messageHeader":"Невозможно сохранить данные. Заполните все обязательные поля","reasonList":[],"messageType":1}}`}
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	_, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), goodReq())
+	var pe *PlatonusError
+	if !errors.As(err, &pe) || pe.Text != "Невозможно сохранить данные. Заполните все обязательные поля" {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestTemplatesByPosition(t *testing.T) {
+	d := &ApplicationDetail{Templates: []Template{{CryptFileID: "kz", Lang: 9}, {CryptFileID: "ru", Lang: 9}, {CryptFileID: "en", Lang: 9}}}
+	for lang, want := range map[int]string{LangRU: "ru", LangKZ: "kz", LangEN: "en"} {
+		if tp, ok := d.TemplateFor(lang); !ok || tp.CryptFileID != want {
+			t.Errorf("lang %d: %+v", lang, tp)
 		}
 	}
 }

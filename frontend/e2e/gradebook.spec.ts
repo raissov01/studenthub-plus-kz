@@ -146,3 +146,34 @@ test('screenshots: 390 and 1440', async ({ page, lang }, info) => {
   await expect(page.locator('#gbTable')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/gradebook-1440-${lang}.png`, fullPage: true });
 });
+
+test('term picker: another year / term loads from Platonus, the current term comes back, «Транскрипт» link', async ({ page, lang }) => {
+  await mock(page, lang);
+  const opt = (value: string, label: string, selected = false) => ({ value, label, selected });
+  const withPickers = { ...DATA, data: { ...DATA.data, gradebook: { fetchedAt: '2026-11-23T05:00:00Z', data: { ...BOOK,
+    years: [opt('2025', '2025 - 2026'), opt('2026', '2026 - 2027', true)], terms: [opt('1', '1', true), opt('2', '2'), opt('-1', 'Доп 1'), opt('-2', 'Доп 2')] } } } };
+  await page.route('**/api/me/platonus/data', r => r.fulfill({ json: withPickers }));
+  const asked: string[] = [];
+  await page.route('**/api/me/platonus/gradebook**', r => {
+    const u = new URL(r.request().url());
+    asked.push(`${u.searchParams.get('year')}:${u.searchParams.get('term')}`);
+    r.fulfill({ json: { cached: false, fetchedAt: '2026-11-25T05:00:00Z', data: { year: 2025, term: 2, subjects: [BOOK.subjects[1]], years: [], terms: [] } } });
+  });
+  await onboard(page, lang);
+  await page.goto('/grades');
+  await expect(page.locator('.gb-card')).toHaveCount(4);
+  await expect(page.locator('#gbYear option')).toHaveCount(2);
+  await expect(page.locator('#gbTermSel option')).toHaveCount(4);
+  await page.locator('#gbYear').selectOption('2025');
+  await page.locator('#gbTermSel').selectOption('2');
+  await expect(page.locator('.gb-card')).toHaveCount(1);
+  expect(asked).toContain('2025:2');
+  // back to the current term: no request, the synced gradebook
+  const n = asked.length;
+  await page.locator('#gbYear').selectOption('2026');
+  await page.locator('#gbTermSel').selectOption('1');
+  await expect(page.locator('.gb-card')).toHaveCount(4);
+  expect(asked.length).toBe(n + 1); // only the intermediate 2026:2 pick asked
+  await expect(page.locator('#gbTranscript')).toBeVisible();
+  await fits(page);
+});

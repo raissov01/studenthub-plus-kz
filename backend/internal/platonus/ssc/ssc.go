@@ -192,9 +192,10 @@ func snippet(b []byte) string {
 
 // Message is a parsed Platonus message object ({message, messageHeader, messageType}).
 type Message struct {
-	Text   string
-	Header string
-	Type   int
+	Text    string
+	Header  string
+	Reasons []string
+	Type    int
 }
 
 // IsError reports messageType == ERROR_MESSAGE.
@@ -202,6 +203,10 @@ func (m Message) IsError() bool { return m.Type == MsgError }
 
 // parseMessage mirrors the v6 UI: `message = response.message ? response.message : response`.
 // The message may be an object or a plain string (then the type is read from the top level).
+// Verified live 2026-11-25: the submit answer is {"message": {"messageHeader": "…", "reasonList": ["…"],
+// "messageType": 1|4, …}}: the human text is messageHeader (e.g. «Невозможно сохранить данные. Заполните все
+// обязательные поля»), with details in reasonList; message.message may be empty. Text = messageHeader, plus the
+// reasons; else the reasons; else message.message. messageType 4 = success, 1 = error.
 func parseMessage(body []byte) Message {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(body, &top) != nil {
@@ -209,18 +214,38 @@ func parseMessage(body []byte) Message {
 	}
 	obj := top
 	var m Message
+	var plain string
 	if raw, ok := top["message"]; ok && len(raw) > 0 && string(raw) != "null" {
 		var inner map[string]json.RawMessage
 		if json.Unmarshal(raw, &inner) == nil {
 			obj = inner
 		} else {
-			_ = json.Unmarshal(raw, &m.Text)
+			_ = json.Unmarshal(raw, &plain)
 		}
 	}
-	if m.Text == "" {
-		_ = json.Unmarshal(obj["message"], &m.Text)
+	if plain == "" {
+		_ = json.Unmarshal(obj["message"], &plain)
 	}
 	_ = json.Unmarshal(obj["messageHeader"], &m.Header)
+	var reasons []string
+	_ = json.Unmarshal(obj["reasonList"], &reasons)
+	var rs []string
+	for _, r := range reasons {
+		if r = strings.TrimSpace(r); r != "" {
+			rs = append(rs, r)
+		}
+	}
+	m.Reasons = rs
+	switch h := strings.TrimSpace(m.Header); {
+	case h != "" && len(rs) > 0:
+		m.Text = h + ": " + strings.Join(rs, "; ")
+	case h != "":
+		m.Text = h
+	case len(rs) > 0:
+		m.Text = strings.Join(rs, "; ")
+	default:
+		m.Text = strings.TrimSpace(plain)
+	}
 	if t, ok := obj["messageType"]; ok {
 		_ = json.Unmarshal(t, &m.Type)
 	} else if t, ok := top["messageType"]; ok {

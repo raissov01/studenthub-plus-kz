@@ -34,7 +34,21 @@ export interface GradeSubject {
   name: string; groups: GradeGroup[]; tk1: string; rk1: string; r1: string; tk2: string; rk2: string; r2: string; admission: string;
   finalControl: string; finalPercent: string; finalLetter: string; coursework: string; practice: string; research: string; columns: Record<string, string>;
 }
-export interface Gradebook { year: number; term: number; subjects: GradeSubject[] }
+export interface TermOption { value: string; label: string; selected?: boolean }
+export interface Gradebook { year: number; term: number; subjects: GradeSubject[]; /** the page's pickers (start years; terms 1, 2, -1, -2 = additional periods) */ years?: TermOption[]; terms?: TermOption[] }
+
+/** the gradebook's year / term choices from Platonus' own pickers: numbers only, years newest first, terms 1, 2, then
+    the additional periods; the current year/term is added when the page did not list it */
+export function termChoices(g: Pick<Gradebook, 'year' | 'term' | 'years' | 'terms'>): { years: number[]; terms: number[] } {
+  const nums = (o: TermOption[] | undefined, ok: (n: number) => boolean) =>
+    [...new Set((o ?? []).map(x => Number(x.value)).filter(n => Number.isInteger(n) && ok(n)))];
+  const years = nums(g.years, n => n >= 2000 && n <= 2100);
+  if (g.year >= 2000 && !years.includes(g.year)) years.push(g.year);
+  const terms = nums(g.terms, n => n === 1 || n === 2 || n === -1 || n === -2);
+  if ([1, 2, -1, -2].includes(g.term) && !terms.includes(g.term)) terms.push(g.term);
+  const order = (n: number) => (n > 0 ? n : 10 - n);
+  return { years: years.sort((a, b) => b - a), terms: terms.sort((a, b) => order(a) - order(b)) };
+}
 export interface IupSubject { category: string; elective: boolean; code: string; name: string; credits: number; control: string; mark: string }
 export interface IupPeriod { course: number; studyYear: string; period: number; term: number; additional: boolean; totalCredits: number; subjects: IupSubject[] }
 export interface Iup { warnings: string[]; periods: IupPeriod[] }
@@ -137,7 +151,7 @@ export const gpaTiles = (c: Card | null | undefined): { key: 'academic' | 'integ
 /* ---------- AI chat action ---------- */
 
 /** a certificate request the student has not confirmed yet (the form's state and the chat card's) */
-export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string; /** institute key the certificate is issued by (shown, not sent) */ institute?: string }
+export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string; /** the region's ru / kz names when the lookup gave them (Platonus wants all three) */ regionNameRu?: string; regionNameKz?: string; /** institute key the certificate is issued by (shown, not sent) */ institute?: string }
 export const emptyCertDraft = (): CertDraft => ({ languages: [], orgName: '', regionQuery: '', regionId: 0, regionName: '' });
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -162,7 +176,7 @@ export function parseCertAction(action: unknown): CertDraft | null {
 export const certDraftReady = (d: CertDraft) => d.orgName.length > 0 && d.languages.length > 0 && d.regionId > 0;
 
 /** the POST /api/me/platonus/certificates body of a confirmed draft */
-export const certBody = (d: CertDraft) => ({ languages: d.languages, orgName: d.orgName, regionCatoID: d.regionId, regionName: d.regionName, confirm: true as const });
+export const certBody = (d: CertDraft) => ({ languages: d.languages, orgName: d.orgName, regionCatoID: d.regionId, regionName: d.regionName, ...(d.regionNameRu ? { regionNameRu: d.regionNameRu } : {}), ...(d.regionNameKz ? { regionNameKz: d.regionNameKz } : {}), confirm: true as const });
 
 /* ---------- profile autofill ---------- */
 

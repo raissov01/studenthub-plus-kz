@@ -33,7 +33,9 @@ type CertificateRequest struct {
 	Languages []int // document languages: LangRU/LangKZ/LangEN
 
 	RegionCatoID int    // CATO id from Regions()
-	RegionCato   string // label from Regions() (documentForRegionCato); optional but recommended
+	RegionCato   string // label from Regions() (documentForRegionCato); required by submit (verified 2026-11-25)
+	RegionCatoRu string // documentForRegionCatoRu; RegionCato when empty
+	RegionCatoKz string // documentForRegionCatoKz; RegionCato when empty
 	OrgType      int    // documentForRegionOrgType - UNVERIFIED enum, only 3 was observed
 	OrgName      string // where the certificate goes (free text)
 
@@ -177,11 +179,40 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 		{"cafedraID", caf},
 		{"professionID", prof},
 	}
-	if req.RegionCato != "" {
+	// the region's names (all three are required; one known name stands for the others)
+	ru, kz, any1 := strings.TrimSpace(req.RegionCatoRu), strings.TrimSpace(req.RegionCatoKz), strings.TrimSpace(req.RegionCato)
+	if any1 == "" {
+		any1 = ru
+	}
+	if any1 == "" {
+		any1 = kz
+	}
+	if ru == "" {
+		ru = any1
+	}
+	if kz == "" {
+		kz = any1
+	}
+	if any1 != "" {
+		for _, kv := range [][2]string{{"documentForRegionCato", any1}, {"documentForRegionCatoRu", ru}, {"documentForRegionCatoKz", kz}} {
+			sets = append(sets, struct {
+				k string
+				v any
+			}{kv[0], kv[1]})
+		}
+	}
+	// contact fields the submit requires, from the wrapper's student block (as the Platonus UI shows them)
+	if p := strings.TrimSpace(d.Student.MobilePhone); p != "" {
 		sets = append(sets, struct {
 			k string
 			v any
-		}{"documentForRegionCato", req.RegionCato})
+		}{"mobilePhone", p})
+	}
+	if e := strings.TrimSpace(d.Student.Email); e != "" {
+		sets = append(sets, struct {
+			k string
+			v any
+		}{"email", e})
 	}
 	if r := strings.TrimSpace(req.SubmitReason); r != "" {
 		for _, k := range []string{"applicationSubmitReason", "applicationSubmitReasonRU", "applicationSubmitReasonKZ", "applicationSubmitReasonEN"} {

@@ -5315,4 +5315,10 @@ export const EN: Record<string, string> = {
   "Анықтама алу үшін аккаунтқа кіріңіз.": "Sign in to get a certificate.",
   "Анықтама Platonus аккаунтыңыз арқылы алынады.": "The certificate is ordered through your Platonus account.",
   "Platonus арқылы анықтама алу және өтінімдер күйі": "Get a certificate through Platonus and follow its status",
+  "Platonus сессиясы аяқталды — сақталған көшірме көрсетілді.": "The Platonus session expired, the saved copy is shown.",
+  "Platonus-тан жүктеліп жатыр…": "Loading from Platonus…",
+  "Оқу жылы": "Academic year",
+  "Сақталған көшірме: {0}": "Saved copy: {0}",
+  "Семестр": "Semester",
+  "Транскрипт: бұрынғы курстардың қорытынды бағалары": "Transcript: final marks of earlier courses",
 };

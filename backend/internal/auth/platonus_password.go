@@ -54,7 +54,9 @@ func PlatonusPasswordKey() []byte {
 	return k
 }
 
-func platonusPasswordAAD(userID int64) []byte { return []byte("pw:v1:" + strconv.FormatInt(userID, 10)) }
+func platonusPasswordAAD(userID int64) []byte {
+	return []byte("pw:v1:" + strconv.FormatInt(userID, 10))
+}
 
 type storedCreds struct {
 	Login    string `json:"l"`

@@ -8,7 +8,7 @@ import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { PlatonusConnectSheet } from '@/components/views/platonus-signin';
 import { CertificateSection } from '@/components/views/platonus-cert';
-import { GradebookView } from '@/components/views/gradebook';
+import { GradebookTerms } from '@/components/views/gradebook';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
 import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { instituteByKey, specCategory } from '@/lib/data/katu';
@@ -182,7 +182,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
 
       {gradebook && gradebook.subjects.length ? (
         <Sec id="pltBook" title={tt('Журнал', 'Журнал')}>
-          <GradebookView book={gradebook} events={data.data.calendar?.data.events} />
+          <GradebookTerms book={gradebook} events={data.data.calendar?.data.events} />
         </Sec>
       ) : null}
 
