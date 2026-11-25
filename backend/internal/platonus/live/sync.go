@@ -199,9 +199,12 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	if err != nil {
 		return false, "", err
 	}
+	// The student card first: it needs a valid token (401 → the connection signs in again with the stored password),
+	// while /rest/api/person/personID answers 200 {} without one (Platonus 6.26.11, 2026-11-26), which hid expiry.
 	var personID int64
 	r.pause()
-	if personID, err = rest.PersonID(ctx); err != nil {
+	firstCard, err := rest.StudentCard(ctx)
+	if err != nil {
 		if r.t.isExpired(err) {
 			return false, "", ErrExpired
 		}
@@ -211,15 +214,18 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 		return false, "", fmt.Errorf("platonus: person id: %s", errClass(err))
 	}
+	personID = firstCard.StudentID
+	if personID <= 0 {
+		if personID, err = rest.PersonID(ctx); err != nil || personID <= 0 {
+			r.res.Errors = append(r.res.Errors, "person")
+			return false, "", fmt.Errorf("platonus: person id: missing")
+		}
+	}
 
 	var card *client.StudentCard
 	var cv Card
 	if err := r.step(KindCard, func() error {
-		c, err := rest.StudentCard(ctx)
-		if err != nil {
-			return err
-		}
-		card, cv = c, cardView(c)
+		card, cv = firstCard, cardView(firstCard)
 		return saveSnapshot(ctx, uid, KindCard, cv, "")
 	}); err != nil {
 		return false, "", err

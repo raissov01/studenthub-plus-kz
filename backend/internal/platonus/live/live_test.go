@@ -106,7 +106,7 @@ func newMini(t *testing.T) *mini {
 			w.Write(b)
 		}
 		switch {
-		case r.URL.Path == "/rest/api/person/personID" && m.personDown.Load():
+		case (r.URL.Path == "/rest/api/person/personID" || r.URL.Path == "/rest/integralGpa/selfStudentCard/ru") && m.personDown.Load():
 			w.WriteHeader(503)
 		case r.URL.Path == "/rest/api/person/personID":
 			w.Write(fixture(t, "client/testdata/person.json"))
@@ -1183,7 +1183,7 @@ func TestCronLockAndBreaker(t *testing.T) {
 	if err != nil || !res.Stopped || res.Left != 1 || res.Synced != 0 {
 		t.Fatalf("breaker: %+v %v", res, err)
 	}
-	if n := m.count("GET /rest/api/person/personID"); n != 3 {
+	if n := m.count("GET /rest/integralGpa/selfStudentCard/ru"); n != 3 {
 		t.Fatalf("Platonus called %d times while down", n)
 	}
 	_ = ids
