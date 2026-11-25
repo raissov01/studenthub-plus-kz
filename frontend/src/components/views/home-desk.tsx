@@ -1,16 +1,12 @@
 'use client';
-/* Home on a laptop (lib/desktop.ts): two more dashboard cards beside the phone home's blocks — this week at a glance
-   (classes, deadlines and own events per day, from the calendar's own data) and quick actions. The grid is CSS
+/* Home on a laptop (lib/desktop.ts): one more dashboard card beside the phone home's blocks — this week at a glance
+   (classes, own deadlines and events, and the catalogue items the student asked to be reminded of: calItems). The quick
+   actions it used to have are the pinned services of «Бүгін» now (views/today.tsx). The grid is CSS
    (app/desktop.css, main[data-screen="home"]). */
 import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
 import { calItems, classItems, todayYmd, type CalItem } from '@/components/views/calendar';
-import { useDesktop } from '@/lib/desktop';
-import { useSectionData } from '@/components/NavDrawer';
-import { useLiveShops } from '@/components/views/shops';
-import { sectionCount, type SectionId } from '@/lib/sections';
 import { addDays, byDay, weekdayMon, WEEK_SHORT } from '@/lib/calendar';
-import type { IconName } from '@/lib/icons';
 import { useMyGroups } from '@/lib/groupstore';
 
 const MAX = 3;
@@ -72,43 +68,6 @@ function WeekPreview() {
   );
 }
 
-/** the shortcuts: a 3-column launcher on a phone, a card grid on the laptop dashboard. Built from the modules that have
-    something in them: no «Жұмыс» tile while there are no jobs, no café/print tile while only sample shops exist; the
-    free places go to the next module with content (events, courses), so a tile never leads to an empty screen. */
-export function QuickActions() {
-  const { tt, go } = useApp();
-  const desktop = useDesktop();
-  const data = useSectionData();
-  const cafes = useLiveShops('cafe');
-  const prints = useLiveShops('print');
-  const has = (id: SectionId) => data.loading || (sectionCount(id, data) ?? 1) > 0;
-  const all: [string, IconName, string, boolean][] = [
-    ['timetable', 'timetable', tt('Сабақ кестесі', 'Расписание'), true],
-    ['ai', 'spark', tt('ЖИ көмекші', 'AI-помощник'), true],
-    ['opps:jobs', 'briefcase', tt('Жұмыс', 'Работа'), has('jobs')],
-    ['opps:intern', 'globe', tt('Тағылымдама', 'Стажировки'), has('intern')],
-    ['opps:events', 'ticket', tt('Іс-шаралар', 'Мероприятия'), has('events') && !data.loading],
-    ['cafe', 'cup', tt('Кофехана', 'Кофейня'), !!cafes?.length],
-    ['print', 'file', tt('Полиграфия', 'Полиграфия'), !!prints?.length],
-    ['map', 'map', tt('Кампус картасы', 'Карта кампуса'), true],
-    ['saved', 'bookmark', tt('Сақталғандар', 'Сохранённое'), true],
-    ['opps:courses', 'book', tt('Курстар', 'Курсы'), true],
-  ];
-  const acts = all.filter(a => a[3]).slice(0, desktop ? 8 : 9);
-  return (
-    <section className="section home-quick" id="homeQuick">
-      <SectionHead title={tt('Жылдам әрекеттер', 'Быстрые действия')} />
-      <div className="hq-grid">
-        {acts.map(([to, icon, label]) => (
-          <button key={to} type="button" className="hq-act" onClick={() => go(to)}>
-            <span className="hq-ico"><Icon n={icon} s={20} /></span><span className="hq-label">{label}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function HomeDesk() {
-  return <><WeekPreview /><QuickActions /></>;
+  return <WeekPreview />;
 }

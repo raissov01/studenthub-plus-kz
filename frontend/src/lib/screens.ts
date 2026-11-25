@@ -16,11 +16,12 @@ const t = (kk: string, ru: string) => ({ I }: Ctx) => I.tt(kk, ru);
 const META: Record<string, Meta> = {
   quiz: { title: (_, x) => t('Квиздер', 'Квизы')(x), tab: 'home' },
   home: { title: () => 'SIVA' },
-  // the hubs of the five tabs (lib/nav.ts)
+  // the tabs and the category pages (lib/nav.ts)
   opportunities: { title: (_, x) => t('Мүмкіндіктер', 'Возможности')(x) },
   foryou: { title: (_, x) => t('Сен үшін', 'Для тебя')(x) },
   learn: { title: (_, x) => t('Оқу', 'Учёба')(x) },
   'campus-life': { title: (_, x) => t('Кампус', 'Кампус')(x) },
+  all: { title: (_, x) => t('Барлық қызметтер', 'Все сервисы')(x) },
   search: { title: (_, x) => t('Іздеу', 'Поиск')(x) },
   notif: { title: (_, x) => t('Хабарламалар', 'Уведомления')(x), tab: 'home' },
   services: { title: (_, x) => t('Университет қызметтері', 'Услуги университета')(x), tab: 'home' },

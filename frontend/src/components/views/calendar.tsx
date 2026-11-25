@@ -1024,14 +1024,15 @@ function TasksView() {
 /** shown where the student's own deadlines would be, when there are none */
 const DEADLINE_HINT = (tt: (kk: string, ru: string) => string) => tt('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.');
 
-/** home: «Жақын дедлайндар», the next three open ones, each with a checkbox to check it off, and a link to the calendar */
-export function UpcomingDeadlines() {
+/** home: «Жақын дедлайндар», each with a checkbox to check it off, and a link to the calendar; `items`: the list to show
+    instead of the next three (the «Бүгін» block, lib/today.ts); empty: how an opportunity gets here */
+export function UpcomingDeadlines({ items }: { items?: CalItem[] } = {}) {
   const { S, I, tt, go, content } = useApp();
   const openDay = useOpenDay();
   const toggle = useDoneToggle();
   const subjName = useSubjectName();
   const now = nowMs();
-  const list = nextDeadlines(S, I, content, 3, now);
+  const list = items ?? nextDeadlines(S, I, content, 3, now);
   if (!list.length) {
     // nothing the student asked for: say how an opportunity gets here instead of filling the strip with the catalogue
     return (

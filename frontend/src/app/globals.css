@@ -1236,30 +1236,11 @@ main.quiz-host-main { max-width: 1200px; }
   .quiz-nav { align-items: start; }
 }
 
-/* ---------- hamburger menu (components/NavDrawer.tsx) ---------- */
-.drawer-back { position: fixed; inset: 0; z-index: 45; background: rgba(34, 37, 42, .4); display: flex; }
-.drawer {
-  width: min(320px, 86vw); height: 100%; overflow-y: auto; background: var(--bg); color: var(--text);
-  border-right: 1px solid var(--line); padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 24px;
-}
-.drawer-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding-left: 6px; }
-.drawer-group { margin-top: 14px; }
-.drawer-title { font-size: var(--fs-cap); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px 8px; }
-.drawer-item {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 10px; border: 0; border-radius: 12px;
-  background: transparent; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer;
-}
-.drawer-item:active, .drawer-item:hover { background: var(--surface-2); }
-.drawer-item svg { flex: none; color: var(--primary); }
-.drawer-label { display: flex; flex-direction: column; min-width: 0; padding: 6px 0; }
-.drawer-sub { font-size: var(--fs-cap); font-weight: 500; color: var(--muted); line-height: 1.3; }
 .tile-all { background: var(--surface); border: 1px solid var(--line); }
 .day-more { margin-top: 10px; }
 .day-more > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .day-more > summary::-webkit-details-marker { display: none; }
 .day-more[open] > summary { margin-bottom: 8px; }
-@media (prefers-reduced-motion: no-preference) { .drawer { animation: drawer-in .18s ease-out; } }
-@keyframes drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
 
 /* header «Тіркелу» for a signed-out student on the root screens */
 .top-signin { min-height: 36px; padding: 6px 14px; border-radius: 999px; font-size: var(--fs-body); flex: none; margin-left: auto; }
@@ -1757,12 +1738,6 @@ main { gap: 28px; padding-top: 4px; }
 .sheet { background: var(--surface); border-radius: 24px 24px 0 0; padding-top: 8px; gap: 16px; }
 .sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--line-strong); margin-bottom: 2px; }
 .sheet h2 { font-size: var(--fs-h2); }
-.drawer { background: var(--surface); }
-.drawer-title { font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0; text-transform: none; margin: 0 0 4px 10px; }
-.drawer-group { margin-top: 8px; }
-.drawer-group + .drawer-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.drawer-item { min-height: 44px; border-radius: var(--r-sm); font-size: var(--fs-body); }
-.drawer-item svg { width: 18px; height: 18px; }
 
 /* empty states: the glyph in a soft violet disc, then one line of text and the action */
 .empty { padding: 32px 20px; gap: 12px; font-size: var(--fs-body); }
@@ -1786,14 +1761,6 @@ main { gap: 28px; padding-top: 4px; }
 .group > .row:nth-child(5n+3) > .ico:not(.ok, .bad, .sun) { background: var(--p-mint); color: var(--p-mint-ink); }
 .group > .row:nth-child(5n+4) > .ico:not(.ok, .bad, .sun) { background: var(--p-peach); color: var(--p-peach-ink); }
 .group > .row:nth-child(5n+5) > .ico:not(.ok, .bad, .sun) { background: var(--p-rose); color: var(--p-rose-ink); }
-/* the menu: each group one family, the glyph on a 34px pastel tile */
-.drawer-item svg { box-sizing: content-box; padding: 7px; border-radius: 9px; background: var(--p-violet); color: var(--p-violet-ink); }
-.drawer-group:nth-of-type(5n+2) .drawer-item svg { background: var(--p-sky); color: var(--p-sky-ink); }
-.drawer-group:nth-of-type(5n+3) .drawer-item svg { background: var(--p-mint); color: var(--p-mint-ink); }
-.drawer-group:nth-of-type(5n+4) .drawer-item svg { background: var(--p-peach); color: var(--p-peach-ink); }
-.drawer-group:nth-of-type(5n+5) .drawer-item svg { background: var(--p-rose); color: var(--p-rose-ink); }
-/* the wordmark reads the same in the header and the menu */
-.drawer-head .brand { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
 /* root tabs (the menu button is showing): a large left-aligned title, inner screens keep the compact one */
 .top.is-root .top-title { font-size: calc(var(--fs-title, 1.375rem) + .125rem); letter-spacing: -.02em; }
 /* one filled action per screen: a primary button inside a card, and the detail-page calendar pin, step down to soft */
@@ -2179,8 +2146,6 @@ main:focus { outline: none; }
 .place-row .row-sub { white-space: normal; }
 .place-note { display: block; }
 
-/* home on a phone: the shortcuts as a 3-column launcher (4 columns broke «Жұмыс» into «Жұмы-с» at 390px); the laptop
-   keeps its card grid. The rule lives in app/desktop.css, which loads after this file and styles .hq-act for all widths. */
 .hw-empty { flex-direction: row; align-items: center; gap: 14px; }
 .hw-empty-txt { flex: 1; min-width: 0; color: var(--muted); }
 .hw-empty .btn { flex: none; min-height: 40px; padding: 8px 14px; }
@@ -2324,9 +2289,6 @@ a.card { display: flex; flex-direction: column; }
 .nav-more-list { margin-top: 8px; }
 .hub-more .nav-more-list .group { margin: 0; }
 .hub-console { margin-top: 8px; }
-.drawer-more { margin-top: 4px; }
-.drawer-more .nav-more-btn { border: 0; background: none; min-height: 40px; padding-inline: 10px; }
-.drawer-console { border-top: 1px solid var(--line); }
 .tabbed-bar { margin-bottom: 12px; }
 .hub-sec .group .row-sub { white-space: normal; }
 /* the blocks of a hub page (the feed preview, the list, «Тағы», the search row) sit one 16px step apart */
@@ -2409,7 +2371,7 @@ a.card { display: flex; flex-direction: column; }
 .kv.kv-plain dd { font-weight: 400; color: var(--text); }
 
 /* «SIVA туралы» in the menus is a link to /welcome: same look as the button rows */
-a.drawer-item, a.side-item { color: inherit; text-decoration: none; }
+a.side-item { color: inherit; text-decoration: none; }
 
 /* ---------- «Platonus» tab of Бағалар: GPA tiles, transcript, gradebook, certificates (flat: solid fills, 1px lines) ---------- */
 .plt-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -2517,4 +2479,119 @@ a.drawer-item, a.side-item { color: inherit; text-decoration: none; }
 @media (min-width: 900px) { .gb-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .gb-own { margin-top: 14px; }
 .gb-own > summary { cursor: pointer; padding: 6px 0; }
+
+/* ---------- five tabs: «ЖИ» in the centre, a flat solid circle (components/Shell.tsx) ---------- */
+.tabbar .tab-ai .pill { width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: var(--on-primary); margin-top: -6px; }
+.tabbar .tab-ai[aria-current] .pill { background: var(--primary-press); color: var(--on-primary); }
+.tabbar .tab-ai { gap: 1px; }
+
+/* ---------- service tiles: «Барлығы», «Оқу», «Бүгін» pins (components/views/tiles.tsx) ---------- */
+.svc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 4px; }
+.svc {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; min-height: 76px;
+  padding: 6px 2px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); text-align: center;
+  -webkit-touch-callout: none; user-select: none; cursor: pointer;
+}
+.svc:hover { background: var(--surface-2); }
+.svc:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.svc-ico { position: relative; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex: none; background: var(--p-violet); color: var(--p-violet-ink); }
+.svc:nth-child(5n+2) .svc-ico { background: var(--p-sky); color: var(--p-sky-ink); }
+.svc:nth-child(5n+3) .svc-ico { background: var(--p-mint); color: var(--p-mint-ink); }
+.svc:nth-child(5n+4) .svc-ico { background: var(--p-peach); color: var(--p-peach-ink); }
+.svc:nth-child(5n+5) .svc-ico { background: var(--p-rose); color: var(--p-rose-ink); }
+/* a 1–2 word name, at most two lines, never broken inside a word («Кофех-ана») */
+.svc-label {
+  font-size: var(--fs-micro); font-weight: 500; line-height: 1.25; max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.svc-pin {
+  position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); color: var(--muted); border: 1px solid var(--line-strong);
+}
+.svc-pin.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.svc-edit .svc-ico { outline: 1px dashed var(--line-strong); outline-offset: 2px; }
+/* 320px: «Тағылымдама», «Инструменты» still fit their tile on one line */
+@media (max-width: 359px) {
+  .svc-grid { gap: 8px 0; margin-inline: -6px; }
+  .svc { padding: 6px 0; }
+  .svc-label { font-size: var(--fs-micro); letter-spacing: -.02em; }
+  .svc-ico { width: 44px; height: 44px; }
+}
+.all .search { margin-bottom: 4px; }
+.all-cat-open { font-size: var(--fs-sm); }
+
+/* ---------- «Оқу» tab ---------- */
+.learn-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.learn-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.learn-ai { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+
+/* ---------- «Бүгін» (components/views/today.tsx) ---------- */
+.group:empty { display: none; }
+.today-ai { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.today-ai .input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 10px 0; min-height: 44px; }
+.today-ai .input:focus { outline: none; }
+.today-ai:focus-within { border-color: var(--primary); }
+.today-ai-ico { color: var(--primary); display: grid; place-items: center; flex: none; }
+.today-ai .icon-btn { width: 44px; height: 44px; flex: none; color: var(--primary); }
+.today-grades { display: flex; gap: 16px; align-items: flex-start; }
+.grd-gpa { display: flex; flex-direction: column; flex: none; }
+.grd-gpa b { font-family: var(--font-display); font-size: var(--fs-xl); line-height: 1.1; }
+.grd-list { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.grd-list li { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); }
+.grd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-ann { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; width: 100%; color: var(--text); }
+.today-ann-body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.today-tt { width: 100%; }
+
+/* ---------- four tabs: Бүгін · Оқу · ЖИ · Барлығы (the profile is the header avatar) ---------- */
+.tabbar .tabbar-in { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* header on a tab: a search field, the bell, the round avatar */
+.top-search {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; margin-left: 4px;
+  border: 1px solid var(--line); border-radius: var(--r-pill, 999px); background: var(--surface-2); color: var(--muted);
+  font: inherit; font-size: var(--fs-body); text-align: left; cursor: text;
+}
+.top-search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-search:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.top-avatar {
+  width: 44px; height: 44px; flex: none; border-radius: 50%; border: 1px solid var(--line); padding: 0; overflow: hidden;
+  display: grid; place-items: center; background: var(--p-rose); color: var(--p-rose-ink);
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-body); cursor: pointer;
+}
+.top-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.top-avatar[aria-current="page"] { border-color: var(--primary); }
+.top-avatar[hidden] { display: none; }
+
+/* ---------- «Бүгін»: banner, 2×2 actions, recents row ---------- */
+.home-banner { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: var(--text); border: 1px solid var(--line); background: var(--p-violet); }
+.home-banner .btn { flex: none; min-height: 44px; }
+.hb-ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--surface); color: var(--p-violet-ink); }
+.hb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hb-txt b { overflow-wrap: anywhere; }
+.hb-deadline .tag { flex: none; }
+.home-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.home-act {
+  display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; text-align: left;
+}
+.home-act:hover { background: var(--surface-2); }
+.ha-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--p-sky); color: var(--p-sky-ink); }
+.home-act:nth-child(2) .ha-ico { background: var(--p-mint); color: var(--p-mint-ink); }
+.home-act:nth-child(3) .ha-ico { background: var(--p-peach); color: var(--p-peach-ink); }
+.home-act:nth-child(4) .ha-ico { background: var(--p-violet); color: var(--p-violet-ink); }
+.ha-label { min-width: 0; font-size: var(--fs-sm); line-height: 1.25; }
+#homeToday { display: flex; flex-direction: column; gap: 12px; }
+#homeToday > .section { margin: 0; }
+.home-classes { display: flex; flex-direction: column; gap: 10px; }
+.today-tt { display: flex; align-items: center; gap: 12px; }
+.today-tt .row-main { flex: 1; min-width: 0; }
+.today-tt .btn { flex: none; min-height: 44px; }
+.svc-row { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
+.svc-row::-webkit-scrollbar { display: none; }
+.svc-row .svc { flex: 0 0 84px; }
 .scope-chip { cursor: default; }
+/* the banner stays one row: icon, text, action (the .card layer stacks its children) */
+.card.home-banner { flex-direction: row; align-items: center; padding: 12px 14px; }
+.card.home-banner .btn { width: auto; align-self: center; padding: 10px 16px; }
+.card.today-tt { flex-direction: row; }
+.card.today-tt .btn { width: auto; }

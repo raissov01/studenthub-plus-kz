@@ -119,7 +119,7 @@ test('clubs: catalogue filters → club page → join request → club admin app
   await page.getByRole('button', { name: t('Спорт', 'Спорт'), exact: true }).click();
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText(t('Спорт клубы', 'Спортивный клуб'));
-  await page.getByRole('button', { name: t('Барлығы', 'Все'), exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: t('Барлығы', 'Все'), exact: true }).click();
   await page.locator('#clubBuilding').selectOption('b1');
   await expect(cards).toHaveCount(1);
   await page.locator('#clubBuilding').selectOption('all');

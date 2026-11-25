@@ -42,6 +42,8 @@ export const test = base.extend<{ lang: E2ELang }>({
         // home asks which cafés / print shops are real (components/views/shops.tsx); none unless a spec says so
         else if (path === '/api/cafes') json = { cafes: [] };
         else if (path === '/api/print/shops') json = { shops: [] };
+        // «Бүгін» shows the newest official announcement (views/today.tsx); none unless a spec says so
+        else if (path === '/api/announcements') json = { announcements: [] };
         else {
           failures.push(`Unmocked API request: ${route.request().method()} ${path}`);
           await route.fulfill({ status: 501, json: { error: { code: 'unmocked' } } });
@@ -120,13 +122,23 @@ export async function seedTimetable(page: Page, days?: number[]) {
 /** sample-content markers that must not appear anywhere for a real student: «үлгі», a standalone «пример», «demo» */
 export const DEMO_TEXT = /үлгі|(?<![а-яё])пример(?![а-яё])|demo/i;
 
-/* ---------- the five tabs and their hub pages (src/lib/nav.ts) ---------- */
-export type TabId = 'home' | 'opportunities' | 'learn' | 'campus-life' | 'profile';
-/** tap a tab of the bottom bar */
+/* ---------- the four tabs, the avatar, «Барлығы» and the category pages (src/lib/nav.ts) ---------- */
+/** a tab of the bottom bar, or a category page opened from «Барлығы» («Мүмкіндіктер», «Кампус») */
+export type TabId = 'home' | 'learn' | 'ai' | 'all' | 'profile' | 'opportunities' | 'campus-life';
+/** tap a tab of the bottom bar; the profile: the header avatar; a category page: «Барлығы» tab -> its «Тізім» link */
 export async function openTab(page: Page, tab: TabId, opts: { more?: boolean } = {}) {
-  await page.locator(`nav.tabbar #tab-${tab}`).click();
+  if (tab === 'profile') {
+    if (!(await page.locator('#me-btn').isVisible())) await page.locator('nav.tabbar #tab-home').click();
+    await page.locator('#me-btn').click();
+  } else if (tab === 'opportunities' || tab === 'campus-life') {
+    await page.locator('nav.tabbar #tab-all').click();
+    await expect(page).toHaveURL(/\/all$/);
+    await page.locator(`#all-cat-${tab} .all-cat-open`).click();
+  } else {
+    await page.locator(`nav.tabbar #tab-${tab}`).click();
+  }
   await expect(page).toHaveURL(new RegExp(`/${tab === 'home' ? '' : tab}$`));
-  if (opts.more !== false) await openMore(page);
+  if (opts.more !== false && (tab === 'opportunities' || tab === 'campus-life')) await openMore(page);
 }
 /** unfold the hub page's collapsed «Тағы» group. The hub renders on the client once the config is in, so wait for it
     first; `required`: the group must exist (a module is expected inside it), else it is only opened when there is one. */
@@ -137,9 +149,11 @@ export async function openMore(page: Page, opts: { required?: boolean } = {}) {
   if (await b.count() && (await b.getAttribute('aria-expanded')) === 'false') await b.click();
 }
 
-/** a module row on the current hub page, by its exact title */
+/** a module on the current hub page by its exact full title: a row of a list page, or a tile / shortcut of «Оқу» and
+    «Барлығы» (they show a short name and carry the full one in data-name) */
 export function hubRow(page: Page, title: string) {
-  return page.locator('.hub .row', { has: page.locator('.row-title', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+  return page.locator('.hub .row', { has: page.locator('.row-title', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
+    .or(page.locator(`.hub [data-name=${JSON.stringify(title)}]`));
 }
 /** open a module through its tab: tab -> hub row */
 export async function openFromHub(page: Page, tab: TabId, title: string) {

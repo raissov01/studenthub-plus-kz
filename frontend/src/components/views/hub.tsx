@@ -1,15 +1,18 @@
 'use client';
-/* The hub pages of the tabs Мүмкіндіктер (/opportunities), Оқу (/learn) and Кампус (/campus-life): the tab's primary
-   modules (at most six, academic first), then the collapsed «Тағы» group with the rarely used ones (lib/nav.ts).
+/* The «Оқу» tab (/learn: the academic core as tiles), the «Мен» list under the profile header, and the list pages of the
+   categories Мүмкіндіктер (/opportunities) and Кампус (/campus-life), opened from «Барлығы»: their primary modules with
+   descriptions and counts, then the collapsed «Тағы» group with the rarely used ones (lib/nav.ts).
    Modules switched off or with no content right now are not listed, in «Тағы» either. */
 import { useMemo } from 'react';
+import Link from 'next/link';
 import { useApp, type App } from '@/components/app';
 import { Icon, Row, SectionHead } from '@/components/ui';
 import { NavMore } from '@/components/NavMore';
 import { FeedPreview, useFeedPreviewShown } from '@/components/views/feed';
 import { useConfig } from '@/lib/config';
 import { useAccount } from '@/lib/account';
-import { hubById, hubMenu, MORE_LABEL, searchModules, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
+import { hubById, hubMenu, learnLayout, MORE_LABEL, searchModules, tileLabel, type HubId, type NavCtx, type NavModule } from '@/lib/nav';
+import { Tile, TileGrid, usePinToggle } from '@/components/views/tiles';
 import type { SectionData } from '@/lib/sections';
 
 /** what the section counts are taken from: the feed and the switches (lib/sections.ts SectionData) */
@@ -30,7 +33,8 @@ export function useNavCtx(): NavCtx {
   const sections = useSectionData();
   const role = acc.user?.role;
   const hasConsole = !!acc.user && (role === 'admin' || !!acc.console || !!acc.user.scopes?.length);
-  return useMemo(() => ({ features: cfg.features, sections, signedIn: !!acc.user, console: hasConsole }), [cfg.features, sections, acc.user, hasConsole]);
+  const platonus = !!cfg.platonusConnect;
+  return useMemo(() => ({ features: cfg.features, sections, signedIn: !!acc.user, console: hasConsole, platonus }), [cfg.features, sections, acc.user, hasConsole, platonus]);
 }
 
 /** open a module (the «Тапсырмалар» module opens the calendar on its tasks view) */
@@ -39,7 +43,7 @@ export function openModule(app: Pick<App, 'go' | 'setUi'>, x: NavModule) {
   app.go(x.view);
 }
 
-export function HubScreen({ hub }: { hub: Exclude<HubId, 'home' | 'profile'> }) {
+export function HubScreen({ hub }: { hub: Exclude<HubId, 'profile'> }) {
   const app = useApp();
   const { tt } = app;
   return (
@@ -53,9 +57,61 @@ export function HubScreen({ hub }: { hub: Exclude<HubId, 'home' | 'profile'> }) 
   );
 }
 
-/** the «Мен» modules under the profile header (the profile page is the «Мен» tab) */
+/** the «Мен» modules under the profile header (the profile page is the «Мен» tab), then «SIVA туралы» */
 export function MeHub() {
-  return <div className="hub hub-me" id="hub-profile"><HubBody hub="profile" /></div>;
+  const { tt } = useApp();
+  return (
+    <div className="hub hub-me" id="hub-profile">
+      <HubBody hub="profile" />
+      <section className="section hub-sec hub-about">
+        <div className="group">
+          <Link href="/welcome" className="row" id="meAbout">
+            <span className="ico"><Icon n="info" /></span>
+            <span className="row-main"><span className="row-title">{tt('SIVA туралы', 'О SIVA')}</span><span className="row-sub">{tt('Не істей алады, кім жасады', 'Что умеет и кто сделал')}</span></span>
+            <span className="chev"><Icon n="chev" s={18} /></span>
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** the «Оқу» tab: the academic core as tiles, the study tools as a row of shortcuts, the rest as a short list */
+export function LearnScreen() {
+  const app = useApp();
+  const { tt } = app;
+  const ctx = useNavCtx();
+  const { main, tools, more } = learnLayout(ctx);
+  const onPin = usePinToggle();
+  return (
+    <div className="hub hub-learn" id="hub-learn">
+      <section className="section hub-sec" aria-label={tt('Оқу', 'Учёба')}>
+        <TileGrid label={tt('Оқу', 'Учёба')}>{main.map(x => <Tile key={x.id} x={x} onPin={onPin} />)}</TileGrid>
+      </section>
+      {tools.length ? (
+        <section className="section hub-sec" id="learnTools" aria-labelledby="learnToolsH">
+          <SectionHead title={<span id="learnToolsH">{tt('Оқу құралдары', 'Учебные инструменты')}</span>} />
+          <div className="chips learn-tools">
+            {tools.map(x => (
+              <button key={x.id} type="button" className="chip" data-mod={x.id} data-name={tt(...x.label)} onClick={() => openModule(app, x)}>
+                <Icon n={x.icon} s={16} /> {tt(...tileLabel(x))}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <button type="button" className="row learn-ai" onClick={() => app.go('ai')}>
+        <span className="ico"><Icon n="spark" /></span>
+        <span className="row-main"><span className="row-title">{tt('ЖИ-ден сұрау', 'Спросить ИИ')}</span><span className="row-sub">{tt('Тақырыпты түсіндір, емтиханға квиз жаса', 'Объяснить тему, сделать квиз к экзамену')}</span></span>
+        <span className="chev"><Icon n="chev" s={18} /></span>
+      </button>
+      {more.length ? (
+        <section className="section hub-sec" aria-label={tt('Тағы', 'Ещё')}>
+          <div className="group">{more.map(x => <Row key={x.id} icon={x.icon} title={tt(...x.label)} sub={tt(...x.desc)} onClick={() => openModule(app, x)} />)}</div>
+        </section>
+      ) : null}
+    </div>
+  );
 }
 
 /** «Басқару панелі»: for an account with a console only, at the very bottom of «Мен», apart from its list */

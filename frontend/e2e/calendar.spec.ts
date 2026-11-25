@@ -1,4 +1,4 @@
-import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow, openMore, remindOpps } from './fixtures';
+import { test, expect, onboard, fits, label, deviceState, seedTimetable, withContent, hubRow, remindOpps } from './fixtures';
 import { event, EVENT_DAY, OPP_DEADLINE } from './content';
 
 const almatyToday = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
@@ -17,7 +17,7 @@ test('calendar: menu entry, month navigation, a seeded deadline, own deadline su
   await onboard(page, lang);
   await remindOpps(page, 'e2e-intern'); // the calendar shows only what the student asked to be reminded about
 
-  // home: a short «Жақын дедлайндар» card with the seeded opportunity and a link to the calendar
+  // home: a short «Жақын дедлайндар» card in the «Бүгін» block with the reminded opportunity and a link to the calendar
   const card = page.locator('#homeDeadlines');
   await expect(card.getByRole('heading', { name: t('Жақын дедлайндар', 'Ближайшие дедлайны') })).toBeVisible();
   await expect(card.getByRole('button', { name: new RegExp(oppTitle) })).toBeVisible();
@@ -45,7 +45,7 @@ test('calendar: menu entry, month navigation, a seeded deadline, own deadline su
   await page.getByRole('button', { name: t('Алдыңғы ай', 'Предыдущий месяц') }).click();
   await page.getByRole('button', { name: t('Алдыңғы ай', 'Предыдущий месяц') }).click();
   await expect(title).not.toHaveText(monthTitle(today));
-  await page.getByRole('button', { name: t('Бүгін', 'Сегодня'), exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: t('Бүгін', 'Сегодня'), exact: true }).click();
   await expect(title).toHaveText(monthTitle(today));
 
   // keyboard: arrows move the selection inside the grid
@@ -271,11 +271,11 @@ test('year view: 12 months with marked days, a month opens in the month view; th
   await fits(page);
 });
 
-test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notifications open from the header bell on every tab', async ({ page, lang }) => {
+test('tab bar: four tabs; «Күнтізбе» lives in «Оқу»; notifications open from the header bell on every tab, the profile from the avatar', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   const tabs = page.getByRole('navigation', { name: 'SIVA' });
-  await expect(tabs.getByRole('button')).toHaveText([t('Басты', 'Главная'), t('Мүмкіндіктер', 'Возможности'), t('Оқу', 'Учёба'), t('Кампус', 'Кампус'), t('Мен', 'Я')]);
+  await expect(tabs.getByRole('button')).toHaveText([t('Бүгін', 'Сегодня'), t('Оқу', 'Учёба'), t('ЖИ', 'ИИ'), t('Барлығы', 'Все')]);
   await expect(tabs.getByRole('button', { name: t('Хабарлар', 'Уведомления') })).toHaveCount(0);
   const bell = page.locator('#mine-btn');
 
@@ -286,20 +286,21 @@ test('tab bar: five tabs; «Күнтізбе» lives in «Оқу»; notification
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
   await expect(page.locator('#mine-count')).toBeHidden(); // no unread personal items: no badge (the catalogue is not a notification)
-  await openMore(page, { required: true }); // «Күнтізбе» sits in the collapsed «Тағы» group
-  await hubRow(page, t('Күнтізбе', 'Календарь')).click();
+  await hubRow(page, t('Күнтізбе', 'Календарь')).click(); // a tile of the «Оқу» tab
   await expect(page).toHaveURL(/\/calendar$/);
   // a module inside a tab: back button, the tab still marked (aria-current="true", not "page")
   await expect(page.locator('#back')).toBeVisible();
   await expect(tabs.getByRole('button', { name: t('Оқу', 'Учёба'), exact: true })).toHaveAttribute('aria-current', 'true');
   await fits(page);
 
-  await tabs.getByRole('button', { name: t('Мен', 'Я'), exact: true }).click();
-  await expect(page).toHaveURL(/\/profile$/);
-  // the bell stays the bell on «Мен» too
+  // the profile: the round avatar in the header (not a tab); it has a back button
+  await tabs.getByRole('button', { name: t('ЖИ', 'ИИ'), exact: true }).click();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
+  await page.locator('#me-btn').click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.locator('#back')).toBeVisible();
 
-  await tabs.getByRole('button', { name: t('Басты', 'Главная'), exact: true }).click();
+  await tabs.getByRole('button', { name: t('Бүгін', 'Сегодня'), exact: true }).click();
   await bell.click();
   await expect(page).toHaveURL(/\/notifications$/);
   await expect(page.locator('#back')).toBeVisible();
