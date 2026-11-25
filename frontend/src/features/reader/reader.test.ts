@@ -8,6 +8,7 @@ import { findQuote, itemRects, locateInBlocks, normalize, quoteOf, spanRanges } 
 import { MAX_BATCH, Queue, SyncError, backoff, memoryKV, type Batch } from './queue';
 import { mergeMarks, newId, nextRev, type Mark } from './types';
 import { burnIn, displayedWidth, toPdfPoint, toPdfRect } from './export';
+import { bookIdOf, bookUrl, textUrl } from './books';
 
 /* ---------- geometry: page coordinates are 0..1, so zoom does not matter ---------- */
 
@@ -327,4 +328,14 @@ test('burnIn draws highlights, ink and Cyrillic notes into a copy of the PDF', a
   assert.equal(annots(0), 1); // the highlight's note
   assert.equal(annots(1), 1); // the sticky note; the deleted one is not drawn
   assert.ok(out.length > bytes.length);
+});
+
+test('books open only from our own /files/swr/: the catalogue name as stored (already URL-encoded), nothing that escapes', () => {
+  const id = (path: string) => bookIdOf({ name: 'x', path } as Parameters<typeof bookIdOf>[0]);
+  assert.equal(id('147_Writing%20IELTS.pdf'), '147');
+  assert.equal(bookUrl('147_Writing%20IELTS.pdf'), '/files/swr/147_Writing%20IELTS.pdf', 'not encoded twice');
+  assert.equal(id('374_IELTS-Trainer.pdf'), '374');
+  for (const bad of ['1_..%2F..%2Fetc.pdf', '2_a%2Fb.pdf', '3_a/b.pdf', '4_x.pdf?y', '5_%E0%A4%A.pdf', 'https://evil.example/6_x.pdf', '7_x.docx', 'x.pdf'])
+    assert.equal(id(bad), null, bad);
+  assert.equal(textUrl('147'), '/files/swr-text/147.json');
 });
