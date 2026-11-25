@@ -12,6 +12,7 @@ import {
 } from '@/lib/gradebook';
 import { termChoices, type CalendarEvent, type Gradebook, type GradeGroup, type GradeSubject } from '@/lib/platonus-view';
 import { getGradebookTerm } from '@/lib/platonus-data';
+import { SubjectName, useSubjectTitle } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
 
@@ -93,13 +94,14 @@ function Chips({ s, all }: { s: GradeSubject; all?: boolean }) {
 /* ---------- phone: a card per subject ---------- */
 function SubjectCard({ s, open }: { s: GradeSubject; open: () => void }) {
   const { tt } = useApp();
+  const title = useSubjectTitle()(s.name).title;
   const t = teacherLine(s);
   const abs = absences(s.groups);
   return (
     <article className="gb-card" data-subject={s.name} onClick={open}>
-      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${s.name}: толық мәлімет`, `${s.name}: подробности`)}>
+      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${title}: толық мәлімет`, `${title}: подробности`)}>
         <span className="gb-main">
-          <span className="gb-name">{s.name}</span>
+          <SubjectName className="gb-name" raw={s.name} />
           {t.teacher || t.code ? <span className="gb-sub tiny muted">{[t.teacher, t.code].filter(Boolean).join(' · ')}</span> : null}
         </span>
         <ResultBadge r={currentResult(s)} tt={tt} />
@@ -152,7 +154,7 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
               <tr key={s.name} data-subject={s.name}>
                 <th scope="row" className="gb-sticky">
                   <button type="button" className="gb-name-btn" onClick={() => open(s)}>
-                    <span className="gb-name">{s.name}</span>
+                    <SubjectName className="gb-name" raw={s.name} />
                     {t.teacher || t.code ? <span className="tiny muted gb-sub">{[t.teacher, t.code].filter(Boolean).join(' · ')}</span> : null}
                   </button>
                 </th>
@@ -186,7 +188,7 @@ function DetailSheet({ s }: { s: GradeSubject }) {
   const reach = need ? nextReachable(e) : null;
   return (
     <>
-      <h2>{s.name}</h2>
+      <h2><SubjectName raw={s.name} /></h2>
       <div className="gb-det-top">
         <ResultBadge r={r} tt={tt} />
         <div className="tiny muted gb-det-who">{s.groups.length ? s.groups.map((g, i) => <span key={i}>{[g.teacher, g.code].filter(Boolean).join(' · ')}</span>) : null}</div>

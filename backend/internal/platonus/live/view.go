@@ -135,6 +135,7 @@ type Exams struct {
 
 type Exam struct {
 	Subject     string     `json:"subject"`
+	Code        string     `json:"code"`
 	Examiner    string     `json:"examiner"`
 	Building    string     `json:"building"`
 	Room        string     `json:"room"`
@@ -150,7 +151,7 @@ type Exam struct {
 func examsView(e *client.ExamSchedule) Exams {
 	out := Exams{Year: e.Year, Term: e.Term, Exams: []Exam{}}
 	for _, x := range e.Exams {
-		v := Exam{Subject: x.Subject, Examiner: x.Examiner, Building: x.Building, Room: x.Room, Group: x.Group, Type: x.Type,
+		v := Exam{Subject: x.Subject, Code: x.SubjectCode, Examiner: x.Examiner, Building: x.Building, Room: x.Room, Group: x.Group, Type: x.Type,
 			When: x.DateTimeRaw, DurationMin: x.DurationMin, Online: x.Online, Additional: x.Additional}
 		if !x.StartsAt.IsZero() {
 			t := x.StartsAt
@@ -424,4 +425,70 @@ func applicationView(a ssc.Application) Application {
 	cert := ssc.IsCertificateService(a.ServiceID)
 	return Application{ID: a.ID, ServiceID: a.ServiceID, Service: a.ServiceName, Created: a.Created, StatusID: a.StatusID,
 		Status: a.Status, State: st, Languages: langs, Certificate: cert, Downloadable: cert && a.Done()}
+}
+
+/* ---------- subject names in three languages ---------- */
+
+// Names: what the UI needs to show a subject in its own language without fetching again: the names by subject code
+// (from the transcript in kz, ru and en) and the Russian name -> code map for the pages without a code per row
+// (the JSP gradebook). The UI picks requested -> ru -> kk -> the raw name.
+type Names struct {
+	ByCode map[string]SubjectName `json:"byCode"`
+	ByName map[string]string      `json:"byName"`
+}
+
+// SubjectName is one subject's name per UI language (kk = Platonus kz).
+type SubjectName struct {
+	KK string `json:"kk,omitempty"`
+	RU string `json:"ru,omitempty"`
+	EN string `json:"en,omitempty"`
+}
+
+// NameKey normalises a name for the name -> code map: collapsed whitespace, lower case, ё as е.
+func NameKey(s string) string {
+	return strings.ToLower(strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "ё", "е"))
+}
+
+// buildNames joins the transcripts (any may be nil) and the extra (code, Russian name) pairs (IUP, exams).
+func buildNames(ru, kz, en *client.Transcript, pairs [][2]string) Names {
+	n := Names{ByCode: map[string]SubjectName{}, ByName: map[string]string{}}
+	add := func(t *client.Transcript, set func(*SubjectName, string), russian bool) {
+		if t == nil {
+			return
+		}
+		for _, c := range t.Courses {
+			for _, tm := range c.Terms {
+				for _, s := range tm.Subjects {
+					code := strings.TrimSpace(s.Code)
+					name := strings.Join(strings.Fields(s.Name), " ")
+					if code == "" || name == "" {
+						continue
+					}
+					v := n.ByCode[code]
+					set(&v, name)
+					n.ByCode[code] = v
+					if russian {
+						n.ByName[NameKey(name)] = code
+					}
+				}
+			}
+		}
+	}
+	add(ru, func(v *SubjectName, s string) { v.RU = s }, true)
+	add(kz, func(v *SubjectName, s string) { v.KK = s }, false)
+	add(en, func(v *SubjectName, s string) { v.EN = s }, false)
+	for _, p := range pairs {
+		code, name := strings.TrimSpace(p[0]), strings.Join(strings.Fields(p[1]), " ")
+		if code == "" || name == "" {
+			continue
+		}
+		if _, ok := n.ByName[NameKey(name)]; !ok {
+			n.ByName[NameKey(name)] = code
+		}
+		if v, ok := n.ByCode[code]; !ok || v.RU == "" {
+			v.RU = name
+			n.ByCode[code] = v
+		}
+	}
+	return n
 }

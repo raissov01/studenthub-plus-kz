@@ -19,10 +19,12 @@ const (
 	KindIUP          = "iup"
 	KindCalendar     = "calendar"
 	KindApplications = "applications"
+	// KindNames: subject names in kk/ru/en (Names)
+	KindNames = "names"
 )
 
 // Kinds lists every snapshot kind.
-var Kinds = []string{KindCard, KindTranscript, KindExams, KindGradebook, KindIUP, KindCalendar, KindApplications}
+var Kinds = []string{KindCard, KindTranscript, KindExams, KindGradebook, KindIUP, KindCalendar, KindApplications, KindNames}
 
 // Snapshot is one stored answer.
 type Snapshot struct {

@@ -9,6 +9,7 @@ import { Empty, Icon } from '@/components/ui';
 import { PlatonusConnectSheet } from '@/components/views/platonus-signin';
 import { CertificateSection } from '@/components/views/platonus-cert';
 import { GradebookTerms } from '@/components/views/gradebook';
+import { SubjectName, SubjectNamesProvider } from '@/components/views/subject-name';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
 import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { instituteByKey, specCategory } from '@/lib/data/katu';
@@ -120,7 +121,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
   const last = lastUpdate(data);
 
   return (
-    <>
+    <SubjectNamesProvider names={data.data.names?.data}>
       <section className="section plt-bar" id="pltBar">
         {expired ? (
           <div className="card" id="pltExpired" role="alert">
@@ -192,7 +193,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
             <details key={i} className="plt-term">
               <summary><b>{tt(`${p.course}-курс · ${p.period}-кезең`, `${p.course} курс · период ${p.period}`)}</b>{p.additional ? ` · ${tt('қосымша', 'дополнительный')}` : ''} <span className="tiny muted num">{num(p.totalCredits)} {tt('кредит', 'кр.')}</span></summary>
               <ul className="plt-list">{p.subjects.map((s, j) => (
-                <li key={j} className="plt-sub"><span className="plt-sub-n">{s.name}{s.elective ? <span className="tiny muted"> · {tt('таңдау', 'по выбору')}</span> : null}</span>
+                <li key={j} className="plt-sub"><span className="plt-sub-n"><SubjectName raw={s.name} code={s.code} />{s.elective ? <span className="tiny muted"> · {tt('таңдау', 'по выбору')}</span> : null}</span>
                   <span className="tiny muted num">{num(s.credits)} {tt('кр.', 'кр.')}{s.control ? ` · ${s.control}` : ''}{s.mark ? ` · ${s.mark}` : ''}</span></li>
               ))}</ul>
             </details>
@@ -206,7 +207,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
       </Sec>
 
       {expired ? null : <CertificateSection />}
-    </>
+    </SubjectNamesProvider>
   );
 }
 
@@ -222,7 +223,7 @@ function Term({ t, open }: { t: ShapedTerm; open: boolean }) {
       </summary>
       <ul className="plt-list">{t.subjects.map((s, i) => (
         <li key={i} className="plt-sub">
-          <span className="plt-sub-n">{s.name}{s.retake ? <span className="tiny muted"> · {tt('қайта', 'пересдача')}</span> : null}</span>
+          <span className="plt-sub-n"><SubjectName raw={s.name} code={s.code} />{s.retake ? <span className="tiny muted"> · {tt('қайта', 'пересдача')}</span> : null}</span>
           <span className="tiny muted num">{num(s.credits)} {tt('кр.', 'кр.')}</span>
           <span className="plt-mark num">{s.percentage != null ? `${num(s.percentage)}% · ${s.letter}` : '—'}</span>
         </li>
@@ -237,7 +238,7 @@ function ExamRow({ e }: { e: Exam }) {
   const where = [e.building, e.room].filter(Boolean).join(', ');
   return (
     <li className="plt-item">
-      <b className="row-title">{e.subject}</b>
+      <b className="row-title"><SubjectName raw={e.subject} code={e.code} /></b>
       <p className="tiny muted">{[when, e.type, e.online ? tt('онлайн', 'онлайн') : where, e.examiner].filter(Boolean).join(' · ')}</p>
     </li>
   );

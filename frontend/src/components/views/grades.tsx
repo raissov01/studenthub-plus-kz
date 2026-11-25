@@ -23,6 +23,7 @@ import { usePlatonusData } from '@/lib/platonus-data';
 import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
 import type { Gradebook, GradeSubject } from '@/lib/platonus-view';
 import { GradebookTerms } from '@/components/views/gradebook';
+import { SubjectNamesProvider } from '@/components/views/subject-name';
 
 type TT = App['tt'];
 
@@ -83,7 +84,7 @@ function useGradesPlatonus() {
   const book: Gradebook | null = pl.data?.data.gradebook?.data ?? null;
   const subjects: GradeSubject[] = book?.subjects ?? [];
   return {
-    loading: pl.loading, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events,
+    loading: pl.loading, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events, names: pl.data?.data.names?.data,
     signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
   };
 }
@@ -173,7 +174,7 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
         {intro}{listEl}{desktop ? null : side}
       </details>
     );
-    const main = <>{nudge}<GradebookTerms book={gp.book} events={gp.events} />{own}</>;
+    const main = <>{nudge}<SubjectNamesProvider names={gp.names}><GradebookTerms book={gp.book} events={gp.events} /></SubjectNamesProvider>{own}</>;
     return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
   }
   if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{intro}{listEl}</>} rail={side} />;

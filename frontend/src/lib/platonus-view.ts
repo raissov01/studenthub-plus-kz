@@ -25,7 +25,7 @@ export interface Transcript {
   gpa: number; creditsTotal: number; creditsEarned: number; ectsEarned: number; ectsTotal: number; currentCourse: number; courses: TranscriptCourse[];
 }
 export interface Exam {
-  subject: string; examiner: string; building: string; room: string; group: string; type: string; when: string;
+  subject: string; code?: string; examiner: string; building: string; room: string; group: string; type: string; when: string;
   startsAt: string | null; durationMin: number; online: boolean; additional: boolean;
 }
 export interface Exams { year: number; term: number; exams: Exam[] }
@@ -65,7 +65,7 @@ export interface SyncState { dailyAt: string | null; semesterAt: string | null; 
 export interface PlatonusData {
   status: PlatonusLinkStatus;
   sync: SyncState;
-  data: Partial<{ card: Snap<Card>; transcript: Snap<Transcript>; exams: Snap<Exams>; gradebook: Snap<Gradebook>; iup: Snap<Iup>; calendar: Snap<PlatonusCalendar>; applications: Snap<{ items: CertApplication[] }> }>;
+  data: Partial<{ card: Snap<Card>; transcript: Snap<Transcript>; exams: Snap<Exams>; gradebook: Snap<Gradebook>; iup: Snap<Iup>; calendar: Snap<PlatonusCalendar>; applications: Snap<{ items: CertApplication[] }>; names: Snap<SubjectNames> }>;
   /** seconds between two manual refreshes */
   manualEvery: number;
 }
@@ -211,4 +211,36 @@ export function certAcceptedId(r: { application?: { id?: number } | null; applic
   if (r.state !== 'ready' && r.state !== 'pending' && r.state !== 'unknown' && r.state !== 'failed') return null;
   const id = r.application?.id ?? r.applicationId;
   return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/* ---------- subject names in the interface language ---------- */
+
+/** subject names by code in kk/ru/en (the transcript in the three Platonus languages) and the Russian name -> code map
+    of the pages without a code (the JSP gradebook, IUP); backend live/view.go Names */
+export interface SubjectNames { byCode: Record<string, { kk?: string; ru?: string; en?: string }>; byName: Record<string, string> }
+
+/** the backend's NameKey: collapsed whitespace, lower case, ё as е */
+export const nameKey = (s: string) => s.trim().split(/\s+/).join(' ').toLowerCase().replace(/ё/g, 'е');
+
+/** a subject name for display: stream / group / code parts in parentheses go to `codes`, whitespace collapsed
+    («Философия (PHIL-201-L)» -> «Философия», [PHIL-201-L]); words in parentheses stay («Иностранный язык (английский)») */
+export function cleanSubjectName(raw: string): { name: string; codes: string[] } {
+  const codes: string[] = [];
+  const name = (raw || '').replace(/\s*\(([^()]*)\)/g, (all, inner: string) => {
+    const t = inner.trim();
+    if (t && /\d/.test(t) && !/[а-яәғқңөұүһі]{4,}/i.test(t)) { codes.push(t); return ''; }
+    if (t && /^[A-Z0-9][A-Z0-9 ._/-]*$/.test(t)) { codes.push(t); return ''; }
+    return all;
+  }).split(/\s+/).join(' ').trim();
+  return { name: name || (raw || '').trim(), codes };
+}
+
+/** the subject's name in `lang`: requested -> ru -> kk -> the raw name (cleaned); the code from the row, else the
+    Russian name map, else a code found in the raw name */
+export function subjectTitle(names: SubjectNames | null | undefined, raw: string, code: string | undefined, lang: 'kk' | 'ru' | 'en'): { title: string; code: string } {
+  const clean = cleanSubjectName(raw);
+  const c = (code || '').trim() || names?.byName?.[nameKey(raw)] || names?.byName?.[nameKey(clean.name)] || '';
+  const t = c ? names?.byCode?.[c] : undefined;
+  const picked = t ? (t[lang] || t.ru || t.kk || '') : '';
+  return { title: picked ? cleanSubjectName(picked).name : clean.name, code: c || clean.codes[0] || '' };
 }
