@@ -42,6 +42,7 @@ type mini struct {
 	t                              *testing.T
 	srv                            *httptest.Server
 	expired                        atomic.Bool // every call answers 401
+	tokenExpired                   atomic.Bool // like the real one after the token expires: personID still 200, the rest 401
 	jspLogin                       atomic.Bool // JSP pages show the login form (REST still works)
 	gradebook                      atomic.Value
 	creates, submits, regionsCalls atomic.Int32
@@ -53,6 +54,8 @@ type mini struct {
 	cardZeroIDs, appsNoCert        atomic.Bool  // KATU: the card answers 0; the list has no certificate application
 	wrapperNoIDs                   atomic.Bool  // the application wrapper's student block has no ids
 	professionID                   atomic.Int64 // overrides student.professionID in the wrapper (0 = fixture's)
+	withDraft, draftAfterCreate    atomic.Bool  // the list shows the saved draft 900002 (service 73): always / after a create
+	openStatus                     atomic.Int32 // >0: the list has an unfinished service-73 application 900009 in this status
 	mu                             sync.Mutex
 	paths                          []string
 }
@@ -86,6 +89,10 @@ func newMini(t *testing.T) *mini {
 		m.paths = append(m.paths, r.Method+" "+r.URL.Path)
 		m.mu.Unlock()
 		if m.expired.Load() {
+			w.WriteHeader(401)
+			return
+		}
+		if m.tokenExpired.Load() && r.URL.Path != "/rest/api/person/personID" && (strings.HasPrefix(r.URL.Path, "/rest/") || r.URL.Path == "/AutoCompleteServlet") {
 			w.WriteHeader(401)
 			return
 		}
@@ -128,6 +135,19 @@ func newMini(t *testing.T) *mini {
 		case r.URL.Path == p+"ru/applications":
 			var top map[string]any
 			_ = json.Unmarshal(fixture(t, "ssc/testdata/applications.json"), &top)
+			if !m.withDraft.Load() && !(m.draftAfterCreate.Load() && m.creates.Load() > 0) {
+				var keep []any
+				for _, a := range top["applications"].([]any) {
+					if a.(map[string]any)["status_id"].(float64) != 1 {
+						keep = append(keep, a)
+					}
+				}
+				top["applications"] = keep
+			}
+			if st := m.openStatus.Load(); st > 0 {
+				top["applications"] = append([]any{map[string]any{"id": 900009, "cryptID": "FAKEopen==", "service_id": 73, "service_name": "СПРАВКА",
+					"created": "20-11-2026 09:00", "status_id": st, "status": "В работе", "selectedLanguagesIssuedDocument": []int{1}}}, top["applications"].([]any)...)
+			}
 			if m.appsNoCert.Load() {
 				var keep []any
 				for _, a := range top["applications"].([]any) {
@@ -162,7 +182,10 @@ func newMini(t *testing.T) *mini {
 				b = fixture(t, "ssc/testdata/application_issued.json")
 			case "900777":
 				b = draft(1)
-			case "900002", "900003", "900004", "900005":
+			case "900002": // the saved draft
+				b = draft(1)
+				b = bytes.Replace(b, []byte("900777"), []byte("900002"), -1)
+			case "900003", "900004", "900005":
 				b = bytes.Replace(fixture(t, "ssc/testdata/application_issued.json"), []byte("900001"), []byte(id), -1)
 			case "900888": // someone else's issued certificate: served if asked, but not in the caller's list
 				b = bytes.Replace(fixture(t, "ssc/testdata/application_issued.json"), []byte("900001"), []byte("900888"), -1)
@@ -235,7 +258,8 @@ func (m *mini) count(prefix string) int {
 	return n
 }
 
-// fakeSession behaves like auth.PlatonusConn: 401 means the session is gone.
+// fakeSession behaves like auth.PlatonusConn: a 401/403 runs the health check (the student card); only when that is
+// refused too is the session expired, otherwise the original answer is handed back.
 type fakeSession struct {
 	base string
 	cl   *http.Client
@@ -247,7 +271,16 @@ func (f fakeSession) Do(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == 401 {
+	if resp.StatusCode != 401 && resp.StatusCode != 403 {
+		return resp, nil
+	}
+	hc, _ := http.NewRequestWithContext(r.Context(), "GET", f.base+auth.PlatonusHealthPath, nil)
+	h, herr := f.cl.Do(hc)
+	if herr != nil {
+		return resp, nil
+	}
+	h.Body.Close()
+	if h.StatusCode == 401 || h.StatusCode == 403 {
 		resp.Body.Close()
 		return nil, auth.ErrSessionExpired
 	}
@@ -1158,5 +1191,130 @@ func TestKATUFacultyMigrationIsScopedAndRewritesSurveyAudiences(t *testing.T) {
 	}
 	if a := scalar[string](t, `select (audience->'faculties')::text from surveys where id = $1`, oid); a != `["Экономика"]` {
 		t.Fatalf("other university's survey changed: %s", a)
+	}
+}
+
+/* ---------- open applications ---------- */
+
+func TestSavedDraftIsReusedWithoutCreate(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	m.withDraft.Store(true)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 201 || m.creates.Load() != 0 || m.submits.Load() != 1 {
+		t.Fatalf("reuse: %d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+	}
+	if id := scalar[int](t, `select application_id from platonus_cert_requests where user_id = $1`, uid); id != 900002 && id != 900777 {
+		t.Fatalf("application id %d", id)
+	}
+}
+
+func TestCreateRefusalFallsBackToTheDraftOnce(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	m.createReply.Store(`{"application_id":0,"message":{"message":"У вас имеется невыполненная заявка","messageType":1}}`)
+	m.draftAfterCreate.Store(true)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("fallback: %d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+	}
+	// refused and no draft to use: rejected, Platonus's text shown, nothing counted, no loop
+	m.draftAfterCreate.Store(false)
+	uid2 := readyStudent(t, m, "business")
+	c0 := m.creates.Load()
+	w = call(t, "POST", "/api/me/platonus/certificates", uid2, certBodyOK())
+	if w.Code != 422 || w.code() != "platonus_rejected" || m.creates.Load() != c0+1 {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), "невыполненная") {
+		t.Fatal("Platonus text not returned")
+	}
+}
+
+func TestDailyLimitIgnoresRefusalsWithoutAnApplication(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	// three refusals that never made an application (the prod case)
+	exec(t, `insert into platonus_cert_requests (user_id, service_id, languages, state, resolved_at) values
+		($1, 73, '{2}', 'rejected', now()), ($1, 73, '{2}', 'rejected', now()), ($1, 73, '{2}', 'failed', now())`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 201 {
+		t.Fatalf("blocked by refusals: %d %s", w.Code, w.Body)
+	}
+	if used := call(t, "GET", "/api/me/platonus/certificates", uid, nil).json(t)["usedToday"].(float64); used != 1 {
+		t.Fatalf("usedToday %v", used)
+	}
+}
+
+func TestOpenNonEditableApplicationIsReported(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.openStatus.Store(4)
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK())
+	body := w.json(t)["error"].(map[string]any)
+	if w.Code != 409 || body["code"] != "platonus_open_application" || body["applicationId"].(float64) != 900009 || body["status"] != "В работе" ||
+		!strings.Contains(body["message"].(string), "В работе") {
+		t.Fatalf("open: %d %s", w.Code, w.Body)
+	}
+	if m.creates.Load() != 0 || m.submits.Load() != 0 {
+		t.Fatal("Platonus was asked to create/submit")
+	}
+	if n, _ := certsToday(ctx(), uid); n != 0 {
+		t.Fatalf("counted %d", n)
+	}
+}
+
+/* ---------- personID is public ---------- */
+
+func TestExpiredTokenIsDetectedAlthoughPersonIDAnswers(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.tokenExpired.Store(true)
+	res, err := Sync(ctx(), uid, ModeDaily)
+	if err != ErrExpired || res.Status != "expired" {
+		t.Fatalf("sync: %v %+v", err, res)
+	}
+	if scalar[string](t, `select status from platonus_links where user_id = $1`, uid) != "expired" {
+		t.Fatal("link not expired")
+	}
+	// the certificate endpoints answer 409 platonus_expired, not «Platonus is down»
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()); w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	if w := call(t, "GET", "/api/me/platonus/regions?q=Астана", uid, nil); w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("regions: %d %s", w.Code, w.Body)
+	}
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	l := call(t, "GET", "/api/me/platonus/certificates", uid, nil, "X-Real-Ip", "203.0.113.9")
+	if l.Code != 200 || l.json(t)["expired"] != true {
+		t.Fatalf("list: %d %s", l.Code, l.Body)
+	}
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid)
+	if w := call(t, "GET", "/api/me/platonus/certificates/900001/pdf?lang=en", uid, nil); w.Code != 409 || w.code() != "platonus_expired" {
+		t.Fatalf("pdf: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPasswordChangedReasonReachesTheAPI(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	exec(t, `update platonus_links set status = 'expired', expired_reason = 'password_changed', password_ciphertext = null where user_id = $1`, uid)
+	w := call(t, "POST", "/api/me/platonus/sync", uid, nil)
+	e, _ := w.json(t)["error"].(map[string]any)
+	if w.Code != 409 || e["code"] != "platonus_expired" || e["reason"] != "password_changed" || !strings.Contains(e["message"].(string), "паролі өзгерген") {
+		t.Fatalf("sync: %d %s", w.Code, w.Body)
+	}
+	if d := call(t, "GET", "/api/me/platonus/data", uid, nil).json(t); d["reason"] != "password_changed" {
+		t.Fatalf("data: %v", d["reason"])
+	}
+	// an expired link with a kept password is still tried (the session layer signs in again)
+	exec(t, `update platonus_links set expired_reason = 'session', password_ciphertext = 'pw1:x:y' where user_id = $1`, uid)
+	exec(t, `update platonus_links set status = 'active' where user_id = $1`, uid) // the fake Open has no re-login
+	if w := call(t, "POST", "/api/me/platonus/sync", uid, nil); w.Code != 202 {
+		t.Fatalf("sync with password: %d %s", w.Code, w.Body)
 	}
 }

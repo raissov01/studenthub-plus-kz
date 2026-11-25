@@ -12,7 +12,7 @@ import { ApiError } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { createCertificate, downloadCertificate, getCertificates, getRegions, POLL_MAX_MS, POLL_MS, type CertList } from '@/lib/platonus-data';
 import { instituteName } from '@/lib/data/katu';
-import { certDraftReady, CERT_LANGS, emptyCertDraft, langCode, type CertApplication, type CertDraft, type CertLang, type CertState } from '@/lib/platonus-view';
+import { certDraftReady, certErrorText, CERT_LANGS, emptyCertDraft, langCode, type CertApplication, type CertDraft, type CertLang, type CertState } from '@/lib/platonus-view';
 
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const LANG_NAME: Record<CertLang, [string, string]> = { kz: ['Қазақша', 'Казахский'], ru: ['Орысша', 'Русский'], en: ['Ағылшынша', 'Английский'] };
@@ -144,7 +144,7 @@ export function CertForm(props: {
       // a request already running for this student: the list will show it, a retry would only repeat it
       if (errCode(e) === 'cert_in_progress') onSubmitted({ app: null, id: null, state: 'unknown' });
       if (errCode(e) === 'institute_required') setNoInst(true);
-      setErr(errText(e, tt('Болмады', 'Не получилось')));
+      setErr(e instanceof ApiError ? certErrorText(e.message, e.detail) : errText(e, tt('Болмады', 'Не получилось')));
     } finally { setBusy(false); }
   };
   const regionLabel = d.regionName || q;

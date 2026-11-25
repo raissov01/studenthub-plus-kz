@@ -112,13 +112,14 @@ programs and accelerators, competitions and olympiads, conferences, summits and 
 volunteering, free courses, summer schools and programs,
 Work & Travel, and jobs a student can take: part-time work (подработка, жарты күн, part-time), full-time entry-level or
 no-experience jobs (без опыта, тәжірибесіз), youth practice (молодёжная практика, жастар практикасы)).
-Categories (pick exactly one; each is a separate section of the site):
+Categories (pick exactly one, the single primary one; each is a separate section of the site, an item is listed in one place only):
 - internship: a trainee / intern position at a company or organisation, paid or unpaid, incl. "summer internship", "стажировка", "тағылымдама".
 - job: an ordinary vacancy a student can take: part-time (подработка, жарты күн), entry-level / no experience, youth practice. A sales, courier, cashier, operator, promoter or barista ad titled "стажёр" or "trainee" is a job, not an internship.
 - summer: a summer / winter school or short study program (летняя школа, жазғы мектеп, summer school). A paid summer internship is "internship", not "summer".
 - camp: a youth, leadership, language or science camp, often abroad (youth leadership camp, языковой лагерь, жастар лагері). A bootcamp (IT course) is "course"; a counsellor vacancy at a camp is "job"; Camp America / Work and Travel is "exchange".
 - summit: a summit, youth forum, youth conference or Model UN (саммит, молодёжный форум, MUN). A scientific / academic conference is "conference".
 - olympiad: an academic olympiad (олимпиада, олимпиада по математике, International Olympiad in Informatics); not the Olympic Games.
+- practice: a practice placement required by a course or degree programme (производственная / учебная / преддипломная практика, өндірістік тәжірибе); not a paid internship offer ("internship") and not "молодёжная практика" (job).
 - research: a student research program, research fellowship or research internship at a lab or university (summer research program, REU, научно-исследовательская программа). Market research, user research and UX research jobs are not research.
 - exchange: exchange and travel programs, incl. Work & Travel (seasonal work abroad for students), cultural exchange, youth exchange, study tours.
 - mobility: academic mobility: a semester or year at a partner university, Erasmus+ credit mobility, double-degree exchange.

@@ -14,12 +14,16 @@ Platonus version: v7 Angular SPA (`/v7/`) + legacy v6 AngularJS (`/template.html
 - Legacy JSP pages (`/current_progress_gradebook_student`, `/indcur`, `/calendarview`) render with the login
   cookies (JSESSIONID+plt_auth_cookie) → HTML scraping. Store cookies alongside sid/token.
 - NOTE: unknown paths return **403 with an nginx "404" HTML body**; a wrong HTTP method returns 405 (Tomcat).
-  Do not treat every 403 as "session expired" — confirm with a cheap authed call (`GET /rest/api/person/personID`).
+  Do not treat every 403 as "session expired" — confirm with a cheap authed call: **`GET /rest/integralGpa/selfStudentCard/{lang}`**.
+- **`/rest/api/person/personID` is PUBLIC** (verified live 2026-11-24): it answers 200 with no `sid`/`token`, with `sid`
+  only, with a bad token. It is NOT a session check. What matters is `token`: sid only / sid + bad token -> card and
+  ЦОО 401; token only / bad sid + good token -> everything 200. Tokens expire within hours (a session from 23:54 gave
+  ЦОО 401 at 10:50 while personID still said 200).
 
 ## Identity / profile (GET unless noted)
 | Path | Returns |
 |---|---|
-| `/rest/api/person/personID` | `{personID, cryptPersonID}` — use as session health check |
+| `/rest/api/person/personID` | `{personID, cryptPersonID}` — **public, not a health check** (answers without a session) |
 | `/rest/api/person/personType` | `{personType:1 (student), isPasswordExpired}` |
 | `/rest/api/person/roles` | `[{ID:1,name:"студент"}]` |
 | `/rest/integralGpa/selfStudentCard/{lang}` | studentName, statusName, **courseNumber, facultyID, cafedraID, professionID, specializationID, groupID, degreeID, studyFormID**, academicGpa/scientificGpa/socialGpa/integralGpa, termMarks[] per year/term |

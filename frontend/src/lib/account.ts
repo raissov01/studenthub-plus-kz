@@ -399,6 +399,8 @@ export type PlatonusStatus = {
   loginMask?: string;
   connectedAt: string | null;
   lastCheckedAt: string | null;
+  /** why an expired link expired: the session ran out (SIVA could not sign in again now) or the password changed */
+  reason?: 'session' | 'password_changed';
 };
 export const getPlatonusStatus = (lang: Lang, signal?: AbortSignal) => api<PlatonusStatus>('/api/me/platonus', { lang, signal });
 /** POST /api/me/platonus: the password goes to the university's Platonus once and is not kept; only the session is.

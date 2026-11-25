@@ -72,10 +72,14 @@ is a same-origin path (no open redirect). DELETE /api/me/google refuses to remov
 Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS.md) is an unofficial bridge: Platonus has no
 OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
 university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
-redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
-HMAC-SHA256(server key, host:login), the login itself is not kept (a plain hash would be enumerable). Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
-With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token, not the password) is kept in platonus_links,
-AES-256-GCM under PLATONUS_SESSION_KEY with the user id as AAD; app_user has no grant on the table (docs/PLATONUS.md).
+redirects not followed and the answer capped at 64 KiB. The password is never logged; the account key is
+HMAC-SHA256(server key, host:login) (a plain hash would be enumerable). Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
+With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token) is kept in platonus_links, AES-256-GCM under
+PLATONUS_SESSION_KEY with the user id as AAD, and (owner decision 2026-11-24: Platonus tokens expire within hours and
+there is no refresh token) so are the login and password, under a separate key (PLATONUS_PASSWORD_KEY, else HKDF of
+the session key), AAD pw:v1:<user id>, kept only after the consent, for the automatic re-login: at most once per user
+in 10 minutes plus the login limits; a refused re-login deletes the password. app_user reads only the link metadata
+columns, never the ciphertexts; disconnect and account deletion delete the row (docs/PLATONUS.md).
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey
 answers have no user column and no timestamp; double voting is stopped by an HMAC(user id) marker
 keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates with every group
@@ -115,6 +119,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | DELETE | `/api/me` | signed-in | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
+| DELETE | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS) | yes | yes | — |
 | DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists) | yes | no (no input) | platonus |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
@@ -255,6 +260,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
+| GET | `/api/me/opp-reminders` | signed-in (own rows, RLS) | no | no (no input) | — |
 | GET | `/api/me/platonus` | signed-in (own link only; never the ciphertext or tokens) | yes | no (no input) | platonus |
 | GET | `/api/me/platonus/certificates` | signed-in (own Platonus applications; read live at most once per 20 s, the stored copy otherwise or when Platonus fails) | yes (live read 1/user/20 s) | no (no input) | platonus |
 | GET | `/api/me/platonus/certificates/{id}/pdf` | signed-in (the id must be in the caller's own application list, certificate services 72-78 only; read with the student's own Platonus session); streamed, never stored | yes (10/user/10 min) | yes (id, lang) | platonus |
@@ -408,7 +414,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/auth/email/reset/request` | anonymous | yes (+ per-IP/per-address send throttle) | yes | — |
 | POST | `/api/auth/email/verify` | anonymous | yes (+ per-IP/per-address code throttle, 5 tries per code) | yes | — |
 | POST | `/api/auth/logout` | anonymous | yes | no (no input) | — |
-| POST | `/api/auth/platonus` | anonymous (Platonus login + password, checked once at the university's Platonus; never stored or logged) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
+| POST | `/api/auth/platonus` | anonymous (Platonus login + password checked at the university's Platonus; never logged; kept encrypted with the session after the consent, for the automatic re-login) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/auth/telegram/webapp` | anonymous | yes | yes | — |
 | POST | `/api/auth/telegram/widget` | anonymous | yes | yes | — |
 | POST | `/api/cafe/kaspi/webhook` | kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once) | no | yes | cafe |
@@ -499,7 +505,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/me/email/confirm` | signed-in | yes (+ per-user code throttle, 5 tries per code) | yes | — |
 | POST | `/api/me/inbox/read` | signed-in (own rows only, RLS) | yes | yes | — |
 | POST | `/api/me/password` | signed-in | yes (+ per-user throttle) | yes | — |
-| POST | `/api/me/platonus` | signed-in (Platonus login + password; links and verifies; only the encrypted session is kept, never the password) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
+| POST | `/api/me/platonus` | signed-in (Platonus login + password; links and verifies; the session and the password are kept encrypted (separate keys) for the automatic re-login; never logged or returned) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/me/platonus/certificates` | signed-in (consented) with an active Platonus link and a KATU institute in the profile; requires confirm:true; one request per student at a time (session advisory lock, 2-min in-flight block, optional Idempotency-Key replay); one Platonus create per request, never retried, detached from the client connection; service from Platonus before the profile; audited without the organisation name | yes (+ 3/user/24 h) | yes (languages 1-3, region id, verified org type, org name 1-200) | platonus |
 | POST | `/api/me/platonus/sync` | signed-in with an active Platonus link; runs in the background, one run per student at a time | yes (+ 1/user/10 min) | no (no input) | platonus |
 | POST | `/api/me/push` | signed-in | yes | yes (https endpoint, P-256 p256dh, 16-byte auth) | webpush |
@@ -589,6 +595,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
 | PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
+| PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | PUT | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | PUT | `/api/print/staff/goods/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |

@@ -561,3 +561,22 @@ func statusOf(ctx context.Context, userID int64) (string, error) {
 }
 
 var _ http.RoundTripper = (*tracked)(nil)
+
+// linkState: the link's status, the reason of an expiry and whether a password for the automatic re-login is kept.
+func linkState(ctx context.Context, userID int64) (status, reason string, hasPassword bool) {
+	var why *string
+	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select status, expired_reason, password_ciphertext is not null from platonus_links where user_id = $1`, userID).
+			Scan(&status, &why, &hasPassword)
+	})
+	if why != nil && status == "expired" {
+		reason = *why
+	}
+	return status, reason, hasPassword
+}
+
+// canRelogin: an expired link the server may still sign in again (a password is kept).
+func canRelogin(ctx context.Context, userID int64) bool {
+	_, _, ok := linkState(ctx, userID)
+	return ok
+}

@@ -182,3 +182,10 @@ export function profileFill(
   }
   return Object.keys(out).length ? out : null;
 }
+
+/** the text of a failed certificate request: the server's message, plus Platonus's own words when it sent them
+    (platonus_rejected, platonus_open_application: `platonusMessage` in the error body) */
+export function certErrorText(message: string, detail: Record<string, unknown> | undefined): string {
+  const pm = typeof detail?.platonusMessage === 'string' ? detail.platonusMessage.trim().slice(0, 300) : '';
+  return pm && !message.includes(pm) ? `${message} Platonus: «${pm}»` : message;
+}

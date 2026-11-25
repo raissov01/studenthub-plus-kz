@@ -60,7 +60,7 @@ func Classify(category string, titles ...string) string {
 	}
 	category = applySectionRules(category, t)
 	// a camp, a summit or a research program that says "challenge" in passing is still that
-	if slices.Contains([]string{"camp", "summit", "research"}, category) {
+	if slices.Contains([]string{"camp", "summit", "research", "practice"}, category) {
 		return category
 	}
 	if reStrongContest.MatchString(t) {
@@ -88,10 +88,17 @@ func OppSubtype(category string) string {
 		return "hackathon"
 	case "competition", "olympiad":
 		return "competition"
-	case "camp", "summit", "research":
+	case "camp", "summit", "research", "practice", "conference":
 		return category
 	}
 	return ""
+}
+
+// Place is the one primary place of a feed category in /api/content: an opportunity type and an optional subtype
+// (lib/sections.ts oppPlace picks the section and tab from exactly these two). One category, one place: an item is
+// never listed under two sections.
+func Place(category string, titles ...string) (typ, subtype string) {
+	return OppType(category), OppSubtypeOf(category, titles...)
 }
 
 // OppSubtypeOf is OppSubtype refined by the title: a Work & Travel post gets "workandtravel"
@@ -151,6 +158,11 @@ var (
 	reSummerFellowship = regexp.MustCompile(`summer fellowship`)
 	reAcademicHost     = regexp.MustCompile(`universit|institut|laborator|(^|[^\p{L}])lab([^\p{L}]|$)|университет|институт|лаборатор`)
 	reNotResearch      = regexp.MustCompile(`market research|marketing research|user research|ux research|маркетингов\p{L}* исследовани|исследовани\p{L}* рынка|опрос`)
+	// a practice placement required by a course or a degree programme (производственная / учебная / преддипломная практика,
+	// өндірістік / оқу тәжірибесі): its own list «Практика», not an internship. «Молодёжная практика» is a job subtype.
+	rePractice = regexp.MustCompile(`производственн\p{L}* практик|учебн\p{L}* практик|преддипломн\p{L}* практик|практик\p{L}* (для )?студент|студенческ\p{L}* практик|өндірістік (тәжірибе|практика)|оқу (тәжірибе|практика)|диплом алдындағы (тәжірибе|практика)|студенттік (тәжірибе|практика)|(^|[^\p{L}])практика([^\p{L}]|$)|practicum|work placement|industrial (training|placement)`)
+	// «молодёжная практика» (a paid placement for graduates) is a vacancy subtype, not this
+	reYouthPractice = regexp.MustCompile(`молодёжн\p{L}* практик|молодежн\p{L}* практик|жастар практика`)
 	// semester exchange, Erasmus+, academic mobility
 	reMobility = regexp.MustCompile(`академическ\p{L}* мобильн|академиялық ұтқырлық|academic mobility|semester abroad|exchange semester|study abroad semester|семестр\p{L}* (за рубежом|по обмену|в партн\p{L}+ вуз)|обмен\p{L}* семестр|семестр\p{L}* шетел|шетелдегі семестр`)
 	reStipend  = regexp.MustCompile(`стипенд|scholarship|fellowship|шәкіртақы|bursary`)
@@ -176,7 +188,9 @@ var sectionRules = []sectionRule{
 	{re: reJobWord, not: reStrongIntern, from: []string{"internship", "other"}, to: "job"},
 	// a camp counsellor vacancy ("Вожатый в летний лагерь") stays a job: "job" is not in the from-list
 	// a research program or fellowship is research, even when the AI called it an internship, a scholarship or a summer school
-	{re: reResearch, not: reNotResearch, from: researchFrom, to: "research"},
+	// a practice placement is «Практика» (the research rules below win for a research programme)
+	{re: rePractice, not: reYouthPractice, from: []string{"internship", "other", "course", "volunteer"}, to: "practice"},
+	{re: reResearch, not: reNotResearch, from: append([]string{"practice"}, researchFrom...), to: "research"},
 	{re: reInstitute, also: reResearchWord, not: reDegree, from: researchFrom, to: "research"},
 	{re: reSummerStudent, not: reCompany, from: researchFrom, to: "research"},
 	{re: reSummerFellowship, also: reAcademicHost, not: reDegree, from: researchFrom, to: "research"},

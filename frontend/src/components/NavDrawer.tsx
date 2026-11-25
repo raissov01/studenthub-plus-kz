@@ -8,7 +8,7 @@ import { Icon } from '@/components/ui';
 import { openModule, useNavCtx, useSectionData } from '@/components/views/hub';
 
 export { useSectionData };
-import { HUBS, MORE_LABEL, hubMenu, moduleCount, type Hub, type NavModule } from '@/lib/nav';
+import { HUBS, MORE_LABEL, hubMenu, type Hub, type NavModule } from '@/lib/nav';
 import { NavMore } from '@/components/NavMore';
 import { useIsCurrent } from '@/components/nav-current';
 import Link from 'next/link';
@@ -73,7 +73,6 @@ export function NavDrawer({ open, onClose }: { open: boolean; onClose: () => voi
               <button key={x.id} type="button" className="drawer-item" onClick={() => { onClose(); openModule(app, x); }}>
                 <Icon n={x.icon} s={20} />
                 <span className="drawer-label"><span>{tt(...x.label)}</span></span>
-                {(n => (n ? <span className="drawer-count num" aria-hidden="true">{n}</span> : null))(moduleCount(x, ctx))}
               </button>
             );
             return (

@@ -220,7 +220,11 @@ func create(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		var err error
 		saved, err = scan(tx.QueryRow(ctx, `insert into saved_searches (user_id, name, query, scope, filters, alerts)
 			values ($1, $2, $3, $4, $5::jsonb, $6) returning `+cols, u.ID, name, s.Query, s.Scope, string(filters), alertsOn))
-		return err
+		if err != nil || !alertsOn {
+			return err
+		}
+		// asking for alerts is the explicit opt-in to «new opportunities» messages (that category is off by default)
+		return notify.EnableCategory(ctx, tx, u.ID, notify.CatDigest)
 	})
 	switch {
 	case errors.Is(err, errLimit):
@@ -268,7 +272,10 @@ func update(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		var err error
 		saved, err = scan(tx.QueryRow(r.Context(), `update saved_searches set name = coalesce($2, name), alerts = coalesce($3, alerts),
 			updated_at = now() where id = $1 returning `+cols, id, name, body.Alerts))
-		return err
+		if err != nil || body.Alerts == nil || !*body.Alerts {
+			return err
+		}
+		return notify.EnableCategory(r.Context(), tx, u.ID, notify.CatDigest)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", msgNotFound)

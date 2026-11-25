@@ -2,6 +2,7 @@ package feeds
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/content"
@@ -132,5 +133,49 @@ func TestValidateOverridesSectionByTitle(t *testing.T) {
 	r, err := Validate(Result{IsRelevant: true, Category: "internship", TitleKK: "Менеджер по продажам (стажёр)", Confidence: 0.9, Pay: 200000, PayPer: "month"}, p, now)
 	if err != nil || r.Category != "job" || r.JobSubtype != "parttime" || r.Pay != 200000 || len(r.Notes) == 0 {
 		t.Fatalf("validated %+v %v", r, err)
+	}
+}
+
+// One category, one place: every category the AI may return maps to exactly one opportunity type and at most one
+// subtype that /api/content accepts, so an item is never listed under two sections.
+func TestPlaceIsSingleAndValid(t *testing.T) {
+	for _, c := range Categories {
+		if IsJob(c) {
+			continue
+		}
+		typ, sub := Place(c, "Programme")
+		if !slices.Contains(content.OppTypes, typ) {
+			t.Errorf("%s: type %q is not an opportunity type", c, typ)
+		}
+		if sub != "" && !slices.Contains(content.OppSubtypes, sub) {
+			t.Errorf("%s: subtype %q is not an opportunity subtype", c, sub)
+		}
+	}
+}
+
+func TestPracticeIsItsOwnPlace(t *testing.T) {
+	cases := []struct{ cat, title, want string }{
+		{"internship", "Производственная практика для студентов 3 курса", "practice"},
+		{"other", "Өндірістік тәжірибе: ақпараттық технологиялар", "practice"},
+		{"internship", "Summer Internship at Kaspi", "internship"},
+		{"internship", "Молодёжная практика в акимате", "internship"},
+		{"internship", "Student research programme at CERN", "research"},
+	}
+	for _, c := range cases {
+		got := Classify(c.cat, c.title)
+		if got != c.want {
+			t.Errorf("%q: category %q, want %q", c.title, got, c.want)
+		}
+	}
+	typ, sub := Place("practice", "x")
+	if typ != "company" || sub != "practice" {
+		t.Errorf("practice placed at %s/%s", typ, sub)
+	}
+	if typ, sub := Place("conference", "x"); typ != "intl" || sub != "conference" {
+		t.Errorf("conference placed at %s/%s", typ, sub)
+	}
+	// a scholarship that mentions an internship stays a scholarship-money item: one primary category
+	if got := Classify("scholarship", "Стипендия на стажировку в Германии"); got == "internship" || got == "practice" {
+		t.Errorf("scholarship became %q", got)
 	}
 }

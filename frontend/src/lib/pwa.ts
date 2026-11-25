@@ -23,6 +23,31 @@ const subscribeUpdate = (l: () => void) => { updListeners.add(l); return () => {
 function setWaiting(w: ServiceWorker | null) {
   waiting = w;
   updListeners.forEach(l => l());
+  if (w) autoApply();
+}
+
+/** true while the student is typing (a focused field): reloading then would lose what they wrote */
+function editing(): boolean {
+  const el = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
+}
+
+/** A new version applies by itself — no «Жаңарту» button (owner decision 2026-11-24). It waits only while the
+    student is typing: then it applies when the field loses focus or the tab is hidden. */
+function autoApply(): void {
+  if (!waiting) return;
+  if (!editing()) { applyUpdate(); return; }
+  const later = () => {
+    if (editing() && document.visibilityState === 'visible') return;
+    document.removeEventListener('focusout', soon, true);
+    document.removeEventListener('visibilitychange', later);
+    applyUpdate();
+  };
+  const soon = () => { setTimeout(later, 300); };
+  document.addEventListener('focusout', soon, true);
+  document.addEventListener('visibilitychange', later);
 }
 export function useUpdateReady(): boolean {
   return useSyncExternalStore(subscribeUpdate, () => !!waiting, () => false);
@@ -38,7 +63,7 @@ function swAllowed(): boolean {
 
 let registered = false;
 /** Register /sw.js once. The build id rides in the URL, so every deploy installs a new worker (and new caches);
-    it then waits until the student taps «Жаңарту» — the page is never reloaded on its own. */
+    it then applies by itself (autoApply), waiting only while the student is typing. */
 export function registerServiceWorker(): void {
   if (registered || !swAllowed()) return;
   registered = true;

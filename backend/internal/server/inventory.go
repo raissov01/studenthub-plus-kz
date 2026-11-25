@@ -134,10 +134,14 @@ is a same-origin path (no open redirect). DELETE /api/me/google refuses to remov
 Platonus sign-in (FEATURE_PLATONUS_LOGIN, docs/PLATONUS.md) is an unofficial bridge: Platonus has no
 OAuth, so the student's Platonus login and password pass through the server to POST <host>/rest/api/login of a
 university in the code registry (never an address from the request), once, with a 10 s timeout, TLS verified,
-redirects not followed and the answer capped at 64 KiB. The password is never stored or logged; the account key is
-HMAC-SHA256(server key, host:login), the login itself is not kept (a plain hash would be enumerable). Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
-With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token, not the password) is kept in platonus_links,
-AES-256-GCM under PLATONUS_SESSION_KEY with the user id as AAD; app_user has no grant on the table (docs/PLATONUS.md).
+redirects not followed and the answer capped at 64 KiB. The password is never logged; the account key is
+HMAC-SHA256(server key, host:login) (a plain hash would be enumerable). Throttles: 5 per login, 60 per IP, 300 per university, 15 min.
+With FEATURE_PLATONUS_IMPORT the Platonus session (sid + auth_token) is kept in platonus_links, AES-256-GCM under
+PLATONUS_SESSION_KEY with the user id as AAD, and (owner decision 2026-11-24: Platonus tokens expire within hours and
+there is no refresh token) so are the login and password, under a separate key (PLATONUS_PASSWORD_KEY, else HKDF of
+the session key), AAD pw:v1:<user id>, kept only after the consent, for the automatic re-login: at most once per user
+in 10 minutes plus the login limits; a refused re-login deletes the password. app_user reads only the link metadata
+columns, never the ciphertexts; disconnect and account deletion delete the row (docs/PLATONUS.md).
 University voice (FEATURE_SURVEYS / FEEDBACK / WELLBEING, docs/UNIVOICE.md): anonymous survey
 answers have no user column and no timestamp; double voting is stopped by an HMAC(user id) marker
 keyed from SESSION_SECRET in a separate table. Results and CSV are aggregates with every group
