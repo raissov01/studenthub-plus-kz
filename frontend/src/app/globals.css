@@ -2443,9 +2443,9 @@ a.side-item { color: inherit; text-decoration: none; }
 .svc-edit .svc-ico { outline: 1px dashed var(--line-strong); outline-offset: 2px; }
 /* 320px: «Тағылымдама», «Инструменты» still fit their tile on one line */
 @media (max-width: 359px) {
-  .svc-grid { gap: 8px 2px; }
+  .svc-grid { gap: 8px 0; margin-inline: -6px; }
   .svc { padding: 6px 0; }
-  .svc-label { font-size: var(--fs-micro); letter-spacing: -.01em; }
+  .svc-label { font-size: var(--fs-micro); letter-spacing: -.02em; }
   .svc-ico { width: 44px; height: 44px; }
 }
 .all .search { margin-bottom: 4px; }
@@ -2521,3 +2521,8 @@ a.side-item { color: inherit; text-decoration: none; }
 .svc-row::-webkit-scrollbar { display: none; }
 .svc-row .svc { flex: 0 0 84px; }
 .scope-chip { cursor: default; }
+/* the banner stays one row: icon, text, action (the .card layer stacks its children) */
+.card.home-banner { flex-direction: row; align-items: center; padding: 12px 14px; }
+.card.home-banner .btn { width: auto; align-self: center; padding: 10px 16px; }
+.card.today-tt { flex-direction: row; }
+.card.today-tt .btn { width: auto; }
