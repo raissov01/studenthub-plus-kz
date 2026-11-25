@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api, apiDownload, ApiError, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
-import { certBody, type CertApplication, type CertDraft, type CertState, type Gradebook, type PlatonusData } from '@/lib/platonus-view';
+import { certBody, type PltServices, type CertApplication, type CertDraft, type CertState, type Gradebook, type PlatonusData } from '@/lib/platonus-view';
 import type { Lang } from '@/lib/types';
 
 export const getPlatonusData = (lang: Lang, signal?: AbortSignal) => api<PlatonusData>('/api/me/platonus/data', { lang, cache: 'no-store', signal });
@@ -16,6 +16,7 @@ export interface CertList { perDay: number; usedToday: number; institute: string
 export interface GradebookTermResp { data: Gradebook; fetchedAt: string; cached: boolean; expired?: boolean }
 export const getGradebookTerm = (year: number, term: number, lang: Lang, signal?: AbortSignal) =>
   api<GradebookTermResp>(`/api/me/platonus/gradebook?year=${year}&term=${term}`, { lang, cache: 'no-store', signal });
+export const getServices = (lang: Lang, signal?: AbortSignal) => api<PltServices>('/api/me/platonus/services', { lang, signal });
 export const getCertificates = (lang: Lang, signal?: AbortSignal) => api<CertList>('/api/me/platonus/certificates', { lang, cache: 'no-store', signal });
 export const getRegions = (q: string, lang: Lang, signal?: AbortSignal) => api<{ items: { id: number; name: string; nameRu?: string; nameKz?: string }[] }>(`/api/me/platonus/regions?q=${encodeURIComponent(q)}`, { lang, cache: 'no-store', signal });
 /** 201 {application, state}: state "pending" until KATU issues it (a few minutes); only ever called after the student's «Растау» */

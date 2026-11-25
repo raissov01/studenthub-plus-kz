@@ -90,6 +90,7 @@ func Routes(mux httpx.Router) {
 	mux.HandleFunc("POST /api/me/platonus/certificates", gate(auth.Write(auth.Need(keyed(createCertificate)))))
 	mux.HandleFunc("GET /api/me/platonus/certificates/{id}/pdf", gate(auth.Need(keyed(certificatePDF))))
 	mux.HandleFunc("GET /api/me/platonus/regions", gate(auth.Need(keyed(regions))))
+	mux.HandleFunc("GET /api/me/platonus/services", gate(auth.Need(keyed(listServices))))
 	mux.HandleFunc("GET /api/me/platonus/gradebook", gate(auth.Need(keyed(gradebookTerm))))
 	mux.HandleFunc("GET /api/cron/platonus", gate(cronHandler))
 }

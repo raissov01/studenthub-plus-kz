@@ -126,3 +126,30 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   expect((await dl).suggestedFilename()).toBe('spravka-900777-kz.pdf');
   await fits(page);
 });
+
+test('«Анықтама»: the ЦОО catalog grouped, online vs Platonus/ЦОО, «маңызды», denied ones only named with a link; other applications tracked', async ({ page, lang }) => {
+  await mock(page, lang);
+  const svc = (id: number, group: string, tier: number, online: boolean, family?: string) => ({ id, group, tier, online, delivery: online ? 'pdf' : 'unknown', days: 0, fields: null, verified: online, family,
+    name: { kk: `Қызмет ${id}`, ru: `Услуга ${id}`, en: `Service ${id}` }, purpose: { kk: `Не үшін ${id}`, ru: `Зачем ${id}`, en: `Why ${id}` } });
+  await page.route('**/api/me/platonus/services', r => r.fulfill({ json: { perDay: 3, platonusUrl: 'https://platonus.kazatu.kz',
+    services: [svc(72, 'general', 1, true, 'region'), svc(73, 'general', 1, true, 'region'), svc(10, 'general', 1, false), svc(9, 'military', 1, false), svc(1, 'study', 1, false), svc(29, 'important', 2, false)],
+    denied: [{ id: 45, name: { kk: 'Оқудан шығу', ru: 'Отчисление', en: 'Withdrawal' } }] } }));
+  await page.route('**/api/me/platonus/certificates', r => r.fulfill({ json: { perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false,
+    items: [{ id: 501, serviceId: 1, service: 'Транскрипт', created: '20-11-2026 09:00', statusId: 4, status: 'В работе', state: 'pending', languages: [], certificate: false, downloadable: false, plannedDate: '27-11-2026 18:00', delivery: 'unknown', tier: 1, group: 'study' }] } }));
+  await onboard(page, lang);
+  await page.goto('/certificates');
+  await expect(page.locator('#pltServices')).toBeVisible();
+  await expect(page.locator('#pltServices [data-service="72"]')).toHaveCount(1); // the 72-78 family once
+  await expect(page.locator('#pltServices [data-service="73"]')).toHaveCount(0);
+  await expect(page.locator('[data-group]')).toHaveCount(4);
+  await page.locator('[data-group="important"] summary').click();
+  await expect(page.locator('[data-service="29"] .badge')).toBeVisible();
+  await expect(page.locator('#pltDenied a')).toHaveAttribute('href', 'https://platonus.kazatu.kz');
+  await expect(page.locator('#pltDenied')).toContainText(lang === 'ru' ? 'Отчисление' : 'Оқудан шығу');
+  // a staff-processed application: status + planned date, no PDF button
+  const row = page.locator('.plt-cert').filter({ hasText: '#501' });
+  await expect(row).toContainText('В работе');
+  await expect(row).toContainText('27-11-2026');
+  await expect(row.locator('button')).toHaveCount(0);
+  await fits(page);
+});

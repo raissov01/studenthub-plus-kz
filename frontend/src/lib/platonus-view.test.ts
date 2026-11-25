@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/platonus-view.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { certAcceptedId, certBody, certErrorText, cleanSubjectName, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { certAcceptedId, certBody, certErrorText, cleanSubjectName, groupServices, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
 import { fromTranscript } from './gpa-sim';
 
 const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
@@ -170,4 +170,10 @@ test('subject names: requested -> ru -> kk -> raw, code from the row or the Russ
   assert.deepEqual(subjectTitle(names, 'Вероятность  и статистика (VSKN 112152-17-L)', undefined, 'kk'), { title: 'Вероятность и статистика', code: 'VSKN 112152-17-L' });
   assert.deepEqual(subjectTitle(null, 'Иностранный язык (английский)', undefined, 'ru'), { title: 'Иностранный язык (английский)', code: '' });
   assert.deepEqual(cleanSubjectName('Физика (PHYS-1-L) (ЛК)'), { name: 'Физика (ЛК)', codes: ['PHYS-1-L'] });
+});
+
+test('ЦОО catalog: groups in order, the 72-78 family once, unknown groups left out', () => {
+  const s = (id: number, group: string, family?: string) => ({ id, group, tier: 1, name: { kk: '', ru: '', en: '' }, purpose: { kk: '', ru: '', en: '' }, online: false, delivery: 'unknown', days: 0, fields: null, verified: false, family });
+  const g = groupServices([s(72, 'general', 'region'), s(73, 'general', 'region'), s(9, 'military'), s(10, 'general'), s(29, 'important'), s(1, 'study'), s(5, 'nope')]);
+  assert.deepEqual(g.map(x => [x.group, x.items.map(i => i.id)]), [['general', [72, 10]], ['military', [9]], ['study', [1]], ['important', [29]]]);
 });

@@ -326,7 +326,18 @@ var (
 	notes   []sent
 )
 
+var (
+	statusMu    sync.Mutex
+	statusNotes []sent
+)
+
 func init() {
+	NotifyStatus = func(_ context.Context, userID int64, text, key string) error {
+		statusMu.Lock()
+		statusNotes = append(statusNotes, sent{userID, text, key})
+		statusMu.Unlock()
+		return nil
+	}
 	Notify = func(_ context.Context, userID int64, text, key string) error {
 		notesMu.Lock()
 		notes = append(notes, sent{userID, text, key})
@@ -1442,5 +1453,128 @@ func TestBuildNamesPairsAndCodelessRows(t *testing.T) {
 	}
 	if _, ok := n.ByName[NameKey("Без кода")]; ok {
 		t.Fatal("a codeless pair mapped")
+	}
+}
+
+/* ---------- all ЦОО services ---------- */
+
+func TestServicesCatalogAndTiers(t *testing.T) {
+	newMini(t)
+	uid := readyStudent(t, newMiniOnce(t), "business")
+	w := call(t, "GET", "/api/me/platonus/services", uid, nil)
+	body := w.json(t)
+	svcs, _ := body["services"].([]any)
+	if w.Code != 200 || len(svcs) != len(Services) || body["platonusUrl"] != PlatonusWeb {
+		t.Fatalf("services: %d %d", w.Code, len(svcs))
+	}
+	for _, x := range svcs {
+		id := int(x.(map[string]any)["id"].(float64))
+		if _, bad := Denied[id]; bad {
+			t.Fatalf("denied service %d listed", id)
+		}
+	}
+	if d, _ := body["denied"].([]any); len(d) != len(Denied) {
+		t.Fatalf("denied list %v", body["denied"])
+	}
+	// names in three languages, every service
+	for _, s := range Services {
+		if s.Name.KK == "" || s.Name.RU == "" || s.Name.EN == "" || s.Purpose.KK == "" || s.Purpose.RU == "" || s.Purpose.EN == "" || (s.Tier != 1 && s.Tier != 2) {
+			t.Errorf("service %d incomplete: %+v", s.ID, s)
+		}
+		if s.Online && !s.Verified {
+			t.Errorf("service %d online without a verified form", s.ID)
+		}
+	}
+}
+
+// newMiniOnce returns the mini the test already made (newMini replaces Open each time).
+func newMiniOnce(t *testing.T) *mini { return newMini(t) }
+
+func TestServiceGateBeforePlatonus(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	body := func(id int, important bool) map[string]any {
+		b := certBodyOK()
+		b["serviceId"] = id
+		if important {
+			b["confirmImportant"] = true
+		}
+		return b
+	}
+	for _, c := range []struct {
+		id        int
+		important bool
+		code      int
+		err       string
+	}{
+		{45, true, 403, "service_denied"}, // withdrawal: never, whatever the client says
+		{15, false, 403, "service_denied"},
+		{27, false, 403, "service_denied"},
+		{999, false, 404, "not_found"},
+		{29, false, 400, "confirm_important_required"}, // tier 2 needs the second confirmation
+		{29, true, 409, "service_offline"},
+		{1, false, 409, "service_offline"}, // transcript: listed, no verified online form yet
+		{9, false, 409, "service_offline"},
+	} {
+		w := call(t, "POST", "/api/me/platonus/certificates", uid, body(c.id, c.important))
+		if w.Code != c.code || w.code() != c.err {
+			t.Errorf("service %d: %d %s", c.id, w.Code, w.Body)
+		}
+	}
+	if m.creates.Load() != 0 {
+		t.Fatal("Platonus was asked to create")
+	}
+	if n := scalar[int](t, `select count(*) from platonus_cert_requests where user_id = $1`, uid); n != 0 {
+		t.Fatal("a refused service was reserved")
+	}
+	// the region certificate still works with its own id
+	m.statusAfterSubmit.Store(5)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, body(73, false)); w.Code != 201 {
+		t.Fatalf("region: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestListShowsOnlyAllowlistedServices(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	w := call(t, "GET", "/api/me/platonus/certificates", uid, nil)
+	for _, x := range w.json(t)["items"].([]any) {
+		a := x.(map[string]any)
+		if !Allowed(int(a["serviceId"].(float64))) {
+			t.Fatalf("listed %v", a)
+		}
+		if a["delivery"] == nil || a["tier"] == nil {
+			t.Fatalf("fields %v", a)
+		}
+	}
+}
+
+func TestStaffProcessedStatusChangeIsAnnounced(t *testing.T) {
+	old := Applications{Items: []Application{{ID: 1, ServiceID: 1, Service: "Транскрипт", StatusID: 2, Status: "Подана"}, {ID: 2, ServiceID: 73, StatusID: 1, Status: "Сохранена"}}}
+	next := Applications{Items: []Application{{ID: 1, ServiceID: 1, Service: "Транскрипт", StatusID: 4, Status: "В работе"}, {ID: 2, ServiceID: 73, StatusID: 5, Status: "Выполнена"}, {ID: 3, ServiceID: 9, StatusID: 2, Status: "Подана"}}}
+	uid := student(t, true, "")
+	if n := announceStatuses(ctx(), uid, old, next); n != 1 {
+		t.Fatalf("announced %d (72-78 and new rows are not announced)", n)
+	}
+	statusMu.Lock()
+	defer statusMu.Unlock()
+	last := statusNotes[len(statusNotes)-1]
+	if last.user != uid || !strings.Contains(last.text, "Транскрипт") || !strings.Contains(last.text, "В работе") {
+		t.Fatalf("text %q", last.text)
+	}
+	if announceStatuses(ctx(), uid, next, next) != 0 {
+		t.Fatal("no change, still announced")
+	}
+}
+
+func TestChatNeverDraftsImportantOrDenied(t *testing.T) {
+	u := &auth.User{ID: 1}
+	for _, id := range []int{29, 2, 45, 15, 1} { // tier 2, denied, not online
+		if _, err := DraftFromTool(u, json.RawMessage(fmt.Sprintf(`{"languages":["kz"],"orgName":"X","serviceId":%d}`, id))); err == nil {
+			t.Errorf("service %d drafted", id)
+		}
+	}
+	if d, err := DraftFromTool(u, json.RawMessage(`{"languages":["kz"],"orgName":"X","serviceId":73}`)); err != nil || d.ServiceID != 0 {
+		t.Fatalf("region: %+v %v", d, err)
 	}
 }

@@ -78,6 +78,8 @@ type Draft struct {
 	RegionID    int    `json:"regionCatoID,omitempty"`
 	RegionName  string `json:"regionName,omitempty"`
 	Institute   string `json:"institute,omitempty"`
+	// ServiceID of the draft: 0 = «справка по месту требования»; only online tier-1 services are ever drafted
+	ServiceID int `json:"serviceId,omitempty"`
 }
 
 type certBody struct {
@@ -90,6 +92,10 @@ type certBody struct {
 	OrgType      int    `json:"orgType"`
 	OrgName      string `json:"orgName"`
 	Confirm      bool   `json:"confirm"`
+	// ServiceID: which ЦОО service (Services); 0 or 72-78 = «справка по месту требования» (the institute picks the id)
+	ServiceID int `json:"serviceId"`
+	// ConfirmImportant: the second confirmation tier-2 services need (they change the study plan or personal data)
+	ConfirmImportant bool `json:"confirmImportant"`
 }
 
 // ParseLanguages accepts ids (1 ru, 2 kz, 3 en) or codes ("kz", "kk", "ru", "en"); unique, 1..3 of them.
@@ -280,6 +286,9 @@ var (
 	msgIdem           = httpx.Msg{KK: "Idempotency-Key дұрыс емес.", RU: "Неверный Idempotency-Key."}
 )
 
+// errNotDraftable: the AI asked for a service the chat may not prepare (tier 2/3, or not online).
+var errNotDraftable = errors.New("platonus: this service is not drafted by the chat")
+
 var errInProgress = errors.New("platonus: certificate request in progress")
 
 // certLock holds the per-student lock for the whole create (sessionLock).
@@ -393,6 +402,9 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	if !b.Confirm {
 		httpx.Error(w, r, http.StatusBadRequest, "confirm_required", msgConfirm)
+		return
+	}
+	if !serviceGate(w, r, b.ServiceID, b.ConfirmImportant) {
 		return
 	}
 	langs, okL := ParseLanguages(b.Languages)
@@ -771,9 +783,16 @@ func DraftFromTool(u *auth.User, args json.RawMessage) (Draft, error) {
 		Languages []string `json:"languages"`
 		OrgName   string   `json:"orgName"`
 		Region    string   `json:"region"`
+		ServiceID int      `json:"serviceId"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return Draft{}, err
+	}
+	if a.ServiceID != 0 && !ssc.IsCertificateService(a.ServiceID) {
+		// the chat never drafts tier 2/3 nor a service without a verified online form
+		if svc, ok := ServiceInfo(a.ServiceID); !ok || svc.Tier != 1 || !svc.Online {
+			return Draft{}, errNotDraftable
+		}
 	}
 	d := Draft{OrgType: OrgTypeOther, Languages: []int{}}
 	for _, l := range a.Languages {
@@ -788,5 +807,62 @@ func DraftFromTool(u *auth.User, args json.RawMessage) (Draft, error) {
 		d.RegionQuery = rq
 	}
 	d.Institute = profileInstitute(u)
+	if a.ServiceID != 0 && !ssc.IsCertificateService(a.ServiceID) {
+		d.ServiceID = a.ServiceID
+	}
 	return d, nil
+}
+
+/* ---------- the other ЦОО services ---------- */
+
+var (
+	msgDenied        = httpx.Msg{KK: "Бұл өтінішті Platonus-та немесе ЦОО-да тапсырыңыз: SIVA арқылы берілмейді.", RU: "Это заявление подаётся в Platonus или в ЦОО: через SIVA его не отправить."}
+	msgOffline       = httpx.Msg{KK: "Бұл қызметке SIVA-дан онлайн өтінім әзірге жоқ: Platonus-та немесе ЦОО-да тапсырыңыз.", RU: "Онлайн-заявки на эту услугу через SIVA пока нет: подайте в Platonus или в ЦОО."}
+	msgImportant     = httpx.Msg{KK: "Бұл өтініш оқу жоспарыңызды не деректеріңізді өзгертеді: екінші растау керек.", RU: "Это заявление меняет учебный план или ваши данные: нужно второе подтверждение."}
+	msgUnknownServic = httpx.Msg{KK: "Мұндай қызмет жоқ.", RU: "Такой услуги нет."}
+)
+
+// serviceGate applies the service rules before anything else happens: the denylist (403), the allowlist (404), the
+// second confirmation of tier 2 (400) and the online forms (409 service_offline). True: the request may go on as
+// a «справка по месту требования» (0 or 72-78), the only verified online form so far.
+func serviceGate(w http.ResponseWriter, r *http.Request, id int, important bool) bool {
+	if _, denied := Denied[id]; denied {
+		httpx.Error(w, r, http.StatusForbidden, "service_denied", msgDenied)
+		return false
+	}
+	if id == 0 || ssc.IsCertificateService(id) {
+		return true
+	}
+	svc, ok := ServiceInfo(id)
+	switch {
+	case !ok:
+		httpx.Error(w, r, http.StatusNotFound, "not_found", msgUnknownServic)
+		return false
+	case svc.Tier >= 2 && !important:
+		httpx.Error(w, r, http.StatusBadRequest, "confirm_important_required", msgImportant)
+		return false
+	case !svc.Online:
+		httpx.Error(w, r, http.StatusConflict, "service_offline", msgOffline)
+		return false
+	}
+	// an online service other than the region certificate: its form is not built yet (none is online today)
+	httpx.Error(w, r, http.StatusConflict, "service_offline", msgOffline)
+	return false
+}
+
+// PlatonusWeb is where the tier-3 services are filed (shown as a link).
+const PlatonusWeb = "https://platonus.kazatu.kz"
+
+// listServices: GET /api/me/platonus/services -> the allowlist (names, purposes, tiers, online/delivery) and the
+// tier-3 services SIVA does not file, with the Platonus link.
+func listServices(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	type deniedItem struct {
+		ID   int `json:"id"`
+		Name L   `json:"name"`
+	}
+	denied := []deniedItem{}
+	for _, id := range []int{45, 15, 17, 19, 21, 27} {
+		denied = append(denied, deniedItem{id, Denied[id]})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"services": Services, "denied": denied, "platonusUrl": PlatonusWeb, "perDay": CertPerDay})
 }

@@ -58,6 +58,28 @@ export type CertState = 'pending' | 'ready' | 'failed' | 'unknown';
 export interface CertApplication {
   id: number; serviceId: number; service: string; created: string; statusId: number; status: string; state: 'pending' | 'ready' | 'failed' | 'unknown';
   languages: number[]; certificate: boolean; downloadable: boolean;
+  /** Platonus' planned ready date ("dd-mm-yyyy HH:MM"); "pdf" = download here, "office" = collect at ЦОО */
+  plannedDate?: string; delivery?: 'pdf' | 'office' | 'unknown'; tier?: number; group?: string;
+}
+
+/** a ЦОО service as SIVA lists it (GET /api/me/platonus/services; backend live/services.go) */
+export interface PltService {
+  id: number; group: string; tier: number; name: { kk: string; ru: string; en: string }; purpose: { kk: string; ru: string; en: string };
+  online: boolean; delivery: string; days: number; fields: string[] | null; verified: boolean; family?: string;
+}
+export interface PltServices { services: PltService[]; denied: { id: number; name: { kk: string; ru: string; en: string } }[]; platonusUrl: string; perDay: number }
+
+export const SERVICE_GROUPS = ['general', 'social', 'military', 'study', 'contracts', 'applications', 'important'] as const;
+
+/** the catalog for display: grouped in SERVICE_GROUPS order, the 72-78 family as one item */
+export function groupServices(list: PltService[]): { group: string; items: PltService[] }[] {
+  const seen = new Set<string>();
+  const out: { group: string; items: PltService[] }[] = [];
+  for (const g of SERVICE_GROUPS) {
+    const items = list.filter(s => s.group === g && (!s.family || (!seen.has(s.family) && seen.add(s.family))));
+    if (items.length) out.push({ group: g, items });
+  }
+  return out;
 }
 
 export interface Snap<T> { data: T; fetchedAt: string; semesterKey?: string }

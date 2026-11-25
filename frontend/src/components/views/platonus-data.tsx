@@ -10,6 +10,7 @@ import { PlatonusConnectSheet } from '@/components/views/platonus-signin';
 import { CertificateSection } from '@/components/views/platonus-cert';
 import { GradebookTerms } from '@/components/views/gradebook';
 import { SubjectName, SubjectNamesProvider } from '@/components/views/subject-name';
+import { ServicesCatalog } from '@/components/views/platonus-services';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
 import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { instituteByKey, specCategory } from '@/lib/data/katu';
@@ -280,5 +281,5 @@ export function CertificatesScreen() {
       </section>
     );
   }
-  return <CertificateSection />;
+  return <><ServicesCatalog /><CertificateSection /></>;
 }

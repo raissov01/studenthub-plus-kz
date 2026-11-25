@@ -33,8 +33,9 @@ var certTool = map[string]any{
 			"properties": map[string]any{
 				"languages": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"kz", "ru", "en"}},
 					"description": "Document languages the student asked for; Kazakh is kz."},
-				"orgName": map[string]any{"type": "string", "description": "Where the certificate will be submitted (organisation name), as the student said it."},
-				"region":  map[string]any{"type": "string", "description": "City or region of that organisation, if the student said it."},
+				"orgName":   map[string]any{"type": "string", "description": "Where the certificate will be submitted (organisation name), as the student said it."},
+				"region":    map[string]any{"type": "string", "description": "City or region of that organisation, if the student said it."},
+				"serviceId": map[string]any{"type": "integer", "description": "Omit for the ordinary certificate of study. Never use it for applications that change the study plan or personal data, withdrawal or clearance sheets: tell the student to file those in Platonus or at the service centre."},
 			},
 			"required":             []string{"languages", "orgName"},
 			"additionalProperties": false,

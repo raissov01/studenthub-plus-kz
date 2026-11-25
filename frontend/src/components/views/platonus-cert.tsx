@@ -72,13 +72,14 @@ export function CertRow({ a }: { a: CertApplication }) {
     <li className="plt-cert" data-state={a.state}>
       <div className="card-row">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <b className="row-title">{tt('Анықтама', 'Справка')} #{a.id}</b>
-          <p className="tiny muted">{a.created}{langs.length ? ' · ' + langs.map(l => tt(...LANG_NAME[l])).join(', ') : ''}</p>
+          <b className="row-title">{a.certificate ? `${tt('Анықтама', 'Справка')} #${a.id}` : `${a.service || tt('Өтінім', 'Заявка')} #${a.id}`}</b>
+          <p className="tiny muted">{a.created}{langs.length ? ' · ' + langs.map(l => tt(...LANG_NAME[l])).join(', ') : ''}{a.status ? ` · ${a.status}` : ''}</p>
         </div>
         <span className={`badge ${STATE_TONE[a.state]}`}>{tt(...STATE_LABEL[a.state])}</span>
       </div>
       {a.state === 'unknown' ? <p className="tiny muted" role="status">{tt('Өтініш жасалды, бірақ жіберу расталмады. Күйі жаңарады.', 'Заявка создана, но отправка не подтвердилась. Статус обновится.')}</p> : null}
-      {a.state === 'pending' ? <p className="tiny muted" role="status">{tt('ҚАТУ әдетте 2 минутта береді. Бет өздігінен жаңарады.', 'КАТУ обычно выдаёт за 2 минуты. Страница обновится сама.')}</p> : null}
+      {a.state === 'pending' && a.certificate ? <p className="tiny muted" role="status">{tt('ҚАТУ әдетте 2 минутта береді. Бет өздігінен жаңарады.', 'КАТУ обычно выдаёт за 2 минуты. Страница обновится сама.')}</p> : null}
+      {!a.certificate && a.state !== 'failed' ? <p className="tiny muted" role="status">{a.state === 'ready' ? tt('Дайын: ЦОО-дан алыңыз.', 'Готово: заберите в ЦОО.') : tt('Дайын болғанда ЦОО-дан алыңыз.', 'Когда будет готово, заберите в ЦОО.')}{a.plannedDate ? ' ' + tt(`Жоспар: ${a.plannedDate}`, `План: ${a.plannedDate}`) : ''}</p> : null}
       {a.state === 'ready' && a.downloadable ? (
         <div className="btn-row">
           {(langs.length ? langs : ['kz' as CertLang]).map(code => (
@@ -235,7 +236,8 @@ export function CertificateSection() {
   const { tt, toast } = useApp();
   const c = useCertList(true);
   const [open, setOpen] = useState(false);
-  const items = (c.list?.items ?? []).filter(a => a.certificate);
+  // every allowlisted application (the server filters: certificates, transcripts, copies, applications …)
+  const items = c.list?.items ?? [];
   return (
     <section className="section" id="pltCerts" aria-labelledby="pltCertsH">
       <div className="section-head"><h2 id="pltCertsH">{tt('Анықтамалар', 'Справки')}</h2></div>
