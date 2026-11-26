@@ -52,7 +52,7 @@ test('phone: a card per subject with the week strip, chips, result, summary, leg
   await expect(page.locator('.gb-card')).toHaveCount(4);
   await expect(page.locator('#gbTerm')).toContainText('2026–2027');
   await expect(page.locator('[data-tile="count"]')).toContainText('4');
-  await expect(page.locator('[data-tile="abs"]')).toContainText('3'); // н: two in the first subject (lecture + SRSP), one in Философия
+  await expect(page.locator('[data-tile="abs"]')).toContainText('4'); // н: two in the first subject (lecture + SRSP), one in Философия, one in the Python lab
   await expect(page.locator('[data-tile="rk"]')).toContainText('РК2');
   await expect(page.locator('#gbLegend')).toBeVisible();
   const card = page.locator('.gb-card[data-subject^="Вероятность"]');
@@ -139,7 +139,7 @@ test('laptop: a full table with a sticky subject column, week headers under ТК
   await expect(lec.locator('[data-week="4"]')).toHaveText('н');
   const srsp = table.locator('tr.gb-grp-tr[data-group-of^="Вероятность"][data-group="srsp"]');
   await expect(srsp.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
-  await expect(srsp.locator('[data-week="5"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(srsp.locator('[data-week="5"]')).toHaveClass(/gb-t-empty/);
   await expect(table.locator('tr.gb-grp-tr[data-group-of^="Программирование"]')).toHaveCount(3);
   // the sticky first column stays put while the card scrolls sideways; the page itself does not
   const sticky = await page.evaluate(() => {
