@@ -1501,6 +1501,9 @@ func TestBuildNamesAlignsLocalisedCodesByStructure(t *testing.T) {
 	n = buildNames(ru3, kz3, nil, nil)
 	if n.ByCode["A 1"].KK != "" || n.ByCode["B 2"].KK != "" {
 		t.Fatalf("matched across terms or marks: %+v", n.ByCode)
+	}
+}
+
 /* ---------- all ЦОО services ---------- */
 
 func TestServicesCatalogAndTiers(t *testing.T) {
