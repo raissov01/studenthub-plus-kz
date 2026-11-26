@@ -13,6 +13,7 @@ type Application struct {
 	ServiceName           string `json:"service_name"`
 	Created               string `json:"created"` // "dd-mm-yyyy HH:MM", Kazakhstan local time
 	LastStatusDate        string `json:"last_status_date"`
+	PlannedDate           string `json:"planned_date"` // "dd-mm-yyyy HH:MM": when the staff plan to have it ready
 	StatusID              int    `json:"status_id"`
 	Status                string `json:"status"`
 	OnlineDownloadAllowed bool   `json:"allowGetReadyDocOnline"`

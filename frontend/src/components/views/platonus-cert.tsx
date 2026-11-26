@@ -13,7 +13,7 @@ import { useConfig } from '@/lib/config';
 import { createCertificate, downloadCertificate, getCertificates, getRegions, POLL_MAX_MS, POLL_MS, type CertList } from '@/lib/platonus-data';
 import { instituteName } from '@/lib/data/katu';
 import { PlatonusConnectSheet } from '@/components/views/platonus-signin';
-import { certAcceptedId, certDraftReady, certErrorText, CERT_LANGS, emptyCertDraft, langCode, type CertApplication, type CertDraft, type CertLang, type CertState } from '@/lib/platonus-view';
+import { certAcceptedId, certDraftReady, certErrorText, CERT_LANGS, emptyCertDraft, langCode, type CertApplication, type CertDraft, type PltService, type CertLang, type CertState } from '@/lib/platonus-view';
 
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const LANG_NAME: Record<CertLang, [string, string]> = { kz: ['Қазақша', 'Казахский'], ru: ['Орысша', 'Русский'], en: ['Ағылшынша', 'Английский'] };
@@ -72,13 +72,14 @@ export function CertRow({ a }: { a: CertApplication }) {
     <li className="plt-cert" data-state={a.state}>
       <div className="card-row">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <b className="row-title">{tt('Анықтама', 'Справка')} #{a.id}</b>
-          <p className="tiny muted">{a.created}{langs.length ? ' · ' + langs.map(l => tt(...LANG_NAME[l])).join(', ') : ''}</p>
+          <b className="row-title">{a.certificate ? `${tt('Анықтама', 'Справка')} #${a.id}` : `${a.service || tt('Өтінім', 'Заявка')} #${a.id}`}</b>
+          <p className="tiny muted">{a.created}{langs.length ? ' · ' + langs.map(l => tt(...LANG_NAME[l])).join(', ') : ''}{a.status ? ` · ${a.status}` : ''}</p>
         </div>
         <span className={`badge ${STATE_TONE[a.state]}`}>{tt(...STATE_LABEL[a.state])}</span>
       </div>
       {a.state === 'unknown' ? <p className="tiny muted" role="status">{tt('Өтініш жасалды, бірақ жіберу расталмады. Күйі жаңарады.', 'Заявка создана, но отправка не подтвердилась. Статус обновится.')}</p> : null}
-      {a.state === 'pending' ? <p className="tiny muted" role="status">{tt('ҚАТУ әдетте 2 минутта береді. Бет өздігінен жаңарады.', 'КАТУ обычно выдаёт за 2 минуты. Страница обновится сама.')}</p> : null}
+      {a.state === 'pending' && a.certificate ? <p className="tiny muted" role="status">{tt('ҚАТУ әдетте 2 минутта береді. Бет өздігінен жаңарады.', 'КАТУ обычно выдаёт за 2 минуты. Страница обновится сама.')}</p> : null}
+      {!a.certificate && a.state !== 'failed' ? <p className="tiny muted" role="status">{a.state === 'ready' ? tt('Дайын: ЦОО-дан алыңыз.', 'Готово: заберите в ЦОО.') : tt('Дайын болғанда ЦОО-дан алыңыз.', 'Когда будет готово, заберите в ЦОО.')}{a.plannedDate ? ' ' + tt(`Жоспар: ${a.plannedDate}`, `План: ${a.plannedDate}`) : ''}</p> : null}
       {a.state === 'ready' && a.downloadable ? (
         <div className="btn-row">
           {(langs.length ? langs : ['kz' as CertLang]).map(code => (
@@ -96,16 +97,23 @@ export function CertRow({ a }: { a: CertApplication }) {
     confirms from the form itself, otherwise there is a summary step first */
 export function CertForm(props: {
   initial?: Partial<CertDraft>; direct?: boolean; institute?: string; profileInstitute?: string; onSubmitted: (r: { app: CertApplication | null; id: number | null; state: CertState }) => void; onCancel?: () => void;
+  /** another ЦОО service: the form follows its schema (region block, reason); tier 2 asks a second confirmation */
+  service?: PltService;
 }) {
-  const { initial, direct = false, onSubmitted, onCancel } = props;
+  const { initial, direct = false, onSubmitted, onCancel, service } = props;
+  const other = !!service && service.family !== 'region';
+  const wantsRegion = !other || !!service?.fields?.includes('region');
+  const wantsReason = other && !!service?.fields?.includes('reason');
+  const important = other && (service?.tier ?? 1) >= 2;
   const { tt, lang, go, openSheet } = useApp();
   const cfg = useConfig();
   const uid = useId();
-  const [d, setD] = useState<CertDraft>({ ...emptyCertDraft(), ...initial });
+  const [d, setD] = useState<CertDraft>({ ...emptyCertDraft(), ...initial, ...(other ? { serviceId: service!.id, noRegion: !wantsRegion } : {}) });
+  const [sure, setSure] = useState(false);
   const [q, setQ] = useState(initial?.regionName || initial?.regionQuery || '');
   const [found, setFound] = useState<{ id: number; name: string; nameRu?: string; nameKz?: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [step, setStep] = useState<'edit' | 'review'>('edit');
+  const [step, setStep] = useState<'edit' | 'review' | 'important'>('edit');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [expired, setExpired] = useState(false);
@@ -132,12 +140,14 @@ export function CertForm(props: {
   const edit = () => { key.current = ''; };
   const toggle = (code: CertLang) => { edit(); setD(x => ({ ...x, languages: x.languages.includes(code) ? x.languages.filter(l => l !== code) : [...x.languages, code] })); };
   const ready = certDraftReady(d);
-  const confirm = async () => {
+  const confirm = async (extra: Partial<CertDraft> = {}) => {
     if (busy || !ready) return;
+    // tier 2: a second sheet with a tick before anything is sent
+    if (important && !extra.confirmImportant) { setStep('important'); return; }
     setBusy(true); setErr(''); setExpired(false);
     try {
       key.current ||= newKey();
-      const r = await createCertificate(d, key.current, lang);
+      const r = await createCertificate({ ...d, ...extra }, key.current, lang);
       const id = certAcceptedId(r);
       // «sent» only when the server named the application; anything else keeps the form (the key stays for a retry)
       if (id == null) { setErr(tt('Сервер өтінімді қабылдағанын растамады. Қайталап көріңіз.', 'Сервер не подтвердил приём заявки. Попробуйте ещё раз.')); return; }
@@ -151,15 +161,32 @@ export function CertForm(props: {
   };
   const regionLabel = d.regionName || q;
 
+  if (step === 'important') {
+    return (
+      <div className="card plt-cert-form" id="certImportant" role="alertdialog" aria-labelledby={`${uid}-imp`}>
+        <h3 id={`${uid}-imp`}>{tt('Маңызды өтініш', 'Важное заявление')}</h3>
+        <p className="small">{tt('Бұл өтініш оқу жоспарыңызды/деректеріңізді өзгертеді. Сенімдісіз бе?', 'Это заявление меняет ваш учебный план/данные. Вы уверены?')}</p>
+        {service ? <p className="small"><b>{lang === 'en' ? service.name.en : lang === 'ru' ? service.name.ru : service.name.kk}</b></p> : null}
+        <label className="check"><input type="checkbox" id="certSure" checked={sure} onChange={e => setSure(e.target.checked)} /><span>{tt('Иә, түсіндім: бұл өтінішті өзім беремін', 'Да, понимаю: подаю это заявление сам(а)')}</span></label>
+        <ErrorLine err={err} />
+        <div className="btn-row">
+          <button className="btn ghost" type="button" disabled={busy} onClick={() => { setSure(false); setStep('review'); }}>{tt('Артқа', 'Назад')}</button>
+          <button className="btn" type="button" id="certConfirmImportant" disabled={!sure || busy} onClick={() => void confirm({ confirmImportant: true })}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Жіберу', 'Отправить')}</button>
+        </div>
+      </div>
+    );
+  }
   if (step === 'review') {
     return (
       <div className="card plt-cert-form" id="certReview">
         <h3>{tt('Тексеріңіз', 'Проверьте')}</h3>
         <dl className="plt-sum">
-          <div><dt>{tt('Анықтама қайда беріледі', 'Куда предоставляется')}</dt><dd className="plt-org" id="certOrgShown">{d.orgName}</dd></div>
-          {inst ? <div><dt>{tt('Анықтаманы береді', 'Справку выдаёт')}</dt><dd>{instituteName(inst, lang)}</dd>
+          {service && other ? <div><dt>{tt('Өтінім', 'Заявка')}</dt><dd id="certServiceShown">{lang === 'en' ? service.name.en : lang === 'ru' ? service.name.ru : service.name.kk}</dd></div> : null}
+          {wantsRegion ? <div><dt>{tt('Анықтама қайда беріледі', 'Куда предоставляется')}</dt><dd className="plt-org" id="certOrgShown">{d.orgName}</dd></div> : null}
+          {inst && !other ? <div><dt>{tt('Анықтаманы береді', 'Справку выдаёт')}</dt><dd>{instituteName(inst, lang)}</dd>
             {props.profileInstitute && props.profileInstitute !== inst ? <dd className="tiny muted" style={{ fontWeight: 400 }}>{tt('Platonus деректері бойынша; профильде басқа институт көрсетілген.', 'По данным Platonus; в профиле указан другой институт.')}</dd> : null}</div> : null}
-          <div><dt>{tt('Аймақ', 'Регион')}</dt><dd>{regionLabel}</dd></div>
+          {wantsRegion ? <div><dt>{tt('Аймақ', 'Регион')}</dt><dd>{regionLabel}</dd></div> : null}
+          {wantsReason && d.reason?.trim() ? <div><dt>{tt('Себебі', 'Причина')}</dt><dd>{d.reason}</dd></div> : null}
           <div><dt>{tt('Тілдері', 'Языки')}</dt><dd>{d.languages.map(l => tt(...LANG_NAME[l])).join(', ')}</dd></div>
         </dl>
         <p className="small">{tt('«Растау» басқанда өтінім Platonus-қа жіберіледі. Тәулігіне ең көбі 3 анықтама.', 'После «Подтвердить» заявка уйдёт в Platonus. Не больше 3 справок в сутки.')}</p>
@@ -170,13 +197,14 @@ export function CertForm(props: {
         {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
         <div className="btn-row">
           <button className="btn ghost" type="button" disabled={busy} onClick={() => setStep('edit')}>{tt('Өзгерту', 'Изменить')}</button>
-          <button className="btn" type="button" id="certConfirm" disabled={busy} onClick={confirm}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')}</button>
+          <button className="btn" type="button" id="certConfirm" disabled={busy} onClick={() => void confirm()}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')}</button>
         </div>
       </div>
     );
   }
   return (
     <form className="card plt-cert-form" id="certForm" onSubmit={e => { e.preventDefault(); if (!ready) return; if (direct) void confirm(); else setStep('review'); }}>
+      {service && other ? <p className="small"><b>{lang === 'en' ? service.name.en : lang === 'ru' ? service.name.ru : service.name.kk}</b>{service.verified ? null : <span className="badge b-line" style={{ marginInlineStart: 6 }}>{tt('бета', 'бета')}</span>}</p> : null}
       {direct ? (
         <div className="plt-sum" aria-live="polite">
           <div><span className="eyebrow">{tt('Дәл осылай жіберіледі', 'Именно это будет отправлено')}</span>
@@ -184,6 +212,7 @@ export function CertForm(props: {
           {inst ? <div><span className="eyebrow">{tt('Анықтаманы береді', 'Справку выдаёт')}</span><p className="plt-org">{instituteName(inst, lang)}</p></div> : null}
         </div>
       ) : null}
+      {wantsRegion ? <>
       <div className="field"><label htmlFor={`${uid}-org`}>{tt('Анықтама қайда беріледі?', 'Куда предоставляется справка?')}</label>
         <input className="input" id={`${uid}-org`} value={d.orgName} maxLength={200} required autoComplete="off" placeholder={tt('Мысалы: «Банк ЦентрКредит»', 'Например: «Банк ЦентрКредит»')}
           onChange={e => { edit(); setD(x => ({ ...x, orgName: e.target.value })); }} /></div>
@@ -205,6 +234,11 @@ export function CertForm(props: {
           ) : !searching ? <p className="tiny muted" role="status">{tt('Ештеңе табылмады.', 'Ничего не найдено.')}</p> : null
         ) : null}
       </div>
+      </> : null}
+      {wantsReason ? (
+        <div className="field"><label htmlFor={`${uid}-why`}>{tt('Себебі (міндетті емес)', 'Причина (необязательно)')}</label>
+          <textarea className="input" id={`${uid}-why`} rows={2} maxLength={500} value={d.reason ?? ''} onChange={e => { edit(); setD(x => ({ ...x, reason: e.target.value })); }} /></div>
+      ) : null}
       <fieldset className="field plt-langs">
         <legend>{tt('Құжат тілі', 'Язык документа')}</legend>
         <div className="chips wrap">{CERT_LANGS.map(l => (
@@ -224,26 +258,30 @@ export function CertForm(props: {
           {direct ? (busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')) : tt('Жалғастыру', 'Продолжить')}
         </button>
       </div>
-      {!ready ? <p className="tiny muted">{tt('Қайда беріледі, аймақты тізімнен таңдаңыз және кемінде бір тілді белгілеңіз.', 'Укажите, куда, выберите регион из списка и хотя бы один язык.')}</p> : null}
+      {!ready ? <p className="tiny muted">{wantsRegion ? tt('Қайда беріледі, аймақты тізімнен таңдаңыз және кемінде бір тілді белгілеңіз.', 'Укажите, куда, выберите регион из списка и хотя бы один язык.') : tt('Кемінде бір тілді белгілеңіз.', 'Отметьте хотя бы один язык.')}</p> : null}
       {cfg.features.docreq ? <button className="link-btn" type="button" onClick={() => go('docs')}>{tt('Басқа құжаттар: «Құжаттарым»', 'Другие документы: «Мои документы»')}</button> : null}
     </form>
   );
 }
 
 /** «Справка алу» on the Platonus screen: the button, the form and the list with statuses */
-export function CertificateSection() {
+export function CertificateSection({ service, start, onServiceDone }: { service?: PltService | null; start?: boolean; onServiceDone?: () => void } = {}) {
   const { tt, toast } = useApp();
   const c = useCertList(true);
-  const [open, setOpen] = useState(false);
-  const items = (c.list?.items ?? []).filter(a => a.certificate);
+  const [open, setOpen] = useState(!!service || !!start);
+  const close = () => { setOpen(false); onServiceDone?.(); };
+  const formRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (service || start) formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }, [service, start]);
+  // every allowlisted application (the server filters: certificates, transcripts, copies, applications …)
+  const items = c.list?.items ?? [];
   return (
     <section className="section" id="pltCerts" aria-labelledby="pltCertsH">
       <div className="section-head"><h2 id="pltCertsH">{tt('Анықтамалар', 'Справки')}</h2></div>
       {open ? (
-        <CertForm onCancel={() => setOpen(false)} institute={c.list?.institute} profileInstitute={c.list?.profileInstitute} onSubmitted={({ state }) => {
-          setOpen(false); c.restart();
+        <div ref={formRef}><CertForm service={service ?? undefined} onCancel={close} institute={c.list?.institute} profileInstitute={c.list?.profileInstitute} onSubmitted={({ state }) => {
+          close(); c.restart();
           toast(state === 'ready' ? tt('Анықтама дайын', 'Справка готова') : state === 'unknown' ? tt('Күйі әзірге белгісіз: төмендегі тізімді қараңыз', 'Статус пока неизвестен: смотрите список ниже') : tt('Өтінім жіберілді', 'Заявка отправлена'));
-        }} />
+        }} /></div>
       ) : (
         <div className="card">
           <p className="small">{tt('Platonus арқылы «по месту требования» анықтамасын алыңыз: ҚАТУ оны бірнеше минутта береді.', 'Получите справку «по месту требования» через Platonus: КАТУ выдаёт её за несколько минут.')}</p>

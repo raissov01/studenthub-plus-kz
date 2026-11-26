@@ -50,6 +50,7 @@ type mini struct {
 	statusAfterSubmit              atomic.Int32
 	createReply                    atomic.Value
 	createDelay                    atomic.Int64 // ms
+	lastSubmit                     atomic.Value // the last submitted application object (map)
 	submitFail, personDown         atomic.Bool
 	appGets                        atomic.Int32
 	cardZeroIDs, appsNoCert        atomic.Bool  // KATU: the card answers 0; the list has no certificate application
@@ -240,6 +241,9 @@ func newMini(t *testing.T) *mini {
 			w.Write(b)
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
 			m.submits.Add(1)
+			var obj map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&obj)
+			m.lastSubmit.Store(obj)
 			if m.submitFail.Load() {
 				w.WriteHeader(502)
 				return
@@ -333,7 +337,18 @@ var (
 	notes   []sent
 )
 
+var (
+	statusMu    sync.Mutex
+	statusNotes []sent
+)
+
 func init() {
+	NotifyStatus = func(_ context.Context, userID int64, text, key string) error {
+		statusMu.Lock()
+		statusNotes = append(statusNotes, sent{userID, text, key})
+		statusMu.Unlock()
+		return nil
+	}
 	Notify = func(_ context.Context, userID int64, text, key string) error {
 		notesMu.Lock()
 		notes = append(notes, sent{userID, text, key})
@@ -1486,5 +1501,211 @@ func TestBuildNamesAlignsLocalisedCodesByStructure(t *testing.T) {
 	n = buildNames(ru3, kz3, nil, nil)
 	if n.ByCode["A 1"].KK != "" || n.ByCode["B 2"].KK != "" {
 		t.Fatalf("matched across terms or marks: %+v", n.ByCode)
+/* ---------- all ЦОО services ---------- */
+
+func TestServicesCatalogAndTiers(t *testing.T) {
+	newMini(t)
+	uid := readyStudent(t, newMiniOnce(t), "business")
+	w := call(t, "GET", "/api/me/platonus/services", uid, nil)
+	body := w.json(t)
+	svcs, _ := body["services"].([]any)
+	if w.Code != 200 || len(svcs) != len(Services) || body["platonusUrl"] != PlatonusWeb {
+		t.Fatalf("services: %d %d", w.Code, len(svcs))
+	}
+	for _, x := range svcs {
+		id := int(x.(map[string]any)["id"].(float64))
+		if _, bad := Denied[id]; bad {
+			t.Fatalf("denied service %d listed", id)
+		}
+	}
+	if d, _ := body["denied"].([]any); len(d) != len(Denied) {
+		t.Fatalf("denied list %v", body["denied"])
+	}
+	// names in three languages, every service
+	for _, s := range Services {
+		if s.Name.KK == "" || s.Name.RU == "" || s.Name.EN == "" || s.Purpose.KK == "" || s.Purpose.RU == "" || s.Purpose.EN == "" || (s.Tier != 1 && s.Tier != 2) {
+			t.Errorf("service %d incomplete: %+v", s.ID, s)
+		}
+		if s.Online && s.NeedsDocs {
+			t.Errorf("service %d online although it needs documents", s.ID)
+		}
+	}
+}
+
+// newMiniOnce returns the mini the test already made (newMini replaces Open each time).
+func newMiniOnce(t *testing.T) *mini { return newMini(t) }
+
+func TestServiceGateBeforePlatonus(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	body := func(id int, important bool) map[string]any {
+		b := certBodyOK()
+		b["serviceId"] = id
+		if important {
+			b["confirmImportant"] = true
+		}
+		return b
+	}
+	for _, c := range []struct {
+		id        int
+		important bool
+		code      int
+		err       string
+	}{
+		{45, true, 403, "service_denied"}, // withdrawal: never, whatever the client says
+		{15, false, 403, "service_denied"},
+		{27, false, 403, "service_denied"},
+		{999, false, 404, "not_found"},
+		{29, false, 400, "confirm_important_required"}, // tier 2 needs the second confirmation
+		{9, false, 409, "service_needs_documents"},     // scans required: «құжатпен ЦОО-ға»
+		{53, false, 409, "service_needs_documents"},
+		{-1, false, 409, "service_closed"}, // out of its Platonus period
+		{-3, true, 409, "service_closed"},
+	} {
+		w := call(t, "POST", "/api/me/platonus/certificates", uid, body(c.id, c.important))
+		if w.Code != c.code || w.code() != c.err {
+			t.Errorf("service %d: %d %s", c.id, w.Code, w.Body)
+		}
+	}
+	if m.creates.Load() != 0 {
+		t.Fatal("Platonus was asked to create")
+	}
+	if n := scalar[int](t, `select count(*) from platonus_cert_requests where user_id = $1`, uid); n != 0 {
+		t.Fatal("a refused service was reserved")
+	}
+	// the region certificate still works with its own id
+	m.statusAfterSubmit.Store(5)
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, body(73, false)); w.Code != 201 {
+		t.Fatalf("region: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestListShowsOnlyAllowlistedServices(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	w := call(t, "GET", "/api/me/platonus/certificates", uid, nil)
+	for _, x := range w.json(t)["items"].([]any) {
+		a := x.(map[string]any)
+		if !Allowed(int(a["serviceId"].(float64))) {
+			t.Fatalf("listed %v", a)
+		}
+		if a["delivery"] == nil || a["tier"] == nil {
+			t.Fatalf("fields %v", a)
+		}
+	}
+}
+
+func TestStaffProcessedStatusChangeIsAnnounced(t *testing.T) {
+	old := Applications{Items: []Application{{ID: 1, ServiceID: 1, Service: "Транскрипт", StatusID: 2, Status: "Подана"}, {ID: 2, ServiceID: 73, StatusID: 1, Status: "Сохранена"}}}
+	next := Applications{Items: []Application{{ID: 1, ServiceID: 1, Service: "Транскрипт", StatusID: 4, Status: "В работе"}, {ID: 2, ServiceID: 73, StatusID: 5, Status: "Выполнена"}, {ID: 3, ServiceID: 9, StatusID: 2, Status: "Подана"}}}
+	uid := student(t, true, "")
+	if n := announceStatuses(ctx(), uid, old, next); n != 1 {
+		t.Fatalf("announced %d (72-78 and new rows are not announced)", n)
+	}
+	statusMu.Lock()
+	defer statusMu.Unlock()
+	last := statusNotes[len(statusNotes)-1]
+	if last.user != uid || !strings.Contains(last.text, "Транскрипт") || !strings.Contains(last.text, "В работе") {
+		t.Fatalf("text %q", last.text)
+	}
+	if announceStatuses(ctx(), uid, next, next) != 0 {
+		t.Fatal("no change, still announced")
+	}
+}
+
+func TestChatNeverDraftsImportantOrDenied(t *testing.T) {
+	u := &auth.User{ID: 1}
+	for _, id := range []int{29, 2, 45, 15, 9, -1} { // tier 2, denied, needs documents, closed
+		if _, err := DraftFromTool(u, json.RawMessage(fmt.Sprintf(`{"languages":["kz"],"orgName":"X","serviceId":%d}`, id))); err == nil {
+			t.Errorf("service %d drafted", id)
+		}
+	}
+	if d, err := DraftFromTool(u, json.RawMessage(`{"languages":["kz"],"orgName":"X","serviceId":73}`)); err != nil || d.ServiceID != 0 {
+		t.Fatalf("region: %+v %v", d, err)
+	}
+	if d, err := DraftFromTool(u, json.RawMessage(`{"languages":["kz"],"orgName":"X","serviceId":1}`)); err != nil || d.ServiceID != 1 {
+		t.Fatalf("transcript (online tier 1): %+v %v", d, err)
+	}
+}
+
+func TestGenericServicesBySchema(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	// a contract copy: languages only (no region block), PDF delivery; «бета» until the first real success
+	svcs := func() map[int]map[string]any {
+		out := map[int]map[string]any{}
+		for _, x := range call(t, "GET", "/api/me/platonus/services", uid, nil).json(t)["services"].([]any) {
+			o := x.(map[string]any)
+			out[int(o["id"].(float64))] = o
+		}
+		return out
+	}
+	if v := svcs()[36]; v["online"] != true || v["verified"] != false || v["delivery"] != "pdf" {
+		t.Fatalf("36 before: %v", v)
+	}
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, map[string]any{"serviceId": 36, "languages": []string{"ru"}, "confirm": true})
+	if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("contract copy: %d %s", w.Code, w.Body)
+	}
+	sub := m.lastSubmit.Load().(map[string]any)
+	if fmt.Sprint(sub["selectedLanguagesIssuedDocument"]) != "[1]" || sub["mobilePhone"] == nil {
+		t.Fatalf("submitted %v %v", sub["selectedLanguagesIssuedDocument"], sub["mobilePhone"])
+	}
+	if v := svcs()[36]; v["verified"] != true {
+		t.Fatal("the first success did not flip «бета»")
+	}
+	if n := scalar[int](t, `select service_id from platonus_cert_requests where user_id = $1 order by id desc limit 1`, uid); n != 36 {
+		t.Fatalf("reserved service %d", n)
+	}
+	// copies from the personal file: region block + the reason text
+	uid2 := readyStudent(t, m, "business")
+	b := certBodyOK()
+	b["serviceId"], b["reason"] = 14, "Для  посольства"
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid2, b); w.Code != 201 {
+		t.Fatalf("copies: %d %s", w.Code, w.Body)
+	}
+	sub = m.lastSubmit.Load().(map[string]any)
+	if sub["applicationSubmitReason"] != "Для посольства" || fmt.Sprint(sub["documentForRegionCatoId"]) != "1889" {
+		t.Fatalf("reason/region: %v %v", sub["applicationSubmitReason"], sub["documentForRegionCatoId"])
+	}
+	delete(b, "regionCatoID")
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid2, b); w.Code != 400 {
+		t.Fatalf("region required for 14: %d", w.Code)
+	}
+	// tier 2: only with the second confirmation
+	uid3 := readyStudent(t, m, "business")
+	tb := map[string]any{"serviceId": 29, "languages": []string{"kz"}, "confirm": true}
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid3, tb); w.Code != 400 || w.code() != "confirm_important_required" {
+		t.Fatalf("tier 2 without: %d", w.Code)
+	}
+	tb["confirmImportant"] = true
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid3, tb); w.Code != 201 {
+		t.Fatalf("tier 2: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestRegistryFollowsRecon(t *testing.T) {
+	for id, want := range map[int]struct {
+		online, docs bool
+		closed       bool
+		region       bool
+	}{
+		9: {docs: true, region: true}, 53: {docs: true, region: true}, 10: {docs: true, region: true}, 51: {docs: true}, -6: {docs: true},
+		1: {online: true, region: true}, 14: {online: true, region: true}, 36: {online: true}, 29: {online: true}, 2: {online: true}, -5: {online: true},
+		-10: {closed: true}, -1: {closed: true}, -3: {closed: true}, -4: {closed: true},
+	} {
+		s, ok := ServiceInfo(id)
+		if !ok || s.Online != want.online || s.NeedsDocs != want.docs || (s.Closed != "") != want.closed || hasField(s, FieldRegion) != want.region {
+			t.Errorf("%d: %+v", id, s)
+		}
+		if s.Verified {
+			t.Errorf("%d verified without a real submit", id)
+		}
+	}
+	for id := 72; id <= 78; id++ {
+		if s, _ := ServiceInfo(id); !s.Online || !s.Verified {
+			t.Errorf("%d", id)
+		}
 	}
 }

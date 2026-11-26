@@ -308,7 +308,19 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return err
 		}
 		apps = a
-		return saveSnapshot(ctx, uid, KindApplications, applicationsView(a), "")
+		var old Applications
+		had, err := loadOne(ctx, uid, KindApplications, &old)
+		if err != nil {
+			return err
+		}
+		next := applicationsView(a)
+		if err := saveSnapshot(ctx, uid, KindApplications, next, ""); err != nil {
+			return err
+		}
+		if had && mode != ModeInitial {
+			announceStatuses(ctx, uid, old, next)
+		}
+		return nil
 	}); err != nil {
 		return false, "", err
 	}
@@ -627,4 +639,45 @@ func linkState(ctx context.Context, userID int64) (status, reason string, hasPas
 func canRelogin(ctx context.Context, userID int64) bool {
 	_, _, ok := linkState(ctx, userID)
 	return ok
+}
+
+// announceStatuses sends one grouped message when staff-processed applications (every allowlisted service except the
+// automatic 72-78 certificates, which the certificate screen follows itself) changed status since the last sync.
+func announceStatuses(ctx context.Context, userID int64, old, next Applications) int {
+	prev := map[int]int{}
+	for _, a := range old.Items {
+		prev[a.ID] = a.StatusID
+	}
+	var parts []string
+	h := sha256.New()
+	for _, a := range next.Items {
+		was, ok := prev[a.ID]
+		if !ok || was == a.StatusID || ssc.IsCertificateService(a.ServiceID) || strings.TrimSpace(a.Status) == "" {
+			continue
+		}
+		name := strings.TrimSpace(a.Service)
+		if svc, ok := ServiceInfo(a.ServiceID); ok {
+			name = map[string]string{"ru": svc.Name.RU, "en": svc.Name.EN}[userLang(ctx, userID)]
+			if name == "" {
+				name = svc.Name.KK
+			}
+		}
+		parts = append(parts, "«"+name+"» — "+strings.TrimSpace(a.Status))
+		fmt.Fprintf(h, "%d:%d\n", a.ID, a.StatusID)
+	}
+	if len(parts) == 0 {
+		return 0
+	}
+	head := map[string]string{"kk": "Platonus ЦОО: өтінім күйі өзгерді — ", "ru": "Platonus ЦОО: статус заявки изменился — ", "en": "Platonus service centre: application status changed — "}[userLang(ctx, userID)]
+	key := fmt.Sprintf("platonus-ssc:%d:%s", userID, hex.EncodeToString(h.Sum(nil))[:16])
+	if err := NotifyStatus(ctx, userID, head+strings.Join(parts, "; "), key); err != nil {
+		log.Printf("platonus live: user %d: notify statuses: %v", userID, err)
+	}
+	return len(parts)
+}
+
+// NotifyStatus sends the grouped status message (link: the «Анықтама» screen); tests replace it.
+var NotifyStatus = func(ctx context.Context, userID int64, text, key string) error {
+	_, err := notify.Send(ctx, userID, notify.CatGroups, text, notify.Opts{Key: key, Link: "/certificates"})
+	return err
 }

@@ -8,6 +8,7 @@ const user = (lang: string) => ({ id: 616, name: 'Дана Ерлан', role: 's
 const app = { id: 900777, serviceId: 73, service: 'СПРАВКА', created: '24-11-2026 10:11', statusId: 4, status: '', state: 'pending', languages: [2], certificate: true, downloadable: false };
 
 async function base(page: Page, lang: string) {
+  await page.route('**/api/me/platonus/services', route => route.fulfill({ json: { services: [], denied: [], platonusUrl: 'https://platonus.kazatu.kz', perDay: 3 } }));
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, platonusConnect: true, platonusUniversities: [{ id: 'kazatu', name: 'KATU', names: { kk: 'ҚАТУ', ru: 'КАТУ' } }] } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
   await page.route('**/api/me/platonus', route => route.fulfill({ json: { connected: true, status: 'active', university: 'kazatu', loginMask: 'b.***li' } }));
