@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/platonus-view.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { certAcceptedId, certBody, certErrorText, cleanSubjectName, groupServices, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { certAcceptedId, certBody, certErrorText, cleanSubjectName, groupServices, serviceState, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
 import { fromTranscript } from './gpa-sim';
 
 const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
@@ -176,4 +176,17 @@ test('ЦОО catalog: groups in order, the 72-78 family once, unknown groups lef
   const s = (id: number, group: string, family?: string) => ({ id, group, tier: 1, name: { kk: '', ru: '', en: '' }, purpose: { kk: '', ru: '', en: '' }, online: false, delivery: 'unknown', days: 0, fields: null, verified: false, family });
   const g = groupServices([s(72, 'general', 'region'), s(73, 'general', 'region'), s(9, 'military'), s(10, 'general'), s(29, 'important'), s(1, 'study'), s(5, 'nope')]);
   assert.deepEqual(g.map(x => [x.group, x.items.map(i => i.id)]), [['general', [72, 10]], ['military', [9]], ['study', [1]], ['important', [29]]]);
+});
+
+test('ЦОО services: state per item, schema-driven readiness and body', () => {
+  const base = { id: 36, group: 'contracts', tier: 1, name: { kk: '', ru: '', en: '' }, purpose: { kk: '', ru: '', en: '' }, online: true, delivery: 'pdf', days: 0, fields: ['languages'], verified: false };
+  assert.equal(serviceState(base), 'beta');
+  assert.equal(serviceState({ ...base, verified: true }), 'online');
+  assert.equal(serviceState({ ...base, online: false, needsDocs: true }), 'docs');
+  assert.equal(serviceState({ ...base, online: false, closed: 'Период подачи …' }), 'closed');
+  assert.equal(serviceState({ ...base, online: false }), 'offline');
+  const d = { ...emptyCertDraft(), languages: ['ru' as const], serviceId: 36, noRegion: true };
+  assert.equal(certDraftReady(d), true); // no region block: languages are enough
+  assert.deepEqual(certBody({ ...d, reason: '  для визы ', confirmImportant: true }), { languages: ['ru'], serviceId: 36, reason: 'для визы', confirmImportant: true, confirm: true });
+  assert.equal(certDraftReady({ ...d, noRegion: false }), false);
 });

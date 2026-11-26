@@ -11,6 +11,7 @@ import { CertificateSection } from '@/components/views/platonus-cert';
 import { GradebookTerms } from '@/components/views/gradebook';
 import { SubjectName, SubjectNamesProvider } from '@/components/views/subject-name';
 import { ServicesCatalog } from '@/components/views/platonus-services';
+import type { PltService } from '@/lib/platonus-view';
 import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errText, hasAccount } from '@/components/views/common';
 import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { instituteByKey, specCategory } from '@/lib/data/katu';
@@ -281,5 +282,16 @@ export function CertificatesScreen() {
       </section>
     );
   }
-  return <><ServicesCatalog /><CertificateSection /></>;
+  return <CertificatesBody />;
+}
+
+/** the catalog and the form: picking an online service opens the form for it (the region certificate keeps «Справка алу») */
+function CertificatesBody() {
+  const [pick, setPick] = useState<{ s: PltService | null; n: number } | null>(null);
+  return (
+    <>
+      <ServicesCatalog onPick={s => setPick(p => ({ s: s.family === 'region' ? null : s, n: (p?.n ?? 0) + 1 }))} />
+      <CertificateSection key={pick?.n ?? 0} service={pick?.s} start={!!pick} onServiceDone={() => setPick(null)} />
+    </>
+  );
 }

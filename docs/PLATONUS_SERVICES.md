@@ -14,40 +14,73 @@ allowlist is listed, created or downloaded; a denied id is refused with 403 even
 
 ## Online forms
 
-| Service | Online in SIVA | Delivery | Typical term | Required fields | Verified |
-|---|---|---|---|---|---|
-| 72–78 «Справка по месту требования» (per institute) | yes | PDF in SIVA, ~2 min (automatic) | minutes | languages, region (id + 3 names), org type 3, org name, phone/email + faculty/cafedra/profession from the wrapper `student` block | **yes**, 2026-11-25 (issued, PDF downloaded) |
-| every other allowlisted service | **no** (`409 service_offline`, UI: «Platonus-та немесе ЦОО-да тапсырыңыз») | unknown | unknown | unknown | **no**: waits for the recon below |
+| Service | Online in SIVA | Delivery | Required fields | Verified submit |
+|---|---|---|---|---|
+| 72–78 «Справка по месту требования» (per institute) | yes | PDF in SIVA, ~2 min (automatic) | languages, region (id + 3 names), org type 3, org name, phone/email + faculty/cafedra/profession from the wrapper `student` block | **yes**, 2026-11-25 (issued, PDF downloaded) |
+| the services marked «online, бета» below | yes, «бета» | per table | per table (+ phone/email/ids from the student block, as for 72–78) | **no**: only the recon read their form (create/read/DELETE). The first real successful submit through SIVA is recorded (`platonus_service_success`) and drops «бета» for that service automatically |
 
-The service catalog endpoints answer blank flags to a student (`automaticallyProcessedService`, `allowGetReadyDocOnline`,
-`showDocumentForRegion`, `uploadDocRequired`, `flagProhibitSubmittingMoreThanOnce` all false/empty for every
-service in `sscsvc/svc_*.json`), so the real form config is only in the wrapper of an application of that service.
+Rules from the recon (2026-11-26, `cmd/platonus-recon`, run by the orchestrator with the owner's authorization; 39
+drafts created and deleted, none left, 4 refused):
+- `showDocumentForRegion` -> the region/organisation block is asked (as for 72–78); `displayApplicationSubmitReason`
+  -> an optional reason text (`applicationSubmitReason*`; Platonus keeps its default text otherwise);
+- `studentSubmissionDocuments` with a `required` scan (`documentScanCopy`) -> the service needs uploaded scans. The v6
+  sources show no clear student upload endpoint, so these stay offline: «құжат көшірмелері керек: құжатпен ЦОО-ға»;
+- `allowGetReadyDocOnline` + ready-document templates -> «PDF in SIVA» when ready, else «collect at ЦОО»;
+- a refused draft with a filing period -> «Қазір өтінім қабылданбайды: «<Platonus text>»» (the period text is from
+  the recon date; it changes when Platonus opens the period: re-run the recon then);
+- no service showed military commissariat lists or relatives lists in its form (ГЦВП and 9 need scans anyway);
+- the service catalog answers blank flags to a student; the wrapper of an application is the only reliable source.
 
-## Recon (to fill this table)
+### Recon table (2026-11-26)
 
-`backend/cmd/platonus-recon` reads each allowlisted service's wrapper with the student's own account:
+| id | service | tier | recon draft | fields | delivery | days (termOfServiceInDays) | in SIVA |
+|---|---|---|---|---|---|---|---|
+| 10 | Справка о проживании в общежитии | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 12 | Справка о стипендии и других доходах | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 13 | Справка о сумме обучения за учебный год | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 9 | Справка в военкомат (Приложение №3) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 53 | Справка ГЦВП: Приложение 2 (потеря кормильца) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | — | offline: scans required («құжатпен ЦОО-ға») |
+| 3 | Справка ГЦВП: Приложение 2.1 (инвалидность, потеря кормильца) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 55 | Справка ГЦВП: Приложение 29 (многодетная семья) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | — | offline: scans required («құжатпен ЦОО-ға») |
+| 6 | Справка ГЦВП: Приложение 31 (соцвыплаты из Госфонда) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 5 | Справка ГЦВП: Приложение 4 (пенсия за счёт бюджета) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 54 | Справка ГЦВП: Приложение 4, новая (потеря кормильца) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | — | offline: scans required («құжатпен ЦОО-ға») |
+| 7 | Справка ГЦВП: Приложение 6 (пенсия за счёт бюджета) | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 25 | Справка ГЦВП: без номера приложения | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | offline: scans required («құжатпен ЦОО-ға») |
+| 1 | Транскрипт | 1 | created+deleted, deleted=True | languages, region/org, reason | collect at ЦОО | 1 | online, бета |
+| 81 | Транскрипт (Институт земельных ресурсов и архитектуры) | 1 | created+deleted, deleted=True | languages, region/org, reason | collect at ЦОО (automatic) | 1 | online, бета |
+| 14 | Копии документов из личного дела | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | online, бета |
+| 36 | Договор: грант | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 69 | Договор: грант, докторантура | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 67 | Договор: грант, магистратура | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 42 | Договор: платное | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 70 | Договор: платное, докторантура | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 68 | Договор: платное, магистратура | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 82 | Договор аренды жилого помещения в общежитии | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 56 | Договор образовательных услуг (условно зачисленные) | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 33 | Договор образовательных услуг (грант) | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 66 | Договор образовательных услуг (платная магистратура) | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 71 | Дополнение к договору образовательных услуг | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 57 | Договор: дополнительный грант | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 62 | Трёхсторонний договор (бакалавриат, платно) | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 64 | Трёхсторонний договор (докторантура, платно) | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| 63 | Трёхсторонний договор (магистратура, платно) | 1 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета |
+| -10 | Заявление на дорожную компенсацию | 1 | refused: «Период подачи на услугу с 11.01.2023 по 31.01.2023» | — | — | — | closed («Қазір өтінім қабылданбайды») |
+| 44 | Заявление на Президентскую стипендию | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | — | online, бета |
+| 23 | Заявление на вакантный грант | 1 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | 3 | online, бета |
+| -1 | Участие в летнем/дополнительном семестре | 2 | refused: «Период подачи на услугу с 13.04.2026 по 19.06.2026» | — | — | — | closed («Қазір өтінім қабылданбайды») |
+| 29 | Заявление о повторном курсе обучения | 2 | created+deleted, deleted=True | languages | PDF in SIVA | — | online, бета (tier 2: second confirmation) |
+| 49 | Заявление на повторный курс | 2 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | — | online, бета (tier 2: second confirmation) |
+| 2 | Индивидуальный учебный план (ИУП) | 2 | created+deleted, deleted=True | languages, reason | collect at ЦОО | 1 | online, бета (tier 2: second confirmation) |
+| -3 | Сличительная ведомость и перевод с ОП на ОП | 2 | refused: «Подача заявки на заданную услугу возможна только в  каникулярные дни. В вашем академическом календаре не указан период каникулярных дней. Обратитесь к офис-регистратору» | — | — | — | closed («Қазір өтінім қабылданбайды») |
+| -4 | Сличительная ведомость и перевод с ГОП на ГОП | 2 | refused: «Подача заявки на заданную услугу возможна только в  каникулярные дни. В вашем академическом календаре не указан период каникулярных дней. Обратитесь к офис-регистратору» | — | — | — | closed («Қазір өтінім қабылданбайды») |
+| -5 | Сличительная ведомость для внутренних обучающихся | 2 | created+deleted, deleted=True | languages | collect at ЦОО | — | online, бета (tier 2: second confirmation) |
+| -6 | Сличительная ведомость для внешних обучающихся | 2 | created+deleted, deleted=True | languages | PDF in SIVA | — | offline: scans required («құжатпен ЦОО-ға») |
+| 51 | Зачисление по дополнительному образовательному гранту (бакалавриат) | 2 | created+deleted, deleted=True | languages | PDF in SIVA | — | offline: scans required («құжатпен ЦОО-ға») |
+| 50 | Заявление на смену персональных данных | 2 | created+deleted, deleted=True | languages, region/org, reason | PDF in SIVA | — | online, бета (tier 2: second confirmation) |
 
-```sh
-cd backend
-PLATONUS_LOGIN='…@kazatu.edu.kz' PLATONUS_PASSWORD='…' go run ./cmd/platonus-recon -out /tmp/platonus-recon.json
-```
-
-- an existing saved draft (status 1) of the service is read as it is; otherwise **one** draft is created, read, then
-  `DELETE …/application/ru?application_id=N` and the list checked that it is gone (a leftover is printed loudly);
-- **never submits** (no submit call exists in the program), never touches a denied service, a refused create is only
-  recorded (its Platonus message);
-- output: the config shape only (booleans, numbers, list sizes and item keys; strings reduced to their length except
-  service names; the `student` block dropped): no phone, IIN or name; credentials only from the environment.
-
-From the result, per service: required/visible fields (`showDocumentForRegion`, military commissariat lists, reasons /
-`applicationSubmitReason*`, `studentSubmissionDocuments` / `uploadDocRequired`, languages, `allowByAnotherPerson`,
-`servicePayed`, `termOfService*`, `allowGetReadyDocOnline`, `applicationReadyDocumentTemplates`,
-`prohibitSubmissionStatuses`, relatives lists for ГЦВП) go into the registry (`Fields`, `Delivery`, `Days`,
-`Verified`, `Online`). A service that needs uploaded documents stays offline («құжатпен ЦОО-ға барыңыз») until the
-upload endpoint is verified.
-
-**Status 2026-11-25: the recon has NOT been run by the agent** (it needs the student's own login; to be run by the
-owner). Until then only 72–78 are online.
+Shape only (booleans, numbers, list sizes); the `student` block was dropped by the tool; the raw file stays outside
+the repository.
 
 ## Status tracking
 

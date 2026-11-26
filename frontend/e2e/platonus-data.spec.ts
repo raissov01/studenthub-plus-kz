@@ -153,3 +153,51 @@ test('«Анықтама»: the ЦОО catalog grouped, online vs Platonus/ЦО�
   await expect(row.locator('button')).toHaveCount(0);
   await fits(page);
 });
+
+test('«Анықтама»: an online service by its schema (no region, «бета»), tier 2 with a second confirmation, closed and «құжатпен ЦОО» rows', async ({ page, lang }) => {
+  await mock(page, lang);
+  const svc = (id: number, group: string, tier: number, extra: Record<string, unknown>) => ({ id, group, tier, online: false, delivery: 'pdf', days: 0, fields: ['languages'], verified: false,
+    name: { kk: `Қызмет ${id}`, ru: `Услуга ${id}`, en: `Service ${id}` }, purpose: { kk: 'п', ru: 'п', en: 'p' }, ...extra });
+  await page.route('**/api/me/platonus/services', r => r.fulfill({ json: { perDay: 3, platonusUrl: 'https://platonus.kazatu.kz', denied: [],
+    services: [svc(36, 'contracts', 1, { online: true }), svc(29, 'important', 2, { online: true }), svc(-1, 'important', 2, { closed: 'Период подачи на услугу с 13.04.2026 по 19.06.2026', fields: null }), svc(9, 'military', 1, { needsDocs: true })] } }));
+  const posts: Record<string, unknown>[] = [];
+  await page.route('**/api/me/platonus/certificates', async r => {
+    if (r.request().method() === 'POST') {
+      posts.push(r.request().postDataJSON());
+      return r.fulfill({ status: 201, json: { state: 'pending', application: { id: 700 + posts.length, serviceId: 36, service: 'x', created: '', statusId: 2, status: 'Подана', state: 'pending', languages: [1], certificate: false, downloadable: false } } });
+    }
+    return r.fulfill({ json: { perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false, items: [] } });
+  });
+  await onboard(page, lang);
+  await page.goto('/certificates');
+  await page.locator('[data-group="contracts"] summary').click();
+  await expect(page.locator('[data-service="36"] .badge')).toContainText(lang === 'ru' ? 'бета' : 'бета');
+  await page.locator('[data-pick="36"]').click();
+  const form = page.locator('#certForm');
+  await expect(form).toBeVisible();
+  await expect(form.locator('input[placeholder]')).toHaveCount(0); // no organisation / region block for this service
+  await form.locator('.plt-langs label').first().click();
+  await form.locator('#certNext').click();
+  await page.locator('#certConfirm').click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ serviceId: 36, confirm: true });
+  expect(posts[0]).not.toHaveProperty('orgName');
+  // tier 2: «Растау» opens the second sheet; nothing is sent until the tick
+  await page.locator('[data-group="important"] summary').click();
+  await expect(page.locator('[data-service="-1"]')).toContainText('19.06.2026');
+  await page.locator('[data-pick="29"]').click();
+  await page.locator('#certForm .plt-langs label').first().click();
+  await page.locator('#certNext').click();
+  await page.locator('#certConfirm').click();
+  await expect(page.locator('#certImportant')).toBeVisible();
+  await expect(page.locator('#certConfirmImportant')).toBeDisabled();
+  expect(posts.length).toBe(1);
+  await page.locator('#certSure').check();
+  await page.locator('#certConfirmImportant').click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toMatchObject({ serviceId: 29, confirmImportant: true });
+  await page.locator('[data-group="military"] summary').click();
+  await expect(page.locator('[data-service="9"]')).toHaveAttribute('data-state', 'docs');
+  await expect(page.locator('[data-pick="9"]')).toHaveCount(0);
+  await fits(page);
+});

@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '@/components/app';
 import { getServices } from '@/lib/platonus-data';
-import { groupServices, type PltService, type PltServices } from '@/lib/platonus-view';
+import { groupServices, serviceState, type PltService, type PltServices } from '@/lib/platonus-view';
 
 type T = (kk: string, ru: string) => string;
 const GROUP: Record<string, [string, string]> = {
@@ -19,16 +19,28 @@ const GROUP: Record<string, [string, string]> = {
   important: ['Маңызды өтініштер', 'Важные заявления'],
 };
 
-function Item({ s, tt, pick }: { s: PltService; tt: T; pick: (s: { name: PltService['name'] }) => string }) {
+function Item({ s, tt, pick, onPick }: { s: PltService; tt: T; pick: (s: { name: PltService['name'] }) => string; onPick?: (s: PltService) => void }) {
+  const st = serviceState(s);
+  const when = s.family === 'region' ? tt('онлайн, ~2 мин', 'онлайн, ~2 мин')
+    : s.delivery === 'pdf' ? (s.days ? tt(`ЦОО өңдейді, ~${s.days} күн; дайын болса PDF осында`, `ЦОО обрабатывает, ~${s.days} дн.; готовый PDF здесь`) : tt('ЦОО өңдейді; дайын болса PDF осында', 'ЦОО обрабатывает; готовый PDF здесь'))
+      : (s.days ? tt(`ЦОО өңдейді, ~${s.days} күн; ЦОО-дан алыңыз`, `ЦОО обрабатывает, ~${s.days} дн.; заберите в ЦОО`) : tt('ЦОО өңдейді; ЦОО-дан алыңыз', 'ЦОО обрабатывает; заберите в ЦОО'));
   return (
-    <li className="plt-item" data-service={s.id} data-tier={s.tier}>
+    <li className="plt-item" data-service={s.id} data-tier={s.tier} data-state={st}>
       <div className="card-row">
         <b className="row-title" style={{ flex: 1, minWidth: 0 }}>{pick(s)}</b>
         {s.tier >= 2 ? <span className="badge b-sun">{tt('маңызды', 'важно')}</span> : null}
+        {st === 'beta' ? <span className="badge b-line">{tt('бета', 'бета')}</span> : null}
       </div>
       <p className="tiny muted">{pick({ name: s.purpose })}</p>
-      {s.online ? (
-        <p className="tiny"><span className="badge b-ok">{tt('онлайн, ~2 мин', 'онлайн, ~2 мин')}</span> {tt('Төмендегі формамен сұраңыз.', 'Закажите формой ниже.')}</p>
+      {st === 'online' || st === 'beta' ? (
+        <div className="card-row">
+          <p className="tiny" style={{ flex: 1, minWidth: 0 }}>{when}</p>
+          {onPick ? <button className="btn secondary" type="button" data-pick={s.id} onClick={() => onPick(s)}>{tt('Өтінім беру', 'Подать')}</button> : null}
+        </div>
+      ) : st === 'closed' ? (
+        <p className="tiny muted" role="note">{tt('Қазір өтінім қабылданбайды', 'Сейчас заявки не принимаются')}: «{s.closed}»</p>
+      ) : st === 'docs' ? (
+        <p className="tiny muted" role="note">{tt('Құжат көшірмелері керек: құжатпен ЦОО-ға барыңыз. Өтініміңіздің күйі осында көрінеді.', 'Нужны копии документов: обратитесь в ЦОО с документами. Статус заявки будет виден здесь.')}</p>
       ) : (
         <p className="tiny muted">{tt('SIVA арқылы онлайн өтінім әзірге жоқ: Platonus-та немесе ЦОО-да тапсырыңыз. Өтініміңіздің күйі осында көрінеді.', 'Онлайн-заявки через SIVA пока нет: подайте в Platonus или в ЦОО. Статус заявки будет виден здесь.')}</p>
       )}
@@ -36,7 +48,7 @@ function Item({ s, tt, pick }: { s: PltService; tt: T; pick: (s: { name: PltServ
   );
 }
 
-export function ServicesCatalog() {
+export function ServicesCatalog({ onPick }: { onPick?: (s: PltService) => void } = {}) {
   const { tt, S } = useApp();
   const [data, setData] = useState<PltServices | null>(null);
   useEffect(() => {
@@ -52,7 +64,7 @@ export function ServicesCatalog() {
       {groupServices(data.services).map(g => (
         <details key={g.group} className="card" data-group={g.group} open={g.group === 'general'}>
           <summary className="row-title">{tt(...GROUP[g.group])} <span className="tiny muted">({g.items.length})</span></summary>
-          <ul className="plt-list">{g.items.map(s => <Item key={s.id} s={s} tt={tt} pick={pick} />)}</ul>
+          <ul className="plt-list">{g.items.map(s => <Item key={s.id} s={s} tt={tt} pick={pick} onPick={onPick} />)}</ul>
         </details>
       ))}
       {data.denied.length ? (

@@ -46,6 +46,84 @@ type Service struct {
 	Verified bool        `json:"verified"` // the config above was read from a real application
 	// Family: services shown as one item (72-78: one per institute, the institute picks the id)
 	Family string `json:"family,omitempty"`
+	// NeedsDocs: Platonus wants scanned documents with the application (studentSubmissionDocuments required +
+	// documentScanCopy); the student upload endpoint is not clear, so such a service stays offline («құжатпен ЦОО-ға»)
+	NeedsDocs bool `json:"needsDocs,omitempty"`
+	// Closed: Platonus refused a draft outside its filing period (recon 2026-11-26); shown as «Қазір өтінім қабылданбайды»
+	Closed string `json:"closed,omitempty"`
+}
+
+// recon 2026-11-26 (cmd/platonus-recon, docs/PLATONUS_SERVICES.md): per service whether the form shows the region /
+// organisation block (showDocumentForRegion), the submit reason (displayApplicationSubmitReason), the ready-document
+// delivery (allowGetReadyDocOnline + templates -> pdf, else office), termOfServiceInDays, required scans, or the
+// refusal of an out-of-period draft.
+type reconRow struct {
+	region, reason, pdf, docs bool
+	days                      int
+	closed                    string
+}
+
+var recon = map[int]reconRow{
+	10: {region: true, reason: true, pdf: true, docs: true, days: 3},
+	12: {region: true, reason: true, pdf: true, docs: true, days: 3},
+	13: {region: true, reason: true, pdf: true, docs: true, days: 3},
+	9:  {region: true, reason: true, pdf: true, docs: true, days: 3},
+	53: {region: true, reason: true, pdf: true, docs: true},
+	3:  {region: true, reason: true, pdf: true, docs: true, days: 3},
+	55: {region: true, reason: true, pdf: true, docs: true},
+	6:  {region: true, reason: true, pdf: true, docs: true, days: 3},
+	5:  {region: true, reason: true, pdf: true, docs: true, days: 3},
+	54: {region: true, reason: true, pdf: true, docs: true},
+	7:  {region: true, reason: true, pdf: true, docs: true, days: 3},
+	25: {region: true, reason: true, pdf: true, docs: true, days: 3},
+	1:  {region: true, reason: true, days: 1},
+	81: {region: true, reason: true, days: 1},
+	14: {region: true, reason: true, pdf: true, days: 3},
+	36: {pdf: true}, 69: {pdf: true}, 67: {pdf: true}, 42: {pdf: true}, 70: {pdf: true}, 68: {pdf: true},
+	82: {pdf: true}, 56: {pdf: true}, 33: {pdf: true}, 66: {pdf: true}, 71: {pdf: true}, 57: {pdf: true},
+	62: {pdf: true}, 64: {pdf: true}, 63: {pdf: true},
+	-10: {closed: "Период подачи на услугу с 11.01.2023 по 31.01.2023"},
+	44:  {region: true, reason: true, pdf: true},
+	23:  {region: true, reason: true, pdf: true, days: 3},
+	-1:  {closed: "Период подачи на услугу с 13.04.2026 по 19.06.2026"},
+	29:  {pdf: true},
+	49:  {region: true, reason: true, pdf: true},
+	2:   {reason: true, days: 1},
+	-3:  {closed: "Подача заявки на заданную услугу возможна только в каникулярные дни"},
+	-4:  {closed: "Подача заявки на заданную услугу возможна только в каникулярные дни"},
+	-5:  {},
+	-6:  {pdf: true, docs: true},
+	51:  {pdf: true, docs: true},
+	50:  {region: true, reason: true, pdf: true},
+}
+
+// applyRecon fills Fields / Delivery / Days / Online from the recon. Online: no required scans and not closed;
+// Verified stays false (only 72-78 have a verified submit; the first real success flips it, see verifiedServices).
+func applyRecon(list []Service) []Service {
+	for i, sv := range list {
+		r, ok := recon[sv.ID]
+		if !ok || sv.Family == "region" {
+			continue
+		}
+		f := []FieldKind{FieldLanguages}
+		if r.region {
+			f = append(f, FieldRegion)
+		}
+		if r.reason {
+			f = append(f, FieldReason)
+		}
+		sv.Fields, sv.Days, sv.NeedsDocs, sv.Closed = f, r.days, r.docs, r.closed
+		sv.Delivery = "office"
+		if r.pdf {
+			sv.Delivery = "pdf"
+		}
+		sv.Online = !r.docs && r.closed == ""
+		if r.closed != "" {
+			sv.Fields, sv.Delivery = nil, "unknown"
+		}
+		list[i] = sv
+	}
+	return list
 }
 
 var regionFields = []FieldKind{FieldLanguages, FieldRegion}
@@ -57,7 +135,7 @@ func gcvp(id int, kk, ru, en string) Service {
 }
 
 // Services is the allowlist, in display order.
-var Services = func() []Service {
+var Services = applyRecon(func() []Service {
 	out := []Service{}
 	for id := ssc.ServiceEnergy; id <= ssc.ServiceEngineering; id++ {
 		out = append(out, Service{ID: id, Group: "general", Tier: 1, Online: true, Delivery: "pdf", Fields: regionFields, Verified: true, Family: "region",
@@ -162,7 +240,7 @@ var Services = func() []Service {
 		add(Service{ID: a.id, Group: "important", Tier: 2, Delivery: "unknown", Name: L{a.kk, a.ru, a.en}, Purpose: L{a.pk, a.pr, a.pe}})
 	}
 	return out
-}()
+}())
 
 // Denied (tier 3): never created, submitted or downloaded through SIVA.
 var Denied = map[int]L{

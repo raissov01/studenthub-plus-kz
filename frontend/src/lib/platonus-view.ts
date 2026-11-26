@@ -66,6 +66,17 @@ export interface CertApplication {
 export interface PltService {
   id: number; group: string; tier: number; name: { kk: string; ru: string; en: string }; purpose: { kk: string; ru: string; en: string };
   online: boolean; delivery: string; days: number; fields: string[] | null; verified: boolean; family?: string;
+  /** scanned documents required: not filed through SIVA («құжатпен ЦОО-ға»); closed: Platonus' filing-period text */
+  needsDocs?: boolean; closed?: string;
+}
+
+/** what a catalog item offers: the form (online; «бета» until the first real submit), a closed period, documents
+    at ЦОО, or Platonus/ЦОО */
+export function serviceState(s: PltService): 'online' | 'beta' | 'closed' | 'docs' | 'offline' {
+  if (s.closed) return 'closed';
+  if (s.needsDocs) return 'docs';
+  if (!s.online) return 'offline';
+  return s.verified ? 'online' : 'beta';
 }
 export interface PltServices { services: PltService[]; denied: { id: number; name: { kk: string; ru: string; en: string } }[]; platonusUrl: string; perDay: number }
 
@@ -173,7 +184,10 @@ export const gpaTiles = (c: Card | null | undefined): { key: 'academic' | 'integ
 /* ---------- AI chat action ---------- */
 
 /** a certificate request the student has not confirmed yet (the form's state and the chat card's) */
-export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string; /** the region's ru / kz names when the lookup gave them (Platonus wants all three) */ regionNameRu?: string; regionNameKz?: string; /** institute key the certificate is issued by (shown, not sent) */ institute?: string }
+export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string; /** the region's ru / kz names when the lookup gave them (Platonus wants all three) */ regionNameRu?: string; regionNameKz?: string; /** institute key the certificate is issued by (shown, not sent) */ institute?: string;
+  /** another ЦОО service (0/absent = «справка по месту требования»), its reason text, the tier-2 second confirmation;
+      noRegion: the service has no region/organisation block */
+  serviceId?: number; reason?: string; confirmImportant?: boolean; noRegion?: boolean }
 export const emptyCertDraft = (): CertDraft => ({ languages: [], orgName: '', regionQuery: '', regionId: 0, regionName: '' });
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -195,10 +209,17 @@ export function parseCertAction(action: unknown): CertDraft | null {
 }
 
 /** the draft can be confirmed: where it goes, at least one language and a chosen region */
-export const certDraftReady = (d: CertDraft) => d.orgName.length > 0 && d.languages.length > 0 && d.regionId > 0;
+export const certDraftReady = (d: CertDraft) => d.languages.length > 0 && (d.noRegion || (d.orgName.length > 0 && d.regionId > 0));
 
 /** the POST /api/me/platonus/certificates body of a confirmed draft */
-export const certBody = (d: CertDraft) => ({ languages: d.languages, orgName: d.orgName, regionCatoID: d.regionId, regionName: d.regionName, ...(d.regionNameRu ? { regionNameRu: d.regionNameRu } : {}), ...(d.regionNameKz ? { regionNameKz: d.regionNameKz } : {}), confirm: true as const });
+export const certBody = (d: CertDraft) => ({
+  languages: d.languages,
+  ...(d.noRegion ? {} : { orgName: d.orgName, regionCatoID: d.regionId, regionName: d.regionName, ...(d.regionNameRu ? { regionNameRu: d.regionNameRu } : {}), ...(d.regionNameKz ? { regionNameKz: d.regionNameKz } : {}) }),
+  ...(d.serviceId ? { serviceId: d.serviceId } : {}),
+  ...(d.reason?.trim() ? { reason: d.reason.trim() } : {}),
+  ...(d.confirmImportant ? { confirmImportant: true } : {}),
+  confirm: true as const,
+});
 
 /* ---------- profile autofill ---------- */
 

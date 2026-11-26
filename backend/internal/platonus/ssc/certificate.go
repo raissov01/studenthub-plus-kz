@@ -46,6 +46,11 @@ type CertificateRequest struct {
 	CafedraID    int
 	ProfessionID int
 
+	// AnyService: the caller (internal/platonus/live) checked ServiceID against its own allowlist; the 72-78 rule
+	// below is then not applied. NoRegion: the service has no region/organisation fields (showDocumentForRegion false).
+	AnyService bool
+	NoRegion   bool
+
 	// SubmitReason is optional free text for services with applicationSubmitReasonMode 3/1
 	// ("В связи с тем, что ..."). When set it is written to applicationSubmitReason and the RU/KZ/EN
 	// variants. UNVERIFIED: the service observed (73) works with the server default.
@@ -55,15 +60,15 @@ type CertificateRequest struct {
 // Validate checks the request before anything is created in Platonus.
 func (r CertificateRequest) Validate() error {
 	switch {
-	case !IsCertificateService(r.ServiceID):
+	case r.ServiceID == 0 || (!r.AnyService && !IsCertificateService(r.ServiceID)):
 		return fmt.Errorf("platonus ssc: serviceID %d is not an automatic certificate service (72-78)", r.ServiceID)
 	case len(r.Languages) == 0:
 		return errors.New("platonus ssc: at least one document language is required")
-	case r.RegionCatoID <= 0:
+	case !r.NoRegion && r.RegionCatoID <= 0:
 		return errors.New("platonus ssc: region (CATO id) is required")
-	case strings.TrimSpace(r.OrgName) == "":
+	case !r.NoRegion && strings.TrimSpace(r.OrgName) == "":
 		return errors.New("platonus ssc: organisation name is required")
-	case r.OrgType <= 0:
+	case !r.NoRegion && r.OrgType <= 0:
 		return errors.New("platonus ssc: organisation type is required")
 	case r.FacultyID < 0 || r.CafedraID < 0 || r.ProfessionID < 0:
 		return errors.New("platonus ssc: negative faculty/cafedra/profession id")
@@ -172,12 +177,21 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 		v any
 	}{
 		{"selectedLanguagesIssuedDocument", langs},
-		{"documentForRegionCatoId", req.RegionCatoID},
-		{"documentForRegionOrgType", req.OrgType},
-		{"documentForRegionOrgName", strings.TrimSpace(req.OrgName)},
 		{"facultyID", fac},
 		{"cafedraID", caf},
 		{"professionID", prof},
+	}
+	if !req.NoRegion {
+		sets = append(sets, struct {
+			k string
+			v any
+		}{"documentForRegionCatoId", req.RegionCatoID}, struct {
+			k string
+			v any
+		}{"documentForRegionOrgType", req.OrgType}, struct {
+			k string
+			v any
+		}{"documentForRegionOrgName", strings.TrimSpace(req.OrgName)})
 	}
 	// the region's names (all three are required; one known name stands for the others)
 	ru, kz, any1 := strings.TrimSpace(req.RegionCatoRu), strings.TrimSpace(req.RegionCatoKz), strings.TrimSpace(req.RegionCato)
@@ -193,7 +207,7 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 	if kz == "" {
 		kz = any1
 	}
-	if any1 != "" {
+	if any1 != "" && !req.NoRegion {
 		for _, kv := range [][2]string{{"documentForRegionCato", any1}, {"documentForRegionCatoRu", ru}, {"documentForRegionCatoKz", kz}} {
 			sets = append(sets, struct {
 				k string

@@ -442,7 +442,7 @@ func applicationView(a ssc.Application) Application {
 		}
 	}
 	return Application{ID: a.ID, ServiceID: a.ServiceID, Service: a.ServiceName, Created: a.Created, StatusID: a.StatusID,
-		Status: a.Status, State: st, Languages: langs, Certificate: cert, Downloadable: cert && a.Done(),
+		Status: a.Status, State: st, Languages: langs, Certificate: cert, Downloadable: PDFService(a.ServiceID) && a.Done(),
 		PlannedDate: a.PlannedDate, Delivery: delivery, Tier: svc.Tier, Group: svc.Group}
 }
 

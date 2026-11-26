@@ -49,6 +49,7 @@ type mini struct {
 	statusAfterSubmit              atomic.Int32
 	createReply                    atomic.Value
 	createDelay                    atomic.Int64 // ms
+	lastSubmit                     atomic.Value // the last submitted application object (map)
 	submitFail, personDown         atomic.Bool
 	appGets                        atomic.Int32
 	cardZeroIDs, appsNoCert        atomic.Bool  // KATU: the card answers 0; the list has no certificate application
@@ -233,6 +234,9 @@ func newMini(t *testing.T) *mini {
 			w.Write(b)
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/submit":
 			m.submits.Add(1)
+			var obj map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&obj)
+			m.lastSubmit.Store(obj)
 			if m.submitFail.Load() {
 				w.WriteHeader(502)
 				return
@@ -1481,8 +1485,8 @@ func TestServicesCatalogAndTiers(t *testing.T) {
 		if s.Name.KK == "" || s.Name.RU == "" || s.Name.EN == "" || s.Purpose.KK == "" || s.Purpose.RU == "" || s.Purpose.EN == "" || (s.Tier != 1 && s.Tier != 2) {
 			t.Errorf("service %d incomplete: %+v", s.ID, s)
 		}
-		if s.Online && !s.Verified {
-			t.Errorf("service %d online without a verified form", s.ID)
+		if s.Online && s.NeedsDocs {
+			t.Errorf("service %d online although it needs documents", s.ID)
 		}
 	}
 }
@@ -1512,9 +1516,10 @@ func TestServiceGateBeforePlatonus(t *testing.T) {
 		{27, false, 403, "service_denied"},
 		{999, false, 404, "not_found"},
 		{29, false, 400, "confirm_important_required"}, // tier 2 needs the second confirmation
-		{29, true, 409, "service_offline"},
-		{1, false, 409, "service_offline"}, // transcript: listed, no verified online form yet
-		{9, false, 409, "service_offline"},
+		{9, false, 409, "service_needs_documents"},     // scans required: «құжатпен ЦОО-ға»
+		{53, false, 409, "service_needs_documents"},
+		{-1, false, 409, "service_closed"}, // out of its Platonus period
+		{-3, true, 409, "service_closed"},
 	} {
 		w := call(t, "POST", "/api/me/platonus/certificates", uid, body(c.id, c.important))
 		if w.Code != c.code || w.code() != c.err {
@@ -1569,12 +1574,97 @@ func TestStaffProcessedStatusChangeIsAnnounced(t *testing.T) {
 
 func TestChatNeverDraftsImportantOrDenied(t *testing.T) {
 	u := &auth.User{ID: 1}
-	for _, id := range []int{29, 2, 45, 15, 1} { // tier 2, denied, not online
+	for _, id := range []int{29, 2, 45, 15, 9, -1} { // tier 2, denied, needs documents, closed
 		if _, err := DraftFromTool(u, json.RawMessage(fmt.Sprintf(`{"languages":["kz"],"orgName":"X","serviceId":%d}`, id))); err == nil {
 			t.Errorf("service %d drafted", id)
 		}
 	}
 	if d, err := DraftFromTool(u, json.RawMessage(`{"languages":["kz"],"orgName":"X","serviceId":73}`)); err != nil || d.ServiceID != 0 {
 		t.Fatalf("region: %+v %v", d, err)
+	}
+	if d, err := DraftFromTool(u, json.RawMessage(`{"languages":["kz"],"orgName":"X","serviceId":1}`)); err != nil || d.ServiceID != 1 {
+		t.Fatalf("transcript (online tier 1): %+v %v", d, err)
+	}
+}
+
+func TestGenericServicesBySchema(t *testing.T) {
+	m := newMini(t)
+	m.statusAfterSubmit.Store(5)
+	uid := readyStudent(t, m, "business")
+	// a contract copy: languages only (no region block), PDF delivery; «бета» until the first real success
+	svcs := func() map[int]map[string]any {
+		out := map[int]map[string]any{}
+		for _, x := range call(t, "GET", "/api/me/platonus/services", uid, nil).json(t)["services"].([]any) {
+			o := x.(map[string]any)
+			out[int(o["id"].(float64))] = o
+		}
+		return out
+	}
+	if v := svcs()[36]; v["online"] != true || v["verified"] != false || v["delivery"] != "pdf" {
+		t.Fatalf("36 before: %v", v)
+	}
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, map[string]any{"serviceId": 36, "languages": []string{"ru"}, "confirm": true})
+	if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
+		t.Fatalf("contract copy: %d %s", w.Code, w.Body)
+	}
+	sub := m.lastSubmit.Load().(map[string]any)
+	if fmt.Sprint(sub["selectedLanguagesIssuedDocument"]) != "[1]" || sub["mobilePhone"] == nil {
+		t.Fatalf("submitted %v %v", sub["selectedLanguagesIssuedDocument"], sub["mobilePhone"])
+	}
+	if v := svcs()[36]; v["verified"] != true {
+		t.Fatal("the first success did not flip «бета»")
+	}
+	if n := scalar[int](t, `select service_id from platonus_cert_requests where user_id = $1 order by id desc limit 1`, uid); n != 36 {
+		t.Fatalf("reserved service %d", n)
+	}
+	// copies from the personal file: region block + the reason text
+	uid2 := readyStudent(t, m, "business")
+	b := certBodyOK()
+	b["serviceId"], b["reason"] = 14, "Для  посольства"
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid2, b); w.Code != 201 {
+		t.Fatalf("copies: %d %s", w.Code, w.Body)
+	}
+	sub = m.lastSubmit.Load().(map[string]any)
+	if sub["applicationSubmitReason"] != "Для посольства" || fmt.Sprint(sub["documentForRegionCatoId"]) != "1889" {
+		t.Fatalf("reason/region: %v %v", sub["applicationSubmitReason"], sub["documentForRegionCatoId"])
+	}
+	delete(b, "regionCatoID")
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid2, b); w.Code != 400 {
+		t.Fatalf("region required for 14: %d", w.Code)
+	}
+	// tier 2: only with the second confirmation
+	uid3 := readyStudent(t, m, "business")
+	tb := map[string]any{"serviceId": 29, "languages": []string{"kz"}, "confirm": true}
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid3, tb); w.Code != 400 || w.code() != "confirm_important_required" {
+		t.Fatalf("tier 2 without: %d", w.Code)
+	}
+	tb["confirmImportant"] = true
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid3, tb); w.Code != 201 {
+		t.Fatalf("tier 2: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestRegistryFollowsRecon(t *testing.T) {
+	for id, want := range map[int]struct {
+		online, docs bool
+		closed       bool
+		region       bool
+	}{
+		9: {docs: true, region: true}, 53: {docs: true, region: true}, 10: {docs: true, region: true}, 51: {docs: true}, -6: {docs: true},
+		1: {online: true, region: true}, 14: {online: true, region: true}, 36: {online: true}, 29: {online: true}, 2: {online: true}, -5: {online: true},
+		-10: {closed: true}, -1: {closed: true}, -3: {closed: true}, -4: {closed: true},
+	} {
+		s, ok := ServiceInfo(id)
+		if !ok || s.Online != want.online || s.NeedsDocs != want.docs || (s.Closed != "") != want.closed || hasField(s, FieldRegion) != want.region {
+			t.Errorf("%d: %+v", id, s)
+		}
+		if s.Verified {
+			t.Errorf("%d verified without a real submit", id)
+		}
+	}
+	for id := 72; id <= 78; id++ {
+		if s, _ := ServiceInfo(id); !s.Online || !s.Verified {
+			t.Errorf("%d", id)
+		}
 	}
 }
