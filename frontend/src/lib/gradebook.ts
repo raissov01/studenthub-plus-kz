@@ -93,3 +93,31 @@ export function nextBoundary(events: CalendarEvent[] | undefined, today: string)
 export function termParts(g: { year: number; term: number }): { years: string; term: number; additional: boolean } {
   return { years: `${g.year}–${g.year + 1}`, term: Math.abs(g.term), additional: g.term < 0 };
 }
+
+/* ---------- groups of a subject: lecture, practice, lab, СРСП ---------- */
+export type GroupKind = 'lecture' | 'practice' | 'lab' | 'srsp' | 'other';
+const KIND_OF: Record<string, GroupKind> = {
+  l: 'lecture', lec: 'lecture', lect: 'lecture',
+  p: 'practice', pr: 'practice', prac: 'practice', s: 'practice', sem: 'practice',
+  lab: 'lab', lb: 'lab',
+  srsp: 'srsp', срсп: 'srsp', srs: 'srsp',
+};
+/** the type of a group from its code's last segment («PYaP 112252-35-Lab» → lab); an unknown suffix is kept raw */
+export function groupKind(code: string): { kind: GroupKind; suffix: string } {
+  const suffix = (code.trim().split(/[-\s]+/).pop() ?? '').trim();
+  const kind = KIND_OF[suffix.toLowerCase()];
+  return kind ? { kind, suffix } : { kind: 'other', suffix: /^\d+$/.test(suffix) ? '' : suffix };
+}
+const KIND_ORDER: GroupKind[] = ['lecture', 'practice', 'lab', 'srsp', 'other'];
+/** lecture first, then practice, lab, СРСП, the rest; the order Platonus gave is kept inside a type */
+export function sortedGroups<G extends { code: string }>(groups: G[]): G[] {
+  return groups.map((g, i) => ({ g, i, o: KIND_ORDER.indexOf(groupKind(g.code).kind) })).sort((a, b) => a.o - b.o || a.i - b.i).map(x => x.g);
+}
+/** the «н» marks of one group */
+export const groupAbsences = (g: Pick<GradeGroup, 'weeks'>): number => absences([g]);
+/** the teacher to print beside a group: only when it differs from the subject's first teacher */
+export function groupTeacher(groups: { teacher: string }[], g: { teacher: string }): string {
+  const lead = groups[0]?.teacher.trim() ?? '';
+  const t = g.teacher.trim();
+  return t && t !== lead ? t : '';
+}

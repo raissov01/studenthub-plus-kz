@@ -5475,4 +5475,9 @@ export const EN: Record<string, string> = {
   "ЦОО өңдейді, ~{0} күн; ЦОО-дан алыңыз": "Processed by the service centre, ~{0} days; collect it there",
   "ЦОО өңдейді; дайын болса PDF осында": "Processed by the service centre; the PDF appears here when ready",
   "ЦОО өңдейді; ЦОО-дан алыңыз": "Processed by the service centre; collect it there",
+  "{0}: апталық бағалар": "{0}: weekly marks",
+  "ОСӨЖ": "Supervised self-study",
+  "Топтар бойынша апталық бағалар": "Weekly marks by group",
+  "Қалу (н): {0}": "Absences (н): {0}",
+  "Практикалық": "Practice",
 };

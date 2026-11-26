@@ -18,7 +18,12 @@ const BOOK = {
       { tk1: '80.0', rk1: '81', r1: '80.67', tk2: '21.08', admission: '80.67' }),
     subj('Философия', [grp('PHIL-201-L', 'Сидорова С.С.', { 1: '88', 2: '76', 3: 'н', 4: '60', 5: 'н.п.', 6: '92' })], { tk1: '78', rk1: '70', r1: '75', rk2: '60', r2: '64.5', admission: '69.8' }),
     subj('Физическая культура', [grp('PE-1-P', 'Петров П.П.', { 1: '100', 2: '100' })], { r1: '100', rk1: '100', rk2: '100', r2: '100', admission: '100', finalControl: '92', finalPercent: '96', finalLetter: 'A' }),
-    subj('Программирование на языке Python', [grp('PY-2-L', 'Иванов И.И.', {})], { finalControl: 'недоп.', finalPercent: '0', finalLetter: 'F', admission: '40' }),
+    // three groups with their own marks (live shape): lecture, lab, СРСП
+    subj('Программирование на языке Python', [
+      grp('PYaP 112252-15-SRSP', 'Иванов И.И.', { 7: '85', 9: 'н.п.', 10: 'н.п.', 11: '90' }),
+      grp('PYaP 112252-35-Lab', 'Лабов Л.Л.', { 2: '95', 3: 'н', 11: '95', 12: '95' }),
+      grp('PYaP 112252-16-L', 'Иванов И.И.', { 2: '90', 4: '92', 11: '95' }),
+    ], { finalControl: 'недоп.', finalPercent: '0', finalLetter: 'F', admission: '40' }),
   ],
 };
 const DATA = { status: 'active', manualEvery: 600, sync: { dailyAt: '2026-11-23T05:00:00Z', semesterAt: null, semesterKey: '2026-1', status: 'ok', error: null, running: false },
@@ -47,20 +52,40 @@ test('phone: a card per subject with the week strip, chips, result, summary, leg
   await expect(page.locator('.gb-card')).toHaveCount(4);
   await expect(page.locator('#gbTerm')).toContainText('2026–2027');
   await expect(page.locator('[data-tile="count"]')).toContainText('4');
-  await expect(page.locator('[data-tile="abs"]')).toContainText('3'); // н: two in the first subject (lecture + SRSP), one in Философия
+  await expect(page.locator('[data-tile="abs"]')).toContainText('4'); // н: two in the first subject (lecture + SRSP), one in Философия, one in the Python lab
   await expect(page.locator('[data-tile="rk"]')).toContainText('РК2');
   await expect(page.locator('#gbLegend')).toBeVisible();
   const card = page.locator('.gb-card[data-subject^="Вероятность"]');
-  await expect(card.locator('.gb-row .gb-c')).toHaveCount(17);
-  // week 5 = 95 (band a), week 7 = 72 (band c), week 4 = «н», weeks 1–3 «н.п.», РК1 = 81
-  await expect(card.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
-  await expect(card.locator('[data-week="7"]')).toHaveClass(/gb-b-c/);
-  await expect(card.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
-  await expect(card.locator('[data-week="4"]')).toHaveAttribute('data-kind', 'abs');
-  await expect(card.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'np');
-  await expect(card.locator('[data-week="12"]')).toHaveAttribute('data-kind', 'empty');
-  await expect(card.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
-  await expect(card.locator('[data-rk="РК1"]')).toHaveAttribute('aria-label', 'РК1: 81');
+  // one strip per group, the lecture first; each keeps its own marks
+  await expect(card.locator('.gb-grp-row')).toHaveCount(2);
+  await expect(card.locator('.gb-grp-row').nth(0)).toHaveAttribute('data-group', 'lecture');
+  await expect(card.locator('.gb-grp-row').nth(1)).toHaveAttribute('data-group', 'srsp');
+  await expect(card.locator('.gb-grp-row').nth(0).locator('.gb-c')).toHaveCount(15);
+  const lec = card.locator('[data-group="lecture"]'), srsp = card.locator('[data-group="srsp"]');
+  await expect(lec.locator('.gb-grp-h')).toContainText(t('Дәріс', 'Лекция'));
+  await expect(srsp.locator('.gb-grp-h')).toContainText(t('ОСӨЖ', 'СРСП'));
+  // lecture: week 5 = 95 (band a), 6 = 90, 7 = 72 (c), week 4 «н», weeks 1–3 «н.п.»; SRSP: week 8 = 45 (d), week 4 «н»
+  await expect(lec.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
+  await expect(lec.locator('[data-week="7"]')).toHaveClass(/gb-b-c/);
+  await expect(lec.locator('[data-week="8"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(srsp.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
+  await expect(lec.locator('[data-week="4"]')).toHaveAttribute('data-kind', 'abs');
+  await expect(lec.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'np');
+  await expect(srsp.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(lec.locator('[data-week="12"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
+  await expect(card.locator('[data-chip="rk1"]')).toContainText('81');
+  // the three-group subject: three labelled strips in the order lecture, lab, СРСП, none merged away
+  const py = page.locator('.gb-card[data-subject^="Программирование"]');
+  await expect(py.locator('.gb-grp-row')).toHaveCount(3);
+  await expect(py.locator('.gb-grp-row').evaluateAll(els => els.map(e => e.getAttribute('data-group')))).resolves.toEqual(['lecture', 'lab', 'srsp']);
+  await expect(py.locator('[data-group="lab"] .gb-grp-h')).toContainText(t('Зертханалық', 'Лабораторная'));
+  await expect(py.locator('[data-group="lab"] .gb-grp-h')).toContainText('Лабов');
+  await expect(py.locator('[data-group="lecture"] .gb-grp-h')).not.toContainText('Иванов');
+  await expect(py.locator('[data-group="lab"] [data-week="12"]')).toHaveAttribute('data-kind', 'num');
+  await expect(py.locator('[data-group="lecture"] [data-week="12"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(py.locator('[data-group="srsp"] [data-week="9"]')).toHaveAttribute('data-kind', 'np');
+  await expect(py.locator('[data-group="srsp"] [data-week="7"]')).toHaveAttribute('aria-label', t('7-апта: 85', '7-я неделя: 85'));
   await expect(card.locator('[data-result="rating"]')).toContainText('80.7');
   await expect(card.locator('[data-result="rating"]')).toContainText('Р1');
   await expect(card.locator('[data-chip="r1"]')).toContainText('80.67');
@@ -81,6 +106,7 @@ test('phone: tapping a card opens the detail sheet with absences, groups and the
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Философия' })).toBeVisible();
   await expect(sheet.locator('#gbAbsCount')).toContainText('1');
+  await expect(sheet.locator('[data-group="lecture"] .gb-grp-abs')).toContainText('1');
   await expect(sheet.locator('#gbNeedTable')).toBeVisible();
   await expect(sheet.locator('#gbNeedTable')).toContainText('A');
   await expect(sheet).toContainText(t('Емтиханнан қанша керек', 'Сколько нужно на экзамене'));
@@ -101,11 +127,20 @@ test('laptop: a full table with a sticky subject column, week headers under ТК
   await expect(table).toBeVisible();
   await expect(page.locator('.gb-card')).toHaveCount(0);
   await expect(table.locator('thead th[scope="colgroup"]')).toHaveCount(2);
-  await expect(table.locator('tbody th[scope="row"]')).toHaveCount(4);
-  const row = table.locator('tr[data-subject^="Вероятность"]');
-  await expect(row.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
-  await expect(row.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
-  await expect(row.locator('[data-week="4"]')).toHaveText('н');
+  await expect(table.locator('tr[data-subject]')).toHaveCount(4);
+  await expect(table.locator('tr.gb-grp-tr')).toHaveCount(7); // 2 + 1 + 1 + 3
+  // a subject row carries the subject-level marks, one sub-row per group carries its 15 weeks
+  await expect(table.locator('tr[data-subject^="Вероятность"]').locator('[data-week]')).toHaveCount(0);
+  const lec = table.locator('tr.gb-grp-tr[data-group-of^="Вероятность"][data-group="lecture"]');
+  await expect(lec.locator('th')).toContainText(t('Дәріс', 'Лекция'));
+  await expect(lec.locator('[data-week]')).toHaveCount(15);
+  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
+  await expect(lec.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
+  await expect(lec.locator('[data-week="4"]')).toHaveText('н');
+  const srsp = table.locator('tr.gb-grp-tr[data-group-of^="Вероятность"][data-group="srsp"]');
+  await expect(srsp.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
+  await expect(srsp.locator('[data-week="5"]')).toHaveClass(/gb-t-empty/);
+  await expect(table.locator('tr.gb-grp-tr[data-group-of^="Программирование"]')).toHaveCount(3);
   // the sticky first column stays put while the card scrolls sideways; the page itself does not
   const sticky = await page.evaluate(() => {
     const box = document.querySelector('.gb-scroll') as HTMLElement;
@@ -135,16 +170,16 @@ test('screenshots: 390 and 1440', async ({ page, lang }, info) => {
   await onboard(page, lang);
   await page.goto('/grades');
   await expect(page.locator('.gb-card').first()).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/gradebook-390-${lang}.png`, fullPage: true });
-  await page.locator('.gb-card[data-subject^="Философия"]').click();
-  await expect(page.locator('#gbNeedTable')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/gb-groups-390-${lang}.png`, fullPage: true });
+  await page.locator('.gb-card[data-subject^="Программирование"]').click();
+  await expect(page.locator('.gb-det-group [data-group="srsp"]')).toBeVisible();
   await page.waitForTimeout(600); // the sheet slides in
-  await page.screenshot({ path: `${SHOTS}/gradebook-390-${lang}-sheet.png` });
+  await page.screenshot({ path: `${SHOTS}/gb-groups-390-${lang}-sheet.png` });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press('Escape');
   await page.goto('/grades');
   await expect(page.locator('#gbTable')).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/gradebook-1440-${lang}.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/gb-groups-1440-${lang}.png`, fullPage: true });
 });
 
 test('term picker: another year / term loads from Platonus, the current term comes back, «Транскрипт» link', async ({ page, lang }) => {
