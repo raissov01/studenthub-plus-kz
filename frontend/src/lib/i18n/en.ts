@@ -5448,4 +5448,9 @@ export const EN: Record<string, string> = {
   "Бүгін бос": "Today is free",
   "Жаңа баға: {0}": "New grade: {0}",
   "Деректер барлық құрылғыда сақталады": "Your data is kept on all your devices",
+  "{0}: апталық бағалар": "{0}: weekly marks",
+  "ОСӨЖ": "Supervised self-study",
+  "Топтар бойынша апталық бағалар": "Weekly marks by group",
+  "Қалу (н): {0}": "Absences (н): {0}",
+  "Практикалық": "Practice",
 };

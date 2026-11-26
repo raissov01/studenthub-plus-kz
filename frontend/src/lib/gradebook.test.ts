@@ -75,3 +75,38 @@ test('next РК from the calendar, and the term label', () => {
   assert.deepEqual(termParts({ year: 2026, term: 1 }), { years: '2026–2027', term: 1, additional: false });
   assert.deepEqual(termParts({ year: 2026, term: -2 }), { years: '2026–2027', term: 2, additional: true });
 });
+
+import { groupAbsences, groupKind, groupTeacher, sortedGroups } from './gradebook';
+test('group type from the code suffix', () => {
+  assert.deepEqual(groupKind('PYaP 112252-16-L'), { kind: 'lecture', suffix: 'L' });
+  assert.equal(groupKind('PYaP 112252-35-Lab').kind, 'lab');
+  assert.equal(groupKind('PYaP 112252-15-SRSP').kind, 'srsp');
+  assert.equal(groupKind('X-1-СРСП').kind, 'srsp');
+  assert.equal(groupKind('X-2-P').kind, 'practice');
+  assert.equal(groupKind('X-2-Pr').kind, 'practice');
+  assert.equal(groupKind('X-2-S').kind, 'practice');
+  assert.deepEqual(groupKind('X-2-Zz'), { kind: 'other', suffix: 'Zz' });
+  assert.deepEqual(groupKind('112252-16'), { kind: 'other', suffix: '' });
+  assert.deepEqual(groupKind(''), { kind: 'other', suffix: '' });
+});
+
+test('groups: sorted lecture → practice → lab → СРСП, a strip and the absences per group', () => {
+  const python = [
+    grp({ '7': '85', '9': 'н.п.', '10': 'н.п.', '11': '90' }, { code: 'PYaP 112252-15-SRSP' }),
+    grp({ '2': '90', '3': 'н', '11': '95', '12': '95' }, { code: 'PYaP 112252-35-Lab' }),
+    grp({ '2': '90', '11': '95', '4': 'н', '5': 'н' }, { code: 'PYaP 112252-16-L' }),
+  ];
+  const sorted = sortedGroups(python);
+  assert.deepEqual(sorted.map(g => groupKind(g.code).kind), ['lecture', 'lab', 'srsp']);
+  // each group keeps its own marks: nothing is merged away
+  assert.deepEqual(weekStrip([sorted[0]]).filter(c => c.kind === 'num').map(c => c.week), [2, 11]);
+  assert.deepEqual(weekStrip([sorted[1]]).filter(c => c.kind === 'num').map(c => c.week), [2, 11, 12]);
+  assert.deepEqual(weekStrip([sorted[2]]).map(c => c.kind).slice(6, 11), ['num', 'empty', 'np', 'np', 'num']);
+  assert.deepEqual(sorted.map(groupAbsences), [2, 1, 0]);
+  assert.equal(totalAbsences([sub({ groups: python })]), 3);
+});
+
+test('teacher is printed beside a group only when it differs from the lead one', () => {
+  const gs = [{ teacher: 'А.' }, { teacher: 'А.' }, { teacher: 'Б.' }, { teacher: '' }];
+  assert.deepEqual(gs.map(g => groupTeacher(gs, g)), ['', '', 'Б.', '']);
+});
