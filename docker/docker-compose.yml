@@ -67,11 +67,14 @@ services:
     volumes:
       # market photos and quiz media (the API is the only writer)
       - ${STUDENTHUB_UPLOADS:-/opt/studenthub/uploads}:/app/uploads
+      # the licensed library PDFs, read-only, for «Кітаптан сұра» (NOTEBOOK_LIBRARY_DIR, docs/NOTEBOOK.md)
+      - ${STUDENTHUB_LIBRARY:-/opt/studenthub/files/swr}:/app/library:ro
     depends_on:
       postgres:
         condition: service_healthy
     restart: unless-stopped
-    mem_limit: 150m
+    # 300m: the notebook ingest runs pdftotext/pdftoppm inside this cgroup (each capped at 200 MB by ulimit)
+    mem_limit: 300m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8110/api/health"]
       interval: 30s
