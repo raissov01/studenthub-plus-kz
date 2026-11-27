@@ -125,6 +125,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | DELETE | `/api/me/verification/request` | signed-in (own pending request) | yes | no (no input) | verify |
+| DELETE | `/api/notebook/uploads/{id}` | signed-in (own row, RLS; removes passages and the file) | yes | yes | notebook |
 | DELETE | `/api/portfolio/certificates/{id}` | signed-in (owner, RLS) | yes | yes | portfolio |
 | DELETE | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | DELETE | `/api/print/uploads/{id}` | signed-in (own upload not yet in a job) | yes | yes | print |
@@ -274,6 +275,9 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/mentors/me` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/pairs` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/summary` | anonymous | no | yes | mentors |
+| GET | `/api/notebook/books/{book}` | signed-in (library book, or own upload under RLS; others 404) | no | yes | notebook |
+| GET | `/api/notebook/uploads` | signed-in (own rows, RLS) | no | no (no input) | notebook |
+| GET | `/api/notebook/uploads/{id}/file` | signed-in (own row, RLS; others 404) | no | yes | notebook |
 | GET | `/api/p/{slug}` | anonymous | yes | yes | portfolio |
 | GET | `/api/points/leaderboard` | signed-in (own university/faculty/group only; scopes under 5 visible members hidden; opted-out students never listed) | no | yes | points |
 | GET | `/api/points/me` | signed-in (own wallet, RLS) | no | no (no input) | points |
@@ -527,6 +531,9 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/mentors/pairs/{id}/score` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/requests` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/requests/close` | signed-in | yes | no (no input) | mentors |
+| POST | `/api/notebook/ask` | signed-in (consented; library book or own upload, RLS); the chat's per-minute limit + NOTEBOOK_LIMIT_PER_DAY; indexing a library book counted per user and globally | yes | yes | notebook |
+| POST | `/api/notebook/study` | signed-in (consented; library book or own upload, RLS); ≤ 30 pages; per-minute limit + NOTEBOOK_STUDY_PER_DAY | yes | yes | notebook |
+| POST | `/api/notebook/uploads` | signed-in (consented); one PDF (magic bytes, page count) or UTF-8 .txt/.md; size, page, count and daily limits; random private file name | yes | yes | notebook |
 | POST | `/api/points/claim` | signed-in (consented; device-only actions: XP only, no coins, capped; 20/user/hour; profile_setup read from the account) | yes (+ per-user claim limit) | yes | points |
 | POST | `/api/points/daily` | signed-in (consented; once per Almaty day) | yes | no (no input) | points |
 | POST | `/api/points/freeze` | signed-in (consented; at most 1 freeze held) | yes | yes | points |

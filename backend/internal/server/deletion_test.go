@@ -301,6 +301,10 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		// the book reader: a mark and the reading position
 		exec(`insert into reader_annotations(user_id,file_id,id,page,kind,data,rev) values ($1,'374','fixturemark1',3,'bookmark','{"label":""}',1)`, uid)
 		exec(`insert into reader_progress(user_id,file_id,page) values ($1,'374',3)`, uid)
+		// «Кітаптан сұра»: an own upload with a page and a passage (they cascade with it)
+		nb := id(`insert into notebook_books(kind,owner_id,stored_name,title) values ('upload',$1,repeat('a',32)||'.pdf','Fixture notes') returning id`, uid)
+		exec(`insert into notebook_pages(book_id,page,source,text) values ($1,1,'text','fixture')`, nb)
+		exec(`insert into notebook_chunks(book_id,n,page,text,embedding) values ($1,0,1,'fixture',array_fill(0.1::real, array[64]))`, nb)
 		return nil
 	})
 	if err != nil {
