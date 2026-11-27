@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/live"
@@ -20,7 +22,7 @@ type taken struct {
 	Active   bool            // an active Platonus link
 	Codes    map[string]bool // subjects in the transcript or a gradebook (Russian codes)
 	Names    live.Names
-	Teachers []string // teacher cells of the student's own gradebooks
+	Teachers []string // teacher cells of the student's own gradebooks and the examiners of their exam schedule
 }
 
 var (
@@ -79,7 +81,7 @@ func loadTaken(ctx context.Context, tx pgx.Tx, uid int64) (taken, error) {
 		return t, err
 	}
 	rows, err := tx.Query(ctx, `select kind, data from platonus_snapshots where user_id = $1
-		and (kind in ('transcript', 'names', 'gradebook') or kind like 'gradebook:%')`, uid)
+		and (kind in ('transcript', 'names', 'gradebook', 'exams') or kind like 'gradebook:%')`, uid)
 	if err != nil {
 		return t, err
 	}
@@ -102,6 +104,15 @@ func loadTaken(ctx context.Context, tx pgx.Tx, uid int64) (taken, error) {
 								t.Codes[code] = true
 							}
 						}
+					}
+				}
+			}
+		case kind == live.KindExams:
+			var ex live.Exams
+			if json.Unmarshal(raw, &ex) == nil {
+				for _, e := range ex.Exams {
+					if strings.TrimSpace(e.Examiner) != "" {
+						t.Teachers = append(t.Teachers, e.Examiner)
 					}
 				}
 			}
@@ -140,24 +151,82 @@ func loadTaken(ctx context.Context, tx pgx.Tx, uid int64) (taken, error) {
 	return t, nil
 }
 
-// subjectTeachers: the teacher cells of every stored gradebook (any student) for the subject whose Russian name is
-// ruName (gradebook names are Russian, sometimes with a group code in parentheses).
-func subjectTeachers(ctx context.Context, tx pgx.Tx, ruName string) ([]string, error) {
-	ruName = strings.ToLower(strings.Join(strings.Fields(ruName), " "))
-	if ruName == "" {
-		return nil, nil
+// Teacher lists that are not the student's own: per subject (every student's gradebook groups whose subject name
+// starts with the Russian name, and every exam schedule's examiner of the code) and per university (the teachers of
+// its study-group timetables). Both scan many rows, so each is cached in memory for teacherTTL: a PUT reads them
+// from memory, the scan runs at most once per subject (university) and TTL per instance.
+const teacherTTL = 30 * time.Minute
+
+type teacherEntry struct {
+	at   time.Time
+	list []string
+}
+
+var (
+	teacherMu    sync.Mutex
+	teacherCache = map[string]teacherEntry{}
+)
+
+func cachedTeachers(ctx context.Context, key string, load func() ([]string, error)) ([]string, error) {
+	teacherMu.Lock()
+	e, ok := teacherCache[key]
+	teacherMu.Unlock()
+	if ok && time.Since(e.at) < teacherTTL {
+		return e.list, nil
 	}
-	rows, err := tx.Query(ctx, `select distinct g->>'teacher' from platonus_snapshots s
-		cross join lateral jsonb_array_elements(case when jsonb_typeof(s.data->'subjects') = 'array' then s.data->'subjects' else '[]'::jsonb end) sub
-		cross join lateral jsonb_array_elements(case when jsonb_typeof(sub->'groups') = 'array' then sub->'groups' else '[]'::jsonb end) g
-		where (s.kind = 'gradebook' or s.kind like 'gradebook:%')
-		  and left(lower(regexp_replace(coalesce(sub->>'name', ''), '\s+', ' ', 'g')), length($1)) = $1
-		  and coalesce(g->>'teacher', '') <> ''
-		limit 500`, ruName)
+	list, err := load()
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	teacherMu.Lock()
+	if len(teacherCache) > 5000 {
+		teacherCache = map[string]teacherEntry{}
+	}
+	teacherCache[key] = teacherEntry{at: time.Now(), list: list}
+	teacherMu.Unlock()
+	return list, nil
+}
+
+// forgetTeachers empties the cache (tests).
+func forgetTeachers() { teacherMu.Lock(); teacherCache = map[string]teacherEntry{}; teacherMu.Unlock() }
+
+// subjectTeachers: the teacher cells of every stored gradebook for the subject whose Russian name is ruName (gradebook
+// names are Russian, sometimes with a group code in parentheses) and the examiners of its code in exam schedules.
+func subjectTeachers(ctx context.Context, tx pgx.Tx, code, ruName string) ([]string, error) {
+	ruName = strings.ToLower(strings.Join(strings.Fields(ruName), " "))
+	return cachedTeachers(ctx, "s|"+code+"|"+ruName, func() ([]string, error) {
+		rows, err := tx.Query(ctx, `select distinct t from (
+			select g->>'teacher' t from platonus_snapshots s
+			cross join lateral jsonb_array_elements(case when jsonb_typeof(s.data->'subjects') = 'array' then s.data->'subjects' else '[]'::jsonb end) sub
+			cross join lateral jsonb_array_elements(case when jsonb_typeof(sub->'groups') = 'array' then sub->'groups' else '[]'::jsonb end) g
+			where $1 <> '' and (s.kind = 'gradebook' or s.kind like 'gradebook:%')
+			  and left(lower(regexp_replace(coalesce(sub->>'name', ''), '\s+', ' ', 'g')), length($1)) = $1
+			union all
+			select e->>'examiner' from platonus_snapshots s
+			cross join lateral jsonb_array_elements(case when jsonb_typeof(s.data->'exams') = 'array' then s.data->'exams' else '[]'::jsonb end) e
+			where s.kind = 'exams' and btrim(coalesce(e->>'code', '')) = $2
+		) x where coalesce(t, '') <> '' limit 1000`, ruName, code)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	})
+}
+
+// universityTeachers: the teachers of the study-group timetables of the student's university.
+func universityTeachers(ctx context.Context, tx pgx.Tx, uid int64) ([]string, error) {
+	var uni string
+	if err := tx.QueryRow(ctx, `select coalesce(nullif(btrim(university), ''), '') from users where id = $1`, uid).Scan(&uni); err != nil || uni == "" {
+		return nil, err
+	}
+	return cachedTeachers(ctx, "u|"+uni, func() ([]string, error) {
+		rows, err := tx.Query(ctx, `select distinct e.teacher from group_timetable_entries e join study_groups g on g.id = e.group_id
+			where g.university = $1 and e.teacher <> '' limit 3000`, uni)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	})
 }
 
 // ruNameOf: the subject's Russian name from the student's names map, else from the shared short-names cache.

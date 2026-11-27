@@ -55,8 +55,8 @@ function reviewsApi(opts: { canWrite: boolean; why?: string; others: number[][];
     const avg = (i: number) => Math.round(all.reduce((s, r) => s + r[i], 0) / all.length * 10) / 10;
     return route.fulfill({ json: {
       code: CODE, enough, min: 5, canWrite: opts.canWrite, why: opts.why, mine: st.mine,
-      tips: enough ? opts.tips.map((text, i) => ({ id: 100 + i, text })) : [],
-      ...(enough ? { count: all.length, avg: { difficulty: avg(0), usefulness: avg(1), workload: avg(2) } } : {}),
+      tips: enough ? opts.tips.map((text, i) => ({ id: `6f1c2d3e-0000-4000-8000-00000000000${i}`, text })) : [],
+      ...(enough ? { countAtLeast: 5, avg: { difficulty: avg(0), usefulness: avg(1), workload: avg(2) } } : {}),
     } });
   };
   return { st, handle };
@@ -114,7 +114,7 @@ test('eligible: «Пікір аз» below 5, a teacher name is refused, the 5th 
   await expect(sheet.locator('[data-avg="difficulty"]')).toContainText('3,2');
   await expect(sheet.locator('[data-avg="usefulness"]')).toContainText('3,6');
   await expect(sheet.locator('[data-avg="workload"]')).toContainText('3,4');
-  await expect(sheet.locator('#srvCount')).toContainText('5');
+  await expect(sheet.locator('#srvCount')).toContainText('5+');
   await expect(sheet.locator('.srv-tip')).toHaveCount(1);
   await expect(sheet.locator('.srv-tip')).not.toContainText('дереккөзді оқып');
   await expect(sheet.locator('.srv-tip .cm-report')).toBeVisible();
@@ -122,6 +122,14 @@ test('eligible: «Пікір аз» below 5, a teacher name is refused, the 5th 
   await expect(sheet.locator('#srvWrite')).toContainText(t('Пікірімді өзгерту', 'Изменить отзыв'));
   await expect(sheet.locator('#subjReviews')).not.toContainText('Сидорова'); // the gradebook above shows Platonus' own teacher line
   await fits(page);
+  // «Шағым» on a tip: the shared reasons plus «written about a teacher», sent with the tip's random key
+  let reported: Record<string, unknown> | null = null;
+  await page.route('**/api/reports', r => { reported = r.request().postDataJSON(); return r.fulfill({ json: { ok: true, hidden: false } }); });
+  await sheet.locator('.srv-tip .cm-report').click();
+  const rep = page.getByRole('dialog');
+  await rep.getByRole('button', { name: t('Оқытушы туралы жазылған', 'Написано о преподавателе') }).click();
+  await rep.getByRole('button', { name: t('Жіберу', 'Отправить') }).click();
+  await expect.poll(() => reported).toMatchObject({ kind: 'subject_review_tip', id: '6f1c2d3e-0000-4000-8000-000000000000' });
 });
 
 test('ineligible: the subject is not in the student\'s Platonus — no «Пікір жазу», the reason is shown', async ({ page, lang }) => {

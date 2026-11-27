@@ -343,8 +343,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/staff/surveys/{id}/results` | university_staff (bound university), admin; aggregates only, groups under 5 hidden | no | yes | surveys |
 | GET | `/api/staff/surveys/{id}/results.csv` | university_staff (bound university), admin; aggregate CSV only, no texts, under 5 hidden | no | yes | surveys |
 | GET | `/api/staff/wellbeing/contacts` | university_staff (bound university), admin | no | yes | wellbeing |
-| GET | `/api/subject-reviews` | signed-in; aggregates and moderated tips only from 5 reviews, never an author; own review under RLS | no | yes | subject_reviews |
-| GET | `/api/subject-reviews/summary` | signed-in; counts and averages of subjects with 5+ reviews only (≤ 40 codes) | no | yes | subject_reviews |
+| GET | `/api/subject-reviews` | signed-in; snapshot aggregates (refreshed after 5 distinct changes, count bucketed) and moderated tips by random key, only from 5 reviews, never an author; own review under RLS | SUBJECT_REVIEWS_READS_PER_MIN per student | yes | subject_reviews |
+| GET | `/api/subject-reviews/summary` | signed-in; bucketed counts and snapshot averages of subjects with 5+ reviews only (≤ 40 codes) | SUBJECT_REVIEWS_READS_PER_MIN per student | yes | subject_reviews |
 | GET | `/api/submissions/my` | signed-in | no | no (no input) | — |
 | GET | `/api/surveys` | student, ambassador (consented; only surveys whose university/audience match) | no | no (no input) | surveys |
 | GET | `/api/surveys/{id}` | student, ambassador (consented; eligible surveys only, else 404) | no | yes | surveys |

@@ -323,8 +323,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into notebook_pages(book_id,page,source,text) values ($1,1,'text','fixture')`, nb)
 		exec(`insert into notebook_chunks(book_id,n,page,text,embedding) values ($1,0,1,'fixture',array_fill(0.1::real, array[64]))`, nb)
 		// «Пәндерге пікір»: an own review with a tip in the queue, reported by another student
-		srv := id(`insert into subject_reviews(user_id,ru_code,term,difficulty,usefulness,workload,tip,tip_status) values ($1,'PHIL 1101','2025-1',3,4,2,'Fixture tip','published') returning id`, uid)
-		exec(`insert into reports(target_kind,target_id,reporter_id,reason) values ('subject_review_tip',$1,$2,'fixture')`, fmt.Sprint(srv), other)
+		exec(`insert into subject_reviews(user_id,ru_code,term,difficulty,usefulness,workload,tip,tip_status) values ($1,'PHIL 1101','2025-1',3,4,2,'Fixture tip','published')`, uid)
+		exec(`insert into reports(target_kind,target_id,reporter_id,reason) select 'subject_review_tip',tip_key::text,$2,'fixture' from subject_reviews where user_id=$1`, uid, other)
+		exec(`insert into subject_review_changes(ru_code,user_id) values ('PHIL 1101',$1)`, uid)
 		return nil
 	})
 	if err != nil {

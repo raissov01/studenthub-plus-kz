@@ -1,7 +1,7 @@
 /* «Пәндерге пікір» pure helpers (lib/subject-reviews.ts). Run: npx tsx --test src/lib/subject-reviews.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { codeFor, draftOf, draftProblem, emptyDraft, fmtAvg, parseTerm, termYears, tipLooksPersonal } from './subject-reviews';
+import { codeFor, draftOf, draftProblem, emptyDraft, fmtAvg, parseTerm, termStarted, termYears, tipLooksPersonal } from './subject-reviews';
 import type { SubjectNames } from './platonus-view';
 
 const NAMES: SubjectNames = {
@@ -26,6 +26,13 @@ test('terms: academic years start in September, the term format matches the serv
   assert.deepEqual(parseTerm('2025--1'), { year: 2025, term: '-1' });
   assert.equal(parseTerm('2025-3'), null);
   assert.equal(parseTerm('25-1'), null);
+  const now = new Date(2026, 10, 27);
+  assert.equal(termStarted(2026, '1', now), true);
+  assert.equal(termStarted(2026, '2', now), false, 'term 2 of 2026–2027 starts in January 2027');
+  assert.equal(termStarted(2026, '-1', now), false);
+  assert.equal(termStarted(2025, '-1', now), true);
+  assert.equal(draftProblem({ term: '2026-2', difficulty: 3, usefulness: 3, workload: 3, tip: '' }, now), 'term');
+  assert.equal(draftProblem({ term: '2026-1', difficulty: 3, usefulness: 3, workload: 3, tip: '' }, now), null);
 });
 
 test('draftProblem: three ratings 1–5, a term, a tip of at most 500 characters', () => {

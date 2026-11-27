@@ -164,12 +164,14 @@ func approveTip(t *testing.T, admin, uid int64, code string, approve bool) {
 // cleanSubject removes every review of code so a test starts from zero (codes are shared across tests).
 func cleanSubject(t *testing.T, code string) {
 	exec(t, `delete from subject_reviews where ru_code = $1`, code)
+	exec(t, `delete from subject_review_stats where ru_code = $1`, code)
+	exec(t, `delete from subject_review_changes where ru_code = $1`, code)
 }
 
 /* ---------- filter (no database) ---------- */
 
 func TestTipFilter(t *testing.T) {
-	teachers := []string{"Иванов И.И.", "Сидорова Сауле Маратовна", "Ким В."}
+	teachers := []string{"Иванов И.И.", "Сидорова Сауле Маратовна", "Ким В.", "Пак Е.", "Асан Б.", "Ли Ю.", "Білімов А.", "Мектепов Б.", "Тестов В.", "Бақыт Н."}
 	cases := []struct {
 		tip, problem string
 	}{
@@ -187,6 +189,32 @@ func TestTipFilter(t *testing.T) {
 		{"Сәуле емес, Сауленің сабағы", "teacher_name"},    // a first name with an ending
 		{"Денсаулық сақтау тақырыбы маңызды", ""},          // «Сауле» does not hit «саулық»
 		{"Ивaнов (латын a) қатал", "teacher_name"},         // a Latin lookalike letter
+		// Latin spelling of a known name, and Latin honorifics
+		{"Ivanov is strict", "teacher_name"},
+		{"Ivanova apai qatal", "teacher_name"},
+		{"Ainur agai jaqsy tusindiredi", "teacher_name"},
+		// short surnames with Kazakh / Russian endings; 2 letters only capitalised
+		{"Кимге уақытында тапсырыңыз", "teacher_name"},
+		{"Пактың тапсырмасы көп", "teacher_name"},
+		{"Асанға барыңыз", "teacher_name"},
+		{"Ли строгий", "teacher_name"},
+		{"Знаете ли вы, что тест сложный", ""},
+		{"Бұл тапсырманы кім тексереді, кімге апару керек?", ""}, // «кім» is not «Ким»
+		// surnames that are also common words: only the surname itself or with an ending
+		{"Білімов қатал", "teacher_name"},
+		{"Білім алу үшін көп оқыңыз", ""},
+		{"Мектептегі математиканы қайталаңыз", ""},
+		{"Тестовые задания каждую неделю, тестовый экзамен", ""},
+		{"Тестову сдавать трудно", "teacher_name"},
+		{"Бақыт Н. жақсы", "teacher_name"},
+		{"Оқу бақыт әкеледі", ""}, // a first name counts only capitalised
+		// no person: lower-case words ending like patronymics, Latin product names
+		{"Задача логична и практична, решение типична", ""},
+		{"Поверхность неровна, но формулы простые", ""},
+		{"Отчёт в MS Word, таблицы в ms excel", ""},
+		{"Антивирус Dr Web не нужен, Prof уровень не требуется", ""},
+		{"Dr. Smith explains well", "teacher_name"},
+		{"Mr Brown checks every lab", "teacher_name"},
 		{"Жаз маған +7 701 234 56 78", "personal_data"},
 		{"пишите на test@example.kz", "personal_data"},
 		{"ЖСН 990101300123 керек", "personal_data"},
@@ -202,11 +230,23 @@ func TestTipFilter(t *testing.T) {
 			t.Errorf("%q: no words named", c.tip)
 		}
 	}
-	if s, ok := cleanTip("  a   b \n\n\n c \n d \n e \n f "); !ok || s != "a b\nc\nd\ne f" {
-		t.Errorf("cleanTip: %q %v", s, ok)
+	if s, bad := cleanTip("  a   b \n\n\n c \n d \n e \n f "); bad != "" || s != "a b\nc\nd\ne f" {
+		t.Errorf("cleanTip: %q %v", s, bad)
 	}
-	if _, ok := cleanTip(strings.Repeat("ә", 501)); ok {
-		t.Error("cleanTip accepted 501 runes")
+	if _, bad := cleanTip(strings.Repeat("ә", 501)); bad != "tip_long" {
+		t.Errorf("cleanTip 501 runes: %q", bad)
+	}
+	if _, bad := cleanTip("a\x07b"); bad != "bad_text" {
+		t.Errorf("cleanTip control char: %q", bad)
+	}
+	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	for term, ok := range map[string]bool{"2026-1": true, "2025-2": true, "2025--1": true, "2026-2": false, "2026--1": false, "2027-1": false, "2015-1": false} {
+		if validTerm(term, now) != ok {
+			t.Errorf("validTerm(%s) != %v", term, ok)
+		}
+	}
+	if bucket(5) != 5 || bucket(9) != 5 || bucket(10) != 10 || bucket(19) != 10 || bucket(20) != 20 || bucket(57) != 50 || bucket(300) != 100 {
+		t.Error("bucket")
 	}
 	if got := cleanSubjectName("Философия (PHIL-201-L)"); got != "Философия" {
 		t.Errorf("cleanSubjectName: %q", got)
@@ -305,6 +345,10 @@ func TestOnePerSubjectEditDelete(t *testing.T) {
 	if m := get(t, st, codePhil).Mine; m.Tip != "" || m.TipStatus != "none" {
 		t.Fatalf("tip removed: %+v", m)
 	}
+	// the decided (rejected) queue item with the old text and the author's id is gone too
+	if n := scalar[int](t, `select count(*) from submissions where kind = $1 and submitted_by = $2`, KindTip, st); n != 0 {
+		t.Fatalf("decided queue items of a removed tip survived: %d", n)
+	}
 	// delete: the row and its pending queue item go
 	must(t, do(t, "PUT", "/api/subject-reviews", st, review(codePhil, 5, 4, 3, "Кітапханадан оқулық алыңыз.")), 200)
 	must(t, do(t, "DELETE", "/api/subject-reviews?code=PHIL%201101", st, nil), 200)
@@ -313,6 +357,9 @@ func TestOnePerSubjectEditDelete(t *testing.T) {
 	}
 	if n := scalar[int](t, `select count(*) from submissions where kind = $1 and submitted_by = $2 and status = 'pending'`, KindTip, st); n != 0 {
 		t.Fatalf("pending queue item survived delete: %d", n)
+	}
+	if n := scalar[int](t, `select count(*) from submissions where kind = $1 and submitted_by = $2`, KindTip, st); n != 0 {
+		t.Fatalf("queue items survived delete: %d", n)
 	}
 	must(t, do(t, "DELETE", "/api/subject-reviews?code=PHIL%201101", st, nil), 404)
 }
@@ -331,12 +378,12 @@ func TestThresholdAndAnonymity(t *testing.T) {
 	}
 	// 4 reviews: «Пікір аз», nothing about them
 	s := get(t, viewer, codePhil)
-	if s.Enough || s.Count != nil || s.Avg != nil || len(s.Tips) != 0 {
+	if s.Enough || s.CountAtLeast != nil || s.Avg != nil || len(s.Tips) != 0 {
 		t.Fatalf("below 5 shown: %+v", s)
 	}
 	must(t, do(t, "PUT", "/api/subject-reviews", authors[4], review(codePhil, 5, 2, 5, tips[4])), 200)
 	s = get(t, viewer, codePhil)
-	if !s.Enough || s.Count == nil || *s.Count != 5 || s.Avg == nil {
+	if !s.Enough || s.CountAtLeast == nil || *s.CountAtLeast != 5 || s.Avg == nil {
 		t.Fatalf("5 reviews not shown: %+v", s)
 	}
 	// difficulty 2,3,4,2,5 -> 3.2; usefulness 4,4,4,4,2 -> 3.6; workload 3,3,3,3,5 -> 3.4
@@ -385,21 +432,57 @@ func TestThresholdAndAnonymity(t *testing.T) {
 	w = must(t, do(t, "GET", "/api/subject-reviews/summary?code=PHIL%201101&code=PYaP%20112252", viewer, nil), 200)
 	var sum struct {
 		Items map[string]struct {
-			Count int `json:"count"`
+			CountAtLeast int `json:"countAtLeast"`
 		} `json:"items"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &sum)
-	if sum.Items[codePhil].Count != 5 || len(sum.Items) != 1 {
+	if sum.Items[codePhil].CountAtLeast != 5 || len(sum.Items) != 1 || strings.Contains(w.Body.String(), `"count"`) {
 		t.Fatalf("summary: %s", w.Body)
+	}
+	// tips are known by a random key, never the review id, in a stable order
+	for _, tip := range s.Tips {
+		if !uuidRe.MatchString(tip.ID) {
+			t.Fatalf("tip id is not a random key: %q", tip.ID)
+		}
+	}
+	order := func() []string {
+		var ids []string
+		for _, tip := range get(t, viewer, codePhil).Tips {
+			ids = append(ids, tip.ID)
+		}
+		return ids
+	}
+	before := order()
+	// one student edits only the ratings: the tips keep their order and the averages do not move (one change is
+	// below k; they move only once 5 distinct students have changed the subject)
+	must(t, do(t, "PUT", "/api/subject-reviews", authors[3], review(codePhil, 1, 1, 1, tips[3])), 200)
+	if after := order(); strings.Join(after, ",") != strings.Join(before, ",") {
+		t.Fatalf("a ratings edit moved the tips: %v -> %v", before, after)
+	}
+	if a := get(t, viewer, codePhil).Avg; *a != (Averages{3.2, 3.6, 3.4}) {
+		t.Fatalf("one edit changed the published averages: %+v", *a)
+	}
+	// the same student again still counts once
+	must(t, do(t, "PUT", "/api/subject-reviews", authors[3], review(codePhil, 1, 2, 1, tips[3])), 200)
+	for i := 0; i < 3; i++ {
+		must(t, do(t, "PUT", "/api/subject-reviews", student(t, "active", 0), review(codePhil, 3, 3, 3, "")), 200)
+	}
+	if a := get(t, viewer, codePhil).Avg; *a != (Averages{3.2, 3.6, 3.4}) {
+		t.Fatalf("4 distinct changes moved the averages: %+v", *a)
+	}
+	must(t, do(t, "PUT", "/api/subject-reviews", student(t, "active", 0), review(codePhil, 3, 3, 3, "")), 200)
+	// now 9 reviews: difficulty 2,3,4,1,5,3,3,3,3 = 27/9 = 3.0
+	if s := get(t, viewer, codePhil); s.Avg.Difficulty != 3.0 || *s.CountAtLeast != 5 {
+		t.Fatalf("5th distinct change did not refresh: %+v %d", *s.Avg, *s.CountAtLeast)
 	}
 	// SUBJECT_REVIEWS_MIN can raise k, never lower it
 	t.Setenv("SUBJECT_REVIEWS_MIN", "2")
 	if MinReviews() != 5 {
 		t.Fatal("k lowered below 5")
 	}
-	t.Setenv("SUBJECT_REVIEWS_MIN", "6")
+	t.Setenv("SUBJECT_REVIEWS_MIN", "10")
 	if get(t, viewer, codePhil).Enough {
-		t.Fatal("k=6 still shows 5 reviews")
+		t.Fatal("k=10 still shows a snapshot of 9 reviews")
 	}
 }
 
@@ -415,8 +498,31 @@ func TestTeacherNameAndPersonalDataRefused(t *testing.T) {
 	exec(t, `insert into platonus_links (user_id, host, login_mask, session_ciphertext) values ($1, 'platonus.kazatu.kz', 'x', 'v1:x:y')`, other)
 	exec(t, `insert into platonus_snapshots (user_id, kind, data) values ($1, 'gradebook:2025:2', $2)`, other,
 		`{"year":2025,"term":2,"subjects":[{"name":"Программирование на языке Python (PYaP 112252-40-Lab)","groups":[{"code":"x","teacher":"Жумабекова Г.","weeks":{}}]}]}`)
+	forgetTeachers() // the per-subject list is cached for teacherTTL
 	if w := must(t, do(t, "PUT", "/api/subject-reviews", st, review(codePy, 3, 4, 2, "Жумабековаға зертханалықты уақытында тапсырыңыз")), 400); errCode(w) != "teacher_name" {
 		t.Fatalf("other student's teacher: %s", w.Body)
+	}
+	// an exam schedule's examiner of the subject (a subject only in the transcript has no gradebook teacher)
+	exec(t, `insert into platonus_snapshots (user_id, kind, data) values ($1, 'exams', $2)`, other,
+		`{"year":2025,"term":2,"exams":[{"subject":"Философия","code":"PHIL 1101","examiner":"Оспанова Г.Т."}]}`)
+	if w := must(t, do(t, "PUT", "/api/subject-reviews", st, review(codePhil, 3, 4, 2, "Оспановаға ауызша тапсырасыз")), 400); errCode(w) != "teacher_name" {
+		t.Fatalf("examiner: %s", w.Body)
+	}
+	// a study-group timetable teacher of the student's university
+	g := scalar[int64](t, `insert into study_groups (university, name, join_code, created_by) values ('KATU', 'ВТ-25-1', 'SRVKTEST', $1) returning id`, other)
+	exec(t, `insert into group_timetable_entries (group_id, weekday, starts, ends, subject, teacher) values ($1, 0, '09:00', '10:00', 'Философия', 'Төлегенов Б.')`, g)
+	forgetTeachers()
+	if w := must(t, do(t, "PUT", "/api/subject-reviews", st, review(codePhil, 3, 4, 2, "Төлегеновтың семинары қызық")), 400); errCode(w) != "teacher_name" {
+		t.Fatalf("timetable teacher: %s", w.Body)
+	}
+	// a control character and a term that has not begun
+	if w := must(t, do(t, "PUT", "/api/subject-reviews", st, review(codePy, 3, 4, 2, "a\u0007b")), 400); errCode(w) != "bad_text" {
+		t.Fatalf("control char: %s", w.Body)
+	}
+	future := review(codePy, 3, 4, 2, "")
+	future["term"] = fmt.Sprintf("%d-1", time.Now().Year()+1)
+	if w := must(t, do(t, "PUT", "/api/subject-reviews", st, future), 400); errCode(w) != "bad_term" {
+		t.Fatalf("future term: %s", w.Body)
 	}
 	w = do(t, "PUT", "/api/subject-reviews", st, review(codePy, 3, 4, 2, "Сұрақ болса +7 701 234 5678"))
 	if w.Code != 400 || errCode(w) != "personal_data" {
@@ -495,9 +601,12 @@ func TestReportHidesAndRequeues(t *testing.T) {
 	if len(s.Tips) != 1 {
 		t.Fatalf("published tip: %+v", s)
 	}
-	tipID := strconv.FormatInt(s.Tips[0].ID, 10)
+	tipID := s.Tips[0].ID
+	reviewIDOf := scalar[int64](t, `select id from subject_reviews where tip_key = $1::uuid`, tipID)
 	// a pending (unpublished) tip cannot be reported
-	must(t, do(t, "POST", "/api/reports", viewer, map[string]any{"kind": KindTip, "id": "999999999", "reason": "Жеке деректер"}), 404)
+	must(t, do(t, "POST", "/api/reports", viewer, map[string]any{"kind": KindTip, "id": "00000000-0000-4000-8000-000000000000", "reason": "Жеке деректер"}), 404)
+	// the review id is not a report target
+	must(t, do(t, "POST", "/api/reports", viewer, map[string]any{"kind": KindTip, "id": strconv.FormatInt(reviewIDOf, 10), "reason": "Жеке деректер"}), 404)
 	// three accounts older than 7 days hide it (REPORT_HIDE_AFTER = 3)
 	for i := 0; i < 3; i++ {
 		rep := user(t, "student", 8*24*time.Hour)
@@ -510,11 +619,11 @@ func TestReportHidesAndRequeues(t *testing.T) {
 	if len(get(t, viewer, codePy).Tips) != 0 {
 		t.Fatal("reported tip still shown")
 	}
-	if st := scalar[string](t, `select tip_status from subject_reviews where id = $1`, s.Tips[0].ID); st != "hidden" {
+	if st := scalar[string](t, `select tip_status from subject_reviews where id = $1`, reviewIDOf); st != "hidden" {
 		t.Fatalf("status %s", st)
 	}
 	// back in the queue, marked as reported, still without the author
-	sub := scalar[int64](t, `select tip_submission from subject_reviews where id = $1`, s.Tips[0].ID)
+	sub := scalar[int64](t, `select tip_submission from subject_reviews where id = $1`, reviewIDOf)
 	if p := scalar[string](t, `select payload->>'reported' from submissions where id = $1 and status = 'pending'`, sub); p != "true" {
 		t.Fatalf("requeued payload: %s", p)
 	}
@@ -540,8 +649,9 @@ func TestAccountDeletionCascades(t *testing.T) {
 	st := student(t, "active", 0)
 	must(t, do(t, "PUT", "/api/subject-reviews", st, review(codePhil, 3, 3, 3, "Конспект жүргізіңіз.")), 200)
 	id := scalar[int64](t, `select id from subject_reviews where user_id = $1`, st)
+	key := scalar[string](t, `select tip_key::text from subject_reviews where user_id = $1`, st)
 	rep := user(t, "student", 8*24*time.Hour)
-	exec(t, `insert into reports (target_kind, target_id, reporter_id, reason) values ($1, $2, $3, 'fixture')`, KindTip, strconv.FormatInt(id, 10), rep)
+	exec(t, `insert into reports (target_kind, target_id, reporter_id, reason) values ($1, $2, $3, 'fixture')`, KindTip, key, rep)
 	if err := me.Delete(ctxb(), st); err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +661,10 @@ func TestAccountDeletionCascades(t *testing.T) {
 	if n := scalar[int](t, `select count(*) from submissions where kind = $1 and payload->>'review' = $2`, KindTip, strconv.FormatInt(id, 10)); n != 0 {
 		t.Fatal("queue item survived account deletion")
 	}
-	if n := scalar[int](t, `select count(*) from reports where target_kind = $1 and target_id = $2`, KindTip, strconv.FormatInt(id, 10)); n != 0 {
+	if n := scalar[int](t, `select count(*) from reports where target_kind = $1 and target_id = $2`, KindTip, key); n != 0 {
 		t.Fatal("reports on the deleted tip survived")
+	}
+	if n := scalar[int](t, `select count(*) from subject_review_changes where user_id = $1`, st); n != 0 {
+		t.Fatal("change rows survived account deletion")
 	}
 }

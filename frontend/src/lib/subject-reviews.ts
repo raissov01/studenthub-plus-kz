@@ -13,11 +13,13 @@ export interface Averages { difficulty: number; usefulness: number; workload: nu
 export interface Mine { term: string; difficulty: number; usefulness: number; workload: number; tip: string; tipStatus: TipStatus; tipReason: string | null; updatedAt: string }
 export type Why = 'no_platonus' | 'not_taken' | 'consent_required' | 'unknown_subject';
 export interface SubjectReviews {
-  code: string; enough: boolean; min: number; count?: number; avg?: Averages;
-  tips: { id: number; text: string }[]; canWrite: boolean; why?: Why; mine: Mine | null;
+  /** the count as a bucket: 5, 10, 20, 50, 100 «and more»; averages from the last snapshot (refreshed after 5 changes) */
+  code: string; enough: boolean; min: number; countAtLeast?: number; avg?: Averages;
+  /** id: the tip's random public key (for «Шағым»), not a review id */
+  tips: { id: string; text: string }[]; canWrite: boolean; why?: Why; mine: Mine | null;
 }
 export interface Draft { term: string; difficulty: number; usefulness: number; workload: number; tip: string }
-export interface Summary { items: Record<string, { count: number; avg: Averages }>; min: number }
+export interface Summary { items: Record<string, { countAtLeast: number; avg: Averages }>; min: number }
 
 const q = (s: string) => encodeURIComponent(s);
 export const getReviews = (p: { code?: string; name?: string }, lang: Lang, signal?: AbortSignal) =>
@@ -51,6 +53,12 @@ export function termYears(now: Date): number[] {
   return Array.from({ length: 7 }, (_, i) => start - i);
 }
 export const TERMS = ['1', '2', '-1'] as const;
+/** has the term begun? (term 1 in September of the start year, term 2 in January, the summer period in June after;
+    the server refuses a term that has not) */
+export function termStarted(year: number, term: string, now: Date): boolean {
+  const start = term === '1' ? new Date(year, 8, 1) : term === '2' ? new Date(year + 1, 0, 1) : new Date(year + 1, 5, 1);
+  return now.getTime() >= start.getTime();
+}
 export const parseTerm = (t: string): { year: number; term: string } | null => {
   const m = /^(20\d{2})-(1|2|-1|-2)$/.exec(t || '');
   return m ? { year: Number(m[1]), term: m[2] } : null;
@@ -61,9 +69,10 @@ export const draftOf = (m: Mine | null, now: Date): Draft =>
   m ? { term: m.term, difficulty: m.difficulty, usefulness: m.usefulness, workload: m.workload, tip: m.tip } : emptyDraft(now);
 
 /** what still blocks sending: the first missing rating, the term, a too long tip; null when ready */
-export function draftProblem(d: Draft): 'ratings' | 'term' | 'tip_long' | null {
+export function draftProblem(d: Draft, now?: Date): 'ratings' | 'term' | 'tip_long' | null {
   if (![d.difficulty, d.usefulness, d.workload].every(v => Number.isInteger(v) && v >= 1 && v <= 5)) return 'ratings';
-  if (!parseTerm(d.term)) return 'term';
+  const t = parseTerm(d.term);
+  if (!t || (now && !termStarted(t.year, t.term, now))) return 'term';
   if (d.tip.trim().length > TIP_MAX) return 'tip_long';
   return null;
 }

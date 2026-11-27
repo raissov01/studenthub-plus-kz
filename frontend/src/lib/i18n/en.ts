@@ -5713,7 +5713,6 @@ export const EN: Record<string, string> = {
   "1 — оңай, 5 — өте қиын": "1 — easy, 5 — very hard",
   "1 — пайдасы аз, 5 — өте пайдалы": "1 — of little use, 5 — very useful",
   "1 — уақыт аз алады, 5 — көп уақыт алады": "1 — takes little time, 5 — takes a lot of time",
-  "{0} студенттің пікірі бойынша": "Based on {0} {0|student|students}",
   "{0}, {1}-семестр": "{0}, semester {1}",
   "{0}, жазғы (қосымша) кезең": "{0}, summer (additional) period",
   "Аноним студент: автор модераторға да көрсетілмейді": "Anonymous student: the author is hidden from moderators too",
@@ -5746,4 +5745,8 @@ export const EN: Record<string, string> = {
   "Қиындығы": "Difficulty",
   "Үш бағаның бәрін қойыңыз.": "Give all three ratings.",
   "Әзірге жарияланған кеңес жоқ.": "No published tips yet.",
+  "{0}+ студенттің пікірі бойынша": "Based on {0}+ students",
+  "Бұл семестр әлі басталмаған.": "This term has not started yet.",
+  "Сандар топтап жаңартылады: бір жаңа пікір бірден көрінбейді.": "The numbers are updated in batches: a single new review does not show at once.",
+  "Оқытушы туралы жазылған": "Written about a teacher",
 };

@@ -7,13 +7,15 @@ import { useEffect, useState } from 'react';
 import { useApp, type App } from '@/components/app';
 import { Chip, ConfirmSheet, Icon, SectionHead } from '@/components/ui';
 import { ErrorLine, errText, useFeature } from '@/components/views/common';
-import { ReportLink } from '@/components/views/community-ui';
+import { ReportLink, type Reason } from '@/components/views/community-ui';
 import { ApiError, useAccount } from '@/lib/account';
 import { cleanSubjectName } from '@/lib/platonus-view';
-import { deleteReview, draftOf, draftProblem, fmtAvg, getReviews, getSummary, parseTerm, REPORT_KIND, saveReview, termYears, TERMS, TIP_MAX, tipLooksPersonal,
+import { deleteReview, draftOf, draftProblem, fmtAvg, getReviews, getSummary, parseTerm, REPORT_KIND, saveReview, termYears, TERMS, TIP_MAX, tipLooksPersonal, termStarted,
   type Draft, type Mine, type Summary, type SubjectReviews } from '@/lib/subject-reviews';
 
 type TT = App['tt'];
+/** the report reason this kind adds to the shared list */
+const TEACHER_REASON: Reason = ['teacher', 'Оқытушы туралы жазылған', 'Написано о преподавателе'];
 const KEYS = ['difficulty', 'usefulness', 'workload'] as const;
 type Key = (typeof KEYS)[number];
 const label = (k: Key, tt: TT) => (k === 'difficulty' ? tt('Қиындығы', 'Сложность') : k === 'usefulness' ? tt('Пайдасы', 'Польза') : tt('Жүктемесі', 'Нагрузка'));
@@ -79,13 +81,14 @@ export function SubjectReviewsBlock({ code, name }: { code?: string; name: strin
                 </div>
               ))}
             </div>
-            <span className="tiny muted" id="srvCount">{tt(`${d.count} студенттің пікірі бойынша`, `По отзывам ${d.count} студентов`)}</span>
+            <span className="tiny muted" id="srvCount">{tt(`${d.countAtLeast}+ студенттің пікірі бойынша`, `По отзывам ${d.countAtLeast}+ студентов`)}</span>
+            <span className="tiny muted">{tt('Сандар топтап жаңартылады: бір жаңа пікір бірден көрінбейді.', 'Числа обновляются пачками: один новый отзыв сразу не виден.')}</span>
             {d.tips.length ? (
               <ul className="srv-tips" id="srvTips">
                 {d.tips.map(t => (
                   <li key={t.id} className="srv-tip" data-tip={t.id}>
                     <p className="small">{t.text}</p>
-                    <ReportLink kind={REPORT_KIND} id={t.id} />
+                    <ReportLink kind={REPORT_KIND} id={t.id} extra={[TEACHER_REASON]} />
                   </li>
                 ))}
               </ul>
@@ -118,7 +121,7 @@ function ReviewSheet({ code, name, mine, onSaved }: { code: string; name: string
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<Draft>) => { setD(x => ({ ...x, ...p })); setErr(''); };
-  const problem = draftProblem(d);
+  const problem = draftProblem(d, new Date());
   const personal = tipLooksPersonal(d.tip);
   const term = parseTerm(d.term) ?? { year: termYears(new Date())[0], term: '1' };
   return (
@@ -154,7 +157,7 @@ function ReviewSheet({ code, name, mine, onSaved }: { code: string; name: string
       <div className="field">
         <label htmlFor="srvTerm">{tt('Семестр', 'Семестр')}</label>
         <select className="input" id="srvTerm" value={term.term} onChange={e => set({ term: `${term.year}-${e.target.value}` })}>
-          {TERMS.map(t => <option key={t} value={t}>{t === '-1' ? tt('Жазғы (қосымша) кезең', 'Летний (доп.) период') : tt(`${t}-семестр`, `${t}-й семестр`)}</option>)}
+          {TERMS.filter(t => termStarted(term.year, t, new Date())).map(t => <option key={t} value={t}>{t === '-1' ? tt('Жазғы (қосымша) кезең', 'Летний (доп.) период') : tt(`${t}-семестр`, `${t}-й семестр`)}</option>)}
         </select>
       </div>
       <div className="field">
@@ -165,6 +168,7 @@ function ReviewSheet({ code, name, mine, onSaved }: { code: string; name: string
         {personal ? <p className="tiny urgent" role="alert">{tt('Телефон, email, сілтеме не құжат нөмірін жазбаңыз — мұндай кеңес қабылданбайды.', 'Не пишите телефон, email, ссылку или номер документа — такой совет не примут.')}</p> : null}
       </div>
       {problem === 'ratings' ? <p className="tiny muted">{tt('Үш бағаның бәрін қойыңыз.', 'Поставьте все три оценки.')}</p> : null}
+      {problem === 'term' ? <p className="tiny muted">{tt('Бұл семестр әлі басталмаған.', 'Этот семестр ещё не начался.')}</p> : null}
       <ErrorLine err={err} />
       <div className="btn-row">
         {mine ? <button className="btn ghost danger" type="button" id="srvDeleteBtn" onClick={() => openSheet(<DeleteSheet code={code} onDone={onSaved} />)}><Icon n="trash" s={18} /> {tt('Өшіру', 'Удалить')}</button> : <button className="btn ghost" type="button" onClick={closeSheet}>{tt('Бас тарту', 'Отмена')}</button>}
@@ -192,12 +196,12 @@ export function useReviewSummary(codes: string[]): Summary['items'] {
 }
 
 /** one line on a gradebook card: «Пікір · қиындығы 3,2 · пайдасы 4,1 · 7» */
-export function ReviewLine({ s }: { s: { count: number; avg: { difficulty: number; usefulness: number; workload: number } } | undefined }) {
+export function ReviewLine({ s }: { s: { countAtLeast: number; avg: { difficulty: number; usefulness: number; workload: number } } | undefined }) {
   const { tt, lang } = useApp();
   if (!s) return null;
   return (
     <p className="tiny muted srv-line" data-srv-line>
-      {tt('Пікір', 'Отзывы')}: {KEYS.map(k => `${label(k, tt).toLowerCase()} ${fmtAvg(s.avg[k], lang)}`).join(' · ')} · <span className="num">{s.count}</span>
+      {tt('Пікір', 'Отзывы')}: {KEYS.map(k => `${label(k, tt).toLowerCase()} ${fmtAvg(s.avg[k], lang)}`).join(' · ')} · <span className="num">{s.countAtLeast}+</span>
     </p>
   );
 }

@@ -9,9 +9,13 @@
 //     moderator reads every tip before anyone else does. Ratings are numbers in a fixed range and only ever shown as
 //     averages, so holding them back would only hide the subject's picture; free text is what can hurt someone.
 //   - Anonymity: other students get only aggregates and tip texts, never an author, and only for a subject with at
-//     least SUBJECT_REVIEWS_MIN (≥ 5) reviews; below that «Пікір аз». The moderation queue hides the author too
-//     (moderation.AnonymousKind).
-//   - Reports: «Шағым» on a tip uses the shared /api/reports rule; a tip hidden by reports goes back to the queue.
+//     least SUBJECT_REVIEWS_MIN (≥ 5) reviews; below that «Пікір аз». Against differencing, the aggregates are a
+//     snapshot rewritten only after k distinct students changed the subject (noteChange), the count is a bucket
+//     (5+, 10+, 20+, …) and reads are rate-limited. A tip is known by a random key (tip_key), which is also its
+//     stable order: no review id, no term, no time. The moderation queue hides the author too (AnonymousKind), and a
+//     replaced or deleted tip leaves no queue item behind.
+//   - Reports: «Шағым» on a tip (its key) uses the shared /api/reports rule; a tip hidden by reports goes back to
+//     the queue.
 package subjectreviews
 
 import (
@@ -84,9 +88,9 @@ func init() {
 		return me.Rows(ctx, tx, `select ru_code, term, difficulty, usefulness, workload, tip, tip_status, tip_reason, created_at, updated_at
 			from subject_reviews where user_id = app_user_id() order by id`)
 	})
-	// reports filed by others on this student's tips name their review ids; the reviews cascade with the account
+	// reports filed by others on this student's tips name their public keys; the reviews cascade with the account
 	me.RegisterDeleteHook(func(ctx context.Context, tx pgx.Tx, uid int64) error {
-		_, err := tx.Exec(ctx, `delete from reports where target_kind = $1 and target_id in (select id::text from subject_reviews where user_id = $2)`, KindTip, uid)
+		_, err := tx.Exec(ctx, `delete from reports where target_kind = $1 and target_id in (select tip_key::text from subject_reviews where user_id = $2)`, KindTip, uid)
 		return err
 	})
 }
@@ -110,7 +114,8 @@ var msgs = map[string]httpx.Msg{
 	"not_taken":        {KK: "Бұл пән сіздің Platonus транскриптіңізде не журналыңызда жоқ: пікірді пәнді өткен студент қана жазады.", RU: "Этого предмета нет в вашем транскрипте или журнале Platonus: отзыв оставляет только тот, кто его проходил."},
 	"bad_subject":      {KK: "Пән анықталмады.", RU: "Предмет не определён."},
 	"bad_rating":       {KK: "Үш бағаның әрқайсысын 1-ден 5-ке дейін қойыңыз.", RU: "Поставьте каждую из трёх оценок от 1 до 5."},
-	"bad_term":         {KK: "Пәнді қай семестрде өткеніңізді таңдаңыз.", RU: "Выберите семестр, когда вы проходили предмет."},
+	"bad_term":         {KK: "Пәнді қай семестрде өткеніңізді таңдаңыз (басталмаған семестр болмайды).", RU: "Выберите семестр, когда вы проходили предмет (не тот, что ещё не начался)."},
+	"bad_text":         {KK: "Кеңесте рұқсат етілмеген таңба бар.", RU: "В совете есть недопустимые символы."},
 	"tip_long":         {KK: "Кеңес 500 таңбадан аспасын.", RU: "Совет — не длиннее 500 символов."},
 	"personal_data":    {KK: "Кеңеске телефон, email, сілтеме, @username не құжат нөмірін (ЖСН) жазбаңыз.", RU: "Не пишите в совете телефон, email, ссылку, @username или номер документа (ИИН)."},
 	"profanity":        {KK: "Кеңесте балағат сөз бар. Түзетіп, қайта жіберіңіз.", RU: "В совете есть нецензурная лексика. Исправьте и отправьте снова."},
@@ -150,9 +155,10 @@ type Averages struct {
 	Workload   float64 `json:"workload"`
 }
 
-// Tip is a published tip as others see it: the review id (for «Шағым») and the text; no author, no term.
+// Tip is a published tip as others see it: its random public id (tip_key, for «Шағым») and the text; no author, no
+// term, no review id.
 type Tip struct {
-	ID   int64  `json:"id"`
+	ID   string `json:"id"`
 	Text string `json:"text"`
 }
 
@@ -168,17 +174,18 @@ type Mine struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
-// Subject is GET /api/subject-reviews. Count, Avg and Tips only when Enough.
+// Subject is GET /api/subject-reviews. CountAtLeast, Avg and Tips only when Enough. The numbers come from the
+// last snapshot (subject_review_stats), the count as a bucket.
 type Subject struct {
-	Code     string    `json:"code"`
-	Enough   bool      `json:"enough"`
-	Min      int       `json:"min"`
-	Count    *int      `json:"count,omitempty"`
-	Avg      *Averages `json:"avg,omitempty"`
-	Tips     []Tip     `json:"tips"`
-	CanWrite bool      `json:"canWrite"`
-	Why      string    `json:"why,omitempty"` // when !CanWrite: no_platonus, not_taken, consent_required; unknown_subject
-	Mine     *Mine     `json:"mine"`
+	Code         string    `json:"code"`
+	Enough       bool      `json:"enough"`
+	Min          int       `json:"min"`
+	CountAtLeast *int      `json:"countAtLeast,omitempty"`
+	Avg          *Averages `json:"avg,omitempty"`
+	Tips         []Tip     `json:"tips"`
+	CanWrite     bool      `json:"canWrite"`
+	Why          string    `json:"why,omitempty"` // when !CanWrite: no_platonus, not_taken, consent_required; unknown_subject
+	Mine         *Mine     `json:"mine"`
 }
 
 var codeRe = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,63}$`)
@@ -193,6 +200,81 @@ func cleanCode(s string) string {
 }
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
+
+// bucket: what others learn of a count — 5, 10, 20, 50 or 100 «and more».
+func bucket(n int) int {
+	for _, b := range []int{100, 50, 20, 10} {
+		if n >= b {
+			return b
+		}
+	}
+	return 5
+}
+
+/* ---------- the published snapshot ---------- */
+
+// noteChange records that uid changed code and, once MinReviews distinct students have changed it since the last
+// snapshot, writes a new one from the live rows (or removes it below k) and starts counting again. So the averages
+// move only by batches of ≥ k students, and a single new or edited review cannot be read off them.
+func noteChange(ctx context.Context, tx pgx.Tx, code string, uid int64) error {
+	if _, err := tx.Exec(ctx, `insert into subject_review_changes (ru_code, user_id) values ($1, $2) on conflict do nothing`, code, uid); err != nil {
+		return err
+	}
+	var changed int
+	if err := tx.QueryRow(ctx, `select count(*) from subject_review_changes where ru_code = $1`, code).Scan(&changed); err != nil {
+		return err
+	}
+	if changed < MinReviews() {
+		return nil
+	}
+	return refresh(ctx, tx, code)
+}
+
+// refresh rewrites the snapshot of code from the live rows and clears its change list.
+func refresh(ctx context.Context, tx pgx.Tx, code string) error {
+	var n int
+	var a Averages
+	if err := tx.QueryRow(ctx, `select count(*), coalesce(avg(difficulty), 0), coalesce(avg(usefulness), 0), coalesce(avg(workload), 0)
+		from subject_reviews where ru_code = $1`, code).Scan(&n, &a.Difficulty, &a.Usefulness, &a.Workload); err != nil {
+		return err
+	}
+	var err error
+	if n < MinReviews() {
+		_, err = tx.Exec(ctx, `delete from subject_review_stats where ru_code = $1`, code)
+	} else {
+		_, err = tx.Exec(ctx, `insert into subject_review_stats (ru_code, n, avg_difficulty, avg_usefulness, avg_workload, refreshed_at)
+			values ($1, $2, $3, $4, $5, now()) on conflict (ru_code) do update set n = excluded.n, avg_difficulty = excluded.avg_difficulty,
+			avg_usefulness = excluded.avg_usefulness, avg_workload = excluded.avg_workload, refreshed_at = now()`,
+			code, n, round1(a.Difficulty), round1(a.Usefulness), round1(a.Workload))
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `delete from subject_review_changes where ru_code = $1`, code)
+	return err
+}
+
+// shown: the snapshot of code when it has at least MinReviews reviews.
+func shown(ctx context.Context, tx pgx.Tx, code string) (int, Averages, bool, error) {
+	var n int
+	var a Averages
+	err := tx.QueryRow(ctx, `select n, avg_difficulty::float8, avg_usefulness::float8, avg_workload::float8 from subject_review_stats where ru_code = $1`, code).
+		Scan(&n, &a.Difficulty, &a.Usefulness, &a.Workload)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, a, false, nil
+	}
+	return n, a, err == nil && n >= MinReviews(), err
+}
+
+// readLimit: GET /api/subject-reviews and /summary per student (SUBJECT_REVIEWS_READS_PER_MIN, default 60).
+func readLimit(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
+	ok, retry := ratelimit.Allow(r.Context(), "subjrev:r:"+strconv.FormatInt(u.ID, 10), config.Int("SUBJECT_REVIEWS_READS_PER_MIN", 60), time.Minute)
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
+	}
+	return ok
+}
 
 /* ---------- reading ---------- */
 
@@ -233,20 +315,19 @@ func resolve(ctx context.Context, tx pgx.Tx, uid int64, code, name string) (stri
 	return codes[0], nil
 }
 
-// aggregate: the review count of a subject and, when it reaches MinReviews, its averages and published tips.
+// aggregate: the subject's snapshot and, when it shows, its published tips in their random, stable order (tip_key:
+// a ratings edit never moves a tip; nothing orders by term or time).
 func aggregate(ctx context.Context, tx pgx.Tx, code string) (Subject, error) {
 	s := Subject{Code: code, Min: MinReviews(), Tips: []Tip{}}
-	var n int
-	var a Averages
-	err := tx.QueryRow(ctx, `select count(*), coalesce(avg(difficulty), 0), coalesce(avg(usefulness), 0), coalesce(avg(workload), 0)
-		from subject_reviews where ru_code = $1`, code).Scan(&n, &a.Difficulty, &a.Usefulness, &a.Workload)
-	if err != nil || n < s.Min {
+	n, a, ok, err := shown(ctx, tx, code)
+	if err != nil || !ok {
 		return s, err
 	}
-	s.Enough, s.Count = true, &n
+	b := bucket(n)
+	s.Enough, s.CountAtLeast = true, &b
 	s.Avg = &Averages{round1(a.Difficulty), round1(a.Usefulness), round1(a.Workload)}
-	rows, err := tx.Query(ctx, `select id, tip from subject_reviews where ru_code = $1 and tip_status = 'published'
-		order by term desc, updated_at desc, id desc limit $2`, code, maxTips)
+	rows, err := tx.Query(ctx, `select tip_key::text, tip from subject_reviews where ru_code = $1 and tip_status = 'published'
+		order by tip_key limit $2`, code, maxTips)
 	if err != nil {
 		return s, err
 	}
@@ -289,6 +370,9 @@ func eligibility(t taken, code string) string {
 // getSubject: GET /api/subject-reviews?code=<ru code> | ?name=<subject name>
 func getSubject(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
+	if !readLimit(w, r, u) {
+		return
+	}
 	q := r.URL.Query()
 	var s Subject
 	var why string
@@ -331,8 +415,11 @@ func getSubject(w http.ResponseWriter, r *http.Request, u *auth.User) {
 
 // summary: GET /api/subject-reviews/summary?code=A&code=B… (≤ 40) — count and averages of the subjects that have
 // enough reviews (the others are absent), for the gradebook cards.
-func summary(w http.ResponseWriter, r *http.Request, _ *auth.User) {
+func summary(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
+	if !readLimit(w, r, u) {
+		return
+	}
 	var codes []string
 	for _, c := range r.URL.Query()["code"] {
 		if c = cleanCode(c); c != "" && len(codes) < 40 {
@@ -340,14 +427,14 @@ func summary(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 		}
 	}
 	type item struct {
-		Count int      `json:"count"`
-		Avg   Averages `json:"avg"`
+		CountAtLeast int      `json:"countAtLeast"`
+		Avg          Averages `json:"avg"`
 	}
 	out := map[string]item{}
 	if len(codes) > 0 {
 		err := db.Tx(ctx, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `select ru_code, count(*), avg(difficulty), avg(usefulness), avg(workload)
-				from subject_reviews where ru_code = any($1) group by ru_code having count(*) >= $2`, codes, MinReviews())
+			rows, err := tx.Query(ctx, `select ru_code, n, avg_difficulty::float8, avg_usefulness::float8, avg_workload::float8
+				from subject_review_stats where ru_code = any($1) and n >= $2`, codes, MinReviews())
 			if err != nil {
 				return err
 			}
@@ -355,9 +442,11 @@ func summary(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 			for rows.Next() {
 				var c string
 				var it item
-				if err := rows.Scan(&c, &it.Count, &it.Avg.Difficulty, &it.Avg.Usefulness, &it.Avg.Workload); err != nil {
+				var n int
+				if err := rows.Scan(&c, &n, &it.Avg.Difficulty, &it.Avg.Usefulness, &it.Avg.Workload); err != nil {
 					return err
 				}
+				it.CountAtLeast = bucket(n)
 				it.Avg = Averages{round1(it.Avg.Difficulty), round1(it.Avg.Usefulness), round1(it.Avg.Workload)}
 				out[c] = it
 			}
@@ -375,15 +464,26 @@ func summary(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 
 var termRe = regexp.MustCompile(`^(20[0-9]{2})-(1|2|-1|-2)$`)
 
-// validTerm: «YYYY-T» (start year of the academic year, term 1, 2 or an additional period -1/-2), not in the future
-// and at most 10 years back.
+// validTerm: «YYYY-T» (start year of the academic year, term 1, 2 or an additional period -1/-2) that has begun
+// (term 1 in September of YYYY, term 2 in January of YYYY+1, the additional periods in June of YYYY+1, Almaty
+// time) and is at most 10 years back.
 func validTerm(s string, now time.Time) bool {
 	m := termRe.FindStringSubmatch(s)
 	if m == nil {
 		return false
 	}
 	y, _ := strconv.Atoi(m[1])
-	return y <= now.Year() && y >= now.Year()-10
+	if y < now.Year()-10 {
+		return false
+	}
+	start := time.Date(y, time.September, 1, 0, 0, 0, 0, time.UTC)
+	switch m[2] {
+	case "2":
+		start = time.Date(y+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	case "-1", "-2":
+		start = time.Date(y+1, time.June, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return !now.UTC().Add(5 * time.Hour).Before(start)
 }
 
 type putBody struct {
@@ -425,9 +525,9 @@ func put(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "bad_term", http.StatusBadRequest)
 		return
 	}
-	tip, ok := cleanTip(b.Tip)
-	if !ok {
-		fail(w, r, "tip_long", http.StatusBadRequest)
+	tip, bad := cleanTip(b.Tip)
+	if bad != "" {
+		fail(w, r, bad, http.StatusBadRequest)
 		return
 	}
 	if ok, retry := ratelimit.Allow(ctx, "subjrev:u:"+strconv.FormatInt(u.ID, 10), config.Int("SUBJECT_REVIEWS_PER_DAY", 20), 24*time.Hour); !ok {
@@ -450,11 +550,16 @@ func put(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			return err
 		}
 		if tip != "" {
-			others, err := subjectTeachers(ctx, tx, ruName)
+			others, err := subjectTeachers(ctx, tx, code, ruName)
 			if err != nil {
 				return err
 			}
-			if problem, words = tipProblem(tip, append(t.Teachers, others...)); problem != "" {
+			timetable, err := universityTeachers(ctx, tx, u.ID)
+			if err != nil {
+				return err
+			}
+			all := append(append(t.Teachers, others...), timetable...)
+			if problem, words = tipProblem(tip, all); problem != "" {
 				return nil
 			}
 		}
@@ -485,13 +590,14 @@ func put(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"code": code, "mine": m})
 }
 
-// save writes the review in tx; a tip that is new or changed replaces any pending queue item of the old one.
+// save writes the review in tx. Ratings change in place (the tip keeps its key, so its place among the tips);
+// a tip that is new or changed gets a new key and replaces every queue item and report of the old one.
 func save(ctx context.Context, tx pgx.Tx, uid int64, code, ruName string, b putBody, tip string) error {
 	var id int64
-	var oldTip, oldStatus string
-	var oldSub *int64
-	err := tx.QueryRow(ctx, `select id, tip, tip_status, tip_submission from subject_reviews where user_id = $1 and ru_code = $2 for update`,
-		uid, code).Scan(&id, &oldTip, &oldStatus, &oldSub)
+	var oldTip, oldKey, oldTerm string
+	var oldD, oldU, oldW int
+	err := tx.QueryRow(ctx, `select id, tip, tip_key::text, term, difficulty, usefulness, workload from subject_reviews
+		where user_id = $1 and ru_code = $2 for update`, uid, code).Scan(&id, &oldTip, &oldKey, &oldTerm, &oldD, &oldU, &oldW)
 	fresh := errors.Is(err, pgx.ErrNoRows)
 	if err != nil && !fresh {
 		return err
@@ -510,36 +616,44 @@ func save(ctx context.Context, tx pgx.Tx, uid int64, code, ruName string, b putB
 		where id = $1`, id, b.Term, b.Difficulty, b.Usefulness, b.Workload); err != nil {
 		return err
 	}
+	if fresh || oldD != b.Difficulty || oldU != b.Usefulness || oldW != b.Workload {
+		if err := noteChange(ctx, tx, code, uid); err != nil {
+			return err
+		}
+	}
 	if !fresh && tip == oldTip {
 		return nil
 	}
-	if err := dropTip(ctx, tx, id, oldSub); err != nil {
-		return err
+	if !fresh {
+		if err := dropTip(ctx, tx, id, oldKey); err != nil {
+			return err
+		}
 	}
 	if tip == "" {
-		_, err := tx.Exec(ctx, `update subject_reviews set tip = '', tip_status = 'none', tip_reason = null, tip_submission = null where id = $1`, id)
+		_, err := tx.Exec(ctx, `update subject_reviews set tip = '', tip_status = 'none', tip_reason = null, tip_submission = null,
+			tip_key = gen_random_uuid() where id = $1`, id)
 		return err
 	}
 	sub, err := moderation.Submit(ctx, tx, KindTip, map[string]any{"review": id, "code": code, "subject": ruName, "tip": tip}, &uid, "")
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `update subject_reviews set tip = $2, tip_status = 'pending', tip_reason = null, tip_submission = $3 where id = $1`, id, tip, sub)
+	_, err = tx.Exec(ctx, `update subject_reviews set tip = $2, tip_status = 'pending', tip_reason = null, tip_submission = $3,
+		tip_key = gen_random_uuid() where id = $1`, id, tip, sub)
 	return err
 }
 
-// dropTip forgets the queue item and the reports of a tip that is replaced or deleted.
-func dropTip(ctx context.Context, tx pgx.Tx, id int64, sub *int64) error {
-	if sub != nil {
-		if _, err := tx.Exec(ctx, `delete from submissions where id = $1 and kind = $2 and status = 'pending'`, *sub, KindTip); err != nil {
-			return err
-		}
+// dropTip forgets a tip that is replaced or deleted: every queue item of the review (pending or decided — the text and
+// the author's id must not outlive the tip) and the reports on its public key.
+func dropTip(ctx context.Context, tx pgx.Tx, id int64, key string) error {
+	if _, err := tx.Exec(ctx, `delete from submissions where kind = $1 and payload->>'review' = $2`, KindTip, strconv.FormatInt(id, 10)); err != nil {
+		return err
 	}
-	_, err := tx.Exec(ctx, `delete from reports where target_kind = $1 and target_id = $2`, KindTip, strconv.FormatInt(id, 10))
+	_, err := tx.Exec(ctx, `delete from reports where target_kind = $1 and target_id = $2`, KindTip, key)
 	return err
 }
 
-// remove: DELETE /api/subject-reviews?code=<ru code> — the own review, its queue item and the reports on its tip.
+// remove: DELETE /api/subject-reviews?code=<ru code> — the own review, its queue items and the reports on its tip.
 func remove(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
 	code := cleanCode(r.URL.Query().Get("code"))
@@ -549,12 +663,15 @@ func remove(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		var sub *int64
-		err := tx.QueryRow(ctx, `delete from subject_reviews where user_id = $1 and ru_code = $2 returning id, tip_submission`, u.ID, code).Scan(&id, &sub)
+		var key string
+		err := tx.QueryRow(ctx, `delete from subject_reviews where user_id = $1 and ru_code = $2 returning id, tip_key::text`, u.ID, code).Scan(&id, &key)
 		if err != nil {
 			return err
 		}
-		return dropTip(ctx, tx, id, sub)
+		if err := dropTip(ctx, tx, id, key); err != nil {
+			return err
+		}
+		return noteChange(ctx, tx, code, u.ID)
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -579,37 +696,40 @@ func reviewID(s moderation.Submission) int64 {
 // decide applies a queue decision to the tip it was made for; a submission replaced by a newer tip changes nothing.
 // Either way the reports on the tip stop counting (kept: a moderator read it; rejected: nobody sees it).
 func decide(ctx context.Context, tx pgx.Tx, s moderation.Submission, status, reason string) error {
-	tag, err := tx.Exec(ctx, `update subject_reviews set tip_status = $3, tip_reason = nullif($4, '')
-		where id = $1 and tip_submission = $2 and tip_status in ('pending', 'hidden')`, reviewID(s), s.ID, status, reason)
-	if err != nil || tag.RowsAffected() == 0 {
+	var key string
+	err := tx.QueryRow(ctx, `update subject_reviews set tip_status = $3, tip_reason = nullif($4, '')
+		where id = $1 and tip_submission = $2 and tip_status in ('pending', 'hidden') returning tip_key::text`, reviewID(s), s.ID, status, reason).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `update reports set dismissed = true where target_kind = $1 and target_id = $2 and not dismissed`,
-		KindTip, strconv.FormatInt(reviewID(s), 10))
+	_, err = tx.Exec(ctx, `update reports set dismissed = true where target_kind = $1 and target_id = $2 and not dismissed`, KindTip, key)
 	return err
 }
 
-// tipVisible: a report target exists while the tip is published on a subject that shows its tips.
-func tipVisible(ctx context.Context, tx pgx.Tx, raw string) (bool, error) {
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 || !features.Enabled(Feature) {
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// tipVisible: a report target (the tip's public key) exists while the tip is published on a subject that shows its tips.
+func tipVisible(ctx context.Context, tx pgx.Tx, key string) (bool, error) {
+	if !uuidRe.MatchString(key) || !features.Enabled(Feature) {
 		return false, nil
 	}
 	var ok bool
-	err = tx.QueryRow(ctx, `select exists (select 1 from subject_reviews r where r.id = $1 and r.tip_status = 'published'
-		and (select count(*) from subject_reviews x where x.ru_code = r.ru_code) >= $2)`, id, MinReviews()).Scan(&ok)
+	err := tx.QueryRow(ctx, `select exists (select 1 from subject_reviews r join subject_review_stats st on st.ru_code = r.ru_code
+		where r.tip_key = $1::uuid and r.tip_status = 'published' and st.n >= $2)`, key, MinReviews()).Scan(&ok)
 	return ok, err
 }
 
 // setHidden: hidden by reports -> back to the queue (payload marked reported); a dismissal shows it again.
-func setHidden(ctx context.Context, tx pgx.Tx, raw string, hidden bool) error {
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
+func setHidden(ctx context.Context, tx pgx.Tx, key string, hidden bool) error {
+	if !uuidRe.MatchString(key) {
 		return nil
 	}
 	if !hidden {
 		var sub *int64
-		err := tx.QueryRow(ctx, `update subject_reviews set tip_status = 'published' where id = $1 and tip_status = 'hidden' returning tip_submission`, id).Scan(&sub)
+		err := tx.QueryRow(ctx, `update subject_reviews set tip_status = 'published' where tip_key = $1::uuid and tip_status = 'hidden' returning tip_submission`, key).Scan(&sub)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -619,10 +739,10 @@ func setHidden(ctx context.Context, tx pgx.Tx, raw string, hidden bool) error {
 		_, err = tx.Exec(ctx, `delete from submissions where id = $1 and kind = $2 and status = 'pending'`, *sub, KindTip)
 		return err
 	}
-	var uid int64
+	var id, uid int64
 	var code, tip string
-	err = tx.QueryRow(ctx, `update subject_reviews set tip_status = 'hidden' where id = $1 and tip_status = 'published'
-		returning user_id, ru_code, tip`, id).Scan(&uid, &code, &tip)
+	err := tx.QueryRow(ctx, `update subject_reviews set tip_status = 'hidden' where tip_key = $1::uuid and tip_status = 'published'
+		returning id, user_id, ru_code, tip`, key).Scan(&id, &uid, &code, &tip)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
