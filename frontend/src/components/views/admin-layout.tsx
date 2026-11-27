@@ -20,7 +20,7 @@ function useNav(): { primary: Item[]; groups: [string, string, Item[]][] } {
   const acc = useAccount();
   const f = {
     cafe: useFeature('cafe'), print: useFeature('print'), clubs: useFeature('clubs'), feeds: useFeature('feeds'), market: useFeature('market'),
-    verify: useFeature('verify'), docreq: useFeature('docreq'), dean: useFeature('deandash'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
+    verify: useFeature('verify'), katu: useFeature('katu_timetable'), docreq: useFeature('docreq'), dean: useFeature('deandash'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
   };
   const surveys = useFeature('surveys'), feedback = useFeature('feedback'), wellbeing = useFeature('wellbeing');
   const voice = surveys || feedback || wellbeing;
@@ -43,6 +43,7 @@ function useNav(): { primary: Item[]; groups: [string, string, Item[]][] } {
       { view: 'admin:audit', icon: 'clock' as IconName, label: tt('Әрекеттер журналы', 'Журнал действий') },
       { view: 'admin:exports', icon: 'doc' as IconName, label: tt('CSV экспорт', 'Экспорт CSV') },
       { view: 'admin:health', icon: 'bolt' as IconName, label: tt('Денсаулық', 'Состояние системы') },
+      ...(f.katu ? [{ view: 'admin:timetable', icon: 'timetable' as IconName, label: tt('ҚАТУ ресми кестесі', 'Официальное расписание КАТУ') }] : []),
     ] : []),
     ...(f.verify && staff ? [{ view: 'admin:verify', icon: 'shield' as IconName, label: tt('Студент мәртебесін растау', 'Подтверждение статуса студента') }] : []),
     ...(f.dean && staff ? [{ view: 'admin:university', icon: 'chart' as IconName, label: tt('Университет көрсеткіштері', 'Показатели университета') }] : []),

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classesForDate, cleanMine, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, pollInput, pollShare, parseDay, parsePaste, parseTimes, repeatOn,
+  catalogMatches, catalogTree, classesForDate, cleanMine, ddmm, officialName, officialWeek, type CatalogGroup, type Official, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, pollInput, pollShare, parseDay, parsePaste, parseTimes, repeatOn,
   weekParity, weekdayYmd, type GroupEntry, type Mine,
 } from './groups';
 
@@ -110,4 +110,56 @@ test('poll share: whole percent, 0 without votes or results', () => {
   assert.equal(pollShare(2, 3), 67);
   assert.equal(pollShare(0, 3), 0);
   assert.equal(pollShare(null, null), 0);
+});
+
+/* ---------- the official KATU timetable ---------- */
+
+const OFF: Official = {
+  group_id: 9, code: '06-057-26-01', base_code: '06-057-26-01', institute: 'Институт бизнеса', course: 1, programme: 'В057', lang: 'kk',
+  valid_from: '2026-09-01', valid_to: '2026-12-12', updated_at: '2026-11-20', checked_at: '2026-11-27',
+  source_url: 'https://kazatu.edu.kz/x.zip', stale: false, active: true, auto: true, notify: false,
+};
+const withOfficial = (): Mine => ({
+  groups: [{ id: 9, university: 'Институт бизнеса', name: '06-057-26-01', join_code: '', semester_start: null, role: 'official', members: 0 }],
+  entries: [
+    { id: 91, group_id: 9, wd: 4, t: '08:00', end: '09:50', subject: 'Алгоритмдер', room: '2405', teacher: 'Оқытушы 1', kind: 'lab', parity: 'every' },
+    { id: 92, group_id: 9, wd: 4, t: '12:00', end: '12:50', subject: 'Шетел тілі', room: '3110', teacher: '', kind: 'practice', parity: 'every' },
+  ],
+  overrides: [], broadcasts: [], today: '2026-11-13', official: OFF,
+});
+
+test('official classes: shown with the flag; an own entry that overlaps wins, a non-overlapping one does not hide it', () => {
+  const m = cleanMine(JSON.parse(JSON.stringify(withOfficial())));
+  assert.equal(m.official?.code, '06-057-26-01');
+  let day = classesForDate([], m, '2026-11-13');
+  assert.deepEqual(day.map(c => [c.t, c.official]), [['08:00', true], ['12:00', true]]);
+  // own «Алгоритмы» 09:00–10:20 overlaps the official 08:00–09:50: the own entry stays, the official one goes
+  day = classesForDate([{ id: 'o1', wd: 4, t: '09:00', end: '10:20', name: 'Алгоритмы', room: '', kind: '' }], m, '2026-11-13');
+  assert.deepEqual(day.map(c => [c.t, c.name, !!c.official]), [['09:00', 'Алгоритмы', false], ['12:00', 'Шетел тілі', true]]);
+  // own entry on another weekday: both official classes stay
+  assert.equal(classesForDate([{ id: 'o2', wd: 3, t: '08:00', end: '09:00', name: 'X', room: '', kind: '' }], m, '2026-11-13').length, 2);
+  assert.deepEqual(officialWeek(m).map(e => e.id), [91, 92]);
+  assert.deepEqual(officialWeek(EMPTY_LIKE), []);
+});
+const EMPTY_LIKE: Mine = { groups: [], entries: [], overrides: [], broadcasts: [], today: '' };
+
+test('official helpers: dates, names, the picker tree and Platonus matches', () => {
+  assert.equal(ddmm('2026-11-20'), '20.11');
+  assert.equal(ddmm(null), '');
+  assert.equal(officialName('06-057-26-01'), '06-057-26-01');
+  assert.equal(officialName('01-077-23-01 а'), '01-077-23-01 · а');
+  assert.equal(officialName('02-076-24-29 ru', l => (l === 'ru' ? 'орыс тобы' : l)), '02-076-24-29 · орыс тобы');
+  const list: CatalogGroup[] = [
+    { group_id: 1, code: '06-057-26-02', institute: 'Б', course: 1, programme: '', lang: 'kk', stale: false },
+    { group_id: 2, code: '06-057-26-01', institute: 'Б', course: 1, programme: '', lang: 'kk', stale: false },
+    { group_id: 3, code: '06-057-23-01', institute: 'Б', course: 4, programme: '', lang: 'ru', stale: false },
+    { group_id: 4, code: '01-077-23-01 а', institute: 'А', course: null, programme: '', lang: 'ru', stale: false },
+    { group_id: 5, code: '01-077-23-01 б', institute: 'А', course: null, programme: '', lang: 'ru', stale: false },
+  ];
+  const tree = catalogTree(list);
+  assert.deepEqual(tree.map(t => t.institute), ['А', 'Б']);
+  assert.deepEqual(tree[1].courses.map(c => c.course), [1, 4]);
+  assert.deepEqual(tree[1].courses[0].groups.map(g => g.code), ['06-057-26-01', '06-057-26-02']);
+  assert.deepEqual(catalogMatches(list, '01-077-23-01').map(g => g.group_id), [4, 5]);
+  assert.deepEqual(catalogMatches(list, ''), []);
 });

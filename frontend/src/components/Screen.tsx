@@ -7,6 +7,7 @@ import { Search, SectionScreen } from '@/components/views/search';
 import { MapView } from '@/components/views/map';
 import { Admission, DocView, Docs, Pay, Profile } from '@/components/views/profile';
 import { AdminHealth } from '@/components/views/admin-health';
+import { AdminKatuTT } from '@/components/views/admin-katu';
 import { Admin } from '@/components/views/admin';
 import { AdminUsers } from '@/components/views/admin-users';
 import { AdminAudit, AdminExports, AdminModeration, AdminRoles, AdminVoice } from '@/components/views/admin-console';
@@ -79,6 +80,7 @@ function adminScreen(prm: string) {
   if (sub === 'docs') return <DocQueue />;
   if (sub === 'university') return <DeanDash />;
   if (prm === 'health') return <AdminHealth />;
+  if (prm === 'timetable') return <AdminKatuTT />;
   if (prm === 'queue') return <AdminQueue />;
   if (prm === 'reports') return <AdminReports />;
   if (prm === 'mentors') return <AdminMentors />;
