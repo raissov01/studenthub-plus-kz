@@ -7,7 +7,27 @@ import { ieltsBundle, satBundle } from './bundles';
 // Reading split pane. Content is an ORIGINAL sample bundle (e2e/exam/bundles.ts) imported through the admin API.
 
 const SHOTS = process.env.SIM_SHOTS_DIR || 'test-results/exam/shots';
-const shot = (page: Page, name: string, project: string) => page.screenshot({ path: `${SHOTS}/simfe-${name}-${project.replace(/^kk-/, '')}.png` });
+/** the phone projects (360 and 390 px) use the navigator sheet and the stacked split pane */
+const phone = (project: string) => !project.endsWith('1440');
+/** nothing sticks out sideways: no page scroll and no clipped runner chrome (header, footer, question area) */
+async function noSideways(page: Page, name: string) {
+  const bad = await page.evaluate(() => {
+    const out: string[] = [];
+    const root = document.scrollingElement!;
+    if (root.scrollWidth > root.clientWidth + 1) out.push(`page ${root.scrollWidth} > ${root.clientWidth}`);
+    for (const sel of ['.xr-head', '.xr-foot', '.xr-main', '.xr-pane:not(.off)', '.simp']) {
+      document.querySelectorAll<HTMLElement>(sel).forEach(el => {
+        if (el.offsetParent !== null && el.scrollWidth > el.clientWidth + 1) out.push(`${sel} ${el.scrollWidth} > ${el.clientWidth}`);
+      });
+    }
+    return out;
+  });
+  expect(bad, `horizontal overflow on «${name}»`).toEqual([]);
+}
+const shot = async (page: Page, name: string, project: string) => {
+  await noSideways(page, name);
+  await page.screenshot({ path: `${SHOTS}/simfe-${name}-${project.replace(/^kk-/, '')}.png` });
+};
 
 /** import as the admin, approve every key (the human key check is the admin UI's job), publish, make the exam live */
 async function publish(admin: Actor, baseURL: string, bundle: { exam: string; form: { slug: string } }): Promise<number> {
@@ -30,7 +50,12 @@ async function fakeDesmos(context: BrowserContext) {
 }
 
 async function startAttempt(page: Page, formId: number) {
-  await page.goto(`/sim/${formId}`);
+  // the first visit of /sim/<id> in a run makes `next dev` compile the route and reload the page, which aborts this
+  // navigation (net::ERR_ABORTED); one retry, a dev-server artefact only
+  await page.goto(`/sim/${formId}`).catch(async (e: Error) => {
+    if (!/ERR_ABORTED/.test(e.message)) throw e;
+    await page.goto(`/sim/${formId}`);
+  });
   const start = page.getByRole('button', { name: 'Тестті бастау' });
   await expect(start).toBeDisabled();
   await page.getByLabel('Ережелермен таныстым').check();
@@ -42,6 +67,8 @@ async function startAttempt(page: Page, formId: number) {
   return attemptId;
 }
 
+/** «Сұрақ N / M»: in the header on wide screens, the footer pill's name on a phone (below 420 px only the pill) */
+const qCount = (page: Page, text: string) => page.getByText(text).or(page.getByRole('button', { name: text })).filter({ visible: true }).first();
 const waitSync = (page: Page) => page.waitForResponse(r => /\/api\/exam\/attempts\/\d+\/sync$/.test(r.url()) && r.ok());
 
 test('SAT: answer, flag, reload resumes, offline queue, time-up auto-submit, results and review', async ({ actor, baseURL }, info) => {
@@ -82,7 +109,7 @@ test('SAT: answer, flag, reload resumes, offline queue, time-up auto-submit, res
   await shot(page, 'sat-rw', project);
 
   // navigator: Q1 answered, Q2 answered + flagged, Q3 current (desktop side panel or the phone sheet)
-  if (project.endsWith('390')) await page.getByRole('button', { name: /Сұрақ 3 \/ 5/ }).click();
+  if (phone(project)) await page.getByRole('button', { name: /Сұрақ 3 \/ 5/ }).click();
   const nav = page.getByRole('list', { name: 'Сұрақтар навигаторы' });
   await expect(nav.getByRole('button', { name: 'Сұрақ 2, жауап берілді, белгіленген' })).toBeVisible();
   await expect(nav.getByRole('button', { name: /^Сұрақ 3, жауапсыз, қазіргі$/ })).toBeVisible();
@@ -90,7 +117,7 @@ test('SAT: answer, flag, reload resumes, offline queue, time-up auto-submit, res
   await nav.getByRole('button', { name: /^Сұрақ 3/ }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(nav.getByRole('button', { name: /^Сұрақ 4/ })).toBeFocused();
-  if (project.endsWith('390')) { await shot(page, 'navigator', project); await page.keyboard.press('Escape'); }
+  if (phone(project)) { await shot(page, 'navigator', project); await page.keyboard.press('Escape'); }
 
   // display settings: yellow on black, then back
   await page.getByRole('button', { name: 'Көрініс' }).click();
@@ -104,7 +131,7 @@ test('SAT: answer, flag, reload resumes, offline queue, time-up auto-submit, res
 
   // reload: answers, flag and the current question come back
   await page.reload();
-  await expect(page.getByText('Сұрақ 3 / 5').first()).toBeVisible();
+  await expect(qCount(page, 'Сұрақ 3 / 5')).toBeVisible();
   await expect(page.getByRole('button', { name: 'D нұсқасын қайтару' })).toBeHidden(); // the ABC tool is off after a reload…
   await page.getByRole('button', { name: 'Артқа' }).click();
   await expect(page.getByRole('radio').nth(1)).toHaveAttribute('aria-checked', 'true');
@@ -136,9 +163,11 @@ test('SAT: answer, flag, reload resumes, offline queue, time-up auto-submit, res
   await modal.getByRole('button', { name: /«Математика» бөлімін бастау/ }).click();
 
   // SAT Math: Desmos (stub) and the reference sheet; a grid-in answer
-  await expect(page.getByText('Сұрақ 1 / 5').first()).toBeVisible();
+  await expect(qCount(page, 'Сұрақ 1 / 5')).toBeVisible();
   await page.getByRole('button', { name: 'Калькулятор' }).click();
   await expect(page.getByTestId('fake-desmos')).toBeVisible();
+  // on a phone the calculator is a bottom sheet: the student scrolls the question up above it
+  if (phone(project)) await page.getByRole('radio').nth(1).evaluate(el => el.scrollIntoView({ block: 'start' }));
   await page.getByRole('radio').nth(1).click();
   await shot(page, 'sat-math-desmos', project);
   await page.getByRole('button', { name: 'Калькуляторды жабу' }).click();
@@ -202,7 +231,7 @@ test('single tab: a second tab is locked until it takes over, then the first one
   await second.getByRole('button', { name: 'Осы жерде жалғастыру' }).click();
   await expect(second.getByRole('timer', { name: 'Қалған уақыт' })).toBeVisible();
   // the new tab opens at the first unanswered question; Q1 keeps the answer made in the first tab
-  await expect(second.getByText('Сұрақ 2 / 5').first()).toBeVisible();
+  await expect(qCount(second, 'Сұрақ 2 / 5')).toBeVisible();
   await second.getByRole('button', { name: 'Артқа' }).click();
   await expect(second.getByRole('radio').nth(0)).toHaveAttribute('aria-checked', 'true');
   // the first tab locks (BroadcastChannel at once; a write would get 409 session_taken anyway)
@@ -219,7 +248,7 @@ test('IELTS Reading: split pane with the passage, TRUE/FALSE/NOT GIVEN and a gap
   const page = s.page;
   await startAttempt(page, formId);
   await expect(page.getByRole('button', { name: 'Жасыру' })).toHaveCount(0); // IELTS cannot hide the timer
-  if (project.endsWith('390')) {
+  if (phone(project)) {
     await page.getByRole('tab', { name: 'Мәтін' }).click();
     await expect(page.getByRole('heading', { name: 'Lanterns of the Old Bazaar' })).toBeVisible();
     await shot(page, 'ielts-passage', project);

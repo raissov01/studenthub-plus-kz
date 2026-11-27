@@ -80,7 +80,7 @@ function FormCard({ exam, f }: { exam: string; f: CatalogForm }) {
       ) : f.best !== null ? (
         <>
           <p className="sim-meta tn">{tt(`Соңғы болжам: ${f.best}`, `Последний прогноз: ${f.best}`)}</p>
-          <Link className="sim-btn secondary" href={`/sim/${f.id}`}>{tt('Нәтижені ашу', 'Открыть результат')}</Link>
+          <Link className="sim-btn secondary" href={`/sim/${f.id}`}>{tt('Нәтижелер мен қайта тапсыру', 'Результаты и повтор')}</Link>
         </>
       ) : (
         <Link className="sim-btn secondary" href={`/sim/${f.id}`}>{tt('Бастау', 'Начать')}</Link>

@@ -607,7 +607,7 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
         </div>
       </header>
       <OfflineBanner state={net} queued={queued} />
-      <div className="xr-body">
+      <div className={'xr-body' + (math && calcOpen ? ' calc-open' : '')}>
         {math ? <DesmosPanel open={calcOpen} onClose={() => setCalcOpen(false)} runId={run.id} /> : null}
         {view === 'review' ? (
           <div className="xr-main">
@@ -629,13 +629,13 @@ function Runner({ attemptId, display, setDisplay }: { attemptId: number; display
         <span className="who">{acc.user?.name}</span>
         {view === 'q' && !split ? markBtn('foot') : null}
         {view === 'q' && split && item ? (
-          <label className="xr-mark" style={{ cursor: 'pointer' }}>
-            <input type="checkbox" checked={marked} onChange={() => toggleMark(item)} />{tt('Қарауға', 'На проверку')}
+          <label className="xr-mark split" style={{ cursor: 'pointer' }}>
+            <input type="checkbox" checked={marked} onChange={() => toggleMark(item)} /><G n="flag" s={16} /><span className="t">{tt('Қарауға', 'На проверку')}</span>
           </label>
         ) : null}
         <span className="grow" />
         {view === 'q' ? (
-          <button type="button" className="xr-btn inverse xr-navpill tn" aria-haspopup="dialog" onClick={() => setTool('nav')}>{qOf}<G n="up" s={18} /></button>
+          <button type="button" className="xr-btn inverse xr-navpill tn" aria-haspopup="dialog" aria-label={qOf} onClick={() => setTool('nav')}><span aria-hidden="true">{index + 1} / {items.length}</span><G n="up" s={18} /></button>
         ) : null}
         <button type="button" className="xr-btn" aria-label={tt('Артқа', 'Назад')} disabled={view === 'q' && index === 0}
           onClick={() => (view === 'review' ? setView('q') : go(index - 1))}><G n="left" /><span className="lbl-d" aria-hidden="true">{tt('Артқа', 'Назад')}</span></button>

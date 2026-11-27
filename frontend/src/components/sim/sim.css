@@ -115,7 +115,8 @@
 .xr-abc[aria-pressed="true"] { background: var(--x-accent-soft); color: var(--x-accent-ink); border-color: var(--x-accent); }
 .xr-instr { color: var(--x-muted); margin: 0 0 12px; }
 .xr-stem { font-size: var(--x-fs-stem); line-height: var(--x-lh-stem); font-weight: 500; margin: 0 0 16px; white-space: pre-wrap; }
-.xr-math { font-family: "Golos Text", serif; font-style: italic; white-space: nowrap; }
+/* a long expression never widens the page on a phone: it scrolls inside its own box */
+.xr-math { font-family: "Golos Text", serif; font-style: italic; white-space: nowrap; display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: bottom; }
 
 /* options */
 .xr-opts { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; }
@@ -292,6 +293,8 @@
   position: fixed; left: 0; right: 0; bottom: 68px; z-index: 65; height: min(490px, 70vh); display: flex; flex-direction: column;
   background: var(--x-surface); border-top: 1px solid var(--x-border-input); border-radius: 20px 20px 0 0;
 }
+/* phone: the calculator sheet covers the lower part of the question; the question scrolls up above it */
+.xr-body.calc-open .xr-main { padding-bottom: calc(min(490px, 70vh) + 24px); }
 .xr-calc-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; font-weight: 600; font-size: var(--x-fs-ui); }
 .xr-calc-head span { flex: 1; }
 .xr-calc-body { flex: 1; min-height: 0; margin: 0 12px 12px; border: 1px solid var(--x-border); border-radius: 12px; background: #FFFFFF; overflow: hidden; position: relative; }
@@ -313,6 +316,7 @@
   .xr-navpill { display: none; }
   .xr-calc { position: relative; inset: auto; bottom: auto; z-index: auto; height: auto; width: 460px; flex: none; border-radius: 0; border-top: 0; border-right: 1px solid var(--x-border); }
   .xr-calc-body { margin: 0 12px 12px; }
+  .xr-body.calc-open .xr-main { padding-bottom: 40px; }
   .xr-ref { width: 420px; }
   .xr-sheet { max-width: 560px; border-radius: 20px; margin-bottom: auto; margin-top: auto; }
   .xr-scrim { place-items: center; }
@@ -420,7 +424,7 @@
 .sim-opt.bad .note { color: var(--danger); }
 .sim-expl { padding: 14px; border-radius: 12px; background: var(--primary-soft); display: grid; gap: 8px; }
 .sim-expl h3 { font-size: var(--fs-body); }
-.sim-math { font-style: italic; white-space: nowrap; }
+.sim-math { font-style: italic; white-space: nowrap; display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: bottom; }
 .xr-btn .lbl-d { display: none; }
 @media (min-width: 1024px) { .xr-btn .lbl-d { display: inline; } }
 @media (max-width: 1023px) {
@@ -438,8 +442,21 @@
   .xr-qbar .xr-mark.bar { min-width: 44px; min-height: 40px; justify-content: center; padding: 0 10px; border-color: var(--x-border-input); }
   .xr-foot .xr-navpill { flex: 0 1 auto; white-space: nowrap; padding: 0 12px; }
   .xr-foot .xr-btn { padding: 0 12px; }
+  /* split pane on a phone: the «на проверку» box shows its flag only (the text stays for screen readers) */
+  .xr-foot .xr-mark.split { padding: 0 8px; min-height: 44px; }
+  .xr-foot .xr-mark.split .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 .xr-legend { grid-template-columns: 1fr; }
 @media (min-width: 1024px) { .xr-mark.bar { display: none; } }
 .simp .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .sim-stem { white-space: pre-wrap; font-weight: 500; }
+
+/* the smallest phones (360–419 px, SAT Math has three header tools): the title takes what is left instead of a third,
+   the clock glyph goes, tools get narrower; the question count is on the footer pill already */
+@media (max-width: 419px) {
+  .xr-head { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; padding: 0 8px 0 12px; }
+  .xr-head .xr-timer { gap: 4px; padding: 4px; }
+  .xr-head .xr-timer > svg { display: none; }
+  .xr-head .xr-tool { min-width: 36px; padding: 0 4px; }
+  .xr-title span { display: none; }
+}

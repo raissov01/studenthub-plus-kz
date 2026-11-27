@@ -20,6 +20,7 @@ export default defineConfig({
     serviceWorkers: 'block', trace: 'retain-on-failure', screenshot: 'only-on-failure',
   },
   projects: [
+    { name: 'kk-360', metadata: { lang: 'kk' }, use: { viewport: { width: 360, height: 740 }, locale: 'kk-KZ' } },
     { name: 'kk-390', metadata: { lang: 'kk' }, use: { viewport: { width: 390, height: 844 }, locale: 'kk-KZ' } },
     { name: 'kk-1440', metadata: { lang: 'kk' }, use: { viewport: { width: 1440, height: 900 }, locale: 'kk-KZ' } },
   ],
