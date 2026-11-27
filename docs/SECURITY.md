@@ -192,6 +192,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cafe/staff/orders` | signed-in (café staff; own café only, RLS) | no | yes | cafe |
 | GET | `/api/cafes` | anonymous | no | yes | cafe |
 | GET | `/api/cafes/{id}/menu` | anonymous | no | yes | cafe |
+| GET | `/api/campus-map/fixes` | anonymous (approved corrections only: no reporter, no report text) | no | no (no input) | — |
 | GET | `/api/campus/me` | anonymous (own state only) | no | no (no input) | campus |
 | GET | `/api/campus/posts` | signed-in (own university; moderators any); anonymous authors: moderators only | no | yes | campus |
 | GET | `/api/campus/posts/{id}` | signed-in (own university, else 404; moderators any); anonymous authors: moderators only | no | yes | campus |
@@ -465,6 +466,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/cafe/staff/orders/{id}/picked-up` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/ready` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/refunded` | signed-in (manager of the order's café, admin) | yes | yes | cafe |
+| POST | `/api/campus-map/reports` | signed-in (consented, not an employer); building/place id by shape, reason from a fixed list, text ≤ 300; queued for moderation (kind campus_map_fix) | yes (+ CAMPUS_MAP_REPORTS_PER_DAY per student per Almaty day) | yes | — |
 | POST | `/api/campus/posts` | signed-in (verified student, own university) | yes | yes | campus |
 | POST | `/api/campus/posts/{id}/answers` | signed-in (verified student, own university) | yes | yes | campus |
 | POST | `/api/campus/posts/{id}/best` | signed-in (verified student, the asker) | yes | yes | campus |
