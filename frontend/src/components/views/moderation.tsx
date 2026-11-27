@@ -17,6 +17,8 @@ interface QueueItem {
   status: 'pending' | 'approved' | 'rejected'; reason: string | null; created_at: string; reviewed_at: string | null; reviewed_by: number | null;
   age_hours: number; author: { id: number; name: string | null; username: string | null; role: string; university: string | null } | null;
   checklist?: { hasOfficialSource: boolean; noFee: boolean; deadlineOk: boolean };
+  /** a kind whose author is hidden from moderators too (subject review tips) */
+  anonymous?: boolean;
 }
 
 export function kindLabel(k: string, tt: (kk: string, ru: string) => string): string {
@@ -29,6 +31,7 @@ export function kindLabel(k: string, tt: (kk: string, ru: string) => string): st
     employer_verification: ['Жұмыс берушіні тексеру', 'Проверка работодателя'], job_report: ['Вакансияға шағым', 'Жалоба на вакансию'],
     club_leader: ['Клуб жетекшісі', 'Руководитель клуба'], club_post: ['Клуб жаңалығы', 'Новость клуба'],
     feed_item: ['Мүмкіндіктер ағыны (ЖИ)', 'Лента возможностей (ИИ)'],
+    subject_review_tip: ['Пәнге кеңес', 'Совет о предмете'],
   };
   return m[k] ? tt(m[k][0], m[k][1]) : k;
 }
@@ -128,6 +131,7 @@ function QueueCard({ it, onDone }: { it: QueueItem; onDone: () => void }) {
         {it.university ? <span className="badge b-line">{it.university}</span> : null}
         <span className="badge b-line num">{it.age_hours < 48 ? tt(`${Math.round(it.age_hours)} сағ бұрын`, `${Math.round(it.age_hours)} ч назад`) : tt(`${Math.round(it.age_hours / 24)} күн бұрын`, `${Math.round(it.age_hours / 24)} дн. назад`)}</span></div>
       <span className="small">{a ? `${a.name || ''}${a.username ? ' @' + a.username : ''} · ${a.role}${a.university ? ' · ' + a.university : ''}`
+        : it.anonymous ? tt('Аноним студент: автор модераторға да көрсетілмейді', 'Анонимный студент: автор не показывается и модератору')
         : it.kind === 'feed_item' ? tt('ЖИ жинады', 'Собрано ИИ') + (typeof it.payload.source === 'string' ? ` · ${it.payload.source}` : '')
         : tt('Автор аккаунтын өшірген', 'Автор удалил аккаунт')}</span>
       <Payload it={it} />

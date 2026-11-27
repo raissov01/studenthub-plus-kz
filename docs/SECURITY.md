@@ -135,6 +135,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
 | DELETE | `/api/reader/books/{file}/annotations/{id}` | signed-in (own row, RLS) | yes (+ 600/user/hour) | yes | reader |
 | DELETE | `/api/staff/surveys/{id}` | university_staff (bound university), admin; draft or closed | yes | yes | surveys |
+| DELETE | `/api/subject-reviews` | signed-in (own review only; its queue item and reports go too) | yes | yes | subject_reviews |
 | DELETE | `/api/university/posts/{id}` | university_staff (bound university) | yes | yes | b2b |
 | GET | `/api/admin/ambassadors` | admin | no | yes | ambassador |
 | GET | `/api/admin/analytics` | admin | no | yes | — |
@@ -342,6 +343,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/staff/surveys/{id}/results` | university_staff (bound university), admin; aggregates only, groups under 5 hidden | no | yes | surveys |
 | GET | `/api/staff/surveys/{id}/results.csv` | university_staff (bound university), admin; aggregate CSV only, no texts, under 5 hidden | no | yes | surveys |
 | GET | `/api/staff/wellbeing/contacts` | university_staff (bound university), admin | no | yes | wellbeing |
+| GET | `/api/subject-reviews` | signed-in; aggregates and moderated tips only from 5 reviews, never an author; own review under RLS | no | yes | subject_reviews |
+| GET | `/api/subject-reviews/summary` | signed-in; counts and averages of subjects with 5+ reviews only (≤ 40 codes) | no | yes | subject_reviews |
 | GET | `/api/submissions/my` | signed-in | no | no (no input) | — |
 | GET | `/api/surveys` | student, ambassador (consented; only surveys whose university/audience match) | no | no (no input) | surveys |
 | GET | `/api/surveys/{id}` | student, ambassador (consented; eligible surveys only, else 404) | no | yes | surveys |
@@ -647,3 +650,4 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/reader/books/{file}/progress` | signed-in (consented; own row, RLS) | yes (+ 1200/user/hour) | yes | reader |
 | PUT | `/api/staff/surveys/{id}` | university_staff (bound university), admin; drafts only (published: closing date) | yes | yes | surveys |
 | PUT | `/api/staff/wellbeing/contacts` | university_staff (bound university), admin | yes | yes | wellbeing |
+| PUT | `/api/subject-reviews` | signed-in (consented; active Platonus link; the subject in own transcript or gradebook); one per subject; tip filtered (teacher names, personal data, obscenity) and queued for moderation | yes (+ SUBJECT_REVIEWS_PER_DAY per student) | yes | subject_reviews |

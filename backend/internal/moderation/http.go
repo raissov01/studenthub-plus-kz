@@ -65,6 +65,15 @@ func Notice(kind string, fn NoticeFunc) { extMu.Lock(); notices[kind] = fn; extM
 // OnReport registers a reportable target kind (market_item, job, opportunity, place, ...).
 func OnReport(kind string, t ReportTarget) { extMu.Lock(); targets[kind] = t; extMu.Unlock() }
 
+var anonymousKinds = map[string]bool{}
+
+// AnonymousKind keeps the author of a kind's submissions from the moderators too (subject reviews): the queue and
+// the decision answer carry no author and no submitted_by. The id stays in the row, so the author is still told the
+// decision and a moderator still cannot decide their own submission.
+func AnonymousKind(kind string) { extMu.Lock(); anonymousKinds[kind] = true; extMu.Unlock() }
+
+func isAnonymous(kind string) bool { extMu.RLock(); defer extMu.RUnlock(); return anonymousKinds[kind] }
+
 // HideAfter is N in "hide after N reports" (REPORT_HIDE_AFTER, default 3).
 func HideAfter() int {
 	n := config.Int("REPORT_HIDE_AFTER", 3)
@@ -159,6 +168,7 @@ type QueueItem struct {
 	Checklist  map[string]bool `json:"checklist,omitempty"`
 	AgeHours   int             `json:"age_hours"`
 	ReviewedBy *int64          `json:"reviewed_by"`
+	Anonymous  bool            `json:"anonymous,omitempty"` // AnonymousKind: the author is not shown to anyone
 }
 
 type Author struct {
@@ -221,6 +231,9 @@ func listQueue(w http.ResponseWriter, r *http.Request, viewer *auth.User) {
 					a.Role = *role
 				}
 				it.Author = &a
+			}
+			if isAnonymous(it.Kind) {
+				it.Author, it.SubmittedBy, it.Anonymous = nil, nil, true
 			}
 			it.AgeHours = int(time.Since(it.CreatedAt).Hours())
 			it.Checklist = Checklist(it.Kind, it.Payload, today)
@@ -300,9 +313,13 @@ func decide(approve bool) auth.Handler {
 			if !approve {
 				action = "moderation_reject"
 			}
+			target := s.SubmittedBy
+			if isAnonymous(s.Kind) {
+				target = nil // the audit log (admin console) must not name an anonymous author either
+			}
 			_, err = tx.Exec(r.Context(), `insert into audit_log (actor_id, action, target_id, reason, meta)
 				values ($1, $2, $3, nullif($4, ''), jsonb_build_object('submission', $5::bigint, 'kind', $6::text))`,
-				admin.ID, action, s.SubmittedBy, reason, s.ID, s.Kind)
+				admin.ID, action, target, reason, s.ID, s.Kind)
 			return err
 		})
 		var ref *Refusal
@@ -327,6 +344,9 @@ func decide(approve bool) auth.Handler {
 			} else {
 				notified = true
 			}
+		}
+		if isAnonymous(s.Kind) {
+			s.SubmittedBy = nil
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"submission": s, "notified": notified})
 	}

@@ -17,6 +17,9 @@ import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useS
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
 import { SessionCalc } from '@/components/views/session-calc';
+import { ReviewLine, SubjectReviewsBlock, useReviewSummary } from '@/components/views/subject-reviews';
+import { codeFor } from '@/lib/subject-reviews';
+import type { Summary } from '@/lib/subject-reviews';
 
 type TT = App['tt'];
 const WIDE = '(min-width: 900px)';
@@ -115,7 +118,7 @@ function Chips({ s, all }: { s: GradeSubject; all?: boolean }) {
 }
 
 /* ---------- phone: a card per subject ---------- */
-function SubjectCard({ s, open }: { s: GradeSubject; open: () => void }) {
+function SubjectCard({ s, open, reviews }: { s: GradeSubject; open: () => void; reviews?: Summary['items'][string] }) {
   const { tt } = useApp();
   const title = useSubjectTitle()(s.name).title;
   const t = teacherLine(s);
@@ -132,6 +135,7 @@ function SubjectCard({ s, open }: { s: GradeSubject; open: () => void }) {
       <GroupStrips s={s} />
       <Chips s={s} />
       {abs ? <p className="tiny muted gb-abs-note">{tt(`Қалу: ${abs}`, `Пропусков: ${abs}`)}</p> : null}
+      <ReviewLine s={reviews} />
     </article>
   );
 }
@@ -216,6 +220,7 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
 /* ---------- the detail sheet ---------- */
 function DetailSheet({ s }: { s: GradeSubject }) {
   const { tt } = useApp();
+  const names = useSubjectNames();
   const r = currentResult(s);
   const abs = absences(s.groups);
   // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' ratings Р1 and Р2
@@ -251,6 +256,7 @@ function DetailSheet({ s }: { s: GradeSubject }) {
       ) : adm != null && adm < GRADING.minAdmission && !examIn ? (
         <p className="small" role="status">{tt(`Рұқсат рейтингі ${fmtScore(adm)}: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission} керек.`, `Рейтинг допуска ${fmtScore(adm)}: для допуска к экзамену нужно не меньше ${GRADING.minAdmission}.`)}</p>
       ) : null}
+      <SubjectReviewsBlock code={codeFor(names, s.name) || undefined} name={s.name} />
     </>
   );
 }
@@ -290,6 +296,7 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
   const abs = totalAbsences(subjects);
   const rk = nextBoundary(events, todayAlmaty());
   const names = useSubjectNames(); // a sheet is rendered outside the screen's provider: hand the names over
+  const reviews = useReviewSummary(subjects.map(s => codeFor(names, s.name)));
   const open = (s: GradeSubject) => openSheet(<SubjectNamesProvider names={names}><DetailSheet s={s} /></SubjectNamesProvider>);
   // «Сессия калькуляторы»: the same subjects in what-if mode (components/views/session-calc.tsx), per year and term
   const termKey = `${book.year}:${book.term}`;
@@ -315,7 +322,7 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
       {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : <Legend />}
       {calc ? null : subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
         : wide ? <Table subjects={subjects} open={open} />
-          : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} />)}</div>}
+          : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} reviews={reviews[codeFor(names, s.name)]} />)}</div>}
     </div>
   );
 }

@@ -2675,3 +2675,17 @@ main > * { min-width: 0; max-width: 100%; }
 .sc-warn { color: var(--danger); }
 .sc-clear { align-self: flex-start; }
 @media (min-width: 900px) { .sc-head { flex-direction: row; align-items: center; justify-content: space-between; } .sc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+
+/* «Пәндерге пікір» (components/views/subject-reviews.tsx): flat tiles, 1px lines */
+.srv-card { display: flex; flex-direction: column; gap: 10px; }
+.srv-avgs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.srv-avg { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); padding: 8px 10px; display: flex; flex-direction: column; min-width: 0; }
+.srv-avg .eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srv-avg b { font-size: var(--fs-lg); line-height: 1.2; }
+.srv-avg b span { font-weight: 400; }
+.srv-tips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.srv-tip { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.srv-tip p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.srv-rate { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.srv-rate legend { font-weight: 600; padding: 0; }
+.srv-line { margin: 0; }

@@ -322,6 +322,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		nb := id(`insert into notebook_books(kind,owner_id,stored_name,title) values ('upload',$1,repeat('a',32)||'.pdf','Fixture notes') returning id`, uid)
 		exec(`insert into notebook_pages(book_id,page,source,text) values ($1,1,'text','fixture')`, nb)
 		exec(`insert into notebook_chunks(book_id,n,page,text,embedding) values ($1,0,1,'fixture',array_fill(0.1::real, array[64]))`, nb)
+		// «Пәндерге пікір»: an own review with a tip in the queue, reported by another student
+		srv := id(`insert into subject_reviews(user_id,ru_code,term,difficulty,usefulness,workload,tip,tip_status) values ($1,'PHIL 1101','2025-1',3,4,2,'Fixture tip','published') returning id`, uid)
+		exec(`insert into reports(target_kind,target_id,reporter_id,reason) values ('subject_review_tip',$1,$2,'fixture')`, fmt.Sprint(srv), other)
 		return nil
 	})
 	if err != nil {
@@ -412,6 +415,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		if launchCount(t, "select count(*) from "+tbl+" where user_id=$1", uid) != 0 {
 			t.Errorf("deleted user's %s survived", tbl)
 		}
+	}
+	if launchCount(t, `select count(*) from reports where target_kind='subject_review_tip' and reporter_id=$1`, other) != 0 {
+		t.Error("reports on the deleted student's subject review tip survived")
 	}
 	if launchCount(t, `select count(*) from reminders where user_id=$1`, other) != 1 {
 		t.Fatal("another user's data removed")

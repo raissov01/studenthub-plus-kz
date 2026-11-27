@@ -19,6 +19,8 @@ import { saveSubject, useStudy, type StudySnap } from '@/lib/studydb';
 import { useFeature } from '@/components/views/common';
 import { usePlatonusData } from '@/lib/platonus-data';
 import { qaBoard } from '@/lib/community';
+import { SubjectReviewsBlock } from '@/components/views/subject-reviews';
+import { codeFor } from '@/lib/subject-reviews';
 import { belongs, mentions, nextSlot, subjectsFrom, type Subject } from '@/lib/subjects';
 import { AssignmentRow, AssignmentSheet } from '@/components/views/assignments';
 import { isAssignment, isClosedStatus, nowMs, upcoming } from '@/lib/assignments';
@@ -121,6 +123,7 @@ function SubjectPage({ id }: { id: string }) {
   const { S, I, tt, L, go, setUi, update, openSheet, toast } = app;
   const { list, study } = useSubjects();
   const qaOn = useFeature('courseqa');
+  const pl = usePlatonusData(S.lang);
   const s = list.find(x => x.id === id);
   if (!study.ready) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
   if (!s) {
@@ -228,6 +231,8 @@ function SubjectPage({ id }: { id: string }) {
             sub={tt('Осы пән бойынша сұрақтар мен жауаптар', 'Вопросы и ответы по этому предмету')} />
         </section>
       ) : null}
+
+      <SubjectReviewsBlock code={codeFor(pl.data?.data?.names?.data, s.name) || undefined} name={s.name} />
 
       <section className="section" aria-labelledby="subjExam">
         <SectionHead title={<span id="subjExam">{tt('Емтихан', 'Экзамен')}</span>} />
