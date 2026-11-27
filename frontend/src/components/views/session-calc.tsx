@@ -86,6 +86,7 @@ const f1 = (v: number | null | undefined) => (v == null ? '—' : fmtScore(v));
 function Status({ p, tt }: { p: Prediction; tt: TT }) {
   if (p.admission == null) return <span className="badge" data-status="none">{tt('Баға жоқ', 'Оценок нет')}</span>;
   if (p.partial) return <span className="badge b-sky" data-status="partial">{tt(`Р ${f1(p.admission)} · бір кезең ғана`, `Р ${f1(p.admission)} · только один период`)}</span>;
+  if (!p.complete) return <span className="badge b-sky" data-status="open">{tt(`Р ${f1(p.admission)} · ${p.open} апта бос`, `Р ${f1(p.admission)} · ${p.open} нед. пусто`)}</span>;
   return p.admitted
     ? <span className="badge sc-ok" data-status="admitted">{tt(`Рұқсат ${roundPl(p.admission)} · жіберіледі`, `Допуск ${roundPl(p.admission)} · допущен`)}</span>
     : <span className="badge sc-bad" data-status="not-admitted">{tt(`Рұқсат ${roundPl(p.admission)} · жіберілмейді`, `Допуск ${roundPl(p.admission)} · не допущен`)}</span>;
@@ -104,7 +105,7 @@ function Result({ p, tt }: { p: Prediction; tt: TT }) {
           <tbody>
             {row('r1', 'Р1', f1(p.h1?.r), p.h1 ? `ТК ${f1(p.h1.tk)} · РК ${p.h1.rk}` : undefined)}
             {row('r2', 'Р2', f1(p.h2?.r), p.h2 ? `ТК ${f1(p.h2.tk)} · РК ${p.h2.rk}` : undefined)}
-            {row('adm', tt('Рұқсат рейтингі', 'Рейтинг допуска'), p.admission == null ? '—' : p.partial ? f1(p.admission) : String(roundPl(p.admission)), tt(`кемінде ${GRADING.minAdmission}`, `минимум ${GRADING.minAdmission}`))}
+            {row('adm', tt('Рұқсат рейтингі', 'Рейтинг допуска'), p.admission == null ? '—' : p.partial || !p.complete ? f1(p.admission) : String(roundPl(p.admission)), tt(`кемінде ${GRADING.minAdmission}`, `минимум ${GRADING.minAdmission}`))}
             {p.final != null ? row('fin', tt('Қорытынды', 'Итог'), String(roundPl(p.final)), tt(`емтихан ${f1(p.exam)}`, `экзамен ${f1(p.exam)}`)) : null}
           </tbody>
         </table>
@@ -112,6 +113,7 @@ function Result({ p, tt }: { p: Prediction; tt: TT }) {
       {p.admitted === false ? (
         <p className="small sc-warn" role="status">{tt(`Емтиханға жіберілу үшін рұқсат рейтингі кемінде ${GRADING.minAdmission} болуы керек: бос апталарға жоғарырақ баға жазып көріңіз.`, `Для допуска к экзамену нужен рейтинг не меньше ${GRADING.minAdmission}: попробуйте оценки повыше в пустых неделях.`)}</p>
       ) : null}
+      {!p.partial && !p.complete && p.admission != null ? <p className="tiny muted" data-hint="open">{tt(`Семестр әлі бітпеген: ${p.open} аптаның бағасы жоқ. Рұқсат қазіргі бағалармен есептелді, ол әлі өзгереді. Бос апталарға болжам баға жазсаңыз, нақты рұқсат шығады.`, `Семестр ещё идёт: у ${p.open} нед. нет оценок. Допуск посчитан по текущим оценкам и ещё изменится. Впишите прогноз в пустые недели — появится итоговый допуск.`)}</p> : null}
       {p.partial ? <p className="tiny muted">{tt('Екінші кезеңге баға жазсаңыз, рұқсат рейтингі шығады.', 'Впишите оценки во второй период — появится рейтинг допуска.')}</p> : null}
       {p.need ? (
         <>

@@ -7,6 +7,8 @@ import type { GradeSubject } from './platonus-view';
 
 const sub = (p: Partial<GradeSubject>): GradeSubject => ({ name: 'X', groups: [], tk1: '', rk1: '', r1: '', tk2: '', rk2: '', r2: '', admission: '', finalControl: '', finalPercent: '', finalLetter: '', coursework: '', practice: '', research: '', columns: {}, ...p });
 const grp = (code: string, weeks: Record<string, string>) => ({ code, teacher: '', tk1: '', tk2: '', weeks });
+/** a finished term: every week not given is «н.п.» (no empty cell left) */
+const done = (weeks: Record<string, string>) => Object.fromEntries(Array.from({ length: 15 }, (_, i) => [String(i + 1), weeks[String(i + 1)] ?? 'н.п.']));
 const near = (a: number | null | undefined, b: number, eps: number, msg: string) => assert.ok(a != null && Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
 
 // generated from two real KazATU gradebook pages, names / teachers / stream codes removed
@@ -80,15 +82,15 @@ test('partial typed marks: only the touched half is recomputed, the other keeps 
   const tk2 = 0.2 * 80 + 0.5 * 70 + 0.3 * 100, rk2 = (80 + 70 + 100) / 3;
   near(p.h2!.tk, tk2, 1e-9, 'ТК2'); near(p.h2!.rkRaw, rk2, 1e-9, 'РК2'); assert.equal(p.h2!.rk, 83);
   near(p.admission, (73.9 + (tk2 + rk2) / 2) / 2, 1e-9, 'admission');
-  assert.equal(p.admitted, true);
+  // weeks are still empty in this term: no «admitted» verdict and no exam table yet
+  assert.equal(p.complete, false); assert.ok(p.open > 0); assert.equal(p.admitted, null); assert.equal(p.need, null);
   assert.equal(p.typedCount, 2);
-  assert.ok(p.need && p.need.length === 10 && p.need[0].letter === 'A');
-  assert.ok(p.reach);
 });
 
 test('admission below 50: not admitted, no exam table', () => {
-  const s = sub({ groups: [grp('C-1-P', { '1': '40', '8': '30' })] });
-  const p = predict(s);
+  const s = sub({ groups: [grp('C-1-P', done({ '1': '40', '8': '30', '2': '', '9': '', '10': '', '11': '' }))] });
+  assert.equal(predict(s).admitted, null, 'four empty weeks left: no verdict');
+  const p = predict(sub({ groups: [grp('C-1-P', done({ '1': '40', '8': '30' }))] }));
   assert.equal(p.admitted, false);
   assert.equal(p.need, null);
   const q = predict(s, { 'C-1-P#0|9': 100, 'C-1-P#0|10': 100, 'C-1-P#0|11': 100, 'C-1-P#0|2': 100 });
@@ -122,7 +124,7 @@ test('typed marks: parse, set, clear, store key, damaged storage', () => {
 
 test('admitted on the printed (rounded) admission: 49.6 → 50 admitted with an exam table, 49.4 → 49 not', () => {
   // one practice group: Р = ТК = РК, so the admission is the mean of the two halves' marks
-  const at = (a: number, b: number) => predict(sub({ groups: [grp('E-1-P', { '1': String(a), '8': String(b) })] }));
+  const at = (a: number, b: number) => predict(sub({ groups: [grp('E-1-P', done({ '1': String(a), '8': String(b) }))] }));
   const yes = at(49.2, 50);
   assert.ok(Math.abs(yes.admission! - 49.6) < 1e-9);
   assert.equal(roundPl(yes.admission!), 50);
@@ -145,4 +147,21 @@ test('two groups with the same code keep their own slots; a stale typed key (cel
   const q = predict(s, { [slotKey(groupId(s.groups[0], 0), 1)]: 0 });
   assert.equal(q.h1!.r, 70);
   assert.equal(q.typedCount, 0);
+});
+
+test('the term is still running: Р2 started but empty weeks left → no «admitted», only after every empty week has a mark', () => {
+  // the owner's case (2026-11-27): weeks 1–7 graded, 8–10 graded, 11–15 not yet
+  const w: Record<string, string> = {};
+  for (let i = 1; i <= 10; i++) w[String(i)] = '90';
+  const s = sub({ groups: [grp('F-1-P', w)] });
+  const p = predict(s);
+  assert.ok(p.h2 != null, 'Р2 is computed from the marks so far');
+  assert.equal(p.open, 5); assert.equal(p.complete, false); assert.equal(p.admitted, null); assert.equal(p.need, null);
+  const typed: Record<string, number> = {};
+  for (let i = 11; i <= 15; i++) typed[`F-1-P#0|${i}`] = 70;
+  const q = predict(s, typed);
+  assert.equal(q.open, 0); assert.equal(q.complete, true); assert.equal(q.admitted, true); assert.ok(q.need);
+  // a finished past term with Platonus' printed admission is complete even if a cell stayed empty
+  const past = predict(sub({ groups: [grp('F-1-P', { '1': '90', '8': '90' })], admission: '90' }));
+  assert.equal(past.complete, true); assert.equal(past.admitted, true);
 });

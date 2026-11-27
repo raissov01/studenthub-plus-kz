@@ -91,8 +91,12 @@ export interface Prediction {
   admission: number | null;
   /** only one half has marks yet */
   partial: boolean;
-  /** the printed (rounded) admission ≥ the minimum (needs both halves) */
+  /** the printed (rounded) admission ≥ the minimum; null until both halves are complete */
   admitted: boolean | null;
+  /** empty week cells still without a mark (graded or typed) in the term; 0 = the rating is final */
+  open: number;
+  /** both halves are complete: no open cell left, or Platonus already printed the admission / the exam */
+  complete: boolean;
   /** the exam Platonus already has (a number), and the final it gives */
   exam: number | null; final: number | null;
   /** «what do I need on the exam» per letter (lib/scores.ts), only while admitted and the exam is not in */
@@ -115,21 +119,26 @@ function halfShown(s: Pick<GradeSubject, 'groups' | 'tk1' | 'rk1' | 'r1' | 'tk2'
   return { groups: calc?.groups ?? s.groups.map(() => null), tk: tk ?? calc?.tk ?? r, rkRaw: calc?.rkRaw ?? rk ?? r, rk: rk ?? calc?.rk ?? Math.floor(r), r };
 }
 
-export function predict(s: Pick<GradeSubject, 'groups' | 'finalControl' | 'tk1' | 'rk1' | 'r1' | 'tk2' | 'rk2' | 'r2'>, typed: SubjectTyped = {}): Prediction {
+export function predict(s: Pick<GradeSubject, 'groups' | 'finalControl' | 'admission' | 'tk1' | 'rk1' | 'r1' | 'tk2' | 'rk2' | 'r2'>, typed: SubjectTyped = {}): Prediction {
   const h1 = halfShown(s, 1, typed), h2 = halfShown(s, 2, typed);
   const e = { rk1: h1?.r ?? null, rk2: h2?.r ?? null };
   const adm = admission(e);
   const both = h1 != null && h2 != null;
+  // a half that has started is not finished: weeks still empty (not graded, not typed) keep the rating open, so no
+  // «admitted» verdict until every empty cell has a mark — unless Platonus already printed the admission or the exam
+  const open = s.groups.reduce((n, g, i) => n + emptyWeeks(g).filter(w => typeof typed[slotKey(groupId(g, i), w)] !== 'number').length, 0);
+  const printed = mark((s as { admission?: string }).admission) != null || mark(s.finalControl) != null;
+  const complete = both && (open === 0 || printed);
   // admitted on the value Platonus prints (rounded half up): 49.6 shows 50 and is admitted, 49.4 shows 49 and is not
-  const admitted = both ? roundPl(adm!) >= GRADING.minAdmission : null;
+  const admitted = complete ? roundPl(adm!) >= GRADING.minAdmission : null;
   // the exam table follows the same edge (lib/scores.ts compares the unrounded rating)
   const g = { ...GRADING, minAdmission: GRADING.minAdmission - 0.5 };
   const exam = mark(s.finalControl);
   const fin = both && exam != null ? final({ ...e, exam }) : null;
-  const need = both && admitted && exam == null ? needTable(e, g) : null;
+  const need = complete && admitted && exam == null ? needTable(e, g) : null;
   const ids = new Set(s.groups.flatMap((g, i) => emptyWeeks(g).map(w => slotKey(groupId(g, i), w))));
   return {
-    h1, h2, admission: adm, partial: (h1 == null) !== (h2 == null), admitted, exam, final: fin,
+    h1, h2, admission: adm, partial: (h1 == null) !== (h2 == null), admitted, open, complete, exam, final: fin,
     need, reach: need ? nextReachable(e, g) : null, typedCount: Object.keys(typed).filter(k => ids.has(k)).length,
   };
 }

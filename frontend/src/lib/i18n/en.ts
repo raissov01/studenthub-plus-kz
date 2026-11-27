@@ -5507,6 +5507,8 @@ export const EN: Record<string, string> = {
   "Рұқсат {0} · жіберіледі": "Admission {0} · admitted",
   "Рұқсат {0} · жіберілмейді": "Admission {0} · not admitted",
   "Рұқсат рейтингі": "Admission rating",
+  "Р {0} · {1} апта бос": "R {0} · {1} {1|week|weeks} empty",
+  "Семестр әлі бітпеген: {0} аптаның бағасы жоқ. Рұқсат қазіргі бағалармен есептелді, ол әлі өзгереді. Бос апталарға болжам баға жазсаңыз, нақты рұқсат шығады.": "The term is still running: {0} {0|week has|weeks have} no marks yet. The admission is counted from the current marks and will still change. Type expected marks into the empty weeks to see the final admission.",
   "Рұқсат рейтингі R = (Р1 + Р2) / 2, қорытынды = 0,6·R + 0,4·емтихан (Р — әр аралық кезеңнің рейтингі). Platonus журналының нақты беттерімен сәйкес келеді, бірақ университет ережесімен ресми расталмаған.": "Admission rating R = (R1 + R2) / 2, final = 0.6·R + 0.4·exam (R1, R2 are the ratings of each period). It matches real Platonus gradebook pages but is not officially confirmed against the university rules.",
   "Сессия калькуляторы": "Session calculator",
   "болжам": "prediction",
