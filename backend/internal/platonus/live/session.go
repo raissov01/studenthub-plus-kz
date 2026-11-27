@@ -18,6 +18,7 @@ package live
 import (
 	"context"
 	"errors"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
 	"io"
 	"net/http"
 	"strings"
@@ -71,6 +72,26 @@ func (t *tracked) Do(r *http.Request) (*http.Response, error) {
 }
 
 func (t *tracked) Base() string { return t.s.Base() }
+
+// refresher is implemented by auth.PlatonusConn (tests' mini sessions may not).
+type refresher interface{ Refresh(context.Context) error }
+
+// legacyRetry runs a JSP fetch; when the page comes back as a login page or unrecognised (the Tomcat cookie
+// expired while the REST token is still valid) it signs in again once and repeats the fetch once.
+func legacyRetry(ctx context.Context, t *tracked, fetch func() error) error {
+	err := fetch()
+	if !errors.Is(err, legacy.ErrSessionExpired) && !errors.Is(err, legacy.ErrUnrecognizedPage) {
+		return err
+	}
+	r, ok := t.s.(refresher)
+	if !ok {
+		return err
+	}
+	if rerr := r.Refresh(ctx); rerr != nil {
+		return err
+	}
+	return fetch()
+}
 
 // RoundTrip lets the REST client's http.Client use the session.
 func (t *tracked) RoundTrip(r *http.Request) (*http.Response, error) { return t.Do(r) }

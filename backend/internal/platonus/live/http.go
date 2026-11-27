@@ -402,7 +402,8 @@ func gradebookTerm(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if ok, _ := loadOne(ctx, u.ID, KindCard, &card); ok && card.StudentID > 0 {
 		opts = append(opts, legacy.WithStudentID(strconv.FormatInt(card.StudentID, 10)))
 	}
-	g, err := legacy.FetchGradebook(ctx, t, t.Base(), year, term, opts...)
+	var g *legacy.Gradebook
+	err = legacyRetry(ctx, t, func() (e error) { g, e = legacy.FetchGradebook(ctx, t, t.Base(), year, term, opts...); return e })
 	if errors.Is(err, legacy.ErrSessionExpired) {
 		if herr := t.health(ctx); errors.Is(herr, ErrExpired) {
 			err = ErrExpired

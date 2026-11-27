@@ -280,7 +280,8 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	}
 	var gb *legacy.Gradebook
 	if err := r.step(KindGradebook, func() error {
-		g, err := legacy.FetchGradebook(ctx, r.t, r.t.Base(), 0, 0, studentOpt...)
+		var g *legacy.Gradebook
+		err := legacyRetry(ctx, r.t, func() (e error) { g, e = legacy.FetchGradebook(ctx, r.t, r.t.Base(), 0, 0, studentOpt...); return e })
 		if err != nil {
 			return err
 		}
@@ -361,7 +362,8 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	if due {
 		okIUP, okCal := false, false
 		if err := r.step(KindIUP, func() error {
-			p, err := legacy.FetchIUP(ctx, r.t, r.t.Base(), studentOpt...)
+			var p *legacy.IUP
+			err := legacyRetry(ctx, r.t, func() (e error) { p, e = legacy.FetchIUP(ctx, r.t, r.t.Base(), studentOpt...); return e })
 			if err != nil {
 				return err
 			}
@@ -371,7 +373,8 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return true, "", err
 		}
 		if err := r.step(KindCalendar, func() error {
-			c, err := legacy.FetchCalendar(ctx, r.t, r.t.Base())
+			var c *legacy.Calendar
+			err := legacyRetry(ctx, r.t, func() (e error) { c, e = legacy.FetchCalendar(ctx, r.t, r.t.Base()); return e })
 			if err != nil {
 				return err
 			}

@@ -472,6 +472,16 @@ func (c *PlatonusConn) relogin(ctx context.Context) error {
 	return nil
 }
 
+// Refresh signs in again with the stored password (same limits as the automatic re-login). The JSP pages
+// (gradebook, IUP, calendar) live on a Tomcat session cookie that expires much sooner than the REST token, so a
+// legacy page that comes back unrecognised is retried once after Refresh.
+func (c *PlatonusConn) Refresh(ctx context.Context) error {
+	c.mu.Lock()
+	c.relogged = false
+	c.mu.Unlock()
+	return c.relogin(ctx)
+}
+
 func (c *PlatonusConn) markExpired(ctx context.Context, reason string) {
 	if ctx.Err() != nil {
 		ctx = context.WithoutCancel(ctx)
