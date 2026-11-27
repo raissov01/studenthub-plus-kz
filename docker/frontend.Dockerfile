@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 # no browsers in the image: Playwright is a dev dependency, its download is skipped
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --prefer-offline --fetch-retries=6 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=180000 --fetch-timeout=900000
 
 FROM node:22-alpine AS builder
 WORKDIR /app
