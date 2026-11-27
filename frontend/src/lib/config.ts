@@ -89,6 +89,8 @@ export interface Config {
     journey?: boolean;
     /** the in-app book reader /read/<id> for the library's PDFs: marks, text mode, export (FEATURE_READER, on by default; docs/READER.md) */
     reader?: boolean;
+    /** «Емтихан симуляторлары»: timed SAT / IELTS Academic practice mocks at /sim (FEATURE_EXAMSIM, off by default; docs/exam-sim.md) */
+    examsim?: boolean;
   };
 }
 
@@ -103,7 +105,7 @@ export const CONFIG: Config = {
   platonusUniversities: [],
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false },
 };
 
 export type FeatureName = keyof Config['features'];

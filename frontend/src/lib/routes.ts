@@ -16,10 +16,10 @@ export const PLAIN = [
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
   'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'grades', 'applications', 'group',
-  'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships', 'all',
+  'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships', 'all', 'sim',
 ] as const;
 /** screens that need an id */
-export const WITH_ID = ['quiz', 'journey', 'job', 'opp', 'event', 'plan', 'deck', 'read', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
+export const WITH_ID = ['quiz', 'sim', 'journey', 'job', 'opp', 'event', 'plan', 'deck', 'read', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
 /** fixed sub-screens served by the catch-all route (market/<id>, organize/<id>, certificate/<code> have their own dynamic routes) */
 export const SUB_SCREENS = [
   'admin:health', 'admin:queue', 'admin:reports', 'admin:mentors', 'admin:ambassadors', 'admin:market',
@@ -33,7 +33,7 @@ export const SUB_SCREENS = [
 /** screens whose parameter is a sub-path ('employer:jobs/12/edit' <-> /employer/jobs/12/edit); served by app/employer/[...rest],
     app/admin/content/[...rest] ('admin:content/new?kind=jobs' <-> /admin/content/new?kind=jobs: a query string rides along)
     and the quiz routes */
-export const MULTI_SEGMENT = ['employer', 'admin', 'quiz'] as const;
+export const MULTI_SEGMENT = ['employer', 'admin', 'quiz', 'sim'] as const;
 /** the four tabs (lib/nav.ts TABS): no back button. Notifications open from the header bell, the profile from the header
     avatar, the category pages /opportunities and /campus-life from «Барлығы» (each with a back button). */
 export const ROOTS = ['home', 'learn', 'ai', 'all'];
