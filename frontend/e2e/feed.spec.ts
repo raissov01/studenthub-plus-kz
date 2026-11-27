@@ -17,7 +17,7 @@ test('hub preview -> /foryou -> «Академиялық» chip in the URL -> op
   // the top of the feed above the module list, with a link to everything
   const preview = page.locator('#hubFeed');
   await expect(preview).toBeVisible();
-  await expect(preview.getByRole('heading')).toContainText(t('Сен үшін', 'Для тебя'));
+  await expect(preview.getByRole('heading')).toContainText(t('Саған сай', 'Подобрано для тебя'));
   expect(await preview.locator('.row').count()).toBeGreaterThan(0);
   expect(await preview.locator('.row').count()).toBeLessThanOrEqual(5);
   // the academic item (a contest) leads the preview
@@ -25,7 +25,7 @@ test('hub preview -> /foryou -> «Академиялық» chip in the URL -> op
   await fits(page);
   await preview.getByRole('button', { name: t('Барлығын көру', 'Смотреть все') }).click();
   await expect(page).toHaveURL(/\/foryou$/);
-  await expect(page.locator('#title')).toHaveText(t('Сен үшін', 'Для тебя'));
+  await expect(page.locator('#title')).toHaveText(t('Саған сай', 'Подобрано для тебя'));
   await expect(page.locator('#feedList .card').first()).toBeVisible();
   // no profile data worth ranking yet: the hint row sends to the profile
   await expect(page.locator('#feedHint')).toBeVisible();
@@ -75,7 +75,7 @@ test('switched off (the default): no preview on the hub, /foryou is not found', 
   await openTab(page, 'opportunities', { more: false });
   await expect(page.locator('.hub .hub-sec').first()).toBeVisible();
   await expect(page.locator('#hubFeed')).toHaveCount(0);
-  await expect(page.locator('.hub .row-title').filter({ hasText: /^(Сен үшін|Для тебя)$/ })).toHaveCount(0);
+  await expect(page.locator('.hub .row-title').filter({ hasText: /^(Саған сай|Подобрано для тебя)$/ })).toHaveCount(0);
   await page.goto('/foryou');
   await expect(page.locator('#feed')).toHaveCount(0);
   await expect(page.getByText(label(lang, 'Мұндай бет жоқ.', 'Такой страницы нет.'))).toBeVisible();

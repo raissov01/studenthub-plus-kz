@@ -1,20 +1,18 @@
 'use client';
 /* Renders the screen for a view id ('home', 'opps:jobs', 'job:j1', ...). */
-import { Ai, Chat, DeckView, Exam, Interview, Match, PlanView, Resume, Study } from '@/components/views/ai';
+import { Ai, Chat, DeckView, Interview, Match, PlanView, Resume, Study } from '@/components/views/ai';
 import { JobView, OppView } from '@/components/views/detail';
 import { Home, Notifications, Saved, Services } from '@/components/views/home';
 import { Search, SectionScreen } from '@/components/views/search';
 import { MapView } from '@/components/views/map';
-import { Admission, DocView, Docs, Pay, Profile } from '@/components/views/profile';
+import { Admission, DocView, Pay, Profile } from '@/components/views/profile';
 import { AdminHealth } from '@/components/views/admin-health';
 import { Admin } from '@/components/views/admin';
 import { AdminUsers } from '@/components/views/admin-users';
 import { AdminAudit, AdminExports, AdminModeration, AdminRoles, AdminVoice } from '@/components/views/admin-console';
 import { AdminShop } from '@/components/views/admin-shop';
 import { AdminLayout } from '@/components/views/admin-layout';
-import { Roadmap } from '@/components/views/roadmap';
 import dynamic from 'next/dynamic';
-import { Journey } from '@/components/views/journey';
 import { ScreenLoading } from '@/components/ScreenLoading';
 // the materials list is ~180 KB of data: load it only when the screen is opened, not in every page's shared chunk
 const Useful = dynamic(() => import('@/components/views/useful').then(m => m.Useful), { ssr: false, loading: () => <ScreenLoading /> });
@@ -49,7 +47,6 @@ import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
 import { sectionOfView } from '@/lib/sections';
 import { CardCheckScreen, VerifyQueue } from '@/components/views/verify';
-import { CertificatesScreen } from '@/components/views/platonus-data';
 import { DocQueue } from '@/components/views/docreq';
 import { DeanDash } from '@/components/views/deandash';
 import { HubScreen, LearnScreen } from '@/components/views/hub';
@@ -100,7 +97,7 @@ export function Screen({ v }: { v: string }) {
   switch (name) {
     case 'search': return <Search />;
     // screens that are tabs of one menu entry (lib/pages.ts): «Оқу құралдары», «Бағалар» + GPA, «Параметрлер» + privacy…
-    case 'tools': case 'notes': case 'cards': case 'review': case 'materials': case 'grades': case 'gpa': case 'applications': case 'alerts':
+    case 'tools': case 'notes': case 'cards': case 'review': case 'materials': case 'exam': case 'docs': case 'certificates': case 'roadmap': case 'grades': case 'gpa': case 'applications': case 'alerts':
     case 'feedback': case 'surveys': case 'portfolio': case 'points': case 'settings': case 'privacy': case 'mine': case 'edit':
       return <TabbedPage name={name} />;
     case 'notif': return <Notifications />;
@@ -116,21 +113,17 @@ export function Screen({ v }: { v: string }) {
     case 'chat': return <Chat />;
     case 'resume': return <Resume />;
     case 'interview': return <Interview />;
-    case 'exam': return <Exam />;
     case 'plan': return <PlanView id={prm} />;
     case 'deck': return <DeckView id={prm} />;
     case 'read': return <Reader key={prm} id={prm} />;
     case 'study': return <Study />;
     case 'match': return <Match id={prm || undefined} />;
-    case 'docs': return <Docs />;
-    case 'certificates': return <CertificatesScreen />;
     case 'doc': return <DocView id={prm} />;
     case 'admission': return <Admission />;
     case 'map': return <MapView tab={prm === 'near' ? 'near' : 'campus'} />;
     case 'pay': return <Pay />;
-    case 'roadmap': return <Roadmap />;
     case 'useful': return <Useful />;
-    case 'journey': return prm ? <GuideView key={prm} k={prm} /> : <Journey />;
+    case 'journey': return prm ? <GuideView key={prm} k={prm} /> : <TabbedPage name={name} />;
     case 'masters': return <Masters />;
     case 'grad-internships': return <GradInternships />;
     case 'admin': return <AdminLayout view={v}>{adminScreen(prm)}</AdminLayout>;

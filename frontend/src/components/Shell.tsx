@@ -61,9 +61,9 @@ export function Shell({ children }: { children: ReactNode }) {
   // «Соңғы ашылғандар» of «Барлығы»: every module screen opened, however it was reached (a tile, search, a link)
   useEffect(() => {
     if (!hydrated) return;
-    const x = moduleOfView(v, ui.calView);
+    const x = moduleOfView(v);
     if (x) noteRecent(x.id);
-  }, [hydrated, v, ui.calView]);
+  }, [hydrated, v]);
 
   // the five tabs (and search) are fetched ahead, so a tap shows the next screen (or its loading state) at once
   const router = useRouter();

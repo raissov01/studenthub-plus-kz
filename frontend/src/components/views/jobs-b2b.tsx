@@ -358,25 +358,50 @@ export function MyApplications() {
 }
 
 /* ---------- «Университеттен ресми» announcements ---------- */
+/** the universities' announcements; empty while loading, on an error and while there are none */
+function useAnnouncements(): Announcement[] {
+  const on = useFeature('b2b');
+  const r = useLoad<{ announcements: Announcement[] }>(on ? '/api/announcements' : null);
+  return r.data?.announcements ?? [];
+}
+
+/** the row on «Университет қызметтері»: hidden while there is nothing official to read */
 export function AnnouncementsEntry() {
   const { tt } = useApp();
-  const on = useFeature('b2b');
-  if (!on) return null;
+  const list = useAnnouncements();
+  if (!list.length) return null;
   return <Row go="announcements" icon="cap" title={tt('Университеттен ресми', 'Официально от университета')} sub={tt('Университет қызметкерлерінің хабарландырулары', 'Объявления сотрудников университетов')} />;
+}
+
+/** the official part of «Университет жаңалықтары»: shown on top of the feed only while there are announcements */
+export function OfficialAnnouncements() {
+  const { tt } = useApp();
+  const list = useAnnouncements();
+  if (!list.length) return null;
+  return (
+    <section className="section" id="officialNotices">
+      <SectionHead title={tt('Ресми хабарландырулар', 'Официальные объявления')} />
+      <AnnouncementCards list={list} />
+    </section>
+  );
 }
 
 export function Announcements() {
   return <Feature name="b2b"><AnnouncementList /></Feature>;
 }
 function AnnouncementList() {
-  const { tt, L, I } = useApp();
+  const { tt } = useApp();
   const r = useLoad<{ announcements: Announcement[] }>('/api/announcements');
   if (r.err) return <ErrorLine err={r.err} />;
   if (!r.data) return <Loading />;
   if (!r.data.announcements.length) return <Empty icon="cap">{tt('Әзірге ресми хабарландыру жоқ.', 'Официальных объявлений пока нет.')}</Empty>;
+  return <AnnouncementCards list={r.data.announcements} />;
+}
+function AnnouncementCards({ list }: { list: Announcement[] }) {
+  const { tt, L, I } = useApp();
   return (
     <div className="list">
-      {r.data.announcements.map(a => (
+      {list.map(a => (
         <article key={a.id} className="card">
           <div className="badges"><span className="badge b-ok"><Icon n="cap" s={12} /> {tt('Университеттен ресми', 'Официально от университета')}</span><span className="badge b-line">{a.university}</span></div>
           <h3 style={{ overflowWrap: 'anywhere' }}>{L(a.title)}</h3>

@@ -50,7 +50,7 @@ test('home block for the 2nd year -> guide page: facts, a ticked step shared wit
 
   // the timeline: the 2nd year open and marked, the 1st folded and opens on a tap
   await page.goto('/journey');
-  await expect(page.locator('#title')).toHaveText(t('Студенттік жол', 'Студенческий путь'));
+  await expect(page.locator('#title')).toHaveText(t('Менің жолым', 'Мой путь'));
   const y2 = page.locator('#jr-y2 .jr-head');
   await expect(y2).toHaveAttribute('aria-expanded', 'true');
   await expect(y2).toContainText(t('Сен осындасың', 'Вы здесь'));
@@ -68,7 +68,7 @@ test('home block for the 2nd year -> guide page: facts, a ticked step shared wit
   await expect(page).toHaveURL(/\/journey\/internship$/);
 });
 
-test('«Студенттік жол» is a tile of the «Оқу» tab; the plan is still reachable', async ({ page, lang }) => {
+test('«Менің жолым» is a tile of the «Оқу» tab; the plan is its second tab and /roadmap still opens it', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
   await page.locator('nav.tabbar #tab-learn').click();
@@ -76,8 +76,11 @@ test('«Студенттік жол» is a tile of the «Оқу» tab; the plan 
   await expect(row).toHaveCount(1);
   await row.click();
   await expect(page).toHaveURL(/\/journey$/);
-  await page.locator('#journey .row', { hasText: t('Даму жоспары', 'План развития') }).click();
-  await expect(page).toHaveURL(/\/roadmap$/);
+  await expect(page.getByRole('tablist', { name: t('Менің жолым', 'Мой путь') }).getByRole('tab').first()).toHaveText(t('Студенттік жол', 'Студенческий путь'));
+  await page.getByRole('tab', { name: t('Даму жоспары', 'План развития'), exact: true }).click();
+  await expect(page).toHaveURL(/\/journey\?t=roadmap$/);
+  await page.goto('/roadmap');
+  await expect(page.getByRole('tab', { name: t('Даму жоспары', 'План развития'), exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('a guide the 24-item picker lacks: added from its page, shown as a chip in the picker, removable from both', async ({ page, lang }) => {

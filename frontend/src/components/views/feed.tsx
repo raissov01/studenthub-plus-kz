@@ -154,7 +154,7 @@ function FeedPreview_() {
   if (!top.length) return null;
   return (
     <section className="section hub-sec hub-feed" id="hubFeed" aria-labelledby="hubFeedH">
-      <SectionHead title={<span id="hubFeedH">{tt('Сен үшін', 'Для тебя')}</span>}
+      <SectionHead title={<span id="hubFeedH">{tt('Саған сай', 'Подобрано для тебя')}</span>}
         more={<button className="link-btn" type="button" onClick={() => go('foryou')}>{tt('Барлығын көру', 'Смотреть все')}</button>} />
       <div className="group">
         {top.map(x => (

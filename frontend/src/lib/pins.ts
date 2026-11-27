@@ -27,7 +27,11 @@ export function pushRecent(list: string[], id: string): string[] {
 export function cleanIds(v: unknown, max: number): string[] {
   if (!Array.isArray(v)) return [];
   const out: string[] = [];
-  for (const x of v as unknown[]) if (typeof x === 'string' && moduleById(x) && !out.includes(x)) out.push(x);
+  // an id of a merged entry (menu cleanup) becomes the id of the entry that took its place
+  for (const x of v as unknown[]) {
+    const id = typeof x === 'string' ? moduleById(x)?.id : undefined;
+    if (id && !out.includes(id)) out.push(id);
+  }
   return out.slice(0, max);
 }
 

@@ -61,7 +61,7 @@ test('campus feed: menu entry, topic chips, post of the day, poll vote', async (
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await setup(page, lang);
   await onboard(page, lang);
-  await openFromHub(page, 'campus-life', t('Кампус сұрақтары', 'Вопросы кампуса'));
+  await openFromHub(page, 'campus-life', t('Университет жаңалықтары', 'Новости университета'));
   await expect(page).toHaveURL(/\/campus$/);
   const pinned = page.getByRole('region', { name: t('Күн посты', 'Пост дня') });
   await expect(pinned).toContainText('Асхана сенбіде жұмыс істей ме?');

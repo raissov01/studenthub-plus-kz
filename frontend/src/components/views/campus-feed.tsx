@@ -1,5 +1,5 @@
 'use client';
-/* «Кампус сұрақтары» (FEATURE_CAMPUS): a closed feed of one university. /campus the feed (topic chips with counts,
+/* «Университет жаңалықтары» (FEATURE_CAMPUS, was «Кампус сұрақтары»): a closed feed of one university. /campus the feed (topic chips with counts,
    new / top, the post of the day pinned on top), /campus?id=t:<topic> a topic, /campus?id=<n> a post with its answers
    or poll. Reading needs an account with that university; writing, answering and voting need a confirmed student
    status (the server decides). «Anonymous» hides the author from other students only: moderators always see it.
@@ -12,6 +12,7 @@ import { DeskDetail, DeskList } from '@/components/desk';
 import { Chip, ConfirmSheet, Empty, Icon, Row, SectionHead } from '@/components/ui';
 import { agoDays, ErrorLine, errText, Feature, hasAccount, Loading, NotFound, SignInCard, useLoad } from '@/components/views/common';
 import { ReportLink } from '@/components/views/community-ui';
+import { OfficialAnnouncements } from '@/components/views/jobs-b2b';
 import { useQueryId } from '@/components/views/subjects';
 import { api, useAccount } from '@/lib/account';
 import {
@@ -46,7 +47,7 @@ function Gate() {
   }
   if (r.kind === 'bad') return <NotFound />;
   if (r.kind === 'post') return <PostView id={r.id} me={me.data} />;
-  return <FeedView me={me.data} initialTopic={r.topic} reloadMe={me.reload} />;
+  return <><OfficialAnnouncements /><FeedView me={me.data} initialTopic={r.topic} reloadMe={me.reload} /></>;
 }
 
 /* ---------- small pieces ---------- */
@@ -421,7 +422,7 @@ function PostView({ id, me }: { id: number; me: CampusMe }) {
   return (
     <DeskDetail label={tt('Жазба туралы', 'О записи')} main={main} rail={<>
       <div className="group">
-        <Row icon="users" title={tt('Кампус сұрақтары', 'Вопросы кампуса')} sub={tt(...TOPIC_LABEL[p.topic])} onClick={() => go('campus:t:' + p.topic)} />
+        <Row icon="users" title={tt('Университет жаңалықтары', 'Новости университета')} sub={tt(...TOPIC_LABEL[p.topic])} onClick={() => go('campus:t:' + p.topic)} />
         <Row icon="clock" title={agoDays(daysAgo(p.createdAt), tt)} sub={name(p)} chev={false} />
       </div>
       <div className="card"><b>{tt('Кампус ережелері', 'Правила кампуса')}</b><RulesList /></div>
@@ -441,7 +442,7 @@ export function CampusShortcut({ on }: { on: boolean }) {
   const pin = me.data.pinned;
   return (
     <div className="group" id="campusShortcut">
-      <Row go={pin ? 'campus:' + pin.id : 'campus'} icon="users" title={tt('Кампус сұрақтары', 'Вопросы кампуса')}
+      <Row go={pin ? 'campus:' + pin.id : 'campus'} icon="users" title={tt('Университет жаңалықтары', 'Новости университета')}
         sub={pin ? tt(`Күн посты: ${pin.title}`, `Пост дня: ${pin.title}`) : tt(`Аптада ${me.data.recent} жаңа жазба`, `Новых записей за неделю: ${me.data.recent}`)} />
     </div>
   );
