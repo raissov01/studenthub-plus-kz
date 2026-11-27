@@ -94,6 +94,7 @@ test('plScore: only plain 0-100 numbers count', () => {
   assert.equal(plScore('недоп.'), null);
   assert.equal(plScore(''), null);
   assert.equal(plScore('120'), null);
+  assert.equal(plScore('80.67'), 80.7);
 });
 
 test('gradebook: adds a missing subject with the marks Platonus has, nothing else', () => {
@@ -157,4 +158,10 @@ test('gradebook marks feed the existing «what do I need» maths and survive cle
   assert.equal(admission(r.scores[0]), 81.5);
   assert.ok(needFor(r.scores[0], 'B') != null);
   assert.deepEqual(cleanScores(JSON.parse(JSON.stringify(r.scores)))[0].pl, { rk1: 78, rk2: 85, exam: null });
+});
+
+test('mergeGradebook: Platonus’ ratings Р1/Р2 win over the РК columns (admission = (Р1 + Р2) / 2), РК is the fallback', () => {
+  const r = mergeGradebook([], [{ name: 'Экология', rk1: '75', r1: '75.4', rk2: '77', r2: '78.57', finalControl: '' }, { name: 'Физика', rk1: '70', r1: '', rk2: '', finalControl: '' }], [], n => n);
+  assert.deepEqual([r.scores[0].rk1, r.scores[0].rk2], [75.4, 78.6]);
+  assert.equal(r.scores[1].rk1, 70);
 });

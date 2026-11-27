@@ -43,8 +43,8 @@ export interface Grading {
 export const GRADING: Grading = {
   confirmed: false,
   note: {
-    kk: 'Формула ҚР кредиттік жүйесінде кең тараған: R = (АБ1 + АБ2) / 2, қорытынды = 0,6·R + 0,4·емтихан. Сейфуллин университетінің ережесімен әлі расталмаған.',
-    ru: 'Формула, распространённая в кредитной системе РК: R = (РК1 + РК2) / 2, итог = 0,6·R + 0,4·экзамен. С правилами КАТУ им. Сейфуллина ещё не сверена.',
+    kk: 'Рұқсат рейтингі R = (Р1 + Р2) / 2, қорытынды = 0,6·R + 0,4·емтихан (Р — әр аралық кезеңнің рейтингі). Platonus журналының нақты беттерімен сәйкес келеді, бірақ университет ережесімен ресми расталмаған.',
+    ru: 'Рейтинг допуска R = (Р1 + Р2) / 2, итог = 0,6·R + 0,4·экзамен (Р — рейтинг рубежного периода). Совпадает с реальными страницами журнала Platonus, но официально с правилами университета не сверен.',
   },
   rk1: 0.5, rk2: 0.5,
   admission: 0.6, exam: 0.4,
@@ -168,10 +168,12 @@ const fold = (s: string) => s.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim(
 /* ---------- Platonus gradebook → the score sheet ---------- */
 /** the slice of a Platonus gradebook subject the sheet uses (lib/platonus-view.ts GradeSubject): the marks are Platonus'
     own text, «85», «н.п.», «» */
-export interface GradebookRow { name: string; rk1: string; rk2: string; finalControl: string }
+export interface GradebookRow { name: string; rk1: string; rk2: string; finalControl: string; /** Platonus' ratings Р1/Р2: they, not the РК columns, make the admission rating ((Р1 + Р2) / 2, checked on real KazATU pages) */ r1?: string; r2?: string }
 /** a Platonus mark as a score: only a plain number 0–100 counts («н.п.», «недоп.», empty → null) */
 export function plScore(raw: string | undefined): number | null {
-  const v = parseScore(raw ?? '');
+  const t = (raw ?? '').trim().replace(',', '.');
+  // Platonus prints ratings with two decimals («78.57»): kept to the sheet's one decimal
+  const v = /^\d{1,3}\.\d{2,}$/.test(t) ? parseScore(String(round1(Number(t)))) : parseScore(t);
   return v === 'invalid' ? null : v;
 }
 
@@ -190,7 +192,7 @@ export function mergeGradebook(scores: ScoreEntry[], book: GradebookRow[], known
     if (!name) continue;
     const hit = known.find(k => k.names.some(n => fold(n) === fold(name)));
     const id = hit?.id ?? idOf(name);
-    const pl = { rk1: plScore(row.rk1), rk2: plScore(row.rk2), exam: plScore(row.finalControl) };
+    const pl = { rk1: plScore(row.r1) ?? plScore(row.rk1), rk2: plScore(row.r2) ?? plScore(row.rk2), exam: plScore(row.finalControl) };
     let i = out.findIndex(e => e.subject === id);
     if (i < 0) { out.push(emptyEntry(id, name, now)); i = out.length - 1; changed = true; }
     const e = out[i];

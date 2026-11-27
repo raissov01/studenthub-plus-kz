@@ -16,6 +16,7 @@ import { getGradebookTerm } from '@/lib/platonus-data';
 import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useSubjectTitle } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
+import { SessionCalc } from '@/components/views/session-calc';
 
 type TT = App['tt'];
 const WIDE = '(min-width: 900px)';
@@ -217,8 +218,9 @@ function DetailSheet({ s }: { s: GradeSubject }) {
   const { tt } = useApp();
   const r = currentResult(s);
   const abs = absences(s.groups);
-  // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' РК1 and РК2
-  const e = { rk1: mark(s.rk1), rk2: mark(s.rk2) };
+  // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' ratings Р1 and Р2
+  // (admission = (Р1 + Р2) / 2 on the real pages); the РК columns only when a rating is missing
+  const e = { rk1: mark(s.r1) ?? mark(s.rk1), rk2: mark(s.r2) ?? mark(s.rk2) };
   const adm = e.rk1 != null && e.rk2 != null ? admission(e) : null;
   const examIn = mark(s.finalControl) != null;
   const need = adm != null && adm >= GRADING.minAdmission && !examIn ? needTable(e) : null;
@@ -289,6 +291,10 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
   const rk = nextBoundary(events, todayAlmaty());
   const names = useSubjectNames(); // a sheet is rendered outside the screen's provider: hand the names over
   const open = (s: GradeSubject) => openSheet(<SubjectNamesProvider names={names}><DetailSheet s={s} /></SubjectNamesProvider>);
+  // «Сессия калькуляторы»: the same subjects in what-if mode (components/views/session-calc.tsx), per year and term
+  const termKey = `${book.year}:${book.term}`;
+  const [calcFor, setCalcFor] = useState('');
+  const calc = calcFor === termKey && subjects.length > 0;
   return (
     <div className="gb" id="gradebook">
       {header ?? (
@@ -303,8 +309,11 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
         <Tile id="abs" label={tt('Қалулар (н)', 'Пропуски (н)')} value={abs} />
         {rk ? <Tile id="rk" label={tt('Келесі РК', 'Следующий РК')} value={rk.number ? `РК${rk.number}` : 'РК'} sub={rk.start === rk.end ? dm(rk.start) : `${dm(rk.start)}–${dm(rk.end)}`} /> : null}
       </div>
-      <Legend />
-      {subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
+      {subjects.length > 0 && !calc ? (
+        <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>{tt('Сессия калькуляторы', 'Калькулятор сессии')}<span className="tiny muted">{tt('рұқсатты есептеу', 'расчёт допуска')}</span></button>
+      ) : null}
+      {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : <Legend />}
+      {calc ? null : subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
         : wide ? <Table subjects={subjects} open={open} />
           : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} />)}</div>}
     </div>
