@@ -17,6 +17,8 @@ import {
   toGpa4, uniNextDeadline, upcomingDeadlines, type Applicant, type Gap, type GpaScale, type UniFilter, type Verdict,
 } from '@/features/journey/logic';
 import { parseYmd } from '@/lib/format';
+import { giKey, schKey } from '@/features/doccheck/meta';
+import { PrepButton } from '@/components/views/doccheck-list';
 import { Loading } from '@/components/views/common';
 
 /** the university catalog (~350 KB) is its own chunk, loaded only on /masters */
@@ -117,7 +119,10 @@ function ScholarshipCard({ s, a }: { s: Scholarship; a: Applicant | null }) {
         <div className="kv-row"><dt>{tt('Мерзімі', 'Дедлайн')}</dt><dd>{s.deadline.months.length ? null : <>{tt('Мерзімі жарияланбаған, ресми сайтты қара.', 'Срок не объявлен, смотрите официальный сайт.')} </>}{L(s.deadline.note)}{s.deadline.months.length ? ` (${s.deadline.months.map(m => monthName(m, tt)).join(', ')})` : ''}</dd></div>
       </dl>
       {s.tip ? <p className="tiny muted">{L(s.tip)}</p> : null}
-      <Ext href={s.url}>{tt('Ресми сайт', 'Официальный сайт')}</Ext>
+      <div className="btn-row">
+        <PrepButton k={schKey(s.id)} />
+        <Ext href={s.url}>{tt('Ресми сайт', 'Официальный сайт')}</Ext>
+      </div>
     </article>
   );
 }
@@ -419,7 +424,10 @@ function GradCard({ g }: { g: GradInternship }) {
           <ol>{g.steps.map((s, i) => <li key={i}>{L(s)}</li>)}</ol>
         </details>
       ) : null}
-      <Ext href={g.url}>{tt('Ресми сайт', 'Официальный сайт')}</Ext>
+      <div className="btn-row">
+        <PrepButton k={giKey(g.id)} />
+        <Ext href={g.url}>{tt('Ресми сайт', 'Официальный сайт')}</Ext>
+      </div>
     </article>
   );
 }

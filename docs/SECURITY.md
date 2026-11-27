@@ -118,6 +118,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/groups/{id}/members/{userId}` | group starosta (RLS) | yes | yes | groups |
 | DELETE | `/api/market/items/{id}` | signed-in | yes | yes | market |
 | DELETE | `/api/me` | signed-in | yes | yes | — |
+| DELETE | `/api/me/doc-checklists/{key}` | signed-in (own rows, RLS) | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
 | DELETE | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS) | yes | yes | — |
 | DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists) | yes | no (no input) | platonus |
@@ -272,6 +273,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/market/mine` | signed-in | no | no (no input) | market |
 | GET | `/api/market/photos/{name}` | anonymous (active/reserved); owner, admin or moderator otherwise | no | yes | market |
 | GET | `/api/me` | anonymous | no | no (no input) | — |
+| GET | `/api/me/doc-checklists` | signed-in (own rows, RLS) | no | no (no input) | — |
 | GET | `/api/me/doc-requests` | signed-in (own rows, RLS) | no | no (no input) | docreq |
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
@@ -640,6 +642,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/cafe/staff/menu/items/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
 | PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
+| PUT | `/api/me/doc-checklists/{key}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |

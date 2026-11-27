@@ -4,6 +4,7 @@ import type { IconName } from '@/lib/icons';
 import type { ScoreEntry } from '@/lib/scores';
 import type { GpaSim } from '@/lib/gpa-sim';
 import type { TrackedApp } from '@/lib/applications';
+import type { DocCheck } from '@/features/doccheck/logic';
 
 export type { IconName };
 export type Lang = 'kk' | 'ru' | 'en';
@@ -246,6 +247,9 @@ export interface AppState {
   /** spec 06 «Менің өтінімдерім»: applications with stage, follow-up and note (lib/applications.ts); added later,
       load() fills it in and migrates the old `applied` marks */
   applications: TrackedApp[];
+  /** «Құжаттарды дайындау»: the student's document checklists (features/doccheck/logic.ts); added later, load() fills it
+      in. A signed-in student's lists are also kept on the server (features/doccheck/sync.ts) */
+  docChecks: DocCheck[];
   /** «Көрілгенді жасыру» (FEATURE_ALERTS): vacancy / opportunity pages opened on this device, id -> time; added later, optional */
   seen?: Record<string, number>;
 }

@@ -5,6 +5,8 @@ import { notFound } from 'next/navigation';
 import { Screen } from '@/components/Screen';
 import { DOCS } from '@/lib/data/static';
 import { GUIDE_CORE as GUIDES } from '@/features/journey/data/guide-core';
+import { PROGRAMME_KEYS } from '@/features/doccheck/meta';
+import { PROG_TYPES } from '@/features/doccheck/guide';
 import { i18n } from '@/lib/format';
 import { staticSlugs, viewOfPath } from '@/lib/routes';
 import { screenMeta } from '@/lib/screens';
@@ -12,7 +14,8 @@ import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, pageMeta } from '@/lib/seo';
 import { defaults, UI_INIT } from '@/lib/defaults';
 
 export function generateStaticParams() {
-  return [...staticSlugs().map(slug => ({ slug })), ...DOCS.map(d => ({ slug: ['doc', d.id] })), ...GUIDES.map(g => ({ slug: ['journey', g.key] }))];
+  return [...staticSlugs().map(slug => ({ slug })), ...DOCS.map(d => ({ slug: ['doc', d.id] })), ...GUIDES.map(g => ({ slug: ['journey', g.key] })),
+    ...PROGRAMME_KEYS.map(k => ({ slug: ['prep', k] })), ...PROG_TYPES.map(t => ({ slug: ['docguide', t] }))];
 }
 
 export const dynamicParams = false;

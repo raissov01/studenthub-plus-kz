@@ -13,6 +13,7 @@ import { clearDrafts } from '@/lib/draft';
 import { cleanScores } from '@/lib/scores';
 import { cleanGpaSim } from '@/lib/gpa-sim';
 import { cleanApplications } from '@/lib/applications';
+import { cleanDocChecks } from '@/features/doccheck/logic';
 import { guessSubject } from '@/lib/assignments';
 import { subjectsFrom } from '@/lib/subjects';
 
@@ -58,7 +59,7 @@ function load(): AppState {
   let s: Partial<AppState> & { ai?: unknown } | null = null;
   try { const raw = lsGet(); if (raw) s = JSON.parse(raw); } catch { s = null; }
   if (!s || typeof s !== 'object') return d;
-  const merged = Object.assign(d, s, { profile: Object.assign(d.profile, s.profile || {}), roadmap: cleanRoadmap(s.roadmap, readStamp()), deadlines: cleanDeadlines(s.deadlines, timetableGuess(s.timetable)), calendarPins: cleanPins(s.calendarPins), scores: cleanScores(s.scores), gpaSim: cleanGpaSim(s.gpaSim), applications: cleanApplications(s.applications, s.applied) }) as AppState & { ai?: unknown };
+  const merged = Object.assign(d, s, { profile: Object.assign(d.profile, s.profile || {}), roadmap: cleanRoadmap(s.roadmap, readStamp()), deadlines: cleanDeadlines(s.deadlines, timetableGuess(s.timetable)), calendarPins: cleanPins(s.calendarPins), scores: cleanScores(s.scores), gpaSim: cleanGpaSim(s.gpaSim), applications: cleanApplications(s.applications, s.applied), docChecks: cleanDocChecks(s.docChecks) }) as AppState & { ai?: unknown };
   writeStamp();
   delete merged.ai; // old client-side API key setting, no longer used
   return dropDemo(merged);

@@ -325,6 +325,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		// «Пәндерге пікір»: an own review with a tip in the queue, reported by another student
 		exec(`insert into subject_reviews(user_id,ru_code,term,difficulty,usefulness,workload,tip,tip_status) values ($1,'PHIL 1101','2025-1',3,4,2,'Fixture tip','published')`, uid)
 		exec(`insert into reports(target_kind,target_id,reporter_id,reason) select 'subject_review_tip',tip_key::text,$2,'fixture' from subject_reviews where user_id=$1`, uid, other)
+		exec(`insert into doc_checklists(user_id,list_key,title,title_ru,done,total,changed_at) values ($1,'prog-sch-chevening','Chevening','Chevening','{passport}',3,now())`, uid)
 		exec(`insert into subject_review_changes(ru_code,user_id) values ('PHIL 1101',$1)`, uid)
 		return nil
 	})
