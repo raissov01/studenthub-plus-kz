@@ -147,5 +147,12 @@ test('signed in: the server copy merges in and a tick is sent', async ({ page, l
   await page.goto('/prep/sch-gks');
   await expect(page.locator('#docPrep').getByLabel(gks.docs[0].name[lang], { exact: true })).toBeChecked();
   await page.locator('#docPrep').getByLabel(gks.docs[1].name[lang], { exact: true }).check();
-  await expect.poll(() => puts.find(p => p.key === 'prog-sch-gks')?.done.length ?? 0).toBe(2);
+  await expect.poll(() => puts.findLast(p => p.key === 'prog-sch-gks')?.done.length ?? 0).toBe(2);
+  // clearing goes to the server as an empty copy (so the other devices clear it too) and then leaves this device
+  await page.goto('/applications');
+  await page.locator('#docLists article[data-key="prog-sch-gks"] .doc-clear').click();
+  await page.getByRole('dialog').getByRole('button', { name: label(lang, 'Иә, тазалау', 'Да, очистить') }).click();
+  await expect(page.locator('#docLists')).toHaveCount(0);
+  await expect.poll(() => puts.findLast(p => p.key === 'prog-sch-gks')?.done.length ?? -1).toBe(0);
+  await expect.poll(async () => (await deviceState(page)).docChecks.length).toBe(0);
 });

@@ -6,10 +6,10 @@ import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Icon, SectionHead } from '@/components/ui';
 import { useAccount } from '@/lib/account';
-import { sendChecklistGone } from '@/features/doccheck/sync';
+import { useHydrated } from '@/lib/store';
 import { almatyYmd } from '@/lib/calendar';
 import {
-  daysLeft, doneOf, platonusShortcut, progressOf, setDeadline, startedLists, toggleItem, viewOfList, type DocCheck, type DocKind,
+  canStart, clearList, daysLeft, doneOf, MAX_LISTS, platonusShortcut, progressOf, setDeadline, startedLists, toggleItem, viewOfList, type DocCheck, type DocKind,
 } from '@/features/doccheck/logic';
 import type { LText, Opportunity } from '@/lib/types';
 
@@ -32,17 +32,26 @@ export function ProgressLine({ done, total, left }: { done: number; total: numbe
 
 /** the checklist: tick per item, overall progress, days left until the deadline (the official one, or the student's
     own date when the programme has none). `legacy`: the old index marks of an opportunity page */
-export function DocChecklist({ listKey, title, items, deadline, ownDeadline, legacy }: {
-  listKey: string; title: { kk: string; ru: string }; items: CheckItem[]; deadline?: string | null; ownDeadline?: boolean; legacy?: Record<string, boolean>;
+export function DocChecklist({ listKey, title, items, deadline, ownDeadline, legacy, rawDocs }: {
+  listKey: string; title: { kk: string; ru: string }; items: CheckItem[]; deadline?: string | null; ownDeadline?: boolean;
+  legacy?: Record<string, boolean>; rawDocs?: LText[];
 }) {
-  const { S, tt, L, I, update, go } = useApp();
+  const { S, tt, L, I, update, go, toast } = useApp();
   const check = S.docChecks.find(c => c.key === listKey);
-  const done = doneOf(check, items, legacy);
+  const done = doneOf(check, items, legacy, rawDocs);
   const p = progressOf(items, done);
+  // the programme pages are prerendered: nothing that depends on today is drawn before the page runs in the browser
+  const hydrated = useHydrated();
   const [today] = useState(() => almatyYmd(Date.now()));
   const own = ownDeadline ? check?.deadline || '' : '';
-  const left = daysLeft(deadline || own || null, today);
+  const left = hydrated ? daysLeft(deadline || own || null, today) : null;
   const base = { title, total: items.length };
+  /** a new list over the cap: say so instead of dropping an old one */
+  const room = () => {
+    if (canStart(S.docChecks, listKey)) return true;
+    toast(tt(`Ең көбі ${MAX_LISTS} тізім. «Менің өтінімдерім» бетінде керек емесін тазалаңыз.`, `Не больше ${MAX_LISTS} списков. Очистите ненужные на странице «Мои отклики».`));
+    return false;
+  };
   return (
     <section className="section" id="docPrep" aria-labelledby="docPrepH">
       <SectionHead title={<span id="docPrepH">{tt('Құжаттарды дайындау', 'Подготовка документов')}</span>} />
@@ -50,8 +59,8 @@ export function DocChecklist({ listKey, title, items, deadline, ownDeadline, leg
       {ownDeadline && !deadline ? (
         <div className="field doc-own-date">
           <label htmlFor="docOwnDate">{tt('Өз мерзімің (міндетті емес)', 'Свой срок (необязательно)')}</label>
-          <input className="input" id="docOwnDate" type="date" value={own} min={today}
-            onChange={e => { const v = e.target.value; update(s => { s.docChecks = setDeadline(s.docChecks, listKey, base, v, Date.now(), done); }); }} />
+          <input className="input" id="docOwnDate" type="date" value={own} min={hydrated ? today : undefined}
+            onChange={e => { const v = e.target.value; if (!room()) return; update(s => { s.docChecks = setDeadline(s.docChecks, listKey, base, v, Date.now(), done); }); }} />
           <span className="tiny muted">{tt('Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой.', 'Официальный срок не объявлен: поставьте свою дату подачи.')}</span>
         </div>
       ) : null}
@@ -61,7 +70,7 @@ export function DocChecklist({ listKey, title, items, deadline, ownDeadline, leg
           return (
             <div key={it.key} className="row check doc-item" data-key={it.key}>
               <input type="checkbox" id={`doc-${it.key}`} checked={done.has(it.key)}
-                onChange={e => { const on = e.target.checked; update(s => { s.docChecks = toggleItem(s.docChecks, listKey, base, it.key, on, Date.now(), done); }); }} />
+                onChange={e => { const on = e.target.checked; if (!room()) return; update(s => { s.docChecks = toggleItem(s.docChecks, listKey, base, it.key, on, Date.now(), done); }); }} />
               <span className="row-main">
                 <label className="row-title" htmlFor={`doc-${it.key}`}>{L(it.name)}</label>
                 {it.note ? <span className="row-sub">{L(it.note)}</span> : null}
@@ -102,7 +111,7 @@ export function PrepButton({ k, label }: { k: string | null; label?: string }) {
 /** the opportunity page's block: the opportunity's own `docs`, its deadline */
 export function OppDocChecklist({ o, items }: { o: Opportunity; items: CheckItem[] }) {
   const { S } = useApp();
-  return <DocChecklist listKey={'opp-' + o.id} title={{ kk: o.title.kk, ru: o.title.ru || o.title.kk }} items={items} deadline={o.deadline} legacy={S.oppDocs[o.id]} />;
+  return <DocChecklist listKey={'opp-' + o.id} title={{ kk: o.title.kk, ru: o.title.ru || o.title.kk }} items={items} deadline={o.deadline} legacy={S.oppDocs[o.id]} rawDocs={o.docs} />;
 }
 
 /** «Менің өтінімдерім»: the lists being prepared */
@@ -111,15 +120,19 @@ export function ChecklistsSection() {
   const acc = useAccount();
   const clear = (key: string) => openSheet(<ConfirmSheet msg={tt('Бұл тізімдегі белгілерді өшіру керек пе?', 'Удалить отметки этого списка?')} yesLabel={tt('Иә, тазалау', 'Да, очистить')}
     yes={() => {
-      update(s => { s.docChecks = s.docChecks.filter(c => c.key !== key); if (key.startsWith('opp-')) delete s.oppDocs[key.slice(4)]; });
-      if (acc.user) void sendChecklistGone(acc.user.id, key);
+      // signed in: an empty copy that reaches the server and the other devices (logic.ts clearList); else just gone
+      update(s => {
+        s.docChecks = acc.user ? clearList(s.docChecks, key, Date.now()) : s.docChecks.filter(c => c.key !== key);
+        if (key.startsWith('opp-')) delete s.oppDocs[key.slice(4)];
+      });
       toast(tt('Тізім тазаланды', 'Список очищен'));
     }} />);
+  const hydrated = useHydrated();
   const [today] = useState(() => almatyYmd(Date.now()));
   // a feed opportunity's own deadline counts; a programme uses the student's date
   const oppDeadline = (c: DocCheck) => (c.key.startsWith('opp-') ? content.opportunities.find(o => o.id === c.key.slice(4))?.deadline ?? null : c.deadline || null);
   const rows = startedLists(S.docChecks, today, oppDeadline);
-  if (!rows.length) return null;
+  if (!hydrated || !rows.length) return null;
   return (
     <section className="section" id="docLists" aria-labelledby="docListsH">
       <SectionHead title={<span id="docListsH">{tt('Құжаттар дайындалып жатыр', 'Готовлю документы')}</span>} more={<span className="tiny muted num">{rows.length}</span>} />

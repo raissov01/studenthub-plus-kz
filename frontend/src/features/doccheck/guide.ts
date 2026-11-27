@@ -56,7 +56,7 @@ export const TOPICS: GuideTopic[] = [
     key: 'apostille', kinds: ['diploma'],
     name: { kk: 'Білім құжатына апостиль', ru: 'Апостиль на документ об образовании', en: 'Apostille on an education document' },
     where: { kk: 'ХҚО не eGov порталы арқылы өтінім; ЖОО құжаттарына Ғылым және жоғары білім саласындағы сапаны қамтамасыз ету комитеті қояды.', ru: 'Заявление через ЦОН или портал eGov; на документы вузов ставит Комитет по обеспечению качества в сфере науки и высшего образования.', en: 'Apply via a public service centre or the eGov portal; for university documents it is issued by the Committee for Quality Assurance in Science and Higher Education.' },
-    time: { kk: 'ЖОО құжаттарына 20 жұмыс күні; мектеп пен колледж құжаттарына 15 жұмыс күні.', ru: 'Документы вузов — 20 рабочих дней; школ и колледжей — 15 рабочих дней.', en: 'University documents: 20 working days; school and college documents: 15 working days.' },
+    time: { kk: 'ЖОО құжаттарына ХҚО-ға тапсырған күннен 20 жұмыс күні.', ru: 'Документы вузов — 20 рабочих дней со дня сдачи в ЦОН.', en: 'University documents: 20 working days from submission to a public service centre.' },
     links: [{ label: 'Правила оказания госуслуги по апостилированию документов об образовании (Әділет)', url: 'https://old.adilet.zan.kz/rus/docs/V2300033771' }],
     checked: CHECKED,
   },

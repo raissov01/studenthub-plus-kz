@@ -37,6 +37,21 @@ export const CAVEATS: Record<string, LText> = {
   'sch-bolashak': { kk: 'Тізім bolashak.gov.kz сайтындағы магистратураға үміткерлерге арналған ресми хабарландырудан (2020). Тапсырар алдында ағымдағы қабылдау хабарландыруынан тексер.', ru: 'Список из официального объявления для претендентов в магистратуру на bolashak.gov.kz (2020). Перед подачей сверьте с текущим объявлением о приёме.', en: 'The list is from the official announcement for master\'s applicants on bolashak.gov.kz (2020). Check it against the current call before you apply.' },
   'sch-mext': { kk: 'Елшілік арқылы ұсыну жолы (MEXT 2027 нұсқаулығы). Қабылдау мерзімін Жапонияның Қазақстандағы елшілігінен қара.', ru: 'Путь через рекомендацию посольства (руководство MEXT 2027). Сроки приёма смотрите у посольства Японии в Казахстане.', en: 'The embassy recommendation track (MEXT 2027 guidelines). Check the intake dates with the Embassy of Japan in Kazakhstan.' },
   'sch-csc_china': { kk: 'Тізім «Халықаралық бағдарламалар орталығының» 2026 жылғы үкіметаралық грант жадынамасынан.', ru: 'Список из памятки АО «Центр международных программ» по межправительственному гранту 2026 года.', en: 'The list is from the Center for International Programs\' 2026 intergovernmental grant guide.' },
+  'sch-stipendium_hungaricum': {
+    kk: '2026/27 қабылдау тізімі (ресми құжат, 2025 ж. қазан). Жаңа қабылдау ашылғанда ағымдағы call-дан тексеріңіз.',
+    ru: 'Список приёма 2026/27 (официальный документ, октябрь 2025). Когда откроется новый приём, сверьтесь с текущим call.',
+    en: 'The 2026/27 intake list (official document, October 2025). When the new call opens, check it against the current call.',
+  },
+  'sch-gks': {
+    kk: 'Тізім NIIED-тің 2026 жылғы GKS магистратура нұсқаулығынан (Италия СІМ сайтындағы ресми PDF көшірмесі; studyinkorea.go.kr тек нұсқаулыққа сілтейді). Жаңа нұсқаулық шыққанда тексеріңіз.',
+    ru: 'Список из руководства NIIED по GKS для магистратуры 2026 года (официальный PDF на сайте МИД Италии; studyinkorea.go.kr ссылается на руководство). Сверьтесь с новым руководством, когда оно выйдет.',
+    en: 'The list is from NIIED\'s 2026 GKS graduate guidelines (the official PDF as published on the Italian MFA site; studyinkorea.go.kr points to the guidelines). Check the new guidelines when they are out.',
+  },
+  'gi-un_internship': {
+    kk: 'Тізім БҰҰ хатшылығының 2021 жылғы ресми анықтамасынан (fact sheet). Нақты талапты вакансиядан тексеріңіз.',
+    ru: 'Список из официальной памятки Секретариата ООН 2021 года (fact sheet). Точные требования смотрите в вакансии.',
+    en: 'The list is from the UN Secretariat\'s official 2021 fact sheet. Check the exact requirements in the vacancy.',
+  },
   'gi-j1_intern': J1,
   'gi-j1_trainee': J1,
   'g-work_travel': J1,

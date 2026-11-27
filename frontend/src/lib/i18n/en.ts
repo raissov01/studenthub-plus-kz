@@ -5776,4 +5776,5 @@ export const EN: Record<string, string> = {
   "Иә, тазалау": "Yes, clear",
   "Тізім тазаланды": "List cleared",
   "Тізімді тазалау": "Clear the list",
+  "Ең көбі {0} тізім. «Менің өтінімдерім» бетінде керек емесін тазалаңыз.": "At most {0} lists. Clear the ones you do not need on the «My applications» page.",
 };

@@ -85,11 +85,18 @@ export function oppItems(docs: LText[]): { key: string; name: LText }[] {
 }
 
 /** the ticks of a list: the stored ones, or — before the student touched the new checklist — the old index marks of
-    the opportunity page (AppState.oppDocs[id] = {index: true}) moved onto the current items */
-export function doneOf(check: DocCheck | undefined, items: { key: string }[], legacy?: Record<string, boolean>): Set<string> {
+    the opportunity page (AppState.oppDocs[id] = {index: true}). Those indexes point into the opportunity's raw `docs`
+    (`rawDocs`), which may hold empty or repeated lines oppItems drops, so each mark goes through its own line's key */
+export function doneOf(check: DocCheck | undefined, items: { key: string }[], legacy?: Record<string, boolean>, rawDocs?: LText[]): Set<string> {
   if (check) return new Set(check.done);
   const out = new Set<string>();
-  for (const [i, on] of Object.entries(legacy ?? {})) if (on && items[+i]) out.add(items[+i].key);
+  const keys = new Set(items.map(i => i.key));
+  for (const [i, on] of Object.entries(legacy ?? {})) {
+    const d = rawDocs?.[+i];
+    if (!on || !d || !(d.kk || d.ru).trim()) continue;
+    const k = textKey(d);
+    if (keys.has(k)) out.add(k);
+  }
   return out;
 }
 
@@ -109,13 +116,20 @@ export function daysLeft(deadline: string | null | undefined, today: Ymd): numbe
   return Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86_400_000);
 }
 
-/** tick or untick one item; the list is created on the first change */
+/** can this list change: an existing list always; a new one only under the cap (MAX_LISTS started lists — the
+    server keeps no more, so dropping an old list here would only make the server bring it back) */
+export function canStart(list: DocCheck[], key: string): boolean {
+  return list.some(c => c.key === key) || list.length < MAX_LISTS;
+}
+
+/** tick or untick one item; the list is created on the first change (unchanged when the cap is reached: canStart) */
 export function toggleItem(list: DocCheck[], key: string, base: { title: Tr; total: number }, item: string, on: boolean, now: number, seed?: Set<string>): DocCheck[] {
   const cur = list.find(c => c.key === key);
   const done = new Set(cur ? cur.done : seed ?? []);
   if (on) done.add(item); else done.delete(item);
   const next: DocCheck = { key, title: base.title, done: [...done].slice(0, MAX_ITEMS), total: base.total, deadline: cur?.deadline ?? '', at: now };
-  return cur ? list.map(c => (c.key === key ? next : c)) : [...list, next].slice(-MAX_LISTS);
+  if (cur) return list.map(c => (c.key === key ? next : c));
+  return canStart(list, key) ? [...list, next] : list;
 }
 
 /** the student's own target date ('' clears it) */
@@ -123,7 +137,22 @@ export function setDeadline(list: DocCheck[], key: string, base: { title: Tr; to
   const d = isYmd(deadline) ? deadline : '';
   const cur = list.find(c => c.key === key);
   const next: DocCheck = { key, title: base.title, done: cur ? cur.done : [...(seed ?? [])], total: base.total, deadline: d, at: now };
-  return cur ? list.map(c => (c.key === key ? next : c)) : [...list, next].slice(-MAX_LISTS);
+  if (cur) return list.map(c => (c.key === key ? next : c));
+  return canStart(list, key) ? [...list, next] : list;
+}
+
+/** «Тізімді тазалау»: the list becomes an empty tombstone with a fresh change time, so the clearing reaches the server
+    and the other devices (a later empty copy wins the merge); it leaves the device once the server holds it (pruneSynced) */
+export function clearList(list: DocCheck[], key: string, now: number): DocCheck[] {
+  return list.map(c => (c.key === key ? { ...c, done: [], deadline: '', at: now } : c));
+}
+
+/** an empty list: nothing ticked, no date */
+export const isEmpty = (c: Pick<DocCheck, 'done' | 'deadline'>) => !c.done.length && !c.deadline;
+
+/** after a sync: empty lists the server already holds in this version are dropped from the device */
+export function pruneSynced(list: DocCheck[], synced: Record<string, string>): DocCheck[] {
+  return list.filter(c => !(isEmpty(c) && synced[c.key] === checkSig(c)));
 }
 
 /** stored lists (absent before the feature) -> valid ones, one per key */
@@ -152,16 +181,29 @@ export function cleanOne(x: unknown): DocCheck | null {
   };
 }
 
-/** device lists + the server's: per key the later change wins; a list only one side has is kept.
-    `gone`: keys this device removed and has not told the server yet — the server's copy does not come back */
-export function mergeChecks(local: DocCheck[], server: DocCheck[], gone: Set<string> = new Set()): DocCheck[] {
+/** device lists + the server's: per key the later change wins (an empty copy too: that is how a cleared list travels);
+    a list only one side has is kept, except a server-only empty copy (a list cleared elsewhere this device never had,
+    or already dropped) */
+export function mergeChecks(local: DocCheck[], server: DocCheck[]): DocCheck[] {
   const byKey = new Map(local.map(c => [c.key, c]));
   for (const s of server) {
-    if (gone.has(s.key)) continue;
     const l = byKey.get(s.key);
-    if (!l || s.at > l.at) byKey.set(s.key, s);
+    if (!l ? !isEmpty(s) : s.at > l.at) byKey.set(s.key, s);
   }
-  return [...byKey.values()].slice(-MAX_LISTS);
+  return [...byKey.values()];
+}
+
+/** one job at a time: a call while it runs is not dropped, it asks for one more run after the current one */
+export function serialRunner(job: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let again = false;
+  return () => {
+    if (running) { again = true; return running; }
+    running = (async () => {
+      try { do { again = false; await job(); } while (again); } finally { running = null; }
+    })();
+    return running;
+  };
 }
 
 export const checkSig = (c: DocCheck) => `${c.at}|${c.deadline}|${c.total}|${[...c.done].sort().join(',')}`;
