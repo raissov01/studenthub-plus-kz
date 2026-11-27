@@ -3,7 +3,7 @@
 Off by default (`FEATURE_KATU_TIMETABLE=true` turns it on; while off every route answers like an unknown one and
 `GET /api/groups/mine` carries no official group). Owner-approved: the university's public lesson timetables are
 imported automatically. Code: `backend/internal/katutt` (importer, parser), `backend/internal/groups/official.go`
-(the student's side), migration `20261130000100_katu_timetable.sql`, frontend `components/views/official-tt.tsx`,
+(the student's side), migration `20261130000200_katu_timetable.sql`, frontend `components/views/official-tt.tsx`,
 `components/views/admin-katu.tsx`, `lib/groups.ts`. It reuses the group timetable (docs/groups.md): no parallel model,
 so it also needs FEATURE_GROUPS (on by default).
 
