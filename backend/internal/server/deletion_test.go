@@ -318,6 +318,10 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		oa := id(`insert into exam_attempts(user_id,form_id,exam_id,mode,active_session) select $1,id,exam_id,'full',gen_random_uuid() from exam_forms where id=$2 returning id`, other, ef)
 		exec(`insert into exam_scores(attempt_id,section_kind,source,reviewer_id) values ($1,'math','teacher',$2)`, oa, uid)
 		exec(`insert into exam_ai_usage(user_id,day,units) values ($1,current_date,1)`, uid)
+		// «Кітаптан сұра»: an own upload with a page and a passage (they cascade with it)
+		nb := id(`insert into notebook_books(kind,owner_id,stored_name,title) values ('upload',$1,repeat('a',32)||'.pdf','Fixture notes') returning id`, uid)
+		exec(`insert into notebook_pages(book_id,page,source,text) values ($1,1,'text','fixture')`, nb)
+		exec(`insert into notebook_chunks(book_id,n,page,text,embedding) values ($1,0,1,'fixture',array_fill(0.1::real, array[64]))`, nb)
 		return nil
 	})
 	if err != nil {

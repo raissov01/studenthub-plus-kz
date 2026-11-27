@@ -1,0 +1,58 @@
+/* «Кітаптан сұра» panel (reader side panel and the uploads dialog). Flat: solid fills, 1px lines, no gradients,
+   blur or shadows. */
+.nb { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.nb-tabs { overflow-x: auto; scrollbar-width: none; }
+.nb-tabs button { flex: 1 0 auto; white-space: nowrap; }
+.nb-tabs button[aria-selected="true"] { background: var(--surface); color: var(--primary); box-shadow: 0 0 0 1px var(--line); }
+.nb-indexing { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.nb-indexing p { font-size: 14px; }
+.nb-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.nb-bar i { display: block; height: 100%; background: var(--primary); transition: width .4s; }
+.nb-turns { display: grid; gap: 12px; }
+.nb-turn { display: grid; gap: 6px; }
+.nb-q { justify-self: end; max-width: 90%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--primary-soft); color: var(--text); font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.nb-answer { padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; background: var(--bg); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nb-none { color: var(--muted); }
+.nb-cite {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 0 7px; margin: 0 2px; border: 1px solid var(--primary); border-radius: 8px;
+  background: transparent; color: var(--primary); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: 1px; cursor: pointer;
+}
+.nb-cite:hover, .nb-cite:focus-visible { background: var(--primary-soft); }
+.nb-src summary { font-size: 12.5px; color: var(--muted); cursor: pointer; padding: 2px 0; }
+.nb-srcitem { display: grid; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 13px; }
+.nb-srcitem small { color: var(--primary); font-weight: 600; }
+.nb-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.nb-form textarea { resize: vertical; min-height: 44px; }
+.nb-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nb-range label { font-size: 13px; color: var(--muted); }
+.nb-range input { width: 76px; }
+.nb-result { display: grid; gap: 10px; }
+.nb-result h3 { font-size: 15px; }
+.nb-points, .nb-cards { display: grid; gap: 8px; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.nb-cards { list-style: none; padding: 0; }
+.nb-cards li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.nb-cards li .nb-cite { justify-self: start; margin: 0; }
+.nb-quiz { display: grid; gap: 14px; padding-left: 18px; font-size: 14px; }
+.nb-quiz li { display: grid; gap: 6px; }
+.nb-opts { display: grid; gap: 6px; }
+.nb-opts button { text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 14px; }
+.nb-opts button[data-state="right"] { border-color: #2E8B57; background: #E3F4EA; color: #14532D; }
+.nb-opts button[data-state="wrong"] { border-color: var(--danger); background: var(--danger-soft); color: var(--text); }
+.nb-opts button:disabled { cursor: default; opacity: 1; }
+.nb-err { color: var(--danger); font-size: 13.5px; }
+/* own uploads («Менің кітаптарым → Жүктеу») */
+.nb-up { display: grid; gap: 8px; }
+.nb-up-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.nb-up-row > span { flex: 1; min-width: 0; display: grid; }
+.nb-up-row b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-up-row small { color: var(--muted); font-size: 12.5px; }
+.nb-dialog { position: fixed; inset: 0; z-index: 80; display: grid; align-items: end; background: rgba(16, 14, 23, .5); }
+.nb-dialog > div { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: 92vh; background: var(--bg); border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; }
+.nb-dialog header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.nb-dialog header h2 { flex: 1; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-dialog .nb { overflow-y: auto; padding: 12px 14px 24px; }
+@media (min-width: 760px) {
+  .nb-dialog { place-items: center; }
+  .nb-dialog > div { width: min(640px, 92vw); border: 1px solid var(--line); border-radius: 18px; }
+}
+:root[data-theme="dark"] .nb-opts button[data-state="right"] { background: #12321F; color: #B7F0CB; }

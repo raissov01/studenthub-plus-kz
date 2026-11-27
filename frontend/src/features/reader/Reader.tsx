@@ -17,6 +17,8 @@ import { PageView, type Selected, type Tool } from './PageView';
 import { openPdf, pageItems, type PDFDocumentProxy } from './pdf';
 import { REFLOW } from './reflow-index';
 import { autoSync, pull, putMark, saveProgress } from './sync';
+import { AskPanel } from '@/features/notebook/AskPanel';
+import { pageFromHash, type Cite } from '@/features/notebook/logic';
 import { TextView, type ReflowDoc, type TextSelected } from './TextView';
 import {
   HIGHLIGHT_COLORS, PEN_COLORS, live, mergeMarks, newId, nextRev,
@@ -25,7 +27,7 @@ import {
 import './reader.css';
 
 type Paper = 'light' | 'sepia' | 'dark';
-type Panel = null | 'marks' | 'search' | 'more' | 'toc' | 'type';
+type Panel = null | 'marks' | 'search' | 'more' | 'toc' | 'type' | 'ask';
 type SyncState = 'synced' | 'pending' | 'offline' | 'signedout' | 'limit';
 interface Undo { before: Mark | null; after: Mark }
 interface Dialog { kind: 'note' | 'card'; page: number; x?: number; y?: number; mark?: Mark; quote?: string }
@@ -102,8 +104,9 @@ export function Reader({ id }: { id: string }) {
     void pull(id, lang).then(r => {
       if (!on) return;
       setMarks(r.marks);
-      setStartPage(p => p || r.progress?.page || 1);
-      if (r.progress?.mode === 'text' && REFLOW[id] === 'ok') setMode('text');
+      // a citation link (/read/<id>#page=N) opens at its page, otherwise where the student stopped
+      setStartPage(p => p || pageFromHash(window.location.hash) || r.progress?.page || 1);
+      if (r.progress?.mode === 'text' && REFLOW[id] === 'ok' && !pageFromHash(window.location.hash)) setMode('text');
     });
     const auto = autoSync(id, lang, ms => { if (on) setMarks(ms); }, s => { if (on) setSync(s); });
     kickRef.current = auto.kick;
@@ -226,6 +229,12 @@ export function Reader({ id }: { id: string }) {
     restored.current = true;
     requestAnimationFrame(() => goPage(startPage));
   }, [doc, startPage, goPage, mode]);
+  // a citation followed while the book is open (#page=N changed): go there
+  useEffect(() => {
+    const on = () => { const p = pageFromHash(window.location.hash); if (p) goPage(p, true); };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, [goPage]);
   // keep the reading position when the zoom changes
   const anchorPage = useRef(1);
   useEffect(() => {
@@ -453,6 +462,13 @@ export function Reader({ id }: { id: string }) {
       setTextTarget({ block: a?.block, page: m.page, n: ++nonce.current });
     } else goPage(m.page, true);
   };
+  /** a citation of «Кітаптан сұра»: this book's page, kept in the address (#page=N) so it can be shared */
+  const openCite = (c: Cite) => {
+    if (c.book !== id) { go('read:' + c.book); return; }
+    if (view.w < 1100) setPanel(null);
+    window.history.replaceState(window.history.state, '', `#page=${c.page}`);
+    goPage(c.page, true);
+  };
   const kindLabel = (k: MarkKind) => k === 'highlight' ? tt('Бояу', 'Выделение') : k === 'ink' ? tt('Сызба', 'Рисунок') : k === 'note' ? tt('Жазба', 'Заметка') : tt('Бетбелгі', 'Закладка');
 
   return (
@@ -470,6 +486,7 @@ export function Reader({ id }: { id: string }) {
               onClick={() => { const v = window.prompt(tt('Бет нөмірі', 'Номер страницы'), String(pageNow)); if (v && Number(v) > 0) goPage(Number(v)); }}>{pageLabel}</button>
           ) : null}
           {reflowOk && textDoc ? <IB id="rdMode" n={mode === 'page' ? 'text' : 'page'} label={mode === 'page' ? tt('Мәтін режимі', 'Режим текста') : tt('Бет режимі', 'Режим страниц')} onClick={() => switchMode(mode === 'page' ? 'text' : 'page')} /> : null}
+          {cfg.features.notebook ? <IB id="rdAsk" n="ask" label={tt('Кітаптан сұра', 'Спросить у книги')} pressed={panel === 'ask'} onClick={() => setPanel(p => (p === 'ask' ? null : 'ask'))} /> : null}
           <IB id="rdSearch" n="search" label={tt('Кітаптан іздеу', 'Поиск по книге')} pressed={panel === 'search'} onClick={() => setPanel(p => (p === 'search' ? null : 'search'))} />
           <IB id="rdMarks" n="list" label={tt('Белгілер', 'Пометки')} pressed={panel === 'marks'} onClick={() => setPanel(p => (p === 'marks' ? null : 'marks'))} />
           <IB id="rdMore" n="more" label={tt('Баптаулар', 'Настройки')} pressed={panel === 'more'} onClick={() => setPanel(p => (p === 'more' ? null : 'more'))} />
@@ -559,6 +576,15 @@ export function Reader({ id }: { id: string }) {
                   <span /><span><small>{tt(`${h.page}-бет`, `с. ${h.page}`)}</small><p>{h.snippet}</p></span><span />
                 </button>
               ))}
+            </div>
+          </aside>
+        ) : null}
+
+        {panel === 'ask' && cfg.features.notebook ? (
+          <aside className="rd-panel" aria-label={tt('Кітаптан сұра', 'Спросить у книги')} id="rdAskPanel">
+            <header><h2>{tt('Кітаптан сұра', 'Спросить у книги')}</h2><IB n="x" label={tt('Жабу', 'Закрыть')} onClick={() => setPanel(null)} /></header>
+            <div className="rd-pbody">
+              <AskPanel book={id} name={book.name} pages={pages} page={pageNow} onCite={openCite} />
             </div>
           </aside>
         ) : null}

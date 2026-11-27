@@ -27,6 +27,9 @@ test("old URLs land on their section; the sub-tab rides in ?t= and the default t
   assert.equal(pathOf(sectionView("grants", "mobility")), "/grants?t=mobility");
   assert.equal(pathOf("opps:grants?t=exchange"), "/grants?t=exchange");
   assert.equal(viewOfLegacyHash("#/grants"), "opps:grants");
+  // an in-page anchor (the reader's citation link /read/147#page=12) is not an old screen link
+  assert.equal(viewOfLegacyHash("#page=12"), null);
+  assert.equal(viewOfLegacyHash("#/unknown"), "home");
 });
 
 test("old /internships?t=grants|mobility|exchange links resolve to /grants; the other tabs stay", () => {
