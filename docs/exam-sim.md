@@ -125,6 +125,34 @@ Content rules: no official test content in fixtures or seeds. Licensed books nee
 licence. The June-2024 SAT screenshots may be imported later **without keys** (owner decision); the importer
 currently has no rule against them.
 
+## Content from books (`tools/exam-keys/exam_keys.py`)
+
+The licensed IELTS / SAT books (`~/my-new_project/backend/telegram-media/`, and `/opt/studenthub/files/swr` on the
+server) are scans, often without a text layer. `tools/exam-keys/exam_keys.py` turns one book into bundles:
+
+1. `pages BOOK.pdf --book <id>` — page PNGs (150 dpi, grey) and the text layer, with PyMuPDF. Free.
+2. `extract --book <id>` — one OpenAI vision call per page (`EXAM_KEYS_MODEL`, default `gpt-5.4-mini`, strict JSON
+   schema): page kind, test/section, passages as HTML, question groups (type, instructions, items, options) and the
+   answer-key lines printed in the book. Cached per page; a rerun asks only for missing pages.
+3. `solve --book <id> --exam sat` — for questions without a printed key the model (`EXAM_KEYS_SOLVE_MODEL`, default
+   `gpt-5.4`) answers with the page images. These keys are `source: model` and **unverified**.
+4. `assemble --book <id> --exam … --title … --rights …` — `bundles/<slug>-t<N>-<section>.json` (exam-bundle/1, one
+   `section` form per test and section), `keys.csv` (every key with `source` official | model) and `report.md`.
+5. `cost --book <id>` — tokens per stage (`EXAM_KEYS_PRICE=in,out` in USD per 1M adds money).
+6. `cd backend && go run ./cmd/exam-bundle-check <bundles>` — the importer's own validation, offline.
+
+Key sources in a bundle: an official key gets `source_ref "p.<page> · key: official p.<key page>"`; a model key gets
+`qa_flags ["other"]` with `qa_reasons.other = "key_source: model (unverified, …)"` and `source_ref "… · key: model"`,
+so it imports as `flagged` and the publish guard keeps it out until a person checks it. Noisy scans add `ocr_noise`,
+figures that text cannot carry add `needs_figure`.
+
+**The output is the books' content and the repository is public**: the work directory is
+`~/siva-exam-content/<book>/` (`EXAM_KEYS_HOME`), never inside the repo. Bundles go to the server only through
+`POST /api/admin/exam/imports`. The API key comes from `OPENAI_API_KEY` in the environment and is never written.
+
+Scope now: IELTS Reading (Listening needs audio assets, Writing Task 1 needs figures: slice 3), SAT R&W and Math
+(linear modules; adaptive routing is slice 2).
+
 ## Routes done (vs api.md)
 
 Student: `catalog`, `forms/{id}`, `forms/{id}/attempts`, `attempts` (history), `attempts/{id}`, `takeover`,
