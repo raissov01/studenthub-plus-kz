@@ -27,6 +27,7 @@ import (
 
 const (
 	shortMax   = 22 // characters the model is asked to stay within
+	shortLimit = 26 // what is accepted: Kazakh words are long («Ықтималдық пен статистика» is 25)
 	shortChunk = 60 // subjects per model call
 )
 
@@ -87,13 +88,20 @@ func shortenRule(name, lang string) string {
 // words (split at spaces) appears inside the full name, ignoring case and ё.
 func shortOK(full, short string) bool {
 	short = cleanName(short)
-	if short == "" || utf8.RuneCountInString(short) > shortMax {
+	if short == "" || utf8.RuneCountInString(short) > shortLimit {
 		return false
 	}
 	fold := func(x string) string { return strings.ReplaceAll(strings.ToLower(x), "ё", "е") } // lower first: «Ё» too
 	f := fold(strings.Join(strings.Fields(full), " "))
 	for _, w := range strings.Fields(fold(short)) {
-		if !strings.Contains(f, strings.Trim(w, ",.;:()«»\"'")) {
+		w = strings.Trim(w, ",.;:()«»\"'")
+		if w == "" || strings.Contains(f, w) {
+			continue
+		}
+		// an inflected form (Kazakh/Russian endings): the stem must appear in the full name
+		r := []rune(w)
+		stem := len(r) - 3
+		if stem < 4 || !strings.Contains(f, string(r[:stem])) {
 			return false
 		}
 	}

@@ -35,9 +35,9 @@ func TestShortOK(t *testing.T) {
 	full := "Машинно-ориентированное программирование на Си/С++"
 	for short, want := range map[string]bool{
 		"Си/С++": true,
-		"Машинно-ориентированное":        false, // 23 characters
+		"Машинно-ориентированное":        true, // 23 ≤ shortLimit (26)
 		"Программирование":               true,
-		"Программирование на Си/С++":     false, // longer than 22 characters
+		"Программирование на Си/С++":     true,  // exactly 26 = shortLimit
 		"Программирование Java":          false, // invented word
 		"":                               false,
 		"ПРОГРАММИРОВАНИЕ":               true, // case does not matter
@@ -46,6 +46,16 @@ func TestShortOK(t *testing.T) {
 		if got := shortOK(full, short); got != want {
 			t.Errorf("%q: got %v want %v", short, got, want)
 		}
+	}
+	// Kazakh: long words and inflected forms (the stem appears in the full name)
+	if !shortOK("Компьютерлік ғылымдарындағы ықтималдық пен статистика", "Ықтималдық пен статистика") {
+		t.Error("kk 25 characters")
+	}
+	if !shortOK("Экономика, право и финансы в предпринимательстве", "Экономика, право и финансы") {
+		t.Error("ru 26 characters with commas")
+	}
+	if shortOK("Экономика, право и финансы в предпринимательстве", "Экономика и маркетинг") {
+		t.Error("invented word accepted")
 	}
 	if !shortOK("Ёлки и палки", "елки") {
 		t.Error("ё must match е")
