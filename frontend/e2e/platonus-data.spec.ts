@@ -112,9 +112,11 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   await expect(review).toContainText('Halyk Bank');
   await expect(review).toContainText('710000000 г.Астана');
   expect(posts, 'nothing is sent before «Растау»').toEqual([]);
+  await expect(review.locator('#certConfirm'), 'disabled until «ознакомлен» is ticked').toBeDisabled();
+  await review.locator('#certAgree').check();
   await review.locator('#certConfirm').click();
   await expect(page.locator('.plt-cert[data-state="pending"]')).toBeVisible();
-  expect(posts).toEqual([{ languages: ['kz'], orgName: 'Halyk Bank', regionCatoID: 1889, regionName: '710000000 г.Астана', confirm: true }]);
+  expect(posts).toEqual([{ languages: ['kz'], orgName: 'Halyk Bank', regionCatoID: 1889, regionName: '710000000 г.Астана', agree: true, confirm: true }]);
   expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
   // KATU issued it: the next poll (20 s) shows «Дайын» and the PDF button
   items = [app('ready')];
@@ -178,9 +180,10 @@ test('«Анықтама»: an online service by its schema (no region, «бет
   await expect(form.locator('input[placeholder]')).toHaveCount(0); // no organisation / region block for this service
   await form.locator('.plt-langs label').first().click();
   await form.locator('#certNext').click();
+  await page.locator('#certAgree').check();
   await page.locator('#certConfirm').click();
   await expect.poll(() => posts.length).toBe(1);
-  expect(posts[0]).toMatchObject({ serviceId: 36, confirm: true });
+  expect(posts[0]).toMatchObject({ serviceId: 36, confirm: true, agree: true });
   expect(posts[0]).not.toHaveProperty('orgName');
   // tier 2: «Растау» opens the second sheet; nothing is sent until the tick
   await page.locator('[data-group="important"] summary').click();
@@ -188,6 +191,7 @@ test('«Анықтама»: an online service by its schema (no region, «бет
   await page.locator('[data-pick="29"]').click();
   await page.locator('#certForm .plt-langs label').first().click();
   await page.locator('#certNext').click();
+  await page.locator('#certAgree').check();
   await page.locator('#certConfirm').click();
   await expect(page.locator('#certImportant')).toBeVisible();
   await expect(page.locator('#certConfirmImportant')).toBeDisabled();

@@ -110,6 +110,8 @@ export function CertForm(props: {
   const uid = useId();
   const [d, setD] = useState<CertDraft>({ ...emptyCertDraft(), ...initial, ...(other ? { serviceId: service!.id, noRegion: !wantsRegion } : {}) });
   const [sure, setSure] = useState(false);
+  // Platonus refuses a submit without «ознакомлен с текстом заявления»: the student ticks it here
+  const [agree, setAgree] = useState(false);
   const [q, setQ] = useState(initial?.regionName || initial?.regionQuery || '');
   const [found, setFound] = useState<{ id: number; name: string; nameRu?: string; nameKz?: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -140,14 +142,18 @@ export function CertForm(props: {
   const edit = () => { key.current = ''; };
   const toggle = (code: CertLang) => { edit(); setD(x => ({ ...x, languages: x.languages.includes(code) ? x.languages.filter(l => l !== code) : [...x.languages, code] })); };
   const ready = certDraftReady(d);
+  const agreeBox = (
+    <label className="check"><input type="checkbox" id="certAgree" checked={agree} onChange={e => setAgree(e.target.checked)} />
+      <span>{tt('Өтініш мәтінімен таныстым және толық келісемін', 'Ознакомлен(а) с текстом заявления и полностью согласен(на) с ним')}</span></label>
+  );
   const confirm = async (extra: Partial<CertDraft> = {}) => {
-    if (busy || !ready) return;
+    if (busy || !ready || !agree) return;
     // tier 2: a second sheet with a tick before anything is sent
     if (important && !extra.confirmImportant) { setStep('important'); return; }
     setBusy(true); setErr(''); setExpired(false);
     try {
       key.current ||= newKey();
-      const r = await createCertificate({ ...d, ...extra }, key.current, lang);
+      const r = await createCertificate({ ...d, ...extra, agree: true }, key.current, lang);
       const id = certAcceptedId(r);
       // «sent» only when the server named the application; anything else keeps the form (the key stays for a retry)
       if (id == null) { setErr(tt('Сервер өтінімді қабылдағанын растамады. Қайталап көріңіз.', 'Сервер не подтвердил приём заявки. Попробуйте ещё раз.')); return; }
@@ -171,7 +177,7 @@ export function CertForm(props: {
         <ErrorLine err={err} />
         <div className="btn-row">
           <button className="btn ghost" type="button" disabled={busy} onClick={() => { setSure(false); setStep('review'); }}>{tt('Артқа', 'Назад')}</button>
-          <button className="btn" type="button" id="certConfirmImportant" disabled={!sure || busy} onClick={() => void confirm({ confirmImportant: true })}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Жіберу', 'Отправить')}</button>
+          <button className="btn" type="button" id="certConfirmImportant" disabled={!sure || !agree || busy} onClick={() => void confirm({ confirmImportant: true })}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Жіберу', 'Отправить')}</button>
         </div>
       </div>
     );
@@ -191,13 +197,14 @@ export function CertForm(props: {
         </dl>
         <p className="small">{tt('«Растау» басқанда өтінім Platonus-қа жіберіледі. Тәулігіне ең көбі 3 анықтама.', 'После «Подтвердить» заявка уйдёт в Platonus. Не больше 3 справок в сутки.')}</p>
         <CertDisclaimer />
+        {agreeBox}
         <ErrorLine err={err} />
         {expired ? <div role="alert"><p className="small urgent">{tt('Platonus сессиясы аяқталды — қайта кіру', 'Сессия Platonus истекла — войдите снова')}</p>
           <button className="btn secondary" type="button" id="certRelogin" onClick={() => openSheet(<PlatonusConnectSheet relogin />)}>{tt('Қайта кіру', 'Войти снова')}</button></div> : null}
         {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
         <div className="btn-row">
           <button className="btn ghost" type="button" disabled={busy} onClick={() => setStep('edit')}>{tt('Өзгерту', 'Изменить')}</button>
-          <button className="btn" type="button" id="certConfirm" disabled={busy} onClick={() => void confirm()}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')}</button>
+          <button className="btn" type="button" id="certConfirm" disabled={busy || !agree} onClick={() => void confirm()}>{busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')}</button>
         </div>
       </div>
     );
@@ -248,13 +255,14 @@ export function CertForm(props: {
         ))}</div>
       </fieldset>
       <CertDisclaimer />
+      {direct ? agreeBox : null}
       <ErrorLine err={err} />
       {expired ? <div role="alert"><p className="small urgent">{tt('Platonus сессиясы аяқталды — қайта кіру', 'Сессия Platonus истекла — войдите снова')}</p>
           <button className="btn secondary" type="button" id="certRelogin" onClick={() => openSheet(<PlatonusConnectSheet relogin />)}>{tt('Қайта кіру', 'Войти снова')}</button></div> : null}
         {noInst ? <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Профильде институтты көрсету', 'Указать институт в профиле')}</button> : null}
       <div className="btn-row">
         {onCancel ? <button className="btn ghost" type="button" disabled={busy} onClick={onCancel}>{tt('Бас тарту', 'Отмена')}</button> : null}
-        <button className="btn" type="submit" id={direct ? 'certConfirm' : 'certNext'} disabled={!ready || busy}>
+        <button className="btn" type="submit" id={direct ? 'certConfirm' : 'certNext'} disabled={!ready || busy || (direct && !agree)}>
           {direct ? (busy ? tt('Жіберіліп жатыр…', 'Отправляем…') : tt('Растау', 'Подтвердить')) : tt('Жалғастыру', 'Продолжить')}
         </button>
       </div>

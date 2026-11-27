@@ -98,6 +98,8 @@ type certBody struct {
 	ConfirmImportant bool `json:"confirmImportant"`
 	// Reason: the submit reason text of services that show it (optional; Platonus keeps its default otherwise)
 	Reason string `json:"reason"`
+	// Agree: the student ticked «ознакомлен с текстом заявления и полностью согласен» (Platonus `agreement`, required on submit)
+	Agree bool `json:"agree"`
 }
 
 // ParseLanguages accepts ids (1 ru, 2 kz, 3 en) or codes ("kz", "kk", "ru", "en"); unique, 1..3 of them.
@@ -406,6 +408,11 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusBadRequest, "confirm_required", msgConfirm)
 		return
 	}
+	if !b.Agree {
+		httpx.Error(w, r, http.StatusBadRequest, "agreement_required", httpx.Msg{KK: "Өтініш мәтінімен таныстым және келісемін деген белгіні қойыңыз.", RU: "Отметьте, что ознакомлены с текстом заявления и согласны с ним."})
+		return
+	}
+
 	if !serviceGate(w, r, b.ServiceID, b.ConfirmImportant) {
 		return
 	}
@@ -501,7 +508,7 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, RegionCatoRu: regionRu, RegionCatoKz: regionKz, OrgType: b.OrgType, OrgName: org,
 		// faculty/cafedra/profession: 0 = taken from the application's student block, as the Platonus UI does
 		// (the student card answers 0 at KATU)
-		AnyService: generic, NoRegion: !needRegion, SubmitReason: reason,
+		AnyService: generic, NoRegion: !needRegion, SubmitReason: reason, Agreement: b.Agree,
 	}
 	// An unfinished application of this service blocks `create` in Platonus («У вас имеется невыполненная
 	// заявка…»): a saved draft (status 1) is filled and submitted instead; anything further along is reported.

@@ -5471,6 +5471,7 @@ export const EN: Record<string, string> = {
   "бета": "beta",
   "Бұл өтініш оқу жоспарыңызды/деректеріңізді өзгертеді. Сенімдісіз бе?": "This application changes your study plan or your data. Are you sure?",
   "Иә, түсіндім: бұл өтінішті өзім беремін": "Yes, I understand: I am filing this application myself",
+  "Өтініш мәтінімен таныстым және толық келісемін": "I have read the application text and fully agree with it",
   "Кемінде бір тілді белгілеңіз.": "Tick at least one language.",
   "Маңызды өтініш": "Important application",
   "Қазір өтінім қабылданбайды": "Applications are not accepted now",

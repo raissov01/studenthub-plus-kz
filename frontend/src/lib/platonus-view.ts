@@ -187,7 +187,9 @@ export const gpaTiles = (c: Card | null | undefined): { key: 'academic' | 'integ
 export interface CertDraft { languages: CertLang[]; orgName: string; regionQuery: string; regionId: number; regionName: string; /** the region's ru / kz names when the lookup gave them (Platonus wants all three) */ regionNameRu?: string; regionNameKz?: string; /** institute key the certificate is issued by (shown, not sent) */ institute?: string;
   /** another ЦОО service (0/absent = «справка по месту требования»), its reason text, the tier-2 second confirmation;
       noRegion: the service has no region/organisation block */
-  serviceId?: number; reason?: string; confirmImportant?: boolean; noRegion?: boolean }
+  serviceId?: number; reason?: string; confirmImportant?: boolean; noRegion?: boolean;
+  /** «Өтініш мәтінімен таныстым және толық келісемін»: Platonus requires `agreement` on submit (since 2026-11) */
+  agree?: boolean }
 export const emptyCertDraft = (): CertDraft => ({ languages: [], orgName: '', regionQuery: '', regionId: 0, regionName: '' });
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -218,6 +220,7 @@ export const certBody = (d: CertDraft) => ({
   ...(d.serviceId ? { serviceId: d.serviceId } : {}),
   ...(d.reason?.trim() ? { reason: d.reason.trim() } : {}),
   ...(d.confirmImportant ? { confirmImportant: true } : {}),
+  ...(d.agree ? { agree: true } : {}),
   confirm: true as const,
 });
 

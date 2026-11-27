@@ -41,6 +41,8 @@ test('chat card: errors keep the draft editable, only an accepted request shows 
   await expect(card.locator('#certOrgShown')).toHaveText('Halyk Bank');
   await card.getByRole('button', { name: '710000000 г.Астана' }).click();
   const confirm = card.locator('#certConfirm');
+  await expect(confirm, 'disabled until «ознакомлен» is ticked').toBeDisabled();
+  await card.locator('#certAgree').check();
   await expect(confirm).toBeEnabled();
 
   await confirm.click();

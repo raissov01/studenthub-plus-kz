@@ -55,6 +55,10 @@ type CertificateRequest struct {
 	// ("В связи с тем, что ..."). When set it is written to applicationSubmitReason and the RU/KZ/EN
 	// variants. UNVERIFIED: the service observed (73) works with the server default.
 	SubmitReason string
+
+	// Agreement: the student confirmed they read the application text and agree with it (application.agreement).
+	// Platonus refuses the submit without it («Подтвердите, что ознакомлены с текстом заявления…», 2026-11-27).
+	Agreement bool
 }
 
 // Validate checks the request before anything is created in Platonus.
@@ -235,6 +239,12 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 				v any
 			}{k, r})
 		}
+	}
+	if req.Agreement {
+		sets = append(sets, struct {
+			k string
+			v any
+		}{"agreement", true})
 	}
 	for _, s := range sets {
 		if err := d.Set(s.k, s.v); err != nil {

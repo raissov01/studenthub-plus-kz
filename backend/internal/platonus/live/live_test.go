@@ -248,6 +248,10 @@ func newMini(t *testing.T) *mini {
 				w.WriteHeader(502)
 				return
 			}
+			if obj["agreement"] != true { // KATU Platonus since 2026-11-27
+				w.Write([]byte(`{"message":{"messageHeader":"Подтвердите, что ознакомлены с текстом заявления и полностью согласны с ним","messageType":1}}`))
+				return
+			}
 			w.Write([]byte(`{"message":{"message":"Заявка подана","messageType":4}}`))
 		case strings.HasPrefix(r.URL.Path, p+"downloadReadyDoc/"):
 			w.Header().Set("Content-Type", "application/pdf")
@@ -674,7 +678,7 @@ func TestEndpointsNeedSignInSameOriginAndTheSwitch(t *testing.T) {
 	}
 	for _, rt := range []string{"POST /api/me/platonus/sync", "POST /api/me/platonus/certificates"} {
 		method, path, _ := strings.Cut(rt, " ")
-		if w := call(t, method, path, uid, map[string]any{"confirm": true}, "Origin", "https://evil.example"); w.Code != 403 || w.code() != "bad_origin" {
+		if w := call(t, method, path, uid, map[string]any{"confirm": true, "agree": true}, "Origin", "https://evil.example"); w.Code != 403 || w.code() != "bad_origin" {
 			t.Errorf("%s cross-site: %d %s", rt, w.Code, w.Body)
 		}
 	}
@@ -719,7 +723,7 @@ func TestDataAndManualSync(t *testing.T) {
 /* ---------- certificates ---------- */
 
 func certBodyOK() map[string]any {
-	return map[string]any{"languages": []string{"kz"}, "regionCatoID": 1889, "regionName": "710000000 г.Астана", "orgName": "ТОО Тест", "confirm": true}
+	return map[string]any{"languages": []string{"kz"}, "regionCatoID": 1889, "regionName": "710000000 г.Астана", "orgName": "ТОО Тест", "confirm": true, "agree": true}
 }
 
 func TestCertificateFlow(t *testing.T) {
@@ -739,11 +743,20 @@ func TestCertificateFlow(t *testing.T) {
 	if w := call(t, "POST", "/api/me/platonus/certificates", uid, b); w.Code != 400 {
 		t.Fatalf("confirm false: %d", w.Code)
 	}
+	// no «ознакомлен с текстом заявления» tick: nothing reaches Platonus either
+	b = certBodyOK()
+	delete(b, "agree")
+	if w := call(t, "POST", "/api/me/platonus/certificates", uid, b); w.Code != 400 || w.code() != "agreement_required" {
+		t.Fatalf("no agree: %d %s", w.Code, w.Body)
+	}
+	if m.submits.Load() != 0 {
+		t.Fatal("submitted without agreement")
+	}
 	for _, bad := range []map[string]any{
-		{"languages": []string{"de"}, "regionCatoID": 1889, "orgName": "x", "confirm": true},
-		{"languages": []string{"kz"}, "regionCatoID": 0, "orgName": "x", "confirm": true},
-		{"languages": []string{"kz"}, "regionCatoID": 1889, "orgName": " ", "confirm": true},
-		{"languages": []string{"kz"}, "regionCatoID": 1889, "orgName": "x", "orgType": 1, "confirm": true},
+		{"languages": []string{"de"}, "regionCatoID": 1889, "orgName": "x", "confirm": true, "agree": true},
+		{"languages": []string{"kz"}, "regionCatoID": 0, "orgName": "x", "confirm": true, "agree": true},
+		{"languages": []string{"kz"}, "regionCatoID": 1889, "orgName": " ", "confirm": true, "agree": true},
+		{"languages": []string{"kz"}, "regionCatoID": 1889, "orgName": "x", "orgType": 1, "confirm": true, "agree": true},
 	} {
 		if w := call(t, "POST", "/api/me/platonus/certificates", uid, bad); w.Code != 400 {
 			t.Errorf("bad %v: %d", bad, w.Code)
@@ -1647,7 +1660,7 @@ func TestGenericServicesBySchema(t *testing.T) {
 	if v := svcs()[36]; v["online"] != true || v["verified"] != false || v["delivery"] != "pdf" {
 		t.Fatalf("36 before: %v", v)
 	}
-	w := call(t, "POST", "/api/me/platonus/certificates", uid, map[string]any{"serviceId": 36, "languages": []string{"ru"}, "confirm": true})
+	w := call(t, "POST", "/api/me/platonus/certificates", uid, map[string]any{"serviceId": 36, "languages": []string{"ru"}, "confirm": true, "agree": true})
 	if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
 		t.Fatalf("contract copy: %d %s", w.Code, w.Body)
 	}
@@ -1678,7 +1691,7 @@ func TestGenericServicesBySchema(t *testing.T) {
 	}
 	// tier 2: only with the second confirmation
 	uid3 := readyStudent(t, m, "business")
-	tb := map[string]any{"serviceId": 29, "languages": []string{"kz"}, "confirm": true}
+	tb := map[string]any{"serviceId": 29, "languages": []string{"kz"}, "confirm": true, "agree": true}
 	if w := call(t, "POST", "/api/me/platonus/certificates", uid3, tb); w.Code != 400 || w.code() != "confirm_important_required" {
 		t.Fatalf("tier 2 without: %d", w.Code)
 	}
