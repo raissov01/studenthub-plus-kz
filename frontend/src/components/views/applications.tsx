@@ -11,6 +11,7 @@ import {
   byNextAction, canMove, editApp, markApplied, mergeApps, NOTE_MAX, sectionOf, STAGE_LABEL, STAGES, type AppRow, type Section, type Stage,
 } from '@/lib/applications';
 import type { Job } from '@/lib/types';
+import { ChecklistsSection } from '@/components/views/doccheck-list';
 
 const STAGE_ICON: Record<Stage, 'send' | 'mic' | 'award' | 'x' | 'back'> = { sent: 'send', interview: 'mic', offer: 'award', rejected: 'x', withdrawn: 'back' };
 const STAGE_TONE: Record<Stage, string> = { sent: 'b-sky', interview: 'b-sun', offer: 'b-ok', rejected: 'b-line', withdrawn: 'b-line' };
@@ -33,10 +34,11 @@ export function useAppRows(): AppRow[] {
 }
 
 export function ApplicationsScreen() {
-  const { tt, L, I, go, openSheet } = useApp();
+  const { S, tt, L, I, go, openSheet } = useApp();
   const rows = byNextAction(useAppRows());
+  const preparing = S.docChecks.some(c => c.done.length || c.deadline);
   const groups: [Section, string][] = [['active', tt('Жүріп жатқан', 'В процессе')], ['offer', tt('Ұсыныс', 'Офферы')], ['closed', tt('Жабылған', 'Закрытые')]];
-  if (!rows.length) {
+  if (!rows.length && !preparing) {
     return (
       <Empty icon="briefcase" action={<button className="btn secondary" type="button" onClick={() => go('opps:jobs')}>{tt('Жұмыс іздеу', 'Найти работу')}</button>}>
         {tt('Әзірге өтінім жоқ. Вакансия бетінде «Өтінім бердім» дегенде, ол осында сатысымен, еске салу күнімен және жазбаңызбен шығады.',
@@ -48,6 +50,7 @@ export function ApplicationsScreen() {
     <>
       <p className="small muted">{tt('Сыртқы сайттағы және қосымшадағы өтінімдер бір жерде. Жазба мен еске салу күні тек осы құрылғыда сақталады.',
         'Отклики на внешних сайтах и в приложении — в одном месте. Заметка и дата напоминания хранятся только на этом устройстве.')}</p>
+      <ChecklistsSection />
       {groups.map(([sec, title]) => {
         const list = rows.filter(r => sectionOf(r.stage) === sec);
         if (!list.length) return null;

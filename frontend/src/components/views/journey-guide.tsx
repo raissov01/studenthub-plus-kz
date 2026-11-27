@@ -12,6 +12,8 @@ import { GUIDES, STAGE_INTRO, type Guide } from '@/features/journey/data/guides'
 import { feedMatches, guideProgress } from '@/features/journey/logic';
 import { CATEGORIES } from '@/features/roadmap/items';
 import { MAX_CHOSEN, toggleChosen } from '@/features/roadmap/logic';
+import { PrepButton } from '@/components/views/doccheck-list';
+import { GUIDE_PROGRAMMES, PROGRAMME_NAMES } from '@/features/doccheck/meta';
 
 const BY_KEY: Record<string, Guide> = Object.fromEntries(GUIDES.map(g => [g.key, g]));
 
@@ -86,6 +88,15 @@ export function GuideView({ k }: { k: string }) {
           ))}
         </div>
       </section>
+      {GUIDE_PROGRAMMES[k] ? (
+        <section className="section" id="guidePrep" aria-labelledby="guidePrepH">
+          <SectionHead title={<span id="guidePrepH">{tt('Құжаттарды дайындау', 'Подготовка документов')}</span>} />
+          <div className="btn-row">
+            {GUIDE_PROGRAMMES[k].map(p => <PrepButton key={p} k={p} label={L(PROGRAMME_NAMES[p])} />)}
+            <button className="btn ghost" type="button" onClick={() => app.go('docguide:' + (k === 'work_travel' ? 'wat' : 'exchange'))}><Icon n="book" s={18} /> {tt('Жалпы бағдар', 'Общий ориентир')}</button>
+          </div>
+        </section>
+      ) : null}
       {g.tip ? <p className="card jr-tip"><b>{tt('Кеңес', 'Совет')}.</b> {L(g.tip)}</p> : null}
       <OpenNow g={g} />
       <div className="jr-actions" id="guidePlan">

@@ -1,0 +1,197 @@
+/* «Құжаттарды дайындау»: the student's own checklist of the documents an opportunity or a programme asks for.
+   One checklist per list key: 'prog-<programme key>' (the vetted programmes of features/doccheck/data.ts, page
+   /prep/<programme key>) or 'opp-<opportunity id>' (an opportunity of the feed whose `docs` are filled, its own page).
+   Stored on the device (AppState.docChecks); a signed-in student's lists are also kept on the server
+   (backend internal/doccheck, features/doccheck/sync.ts). Pure functions only; tested in logic.test.ts. */
+import type { LText } from '@/lib/types';
+
+type Tr = { kk: string; ru: string };
+export type Ymd = string;
+
+/** what a programme's document is, so the general guide and the Platonus shortcut can find it */
+export type DocKind =
+  | 'passport' | 'id_card' | 'study_cert' | 'transcript' | 'transcript_en' | 'diploma' | 'language_cert' | 'cv'
+  | 'motivation' | 'recommendation' | 'research_plan' | 'photo' | 'medical' | 'bank' | 'offer' | 'visa' | 'form' | 'other';
+
+/** one document of a vetted programme: the name, a short note the official page states, where it is stated and when */
+export interface DocEntry { key: string; name: LText; note?: LText; kind: DocKind; url: string; checked: Ymd }
+export interface StepEntry { text: LText; url: string; checked: Ymd }
+export type ProgType = 'masters' | 'internship' | 'exchange' | 'wat';
+export interface ProgrammeDocs {
+  /** 'sch-<scholarship id>' | 'gi-<grad internship id>' | 'g-<guide key>' */
+  key: string;
+  type: ProgType;
+  name: string;
+  /** the official page the student applies on */
+  url: string;
+  docs: DocEntry[];
+  steps: StepEntry[];
+}
+
+/** one checklist of the student */
+export interface DocCheck {
+  /** 'prog-<programme key>' | 'opp-<opportunity id>' */
+  key: string;
+  /** copied when the list is started, so «Менің өтінімдерім» shows it without the data or the feed */
+  title: Tr;
+  /** item keys ticked */
+  done: string[];
+  /** the number of items when it last changed (the list screens show done/total without loading the data) */
+  total: number;
+  /** the student's own target date when the programme has no official one ('' = none) */
+  deadline: Ymd | '';
+  /** last change, ms */
+  at: number;
+}
+
+export const MAX_LISTS = 100;
+export const MAX_ITEMS = 60;
+const KEY_RE = /^(prog|opp)-[A-Za-z0-9_.-]{1,80}$/;
+const ITEM_RE = /^[A-Za-z0-9_.-]{1,40}$/;
+const isYmd = (s: unknown): s is Ymd => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+export const progKey = (programme: string) => 'prog-' + programme;
+export const oppKey = (id: string) => 'opp-' + id;
+export const validListKey = (k: string) => KEY_RE.test(k);
+
+/** the screen a list opens: 'prog-sch-chevening' -> 'prep:sch-chevening', 'opp-adm-3' -> 'opp:adm-3' */
+export function viewOfList(key: string): string {
+  if (key.startsWith('prog-')) return 'prep:' + key.slice(5);
+  if (key.startsWith('opp-')) return 'opp:' + key.slice(4);
+  return 'applications';
+}
+
+/** a stable key for a free-text document of a feed opportunity (its Kazakh text), so a reorder keeps the ticks */
+export function textKey(t: Tr): string {
+  const s = (t.kk || t.ru).trim().toLowerCase().replace(/\s+/g, ' ');
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return 't' + h.toString(36);
+}
+
+/** the checklist items of a feed opportunity: its `docs`, one per line, duplicates once */
+export function oppItems(docs: LText[]): { key: string; name: LText }[] {
+  const out: { key: string; name: LText }[] = [];
+  const seen = new Set<string>();
+  for (const d of docs) {
+    if (!d || !(d.kk || d.ru).trim()) continue;
+    const key = textKey(d);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, name: d });
+  }
+  return out;
+}
+
+/** the ticks of a list: the stored ones, or — before the student touched the new checklist — the old index marks of
+    the opportunity page (AppState.oppDocs[id] = {index: true}) moved onto the current items */
+export function doneOf(check: DocCheck | undefined, items: { key: string }[], legacy?: Record<string, boolean>): Set<string> {
+  if (check) return new Set(check.done);
+  const out = new Set<string>();
+  for (const [i, on] of Object.entries(legacy ?? {})) if (on && items[+i]) out.add(items[+i].key);
+  return out;
+}
+
+export interface Progress { done: number; total: number; pct: number }
+/** ticks that are still items of the list (an item that left the list does not count) */
+export function progressOf(items: { key: string }[], done: Set<string> | string[]): Progress {
+  const set = done instanceof Set ? done : new Set(done);
+  const n = items.filter(i => set.has(i.key)).length;
+  const total = items.length;
+  return { done: n, total, pct: total ? Math.round((n / total) * 100) : 0 };
+}
+
+/** whole days from `today` to `deadline` (both Almaty 'YYYY-MM-DD'); negative when it has passed, null without a date */
+export function daysLeft(deadline: string | null | undefined, today: Ymd): number | null {
+  const d = (deadline ?? '').slice(0, 10);
+  if (!isYmd(d) || !isYmd(today)) return null;
+  return Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86_400_000);
+}
+
+/** tick or untick one item; the list is created on the first change */
+export function toggleItem(list: DocCheck[], key: string, base: { title: Tr; total: number }, item: string, on: boolean, now: number, seed?: Set<string>): DocCheck[] {
+  const cur = list.find(c => c.key === key);
+  const done = new Set(cur ? cur.done : seed ?? []);
+  if (on) done.add(item); else done.delete(item);
+  const next: DocCheck = { key, title: base.title, done: [...done].slice(0, MAX_ITEMS), total: base.total, deadline: cur?.deadline ?? '', at: now };
+  return cur ? list.map(c => (c.key === key ? next : c)) : [...list, next].slice(-MAX_LISTS);
+}
+
+/** the student's own target date ('' clears it) */
+export function setDeadline(list: DocCheck[], key: string, base: { title: Tr; total: number }, deadline: string, now: number, seed?: Set<string>): DocCheck[] {
+  const d = isYmd(deadline) ? deadline : '';
+  const cur = list.find(c => c.key === key);
+  const next: DocCheck = { key, title: base.title, done: cur ? cur.done : [...(seed ?? [])], total: base.total, deadline: d, at: now };
+  return cur ? list.map(c => (c.key === key ? next : c)) : [...list, next].slice(-MAX_LISTS);
+}
+
+/** stored lists (absent before the feature) -> valid ones, one per key */
+export function cleanDocChecks(raw: unknown): DocCheck[] {
+  const out: DocCheck[] = [];
+  const seen = new Set<string>();
+  for (const x of Array.isArray(raw) ? raw : []) {
+    const c = cleanOne(x);
+    if (!c || seen.has(c.key)) continue;
+    seen.add(c.key);
+    out.push(c);
+  }
+  return out.slice(-MAX_LISTS);
+}
+
+export function cleanOne(x: unknown): DocCheck | null {
+  if (!x || typeof x !== 'object') return null;
+  const r = x as Partial<DocCheck>;
+  if (typeof r.key !== 'string' || !KEY_RE.test(r.key)) return null;
+  const t = r.title && typeof r.title === 'object' ? r.title : { kk: '', ru: '' };
+  const done = [...new Set((Array.isArray(r.done) ? r.done : []).filter((d): d is string => typeof d === 'string' && ITEM_RE.test(d)))].slice(0, MAX_ITEMS);
+  const total = typeof r.total === 'number' && Number.isInteger(r.total) && r.total >= 0 ? Math.min(r.total, MAX_ITEMS) : 0;
+  return {
+    key: r.key, title: { kk: str(t.kk, 200), ru: str(t.ru, 200) }, done, total,
+    deadline: isYmd(r.deadline) ? r.deadline : '', at: typeof r.at === 'number' && r.at > 0 ? r.at : 0,
+  };
+}
+
+/** device lists + the server's: per key the later change wins; a list only one side has is kept.
+    `gone`: keys this device removed and has not told the server yet — the server's copy does not come back */
+export function mergeChecks(local: DocCheck[], server: DocCheck[], gone: Set<string> = new Set()): DocCheck[] {
+  const byKey = new Map(local.map(c => [c.key, c]));
+  for (const s of server) {
+    if (gone.has(s.key)) continue;
+    const l = byKey.get(s.key);
+    if (!l || s.at > l.at) byKey.set(s.key, s);
+  }
+  return [...byKey.values()].slice(-MAX_LISTS);
+}
+
+export const checkSig = (c: DocCheck) => `${c.at}|${c.deadline}|${c.total}|${[...c.done].sort().join(',')}`;
+
+/** what to send: lists the server does not hold in this version yet */
+export function checkPuts(list: DocCheck[], synced: Record<string, string>): DocCheck[] {
+  return list.filter(c => synced[c.key] !== checkSig(c));
+}
+
+/** «Менің өтінімдерім»: started lists (a tick or a date), the nearest date first, then the latest change */
+export function startedLists(list: DocCheck[], today: Ymd, deadlineOf: (c: DocCheck) => string | null = c => c.deadline || null): (DocCheck & { left: number | null })[] {
+  return list
+    .filter(c => c.done.length || c.deadline)
+    .map(c => ({ ...c, left: daysLeft(deadlineOf(c), today) }))
+    .sort((a, b) => {
+      const ua = a.left != null && a.left >= 0, ub = b.left != null && b.left >= 0;
+      if (ua && ub) return a.left! - b.left! || b.at - a.at;
+      if (ua || ub) return ua ? -1 : 1;
+      return b.at - a.at;
+    });
+}
+
+/** the documents SIVA can order from Platonus: a certificate of study and a transcript (the student opens the form and
+    sends it themselves; nothing is submitted from the checklist) */
+export function platonusShortcut(kind: DocKind | undefined, name?: Tr): 'study_cert' | 'transcript' | null {
+  if (kind === 'study_cert') return 'study_cert';
+  if (kind === 'transcript' || kind === 'transcript_en') return 'transcript';
+  if (kind && kind !== 'other') return null;
+  const t = `${name?.kk ?? ''} ${name?.ru ?? ''}`.toLowerCase();
+  if (/транскрипт|transcript/.test(t)) return 'transcript';
+  if (/(оқу орнынан|оқитыны туралы|с места учёбы|с места учебы|об обучении).*(анықтама|справк)|(анықтама|справк)[а-яё]*.*(оқу орнынан|оқитыны|с места уч|об обучении)/.test(t)) return 'study_cert';
+  return null;
+}

@@ -23,6 +23,7 @@ export function defaults(lang?: Lang): AppState {
     timetable: [],
     scores: [],
     applications: [],
+    docChecks: [],
   };
 }
 

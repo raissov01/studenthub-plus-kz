@@ -1,6 +1,6 @@
 'use client';
 /* Detail screens: vacancy and opportunity (database events: views/events.tsx). Job and opportunity pages carry the trust block. */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { useDesktop } from '@/lib/desktop';
 import { useApp } from '@/components/app';
 import { CommunityReport } from '@/components/views/ambassador';
@@ -8,7 +8,7 @@ import { track } from '@/features/analytics/track';
 import { remindLink } from '@/features/telegram/webapp';
 import { featureOn, useConfig } from '@/lib/config';
 import { openTelegramLink, useTelegram } from '@/lib/telegram';
-import { Icon, SectionHead, ShareRow } from '@/components/ui';
+import { Icon, ShareRow } from '@/components/ui';
 import { VerifiedSheet } from '@/components/views/sheets';
 import { CalendarActions, deadlinePinTarget } from '@/components/views/calendar';
 import { EmployerApplyCta, EmployerJobInfo, JobReportButton, LiveEmployerJob, OfficialBadge } from '@/components/views/jobs-b2b';
@@ -26,6 +26,8 @@ import type { Job, Opportunity, Provenance } from '@/lib/types';
 import { ScreenLoading } from '@/components/ScreenLoading';
 import { FeedBadge, FeedNote, isFeed } from '@/components/views/feeds';
 import { MarkAppliedSheet } from '@/components/views/applications';
+import { OppDocChecklist } from '@/components/views/doccheck-list';
+import { oppItems } from '@/features/doccheck/logic';
 
 /** one view event per screen opening (effects may run twice for the same mount in development) */
 let lastView = { key: '', at: 0 };
@@ -199,8 +201,7 @@ export function OppBody({ o, wide }: { o: Opportunity; wide?: boolean }) {
   const remind = remindLink(cfg.botUsername, o.id);
   const showCheck = ui.oppCheck[id];
   const q = qualify(o, S.profile, I);
-  const docs = S.oppDocs[id] || {};
-  const ready = o.docs.filter((_, i) => docs[i]).length;
+  const docItems = useMemo(() => oppItems(o.docs), [o.docs]);
   const left = oppLeft(o);
   const saved = !!S.saved[o.id];
   const head = (
@@ -253,17 +254,7 @@ export function OppBody({ o, wide }: { o: Opportunity; wide?: boolean }) {
   );
   const rest = (
     <>
-      {o.docs.length ? <section className="section">
-        <SectionHead title={tt('Құжаттар', 'Документы')} more={<span className="tiny muted num">{ready}/{o.docs.length} {tt('дайын', 'готово')}</span>} />
-        <div className="group">
-          {o.docs.map((d, i) => (
-            <label key={i} className="row check">
-              <input type="checkbox" checked={!!docs[i]} onChange={e => { const v = e.target.checked; update(s => { (s.oppDocs[o.id] ||= {})[i] = v; }); }} />
-              <span className="row-main"><span className="row-title">{L(d)}</span></span>
-            </label>
-          ))}
-        </div>
-      </section> : null}
+      {docItems.length ? <OppDocChecklist o={o} items={docItems} /> : null}
       {o.steps.length ? <section className="section"><h2>{tt('Қалай рәсімдеу керек', 'Как оформить')}</h2><ol className="steps">{o.steps.map((s, i) => <li key={i}><span>{L(s)}</span></li>)}</ol></section> : null}
       <TrustBlock item={o} kind="opp" id={o.id} />
     </>

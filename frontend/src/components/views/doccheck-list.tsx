@@ -1,0 +1,135 @@
+'use client';
+/* «Құжаттарды дайындау»: the checklist block (an opportunity page, a programme page /prep/<key>) and the
+   «Менің өтінімдерім» section with every started list. No programme data here (it stays in its own chunk,
+   views/doccheck.tsx); the lists carry their own title and item count. Rules: features/doccheck/logic.ts. */
+import { useState } from 'react';
+import { useApp } from '@/components/app';
+import { ConfirmSheet, Icon, SectionHead } from '@/components/ui';
+import { useAccount } from '@/lib/account';
+import { sendChecklistGone } from '@/features/doccheck/sync';
+import { almatyYmd } from '@/lib/calendar';
+import {
+  daysLeft, doneOf, platonusShortcut, progressOf, setDeadline, startedLists, toggleItem, viewOfList, type DocCheck, type DocKind,
+} from '@/features/doccheck/logic';
+import type { LText, Opportunity } from '@/lib/types';
+
+export interface CheckItem { key: string; name: LText; note?: LText; kind?: DocKind; url?: string; checked?: string }
+
+const dateOf = (ymd: string) => new Date(ymd + 'T00:00:00');
+
+/** the progress line: «3/8 дайын», a meter and the days left */
+export function ProgressLine({ done, total, left }: { done: number; total: number; left: number | null }) {
+  const { tt, I } = useApp();
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="doc-progress">
+      <span className="meter" role="progressbar" aria-label={tt('Құжаттар дайындығы', 'Готовность документов')} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }}></i></span>
+      <span className="small num" data-progress={`${done}/${total}`}>{tt(`${done}/${total} дайын`, `${done}/${total} готово`)}</span>
+      {left != null ? <span className={`small ${left >= 0 && left <= 14 ? 'urgent' : 'muted'}`}><Icon n="clock" s={14} /> {I.daysLeftTxt(left)}</span> : null}
+    </div>
+  );
+}
+
+/** the checklist: tick per item, overall progress, days left until the deadline (the official one, or the student's
+    own date when the programme has none). `legacy`: the old index marks of an opportunity page */
+export function DocChecklist({ listKey, title, items, deadline, ownDeadline, legacy }: {
+  listKey: string; title: { kk: string; ru: string }; items: CheckItem[]; deadline?: string | null; ownDeadline?: boolean; legacy?: Record<string, boolean>;
+}) {
+  const { S, tt, L, I, update, go } = useApp();
+  const check = S.docChecks.find(c => c.key === listKey);
+  const done = doneOf(check, items, legacy);
+  const p = progressOf(items, done);
+  const [today] = useState(() => almatyYmd(Date.now()));
+  const own = ownDeadline ? check?.deadline || '' : '';
+  const left = daysLeft(deadline || own || null, today);
+  const base = { title, total: items.length };
+  return (
+    <section className="section" id="docPrep" aria-labelledby="docPrepH">
+      <SectionHead title={<span id="docPrepH">{tt('Құжаттарды дайындау', 'Подготовка документов')}</span>} />
+      <ProgressLine done={p.done} total={p.total} left={left} />
+      {ownDeadline && !deadline ? (
+        <div className="field doc-own-date">
+          <label htmlFor="docOwnDate">{tt('Өз мерзімің (міндетті емес)', 'Свой срок (необязательно)')}</label>
+          <input className="input" id="docOwnDate" type="date" value={own} min={today}
+            onChange={e => { const v = e.target.value; update(s => { s.docChecks = setDeadline(s.docChecks, listKey, base, v, Date.now(), done); }); }} />
+          <span className="tiny muted">{tt('Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой.', 'Официальный срок не объявлен: поставьте свою дату подачи.')}</span>
+        </div>
+      ) : null}
+      <div className="group" id="docItems">
+        {items.map(it => {
+          const plt = platonusShortcut(it.kind, it.name);
+          return (
+            <div key={it.key} className="row check doc-item" data-key={it.key}>
+              <input type="checkbox" id={`doc-${it.key}`} checked={done.has(it.key)}
+                onChange={e => { const on = e.target.checked; update(s => { s.docChecks = toggleItem(s.docChecks, listKey, base, it.key, on, Date.now(), done); }); }} />
+              <span className="row-main">
+                <label className="row-title" htmlFor={`doc-${it.key}`}>{L(it.name)}</label>
+                {it.note ? <span className="row-sub">{L(it.note)}</span> : null}
+                {it.url ? (
+                  <a className="tiny doc-src" href={it.url} target="_blank" rel="noopener noreferrer">
+                    <Icon n="ext" s={12} /> {tt('Ресми дереккөз', 'Официальный источник')}{it.checked ? ` · ${tt('тексерілді', 'проверено')} ${I.fDateY(dateOf(it.checked))}` : ''}
+                  </a>
+                ) : null}
+                {plt ? (
+                  <button className="link-btn doc-plt" type="button" onClick={() => go('certificates')}>
+                    <Icon n="doc" s={14} /> {plt === 'transcript' ? tt('SIVA арқылы транскрипт сұрау', 'Заказать транскрипт через SIVA') : tt('SIVA арқылы анықтама сұрау', 'Заказать справку через SIVA')}
+                  </button>
+                ) : null}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {items.some(i => platonusShortcut(i.kind, i.name)) ? (
+        <p className="tiny muted">{tt('SIVA тек өтінім бетін ашады: Platonus-қа өтінімді өзің тексеріп жібересің.', 'SIVA только открывает страницу заявки: заявку в Platonus вы проверяете и отправляете сами.')}</p>
+      ) : null}
+    </section>
+  );
+}
+
+/** «Құжаттарды дайындау»: only for programmes with a vetted document list (features/doccheck/meta.ts) */
+export function PrepButton({ k, label }: { k: string | null; label?: string }) {
+  const { tt, go, S } = useApp();
+  if (!k) return null;
+  const c = S.docChecks.find(x => x.key === 'prog-' + k);
+  return (
+    <button className="btn secondary jr-prep" type="button" data-prep={k} onClick={() => go('prep:' + k)}>
+      <Icon n="check" s={16} /> {label ?? tt('Құжаттарды дайындау', 'Подготовка документов')}{c && c.total ? <span className="num"> · {Math.min(c.done.length, c.total)}/{c.total}</span> : null}
+    </button>
+  );
+}
+
+/** the opportunity page's block: the opportunity's own `docs`, its deadline */
+export function OppDocChecklist({ o, items }: { o: Opportunity; items: CheckItem[] }) {
+  const { S } = useApp();
+  return <DocChecklist listKey={'opp-' + o.id} title={{ kk: o.title.kk, ru: o.title.ru || o.title.kk }} items={items} deadline={o.deadline} legacy={S.oppDocs[o.id]} />;
+}
+
+/** «Менің өтінімдерім»: the lists being prepared */
+export function ChecklistsSection() {
+  const { S, tt, L, go, content, update, openSheet, toast } = useApp();
+  const acc = useAccount();
+  const clear = (key: string) => openSheet(<ConfirmSheet msg={tt('Бұл тізімдегі белгілерді өшіру керек пе?', 'Удалить отметки этого списка?')} yesLabel={tt('Иә, тазалау', 'Да, очистить')}
+    yes={() => {
+      update(s => { s.docChecks = s.docChecks.filter(c => c.key !== key); if (key.startsWith('opp-')) delete s.oppDocs[key.slice(4)]; });
+      if (acc.user) void sendChecklistGone(acc.user.id, key);
+      toast(tt('Тізім тазаланды', 'Список очищен'));
+    }} />);
+  const [today] = useState(() => almatyYmd(Date.now()));
+  // a feed opportunity's own deadline counts; a programme uses the student's date
+  const oppDeadline = (c: DocCheck) => (c.key.startsWith('opp-') ? content.opportunities.find(o => o.id === c.key.slice(4))?.deadline ?? null : c.deadline || null);
+  const rows = startedLists(S.docChecks, today, oppDeadline);
+  if (!rows.length) return null;
+  return (
+    <section className="section" id="docLists" aria-labelledby="docListsH">
+      <SectionHead title={<span id="docListsH">{tt('Құжаттар дайындалып жатыр', 'Готовлю документы')}</span>} more={<span className="tiny muted num">{rows.length}</span>} />
+      <div className="list">{rows.map(r => (
+        <article key={r.key} className="card doc-list-row" data-key={r.key}>
+          <button className="link-btn" type="button" style={{ textAlign: 'left', padding: 0, minHeight: 0, overflowWrap: 'anywhere' }} onClick={() => go(viewOfList(r.key))}>{L(r.title)}</button>
+          <ProgressLine done={Math.min(r.done.length, r.total)} total={r.total} left={r.left} />
+          <button className="btn ghost doc-clear" type="button" onClick={() => clear(r.key)}><Icon n="trash" s={16} /> {tt('Тізімді тазалау', 'Очистить список')}</button>
+        </article>
+      ))}</div>
+    </section>
+  );
+}

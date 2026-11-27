@@ -1,0 +1,2226 @@
+{
+ "checked": "2026-11-27",
+ "note": "Evidence for frontend/src/features/doccheck (data.ts, guide.ts): official URLs and short verbatim quotes per item. status=empty means the official page could not be reached or did not list documents; those programmes are not in the app.",
+ "programmes": [
+  {
+   "key": "sch-bolashak",
+   "status": "filled",
+   "reason": "Document list is taken from an official bolashak.gov.kz page for master's applicants published 18/10/2020 (the current rules page lists only requirements, not a document checklist); confirm against the applicant account. Fetched via curl, not WebFetch (WebFetch failed with socket hang up).",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Шетелдік ЖОО-ның сөзсіз қабылдау құжаты (шақыру)",
+     "name_ru": "Документ о безусловном зачислении (приглашение) от зарубежного вуза",
+     "name_en": "Unconditional admission document (invitation) from a foreign university",
+     "note_kk": "Магистратура бағдарламасы, мамандығы, оқу мерзімі және оқудың толық құны көрсетілуі тиіс; нотариалды расталған мемлекеттік не орыс тіліндегі аудармамен",
+     "note_ru": "В документе указаны данные претендента, программа обучения - магистратура, специальность, сроки, полная стоимость; с нотариально заверенным переводом на государственный или русский язык",
+     "note_en": "Must state the applicant's details, master's programme, specialty, duration and full tuition cost; with a notarised translation into Kazakh or Russian",
+     "url": "https://bolashak.gov.kz/ru/allnews/pretendenty-na-poluchenie-stepeni-magistra",
+     "quote": "документ, подтверждающий безусловное зачисление на академическое обучение (за исключением финансовых условий)",
+     "kind": "offer"
+    },
+    {
+     "name_kk": "Жеке куәлік және төлқұжат",
+     "name_ru": "Удостоверение личности и паспорт",
+     "name_en": "ID card and passport",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://bolashak.gov.kz/ru/allnews/pretendenty-na-poluchenie-stepeni-magistra",
+     "quote": "удостоверение личности и паспорт",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Бакалавр немесе маман дипломы қосымшасымен",
+     "name_ru": "Диплом бакалавра или специалиста с приложением",
+     "name_en": "Bachelor's or specialist diploma with supplement",
+     "note_kk": "Шетелде оқыған жағдайда білім туралы құжатты тану және/немесе нострификациялау туралы куәлік",
+     "note_ru": "При обучении в зарубежной организации образования - удостоверение о признании и/или нострификации документа об образовании",
+     "note_en": "If studied abroad: certificate of recognition and/or nostrification of the education document",
+     "url": "https://bolashak.gov.kz/ru/allnews/pretendenty-na-poluchenie-stepeni-magistra",
+     "quote": "диплом бакалавра или специалиста с приложением",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "KAZTEST сертификаты (B1 деңгейінен төмен емес)",
+     "name_ru": "Сертификат КАЗТЕСТ (не ниже уровня B1)",
+     "name_en": "KAZTEST certificate (level B1 or higher)",
+     "note_kk": "Жарамды ресми сертификат",
+     "note_ru": "Действительный официальный сертификат",
+     "note_en": "Valid official certificate",
+     "url": "https://bolashak.gov.kz/ru/allnews/pretendenty-na-poluchenie-stepeni-magistra",
+     "quote": "действительный официальный сертификат о сдаче экзамена по КАЗТЕСТ с результатом не менее уровня В1",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "072/у нысанды медициналық анықтама",
+     "name_ru": "Медицинская справка формы 072/у",
+     "name_en": "Medical certificate form 072/u",
+     "note_kk": "Шетелге шығатын тұлғалар үшін денсаулық жағдайы туралы",
+     "note_ru": "О состоянии здоровья для лиц, выезжающих за рубеж",
+     "note_en": "On health status, for persons travelling abroad",
+     "url": "https://bolashak.gov.kz/ru/allnews/pretendenty-na-poluchenie-stepeni-magistra",
+     "quote": "медицинская справка формы 072/у о состоянии здоровья для лиц, выезжающих за рубеж",
+     "kind": "medical"
+    },
+    {
+     "name_kk": "Үлгерім туралы ресми құжат немесе анықтама",
+     "name_ru": "Официальный документ об успеваемости или справка",
+     "name_en": "Official academic performance document or certificate",
+     "note_kk": "Мамандық, курс, бағалау жүйесі және ағымдағы орташа балл көрсетілуі тиіс; нотариалды аудармамен (тек жетекші шетелдік ЖОО-да оқитындар үшін)",
+     "note_ru": "Указаны специальность, курс, система оценок, средний балл; с нотариально заверенным переводом (только для обучающихся в ведущих зарубежных вузах)",
+     "note_en": "Must show specialty, year of study, grading system and current GPA; with notarised translation (only for applicants studying at leading foreign universities)",
+     "url": "https://bolashak.gov.kz/ru/allnews/pretendenty-na-poluchenie-stepeni-magistra",
+     "quote": "официальный документ об успеваемости, выданный зарубежным вузом или справку установленного образца",
+     "kind": "transcript"
+    }
+   ],
+   "steps": []
+  },
+  {
+   "key": "sch-chevening",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Chevening эссе (4 сұраққа жауап)",
+     "name_ru": "Эссе Chevening (ответы на 4 вопроса)",
+     "name_en": "Chevening essays (answers to four questions)",
+     "note_kk": "Ағылшын тілінде, сөз шегін сақтап; жауапты жасау үшін жасанды интеллектті қолдануға қатаң тыйым салынған",
+     "note_ru": "На английском языке, в пределах лимита слов; использование ИИ для генерации ответов строго запрещено",
+     "note_en": "In English, within the word limits; using AI software to generate answers is strictly prohibited",
+     "url": "https://www.chevening.org/resource-hub/guidance/online-application-system/",
+     "quote": "Respond to the four Chevening essay questions",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Екі ұсыныс хаты",
+     "name_ru": "Два рекомендательных письма",
+     "name_en": "Two reference letters",
+     "note_kk": "Сұхбатқа шақырылған жағдайда ғана; сұхбатқа дейін кемінде 7 жұмыс күні бұрын жүктеледі; ағылшын тілінде немесе нотариалды ағылшынша аудармамен",
+     "note_ru": "Только при приглашении на собеседование; загрузить не позднее чем за 7 рабочих дней до собеседования; на английском или с нотариально заверенным переводом",
+     "note_en": "Only if invited to interview; upload no later than seven working days before the interview; in English or with a notarised translation",
+     "url": "https://www.chevening.org/resource-hub/guidance/references/",
+     "quote": "References must be in English.",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "Бакалавр дипломы (сертификаты)",
+     "name_ru": "Диплом (сертификат) бакалавра",
+     "name_en": "Undergraduate degree certificate",
+     "note_kk": "Сертификат сұхбат кезінде қолда болуы керек",
+     "note_ru": "Сертификат должен быть на руках к моменту собеседования",
+     "note_en": "You must have your certificate by the time of your interview",
+     "url": "https://www.chevening.org/scholarships/eligibility/",
+     "quote": "you will need to have your certificate by the time of your interview",
+     "kind": "diploma"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Онлайн тіркеу нысанын толтырып, электрондық пошта мен телефонды тіркеңіз",
+     "ru": "Заполните онлайн-форму регистрации: email и мобильный номер",
+     "en": "Complete the online registration form and register your email and mobile number",
+     "url": "https://www.chevening.org/resource-hub/guidance/online-application-system/",
+     "quote": "Step 1 Complete the online registration form"
+    },
+    {
+     "kk": "Жеке қолжетімділік кодын сақтап қойыңыз",
+     "ru": "Сохраните свой уникальный код доступа",
+     "en": "Keep your unique access code safe",
+     "url": "https://www.chevening.org/resource-hub/guidance/online-application-system/",
+     "quote": "You must keep your unique access code somewhere safe."
+    },
+    {
+     "kk": "Онлайн өтінімнің барлық бөлімін толтырып, 4 эссе жазыңыз, екі referee-дің деректерін енгізіңіз",
+     "ru": "Заполните все разделы онлайн-заявки, напишите 4 эссе, укажите двух рефери",
+     "en": "Complete all sections of the online application, write four essays and enter two referees",
+     "url": "https://www.chevening.org/resource-hub/guidance/online-application-system/",
+     "quote": "Respond to the four Chevening essay questions"
+    },
+    {
+     "kk": "Сұхбатқа шақырылсаңыз, екі ұсыныс хатын жүктеңіз",
+     "ru": "При приглашении на собеседование загрузите два рекомендательных письма",
+     "en": "If invited to interview, upload two reference letters",
+     "url": "https://www.chevening.org/resource-hub/guidance/references/",
+     "quote": "no later than seven working days before your interview"
+    }
+   ]
+  },
+  {
+   "key": "sch-fulbright",
+   "status": "empty",
+   "reason": "foreign.fulbrightonline.org/apply gives no document checklist (only: submit the application and supporting documents to the home-country Fulbright office; English test scores to IIE code 2326). kz.usembassy.gov Fulbright pages returned HTTP 403 to the fetcher, so the Kazakhstan list could not be verified.",
+   "checked": "2026-11-27",
+   "docs": [],
+   "steps": []
+  },
+  {
+   "key": "sch-daad_epos",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Қол қойылған тексеру парағы",
+     "name_ru": "Заполненный и подписанный чек-лист",
+     "name_en": "Completed and signed checklist",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Completed and signed checklist",
+     "kind": "form"
+    },
+    {
+     "name_kk": "EPOS өтінім нысаны",
+     "name_ru": "Форма заявки EPOS",
+     "name_en": "EPOS application form",
+     "note_kk": "Теріп немесе анық жазылған",
+     "note_ru": "Напечатана или разборчиво заполнена",
+     "note_en": "Typed or clearly legible",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "EPOS application form (please type your answers or make sure",
+     "kind": "form"
+    },
+    {
+     "name_kk": "CV",
+     "name_ru": "CV",
+     "name_en": "Curriculum vitae",
+     "note_kk": "Кері хронологиялық тәртіппен, түсіндірілмеген үзіліссіз; Europass үлгісі қолайлы",
+     "note_ru": "В обратном хронологическом порядке, без необъяснённых пропусков; желателен шаблон Europass",
+     "note_en": "In reverse chronological order, no unexplained gaps; Europass template preferred",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "A curriculum vitae in reverse chronological order without any unexplained",
+     "kind": "cv"
+    },
+    {
+     "name_kk": "Мотивациялық хат",
+     "name_ru": "Мотивационное письмо",
+     "name_en": "Letter of motivation",
+     "note_kk": "Академиялық, кәсіби және жеке себептер; бірнеше курсқа (ең көбі 3) өтініш берсеңіз, таңдау мен басымдықты түсіндіру; барлық курсқа бірдей хат",
+     "note_ru": "Академические, профессиональные и личные причины; при подаче на несколько курсов (максимум 3) объяснить выбор и приоритет; одно и то же письмо во все курсы",
+     "note_en": "Academic, professional and personal reasons; if applying to several courses (max three), explain choice and priority; same letter to all courses",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "One Letter of Motivation with detailed reference to academic, professional",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Жұмыс берушінің ұсыныс хаты",
+     "name_ru": "Рекомендательное письмо от текущего работодателя",
+     "name_en": "Recommendation letter from current employer",
+     "note_kk": "Ресми бланкіде, қол қойылған, мөрмен расталған, ағымдағы күнмен; жабық конвертте емес",
+     "note_ru": "На официальном бланке, подписано, с печатью, с актуальной датой; не в запечатанном конверте",
+     "note_en": "On official letterhead, signed, stamped, currently dated; not in a sealed envelope",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Letter of recommendation from your current employer; the letter must",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "Жұмыс орны туралы анықтамалар",
+     "name_ru": "Справки с места работы",
+     "name_en": "Certificates of employment",
+     "note_kk": "Бакалавриаттан кейін кемінде екі жыл тиісті жұмыс өтілі; мүмкін болса елге оралғанда жұмысқа қайта қабылдау кепілдігі",
+     "note_ru": "Не менее двух лет релевантного стажа после бакалавриата; желательно с гарантией повторного трудоустройства после возвращения",
+     "note_en": "At least two years of relevant work after the Bachelor's; ideally with a guarantee of re-employment after returning home",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Certificate(s) of Employment from the employer(s) showing at least",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Тіл біліміне жаңа дәлел",
+     "name_ru": "Недавнее подтверждение знания языка",
+     "name_en": "Recent proof of language skills",
+     "note_kk": "Ағылшын тілінде оқытылатын курстарға IELTS немесе TOEFL (институционалдық TOEFL қабылданбайды); неміс тіліндегі курстарға неміс тілі сертификаты",
+     "note_ru": "IELTS или TOEFL для курсов на английском (институциональный TOEFL не принимается); сертификат по немецкому для курсов на немецком",
+     "note_en": "IELTS or TOEFL for English-taught courses (institutional TOEFL not accepted); German certificate for German-taught courses",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Recent proof of Language Skills:",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Жоғары білім дипломдарының көшірмелері",
+     "name_ru": "Копии дипломов о высшем образовании",
+     "name_en": "Copies of higher education degree certificates",
+     "note_kk": "Неміс не ағылшын тілінде болмаса, расталған аудармамен",
+     "note_ru": "Если не на немецком или английском - с заверенным переводом",
+     "note_en": "With certified translations if not in German or English",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Copies of your higher education degree certificates. Please provide a",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Транскрипттің толық көшірмесі",
+     "name_ru": "Полная копия транскрипта",
+     "name_en": "Full copy of transcript of records",
+     "note_kk": "Бағалау жүйесінің түсіндірмесімен, егер құжатта болмаса",
+     "note_ru": "С пояснением системы оценок, если она не указана",
+     "note_en": "With an explanation of the grading system if not included",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Copy of your full set of transcript of records. Please",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "APS сертификаты (тек ҚХР азаматтары)",
+     "name_ru": "Сертификат APS (только для граждан КНР)",
+     "name_en": "APS certificate (PRC applicants only)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Applicants from the People’s Republic of China are asked to",
+     "kind": "other"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Толық өтінімді таңдалған магистр курсына тікелей жіберіңіз",
+     "ru": "Отправьте полную заявку напрямую на выбранный курс",
+     "en": "Send your complete application directly to the postgraduate course",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "Step 1: You send your complete application(s) directly to"
+    },
+    {
+     "kk": "Іріктеу комиссиясы DAAD-қа үміткерлерді ұсынады",
+     "ru": "Отборочная комиссия предлагает кандидатов в DAAD",
+     "en": "A selection committee suggests candidates to DAAD",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "A selection committee suggests potential candidates for a DAAD scholarship."
+    },
+    {
+     "kk": "DAAD ұсынылған үміткерлермен байланысып, толық өтінімді PDF форматында DAAD порталына жүктеуді сұрайды",
+     "ru": "DAAD связывается с кандидатами и просит загрузить полную заявку в PDF на портал DAAD",
+     "en": "DAAD contacts suggested candidates to upload the complete application as PDFs to the DAAD Portal",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "The suggested candidates will be contacted by DAAD to upload"
+    },
+    {
+     "kk": "Іріктеу аяқталып, үміткерлерге хабарланады",
+     "ru": "Отбор завершается, кандидатов уведомляют",
+     "en": "Selection is finalised and candidates are informed",
+     "url": "https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/?detail=50076777",
+     "quote": "The selection process will be finalized, and the suggested candidates"
+    }
+   ]
+  },
+  {
+   "key": "sch-erasmus_mundus",
+   "status": "empty",
+   "reason": "Official EU page says applications go directly to the institution running the chosen programme and each programme website lists the steps; it does not list documents.",
+   "checked": "2026-11-27",
+   "docs": [],
+   "steps": []
+  },
+  {
+   "key": "sch-gates_cambridge",
+   "status": "filled",
+   "reason": "Page does not list transcripts/CV; those fall under the Cambridge admission section and are not specified there.",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Кембридж магистратурасына қабылдау бөлімі (курс және колледж)",
+     "name_ru": "Раздел поступления (курс и колледж)",
+     "name_en": "Admission section (course and College place)",
+     "note_kk": "Академиялық білім, жоспарлар және курсқа сәйкестік туралы",
+     "note_ru": "Сведения об академическом бэкграунде, планах и пригодности для курса",
+     "note_en": "Academic background, plans and suitability for the course",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "you must complete the admission to a course and a College place section",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Gates Cambridge іріктеу сұрақтарына 4 жауап",
+     "name_ru": "Четыре ответа на отборочные вопросы Gates Cambridge",
+     "name_en": "Four Gates Cambridge selection answers",
+     "note_kk": "Академиялық үздіктік (~200 сөз), курс таңдау (~200 сөз), өзгелердің өмірін жақсарту (~300 сөз), көшбасшылық (~300 сөз)",
+     "note_ru": "Академическое совершенство (~200 слов), выбор курса (~200 слов), улучшение жизни других (~300 слов), лидерство (~300 слов)",
+     "note_en": "Academic excellence (~200 words), course choice (~200 words), improving others' lives (~300 words), leadership (~300 words)",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "Please describe how, through your education and past experiences, you have displayed academic excellence.",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Қабылдауға арналған екі академиялық ұсыныс",
+     "name_ru": "Две академические рекомендации для поступления",
+     "name_en": "Two academic references for admission",
+     "note_kk": "Referee-лер мерзімге дейін жібермесе, өтінім толық болмайды",
+     "note_ru": "Рефери должны отправить рекомендации до дедлайна",
+     "note_en": "Referees must submit by the deadline",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "In addition to two academic references for admission, Gates Cambridge applicants must arrange",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "Gates Cambridge ұсыныс хаты (қосымша referee)",
+     "name_ru": "Рекомендация Gates Cambridge (отдельный рефери)",
+     "name_en": "Gates Cambridge reference",
+     "note_kk": "Интеллект, курс таңдау, өзгелерге көмек және көшбасшылық бойынша; онлайн нысанға (4000 таңбаға дейін) немесе бөлек хат; дос не туысқан жазбауы тиіс",
+     "note_ru": "По интеллекту, выбору курса, улучшению жизни других и лидерству; в онлайн-форме (до 4000 знаков) или отдельным письмом; не друг и не родственник",
+     "note_en": "Covers intellectual ability, course justification, commitment to improving others' lives and leadership; typed online (up to 4,000 characters) or uploaded letter; not a friend or family member",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "You should not ask a friend or family member",
+     "kind": "recommendation"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Бір құжат пакетімен қабылдауға және қаржыландыруға Graduate Application Portal арқылы өтінім беріңіз",
+     "ru": "Подайте единую заявку на поступление и финансирование через Graduate Application Portal",
+     "en": "Submit one application for admission and funding through the University's Graduate Application Portal",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "Applicants submit their application for admission and funding"
+    },
+    {
+     "kk": "Курсқа қабылдау бөлімін және қаржыландырудың Gates Cambridge бөлімін толтырыңыз",
+     "ru": "Заполните раздел поступления и часть Gates Cambridge в разделе финансирования",
+     "en": "Complete the admission section and the Gates Cambridge part of the funding section",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "you must complete the admission to a course and a College place section and the Gates Cambridge part of the funding section"
+    },
+    {
+     "kk": "Referee-лерге мерзімге дейін ұсыныстарын жіберуді қамтамасыз етіңіз",
+     "ru": "Убедитесь, что рефери отправят рекомендации до дедлайна",
+     "en": "Make sure referees submit by the deadline",
+     "url": "https://www.gatescambridge.org/apply/how-to-apply/",
+     "quote": "You must ensure both your academic and Gates Cambridge referees submit their references by the specified deadline."
+    }
+   ]
+  },
+  {
+   "key": "sch-stipendium_hungaricum",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Онлайн өтініш формасы",
+     "name_ru": "Онлайн-форма заявки",
+     "name_en": "Online application form",
+     "note_kk": "Ағылшын тілінде толтырылады; соңғы 2 жыл ішіндегі фото",
+     "note_ru": "Заполняется на английском; фото, сделанное не ранее чем за 2 года",
+     "note_en": "Filled in English; photo taken not earlier than 2 years before submission",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "Online application form",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Мотивациялық хат",
+     "name_ru": "Мотивационное письмо",
+     "name_en": "Motivation letter",
+     "note_kk": "Кемінде 1 бет, Times New Roman 12; таңдалған бағдарлама тілінде немесе венгр тілінде",
+     "note_ru": "Минимум 1 страница, Times New Roman 12; на языке программы или венгерском",
+     "note_en": "Minimum 1 page, Times New Roman 12-point; in the language of the study programme or Hungarian",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "Motivation Letter",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Тіл біліміне құжат және аудармасы",
+     "name_ru": "Подтверждение знания языка и перевод",
+     "name_en": "Proof of language proficiency and translation",
+     "note_kk": "Түпнұсқаның скан көшірмесі; деңгейін қабылдаушы университет белгілейді",
+     "note_ru": "Скан оригинала; минимальный уровень определяет принимающий вуз",
+     "note_en": "Scanned copy of the original; minimum level set by the host institution",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "Proof of language proficiency and translations",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Бакалавр дипломы (немесе баламасы) және аудармасы",
+     "name_ru": "Диплом бакалавра (или эквивалент) и перевод",
+     "name_en": "Bachelor's degree certificate (or equivalent) and translation",
+     "note_kk": "Түпнұсқаның скан көшірмесі; аударма көшірме бағдарлама тілінде не венгр тілінде болмаса ғана қосылады",
+     "note_ru": "Скан оригинала; перевод прикладывается, только если копия не на языке программы или венгерском",
+     "note_en": "Scanned copy of the original; translation only if the copy is not in the language of the programme or Hungarian",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "master-level full-time programmes: scanned copy of the original bachelor’s degree certificate or equivalent AND its translation",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Транскрипт (барлық оқу семестрлері) және аудармасы",
+     "name_ru": "Транскрипт (все семестры) и перевод",
+     "name_en": "Transcript of records and translation",
+     "note_kk": "Жоғары деңгейдегі барлық аяқталған семестр/оқу жылдары бойынша",
+     "note_ru": "По всем завершённым семестрам или учебным годам высшего пройденного уровня",
+     "note_en": "All semesters or school years completed at the highest level of previous studies",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "copy of the original transcript of records regarding all academic semesters",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "Паспорт (деректер беті) немесе ЖСН/жеке куәлік көшірмесі",
+     "name_ru": "Копия паспорта (страница с данными) или удостоверения личности",
+     "name_en": "Copy of passport data page (or national ID if no passport yet)",
+     "note_kk": "Паспорт болмаса — ұлттық жеке куәліктің скан көшірмесі; жеке деректер мен фото бар бет",
+     "note_ru": "Если паспорта ещё нет, загружается скан национального ID; страница с данными и фото",
+     "note_en": "If no passport yet, a scan of the national ID card; the page with personal data and photograph",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "a scanned copy of the passport’s data page should be uploaded",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Өтінімге арналған мәлімдемені (Statement for Application) қабылдау",
+     "name_ru": "Принятие Statement for Application в онлайн-системе",
+     "name_en": "Acceptance of Statement for Application in the online system",
+     "note_kk": "Тек онлайн жүйеде қабылданады, қол қойылған скан жүктелмейді",
+     "note_ru": "Принимается только в системе, подписанный скан не загружается",
+     "note_en": "Accepted only online; signed scans should not be uploaded",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "the statement can only be accepted in the online system",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Медициналық анықтама",
+     "name_ru": "Медицинская справка",
+     "name_en": "Medical certificate",
+     "note_kk": "Тек грант алғандарға міндетті; жүйеге жүктелмейді, Венгрияда медициналық тексеруде көрсетіледі; берілген күні 2025 жылғы 1 қарашадан ерте емес",
+     "note_ru": "Обязательна только для получивших стипендию; в систему не загружается, предъявляется при медосмотре в Венгрии; дата выдачи не ранее 1 ноября 2025",
+     "note_en": "Mandatory only for awardees; not uploaded, presented at the medical examination in Hungary; issue date not earlier than 1 November 2025",
+     "url": "https://stipendiumhungaricum.hu/wp-content/uploads/2025/10/document-for-applicants-ba-ma-otm_26.pdf",
+     "quote": "the medical certificate of satisfactory health condition must be issued and signed by a physician",
+     "kind": "medical"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Өз деңгейіңіздің конкурс шарттарымен танысып, бағдарламаңыздың тізімде бар-жоғын тексеріңіз",
+     "ru": "Прочитайте условия конкурса для своего уровня и проверьте, что программа есть в списке",
+     "en": "Read the call for applications for your level and check that your programme is listed",
+     "url": "https://stipendiumhungaricum.hu/apply/",
+     "quote": "Read the call for applications"
+    },
+    {
+     "kk": "Жіберуші серіктес (номинация) арқылы ұсыныңыз: тек номинацияланған үміткерлер жалғастыра алады",
+     "ru": "Получите номинацию через sending partner: продолжать могут только номинированные кандидаты",
+     "en": "Get nominated via your sending partner: only nominated applicants can proceed",
+     "url": "https://stipendiumhungaricum.hu/apply/",
+     "quote": "only the nominated applicants can proceed with their applications"
+    },
+    {
+     "kk": "Tempus Public Foundation онлайн жүйесінде тіркеліп, құжаттарды жүктеңіз",
+     "ru": "Зарегистрируйтесь в онлайн-системе Tempus Public Foundation и загрузите документы",
+     "en": "Register and upload documents in the Tempus Public Foundation online application system",
+     "url": "https://stipendiumhungaricum.hu/apply/",
+     "quote": "All applications shall be submitted through the online application system of Tempus Public Foundation"
+    },
+    {
+     "kk": "Мерзімге дейін өзгерістер енгізіп қайта жіберуге болады; мерзімнен кейін басымдықтар реті өзгертілмейді",
+     "ru": "До дедлайна можно внести изменения и подать повторно; после дедлайна порядок приоритетов менять нельзя",
+     "en": "Changes and resubmission are possible before the deadline; priorities cannot be reordered after it",
+     "url": "https://stipendiumhungaricum.hu/apply/",
+     "quote": "you cannot edit the order of the priorities"
+    }
+   ]
+  },
+  {
+   "key": "sch-gks",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Өтінім формасы (Form 1)",
+     "name_ru": "Анкета (Form 1)",
+     "name_en": "Application Form (Form 1)",
+     "note_kk": "Жүйеде толтырылады; 2-кезеңде принтерден шығарып қол қойылады",
+     "note_ru": "Заполняется в системе; на втором этапе распечатывается с подписью",
+     "note_en": "Filled out on the system; printed and signed for the second round",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 1) Application Form",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Жеке мәлімдеме (Form 2)",
+     "name_ru": "Личное заявление (Form 2)",
+     "name_en": "Personal Statement (Form 2)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 2) Personal Statement",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Оқу жоспары (Form 3)",
+     "name_ru": "План обучения (Form 3)",
+     "name_en": "Study Plan (Form 3)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 3) Study Plan",
+     "kind": "research_plan"
+    },
+    {
+     "name_kk": "Бір ұсыным хат (Form 5)",
+     "name_ru": "Одно рекомендательное письмо (Form 5)",
+     "name_en": "One Letter of Recommendation (Form 5)",
+     "note_kk": "Ұсынушы толтырып қол қояды; скан жүктеледі, 2-кезеңде түпнұсқа жіберіледі",
+     "note_ru": "Заполняется и подписывается рекомендателем; скан загружается, оригинал подаётся на втором этапе",
+     "note_en": "Completed and signed by the recommender; scan uploaded, original submitted in the second round",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 5) ONE Letter of Recommendation",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "GKS Applicant Agreement (Form 8)",
+     "name_ru": "Соглашение заявителя GKS (Form 8)",
+     "name_en": "GKS Applicant Agreement (Form 8)",
+     "note_kk": "Жүйеде толтырылады, принтерден шығарып қол қойылады",
+     "note_ru": "Заполняется в системе, распечатывается и подписывается",
+     "note_en": "Filled out on the system, printed and signed",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 8) GKS Applicant Agreement",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Жеке медициналық бағалау (Form 9)",
+     "name_ru": "Личная медицинская оценка (Form 9)",
+     "name_en": "Personal Medical Assessment (Form 9)",
+     "note_kk": "Жүйеде толтырылады, принтерден шығарып қол қойылады",
+     "note_ru": "Заполняется в системе, распечатывается и подписывается",
+     "note_en": "Filled out on the system, printed and signed",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 9) Personal Medical Assessment",
+     "kind": "medical"
+    },
+    {
+     "name_kk": "Жеке деректерді жинауға келісім (Form 10)",
+     "name_ru": "Согласие на сбор и использование личных данных (Form 10)",
+     "name_en": "Consent to Collect and Use Personal Information (Form 10)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "(Form 10) Consent to Collect and Use Personal Information",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Азаматтығын және отбасылық қатынасты растайтын құжат",
+     "name_ru": "Документ о гражданстве и родстве заявителя/родителей",
+     "name_en": "Proof of citizenship and family relationship document",
+     "note_kk": "Апостиль немесе консулдық растау керек; ағылшын/корей тілінде болмаса — сертификатталған аударма",
+     "note_ru": "Требуется апостиль или консульское подтверждение; не на английском/корейском — заверенный перевод",
+     "note_en": "Must be apostilled or consular confirmed; documents in other languages need a certified translation",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Applicant's/Parent(s)' Proof of Citizenship and family relationship Document",
+     "kind": "id_card"
+    },
+    {
+     "name_kk": "Бакалавр дипломы / бітіргені туралы куәлік",
+     "name_ru": "Диплом бакалавра / справка об окончании",
+     "name_en": "Bachelor's Graduation Certificate (or Diploma)",
+     "note_kk": "Апостиль немесе консулдық растау; ағылшын/корей тілінен басқа тілде болса — сертификатталған аударма",
+     "note_ru": "Апостиль или консульское подтверждение; не на английском/корейском — заверенный перевод",
+     "note_en": "Apostilled or consular confirmed; documents in languages other than English or Korean need a certified translation",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Bachelor's Graduation Certificate (or Diploma)",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Бакалавр транскрипті",
+     "name_ru": "Транскрипт бакалавриата",
+     "name_en": "Bachelor's Degree Transcript",
+     "note_kk": "Апостиль немесе консулдық растау; ағылшын/корей тілінен басқа тілде болса — сертификатталған аударма",
+     "note_ru": "Апостиль или консульское подтверждение; не на английском/корейском — заверенный перевод",
+     "note_en": "Apostilled or consular confirmed; certified translation if not in English or Korean",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Bachelor's Degree Transcript",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "TOPIK немесе ағылшын тілі сертификаты (міндетті емес)",
+     "name_ru": "Сертификат TOPIK или английского (необязательно)",
+     "name_en": "TOPIK / English proficiency score report (optional)",
+     "note_kk": "Міндетті емес; TOPIK — түпнұсқа, ағылшын тесті — көшірме",
+     "note_ru": "Необязательно; TOPIK — оригинал, английский тест — копия",
+     "note_en": "Optional; TOPIK original, English test copy",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Score report of valid TOPIK/TOPIK IBT (Original) or English",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Паспорт көшірмесі (міндетті емес)",
+     "name_ru": "Копия паспорта (необязательно)",
+     "name_en": "Applicant's passport copy (optional)",
+     "note_kk": "Міндетті емес",
+     "note_ru": "Необязательно",
+     "note_en": "Optional",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Applicant’s Passport (copy)",
+     "kind": "passport"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Studyinkorea.go.kr сайтында тіркеліп, онлайн өтінім толтырып, құжаттарды жүктеңіз (елшілік жолы)",
+     "ru": "Зарегистрируйтесь на www.studyinkorea.go.kr, заполните онлайн-заявку и загрузите документы (посольский трек)",
+     "en": "Register on www.studyinkorea.go.kr, fill in the online application and upload documents (Embassy Track)",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Online application through the Study in Korea website (www.studyinkorea.go.kr)"
+    },
+    {
+     "kk": "1-кезең: елшілік жүктелген құжаттарды қарап, үміткерлерді NIIED-ке ұсынады",
+     "ru": "1 этап: посольство оценивает загруженные документы и рекомендует кандидатов в NIIED",
+     "en": "Round 1: the embassy evaluates uploaded documents and recommends candidates to NIIED",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "Recommend Candidates to NIIED"
+    },
+    {
+     "kk": "Өткендер жүйеден шығарылған құжаттарды қол қойып, түпнұсқалармен NIIED-ке жібереді",
+     "ru": "Прошедшие печатают формы из системы с подписью и отправляют комплект оригиналов в NIIED",
+     "en": "Successful candidates print forms with signatures and submit one set of originals to NIIED",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "ONE set of original documents"
+    },
+    {
+     "kk": "Дипломдар мен транскрипттер апостильмен немесе консулдық растаумен беріледі",
+     "ru": "Сертификаты об образовании подаются с апостилем или консульским подтверждением",
+     "en": "Certificates are submitted apostilled or consular confirmed",
+     "url": "https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf",
+     "quote": "ONE set of apostilled/consular confirmed documents"
+    }
+   ]
+  },
+  {
+   "key": "sch-mext",
+   "status": "filled",
+   "reason": "Embassy of Japan in Kazakhstan page returned 403 Access Denied; the list is taken from the official MEXT/Study in Japan 2027 Research Students Guidelines PDF (embassy-recommendation track), which says documents are submitted to the diplomatic mission. Check the embassy page for local deadline.",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Өтінім формасы (Application Form)",
+     "name_ru": "Анкета (Application Form)",
+     "name_en": "Application Form",
+     "note_kk": "2027 жылғы форманы қолдану; 1 түпнұсқа + 2 көшірме",
+     "note_ru": "Использовать форму 2027 года; 1 оригинал + 2 копии",
+     "note_en": "Use the 2027 Application Form; 1 original and 2 copies",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Use the 2027 Application Form.",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Фото 4,5 x 3,5 см",
+     "name_ru": "Фотография 4,5 x 3,5 см",
+     "name_en": "Photograph 4.5 x 3.5 cm",
+     "note_kk": "Соңғы 6 ай ішінде түсірілген, анық, бас киімсіз; анкетаға жапсырылады",
+     "note_ru": "Сделана не более чем за 6 месяцев до подачи, без головного убора; вклеивается в анкету",
+     "note_en": "Taken within six months of submission, upper-body, full-faced, no hats; attached to the Application Form",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "The photograph should be 4.5",
+     "kind": "photo"
+    },
+    {
+     "name_kk": "Оқу саласы және зерттеу жоспары",
+     "name_ru": "План области обучения и исследований",
+     "name_en": "Field of Study and Research Plan",
+     "note_kk": "2027 жылғы форма бойынша",
+     "note_ru": "По форме 2027 года",
+     "note_en": "Use the 2027 form",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Field of Study and Research Plan",
+     "kind": "research_plan"
+    },
+    {
+     "name_kk": "Университеттегі барлық оқу жылдарының транскрипті",
+     "name_ru": "Академическая справка (транскрипт) за все годы обучения",
+     "name_en": "Academic transcript for all academic years of university attended",
+     "note_kk": "Баға шкаласы мен әр пән бойынша бағалар көрсетілуі керек; жапон/ағылшын тілінде немесе аудармасымен",
+     "note_ru": "Должна показывать шкалу оценок и оценки по всем предметам; на японском/английском или с переводом",
+     "note_en": "Must show grade scale and grades in all subjects; in Japanese or English, or with a translation",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Academic transcript for all academic years of university attended",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "Диплом немесе бітіргені туралы анықтама",
+     "name_ru": "Диплом или справка об окончании вуза",
+     "name_en": "Certification of graduation or degree certificate",
+     "note_kk": "Бітірмеген болса — болашақта бітіру туралы анықтама; университет өкілі куәландырған көшірме қабылданады",
+     "note_ru": "Если ещё не окончили — справка об ожидаемом окончании; принимается копия, заверенная вузом",
+     "note_en": "If not yet graduated, a certificate of prospective graduation; a copy attested by the university is acceptable",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Certification of graduation or degree certificate of the university",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Ректор/декан немесе ғылыми кеңесшіден ұсыным хат",
+     "name_ru": "Рекомендательное письмо от ректора/декана или научного руководителя",
+     "name_en": "Recommendation letter from the president/dean or academic advisor",
+     "note_kk": "Еркін форматта",
+     "note_ru": "Свободный формат",
+     "note_en": "Free format; a sample is available",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Free format. A sample format is available.",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "Медициналық анықтама",
+     "name_ru": "Медицинская справка",
+     "name_en": "Medical certificate",
+     "note_kk": "2027 жылғы форма бойынша",
+     "note_ru": "По форме 2027 года",
+     "note_en": "Use the 2027 certificate form",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Use the 2027 certificate form.",
+     "kind": "medical"
+    },
+    {
+     "name_kk": "Ғылыми жұмыстар аннотациялары (болса)",
+     "name_ru": "Аннотации научных работ (если есть)",
+     "name_en": "Abstracts of theses (if applicable)",
+     "note_kk": "Жазған еңбектері болса ғана",
+     "note_ru": "Только если есть написанные работы",
+     "note_en": "Only if the applicant has written theses",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Submit if the applicant has written theses.",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Жапон/ағылшын тілі сертификаты (болса)",
+     "name_ru": "Сертификат японского/английского (если есть)",
+     "name_en": "Certificate of language proficiency (if applicable)",
+     "note_kk": "Көшірме, 3 дана; берілгеніне өтінім күнінен 2 жылдан аспауы керек",
+     "note_ru": "Копия, 3 экземпляра; выдан не ранее чем за 2 года до даты подачи",
+     "note_en": "Copy, 3 copies; issued no earlier than two years from the date of application",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Certificate of language proficiency",
+     "kind": "language_cert"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Құжаттарды тұрғылықты азаматтығы елдегі Жапонияның дипломатиялық өкілдігіне белгіленген мерзімге дейін тапсырыңыз",
+     "ru": "Подайте документы в японское дипломатическое представительство в стране гражданства до установленного срока",
+     "en": "Submit documents to the Japanese diplomatic mission in your country of nationality by its deadline",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Applicants must submit the following documents to the Japanese diplomatic mission"
+    },
+    {
+     "kk": "Бірінші іріктеу (өкілдік) өтеді",
+     "ru": "Проходит первичный отбор (в представительстве)",
+     "en": "First screening by the mission",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "First screening"
+    },
+    {
+     "kk": "Өткендер Жапония университеттерінен алдын ала қабылдау хатын тікелей сұрайды",
+     "ru": "Прошедшие напрямую просят предварительное согласие японских университетов",
+     "en": "Successful applicants contact Japanese universities directly to request provisional acceptance",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Request for a provisional acceptance"
+    },
+    {
+     "kk": "Placement Preference Application Form өкілдікке тапсырылады",
+     "ru": "Подаётся Placement Preference Application Form",
+     "en": "Submit the Placement Preference Application Form to the mission",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "Submission of a Placement Preference"
+    },
+    {
+     "kk": "MEXT екінші іріктеу мен университетке орналастыруды жүргізеді",
+     "ru": "MEXT проводит второй отбор и распределение по вузам",
+     "en": "MEXT conducts the second screening and university placement",
+     "url": "https://www.studyinjapan.go.jp/en/_mt/2026/04/01-2027_Research_Guidelines_E.pdf",
+     "quote": "MEXT conducts second screening and"
+    }
+   ]
+  },
+  {
+   "key": "sch-turkiye_burslari",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Жеке куәлік немесе паспорт",
+     "name_ru": "Удостоверение личности или паспорт",
+     "name_en": "Valid identity document (ID card or passport)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "A valid identity document, ID card or passport",
+     "kind": "id_card"
+    },
+    {
+     "name_kk": "Соңғы 1 жылдағы фото",
+     "name_ru": "Фотография, сделанная за последний год",
+     "name_en": "Photograph taken within the last 1 year",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "A photograph of the candidate taken within the last 1 year",
+     "kind": "photo"
+    },
+    {
+     "name_kk": "Диплом немесе уақытша бітіру куәлігі",
+     "name_ru": "Диплом или временное свидетельство об окончании",
+     "name_en": "Diploma or temporary graduation certificate",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "Diploma or temporary graduation certificate",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Транскрипт",
+     "name_ru": "Транскрипт",
+     "name_en": "Transcript",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "Transcript",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "Ұлттық емтихан нәтижелері (болса)",
+     "name_ru": "Результаты национальных экзаменов (если есть)",
+     "name_en": "National exam results (if any)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "National exam results (if any)",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Халықаралық емтихан нәтижелері (GRE, GMAT және т.б.)",
+     "name_ru": "Результаты международных экзаменов (GRE, GMAT и др.)",
+     "name_en": "International exam results (GRE, GMAT, SAT, etc.)",
+     "note_kk": "Таңдалған университет немесе бағдарлама талап етсе",
+     "note_ru": "Если требует выбранный университет или программа",
+     "note_en": "If required by the chosen university or program",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "International exam results (GRE, GMAT, SAT, etc.) if required by the chosen university or program",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Халықаралық тіл емтиханы (TOEFL, DELF және т.б.)",
+     "name_ru": "Результаты международного языкового теста (TOEFL, DELF и др.)",
+     "name_en": "International language test results (TOEFL, DELF, etc.)",
+     "note_kk": "Таңдалған университет немесе бағдарлама талап етсе",
+     "note_ru": "Если требует выбранный университет или программа",
+     "note_en": "If required by the chosen university or program",
+     "url": "https://turkiyeburslari.gov.tr/applysteps",
+     "quote": "International language test results such as TOEFL, DELF if required by the chosen university or program",
+     "kind": "language_cert"
+    }
+   ],
+   "steps": []
+  },
+  {
+   "key": "sch-csc_china",
+   "status": "filled",
+   "reason": "campuschina.org returned HTTP 412; list is from the official Center for International Programs step-by-step guide (Памятка) for the 2026 China intergovernmental grant. Documents are for the 2026-27 intake; check for the next call.",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "CSC онлайн-өтінім формасы (басып шығарылған, қол қойылған)",
+     "name_ru": "Онлайн-заявка CSC (распечатанная и подписанная)",
+     "name_en": "CSC online application form (printed and signed)",
+     "note_kk": "campuschina.org сайтында ағылшын/қытай тілінде толтырылады; Agency Number 3981, Program Category Type A",
+     "note_ru": "Заполняется на campuschina.org на английском/китайском; Agency Number 3981, Program Category Type A",
+     "note_en": "Filled in online at campuschina.org in English or Chinese; Agency Number 3981, Type A",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Форма Онлайн-Заявки для стипендиальной программы (полностью заполненная онлайн — регистрация, распечатанная и подписанная претендентом)",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Паспорттың скан көшірмесі (деректер беті)",
+     "name_ru": "Скан паспорта (страница с данными)",
+     "name_en": "Scanned passport copy (data page)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Четкая сканированная копия паспорта (только первая страница с данными претендента",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Бакалавр/маман дипломы қосымшасымен (аяқтаушы курс — оқу орнының анықтамасы)",
+     "name_ru": "Диплом бакалавра/специалиста с приложением (выпускникам — справка с датой окончания)",
+     "name_en": "Bachelor's/specialist diploma with supplement (final-year: certificate with expected graduation date)",
+     "note_kk": "Қытай/ағылшын тілінен басқа тілде болса — нотариалды расталған аударма",
+     "note_ru": "Если не на китайском/английском — нотариально заверенный перевод",
+     "note_en": "If not in Chinese or English, a notarised translation",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "для программы «Магистратура» – диплом бакалавра/специалиста с приложением",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Алдын ала қабылдау туралы құжат (болса)",
+     "name_ru": "Документ о предварительном зачислении (при наличии)",
+     "name_en": "Pre-admission document from the university (if available)",
+     "note_kk": "Университеттің хабарламасы немесе шақыру хат",
+     "note_ru": "Уведомление о предварительном зачислении или письмо-приглашение вуза/профессора",
+     "note_en": "Pre-admission notice or invitation letter from the university or professor",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Предварительные документы о зачислении",
+     "kind": "offer"
+    },
+    {
+     "name_kk": "Оқу жоспары немесе мотивациялық хат",
+     "name_ru": "Учебный план или мотивационное письмо",
+     "name_en": "Study plan or motivation letter",
+     "note_kk": "Магистратура үшін кемінде 800 сөз, ағылшын/қытай тілінде",
+     "note_ru": "Для магистратуры не менее 800 слов, на английском или китайском",
+     "note_en": "At least 800 words for master's, in English or Chinese",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "учебный план или мотивационное письмо на английском или китайском языках",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Екі ұсыным хат",
+     "name_ru": "Два рекомендательных письма",
+     "name_en": "Two recommendation letters",
+     "note_kk": "Профессорлар немесе доценттерден, қытай/ағылшын тілінде",
+     "note_ru": "От профессоров или доцентов, на китайском или английском",
+     "note_en": "From professors or associate professors, in Chinese or English",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "должны предоставить два рекомендательных письма на китайском или английском языке от профессоров или доцентов",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "Медициналық анықтама (Foreigner Physical Examination Form)",
+     "name_ru": "Медицинская справка (Foreigner Physical Examination Form)",
+     "name_en": "Medical certificate (Foreigner Physical Examination Form)",
+     "note_kk": "Нысан бойынша; өтінім күнінен 6 ай жарамды; дәрігердің қолы, ауруханалық мөрі, фото болуы керек",
+     "note_ru": "Строго по форме; действительна 6 месяцев с подачи; нужны подпись врача, печать больницы, фото",
+     "note_en": "Must follow the form; valid 6 months from application; needs physician signature, hospital seal and photo",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Копия медицинской справки (Foreigner Physical Examination Form",
+     "kind": "medical"
+    },
+    {
+     "name_kk": "Сотталмағаны туралы анықтама",
+     "name_ru": "Справка о несудимости",
+     "name_en": "Police clearance certificate",
+     "note_kk": "Өтінім күнінен 6 ай жарамды",
+     "note_ru": "Действительна 6 месяцев с момента подачи заявки",
+     "note_en": "Valid 6 months from application",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Претенденты должны предоставить действительную справку о несудимости",
+     "kind": "other"
+    },
+    {
+     "name_kk": "HSK 4 және жоғары сертификаты (болса)",
+     "name_ru": "Сертификат HSK 4 и выше (при наличии)",
+     "name_en": "HSK 4 or higher certificate (if available)",
+     "note_kk": "Қытай тілінде оқитындар үшін",
+     "note_ru": "Для обучения на китайском языке (при наличии)",
+     "note_en": "If available",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Для программы магистратуры действительный сертификат на знание китайского языка HSK 4 и выше (при наличии)",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Қазақстандық орталыққа: Қазақстан азаматының анкетасы + жеке куәлік/паспорт түпнұсқасы (АО «Центр международных программ»)",
+     "name_ru": "В АО «Центр международных программ»: анкета гражданина РК + оригинал удостоверения личности/паспорта",
+     "name_en": "To Center for International Programs: Kazakhstan citizen application form + original ID/passport",
+     "note_kk": "Қазақ не орыс тіліндегі 1 топтама және ағылшын/қытай тіліндегі 2 топтама; Egov.kz арқылы немесе қолма-қол",
+     "note_ru": "1 пакет на казахском/русском и 2 пакета на английском/китайском; через Egov.kz или нарочно",
+     "note_en": "One set in Kazakh or Russian and two sets in English or Chinese; via Egov.kz or in person",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "Заполненная анкета по форме согласно приложению № 2 к Правилам (Анкета гражданина Республики Казахстан)",
+     "kind": "other"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "campuschina.org сайтында онлайн тіркеліп, өтінімді ағылшын/қытай тілінде толтырыңыз (бір бағдарлама, 3 университетке дейін)",
+     "ru": "Зарегистрируйтесь на www.campuschina.org и заполните онлайн-заявку (одна программа, до трёх университетов)",
+     "en": "Register online at www.campuschina.org and fill in the application (one programme, up to three universities)",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "должны пройти онлайн-регистрацию на официальном сайте стипендиальной программы www.campuschina.org"
+    },
+    {
+     "kk": "Қытай/ағылшын тіліндегі 2 топтама және қазақ/орыс тіліндегі 1 топтама құжат дайындаңыз",
+     "ru": "Подготовьте 2 пакета документов на английском/китайском и 1 пакет на казахском/русском",
+     "en": "Prepare two document sets in English/Chinese and one in Kazakh/Russian",
+     "url": "https://bolashak.gov.kz/storage/app/media/China%202026/China%202026/%D1%80%D1%83%D1%81%20%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D0%BA%D0%B0%20%D0%BF%D0%BE%20%D0%BF%D0%BE%D0%B4%D0%B0%D1%87%D0%B5%20%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%B2.docx",
+     "quote": "один пакет документов на казахском или русском языке и два пакета документов на английском или китайском языках"
+    },
+    {
+     "kk": "Құжаттарды Egov.kz порталы арқылы немесе «Халықаралық бағдарламалар орталығына» қолма-қол тапсырыңыз",
+     "ru": "Подайте документы через Egov.kz или лично в АО «Центр международных программ»",
+     "en": "Submit documents via Egov.kz or in person to the Center for International Programs",
+     "url": "https://bolashak.gov.kz/en/acceptance-documents",
+     "quote": "via the e-Government portal (Egov.kz)"
+    },
+    {
+     "kk": "Тәуелсіз сараптама комиссиясымен әңгіме және қорытынды комиссия шешімі; соңғы шешімді қытай жағы қабылдайды",
+     "ru": "Собеседование с независимой экспертной комиссией, решение итоговой комиссии; окончательное решение за китайской стороной",
+     "en": "Interview with the Independent Expert Commission, Final Commission decision; final admission decision by the Chinese side",
+     "url": "https://bolashak.gov.kz/en/acceptance-documents",
+     "quote": "The final decision on admission is made by the Chinese side."
+    }
+   ]
+  },
+  {
+   "key": "sch-knight_hennessy",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Онлайн өтінім формасы",
+     "name_ru": "Онлайн-форма заявки",
+     "name_en": "Online application form",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/your-applications",
+     "quote": "Online application form",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Резюме",
+     "name_ru": "Резюме",
+     "name_en": "Resume",
+     "note_kk": "1 бет (US Letter); фото мен гиперсілтемесіз; белгілі формат талап етілмейді",
+     "note_ru": "1 страница (US Letter); без фото и гиперссылок; формат не предписан",
+     "note_en": "One page (US Letter); no photos or hyperlinks; no required format",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/resume",
+     "quote": "Prepare a one-page resume",
+     "kind": "cv"
+    },
+    {
+     "name_kk": "Академиялық транскрипттер",
+     "name_ru": "Академические транскрипты",
+     "name_en": "Transcripts",
+     "note_kk": "Бір оқу жылынан ұзақ оқыған әр мекеме бойынша; бейресми транскрипт қабылданады",
+     "note_ru": "По каждому учреждению, где учились год и более; принимаются неофициальные транскрипты",
+     "note_en": "For each institution attended for one academic year or longer; unofficial transcripts accepted",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/transcripts-test-scores",
+     "quote": "Please scan and upload transcripts of your academic performance at the undergraduate level",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "Тест балдары (бағдарлама талап етсе, ағылшын тілі емтиханын қоса)",
+     "name_ru": "Результаты тестов (если требует программа, включая английский)",
+     "name_en": "Test scores (if required by your degree programme, incl. English proficiency)",
+     "note_kk": "Тек магистратура/бағдарлама талап етсе; KHS ең төмен балл белгілемейді",
+     "note_ru": "Только если требует программа; KHS не задаёт минимальных баллов",
+     "note_en": "Only if the programme requires; KHS sets no minimum score",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/transcripts-test-scores",
+     "quote": "if your graduate degree program(s) requires test scores, including English proficiency exams, then you must submit them",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Екі ұсыным хат",
+     "name_ru": "Два рекомендательных письма",
+     "name_en": "Two recommendation letters",
+     "note_kk": "Ағылшын тілінде (басқа тілде болса, аудармасымен бірге бір құжат); өтінім мерзіміне дейін; отбасы мүшесі болмайды",
+     "note_ru": "На английском (иначе — с переводом одним документом); до дедлайна; не члены семьи",
+     "note_en": "In English (otherwise with translation in one document); due by the application deadline; not family members",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/recommendation-letters",
+     "quote": "nominate two strong advocates",
+     "kind": "recommendation"
+    },
+    {
+     "name_kk": "Қысқа жауаптар (3 сұрақ)",
+     "name_ru": "Краткие ответы (3 вопроса)",
+     "name_en": "Short answers (three questions)",
+     "note_kk": "1) 250 сөз; 2) 250 сөз (жиынтығы); 3) 150 сөз (жиынтығы)",
+     "note_ru": "1) 250 слов; 2) 250 слов суммарно; 3) 150 слов суммарно",
+     "note_en": "250 words; 250 words combined; 150 words combined",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/short-answers-essay",
+     "quote": "Short-answer questions",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Эссе",
+     "name_ru": "Эссе",
+     "name_en": "Essay",
+     "note_kk": "Ең көбі 550 сөз",
+     "note_ru": "Не более 550 слов",
+     "note_en": "550 words limit",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/short-answers-essay",
+     "quote": "Connect the dots. How have the influences in your life shaped you?",
+     "kind": "motivation"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Алдымен «Why KHS», іріктеу шарттары мен критерийлерін оқып шығыңыз",
+     "ru": "Изучите Why KHS, eligibility и criteria",
+     "en": "Before you apply: review Why KHS, eligibility and criteria",
+     "url": "https://knight-hennessy.stanford.edu/admission",
+     "quote": "Before You Apply"
+    },
+    {
+     "kk": "Өтінімнің әр компонентін дайындаңыз және мерзімдерді қадағалаңыз",
+     "ru": "Подготовьте каждый компонент заявки и следите за дедлайнами",
+     "en": "Prepare each application component and track deadlines",
+     "url": "https://knight-hennessy.stanford.edu/admission",
+     "quote": "Preparing Your Applications"
+    },
+    {
+     "kk": "Stanford-тағы өз магистратура бағдарламаңызға жеке өтінім беріңіз (бағдарламамен тікелей байланысыңыз)",
+     "ru": "Отдельно подайте заявку на свою программу Stanford (уточняйте у программы напрямую)",
+     "en": "Separately apply to your Stanford graduate degree program(s); consult the program directly",
+     "url": "https://knight-hennessy.stanford.edu/admission/preparing-your-applications/your-applications",
+     "quote": "Consult your graduate degree program(s) directly"
+    },
+    {
+     "kk": "Жібергеннен кейін бағалау, шақыру бойынша бейне-мәлімдеме және финалист кезеңі",
+     "ru": "После подачи: оценка, видеозаявление по приглашению, этап финалистов",
+     "en": "After applying: evaluation, invitation-only video statement, finalist stage",
+     "url": "https://knight-hennessy.stanford.edu/admission",
+     "quote": "After You Apply"
+    }
+   ]
+  },
+  {
+   "key": "gi-j1_intern",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "DS-2019 нысаны (Exchange Visitor мәртебесінің сертификаты)",
+     "name_ru": "Форма DS-2019 (сертификат участника обмена)",
+     "name_en": "Form DS-2019 (Certificate of Eligibility for Exchange Visitor Status)",
+     "note_kk": "Бағдарлама спонсоры SEVIS жүйесіне деректі енгізгеннен кейін береді",
+     "note_ru": "Выдаётся спонсором программы после ввода ваших данных в SEVIS",
+     "note_en": "Provided by the program sponsor after it enters your information in SEVIS",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "A SEVIS-generated Form, DS-2019, is provided to you by your program sponsor",
+     "kind": "form"
+    },
+    {
+     "name_kk": "DS-7002 нысаны (тағылымдама/практика жоспары)",
+     "name_ru": "Форма DS-7002 (план стажировки/практики)",
+     "name_en": "Form DS-7002 (Training/Internship Placement Plan)",
+     "note_kk": "Тағылымдамашы немесе интерн визасына өтініш берушілерге міндетті",
+     "note_ru": "Обязательна для заявителей на визу стажёра или интерна",
+     "note_en": "Required for trainee or intern visa applicants",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "must also present Training/Internship Placement Plan, Form DS-7002 when applying for a visa",
+     "kind": "form"
+    },
+    {
+     "name_kk": "DS-160 онлайн визалық өтініш",
+     "name_ru": "Онлайн-заявление на визу DS-160",
+     "name_en": "Online Nonimmigrant Visa Electronic Application, Form DS-160",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "Online Nonimmigrant Visa Electronic Application, Form DS-160",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Халықаралық төлқұжат",
+     "name_ru": "Загранпаспорт",
+     "name_en": "Passport",
+     "note_kk": "АҚШ-та болу мерзімінен кемінде алты ай артық жарамды болуы керек (елдік келісімдермен босатылмаса)",
+     "note_ru": "Действителен не менее чем на шесть месяцев дольше предполагаемого срока пребывания в США (если нет исключений по соглашениям)",
+     "note_en": "Valid at least six months beyond the intended stay in the U.S., unless country-specific agreements provide exemptions",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "A passport valid for travel to the U.S. and with a validity date at least six months beyond the applicant's intended period of stay",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Фото 2x2",
+     "name_ru": "Фотография 2x2",
+     "name_en": "One 2x2 photograph",
+     "note_kk": "Бір фото, талаптарға сай форматта",
+     "note_ru": "Одна фотография установленного формата",
+     "note_en": "One photograph in the required format",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "One (1) 2x2 photograph.",
+     "kind": "photo"
+    }
+   ],
+   "steps": []
+  },
+  {
+   "key": "gi-j1_trainee",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "DS-2019 нысаны (Exchange Visitor мәртебесінің сертификаты)",
+     "name_ru": "Форма DS-2019 (сертификат участника обмена)",
+     "name_en": "Form DS-2019 (Certificate of Eligibility for Exchange Visitor Status)",
+     "note_kk": "Бағдарлама спонсоры SEVIS жүйесіне деректі енгізгеннен кейін береді",
+     "note_ru": "Выдаётся спонсором программы после ввода ваших данных в SEVIS",
+     "note_en": "Provided by the program sponsor after it enters your information in SEVIS",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "A SEVIS-generated Form, DS-2019, is provided to you by your program sponsor",
+     "kind": "form"
+    },
+    {
+     "name_kk": "DS-7002 нысаны (тағылымдама/практика жоспары)",
+     "name_ru": "Форма DS-7002 (план стажировки/практики)",
+     "name_en": "Form DS-7002 (Training/Internship Placement Plan)",
+     "note_kk": "Тағылымдамашы немесе интерн визасына өтініш берушілерге міндетті",
+     "note_ru": "Обязательна для заявителей на визу стажёра или интерна",
+     "note_en": "Required for trainee or intern visa applicants",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "must also present Training/Internship Placement Plan, Form DS-7002 when applying for a visa",
+     "kind": "form"
+    },
+    {
+     "name_kk": "DS-160 онлайн визалық өтініш",
+     "name_ru": "Онлайн-заявление на визу DS-160",
+     "name_en": "Online Nonimmigrant Visa Electronic Application, Form DS-160",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "Online Nonimmigrant Visa Electronic Application, Form DS-160",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Халықаралық төлқұжат",
+     "name_ru": "Загранпаспорт",
+     "name_en": "Passport",
+     "note_kk": "АҚШ-та болу мерзімінен кемінде алты ай артық жарамды болуы керек (елдік келісімдермен босатылмаса)",
+     "note_ru": "Действителен не менее чем на шесть месяцев дольше предполагаемого срока пребывания в США (если нет исключений по соглашениям)",
+     "note_en": "Valid at least six months beyond the intended stay in the U.S., unless country-specific agreements provide exemptions",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "A passport valid for travel to the U.S. and with a validity date at least six months beyond the applicant's intended period of stay",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Фото 2x2",
+     "name_ru": "Фотография 2x2",
+     "name_en": "One 2x2 photograph",
+     "note_kk": "Бір фото, талаптарға сай форматта",
+     "note_ru": "Одна фотография установленного формата",
+     "note_en": "One photograph in the required format",
+     "url": "https://j1visa.state.gov/?p=158",
+     "quote": "One (1) 2x2 photograph.",
+     "kind": "photo"
+    }
+   ],
+   "steps": []
+  },
+  {
+   "key": "gi-iaeste",
+   "status": "empty",
+   "reason": "https://iaeste.org/students lists no documents: only says documents are prepared after the national committee selects you, and each country has its own rules. Steps from the page included.",
+   "checked": "2026-11-27",
+   "docs": [],
+   "steps": [
+    {
+     "kk": "Ашық тағылымдамаларды іздеп, Exchange Platform-да тіркелу",
+     "ru": "Найти стажировку и зарегистрироваться на Exchange Platform",
+     "en": "Search open internships and register on the Exchange Platform",
+     "url": "https://iaeste.org/students",
+     "quote": "Search our open internships and register on our Exchange Platform"
+    },
+    {
+     "kk": "Ұлттық комитетпен байланысу: ол өтініш процесі бойынша бағыттайды",
+     "ru": "Связаться с национальным комитетом IAESTE: он проведёт через процесс подачи",
+     "en": "Contact your national IAESTE committee, which guides you through the application",
+     "url": "https://iaeste.org/students",
+     "quote": "your national committee will guide you through the application process"
+    },
+    {
+     "kk": "Комитет таңдағаннан кейін құжаттарды дайындау: олар жұмыс берушіге жіберіледі",
+     "ru": "После выбора комитетом подготовить документы, которые отправят работодателю",
+     "en": "Once selected by the committee, prepare documents that are forwarded to the employer",
+     "url": "https://iaeste.org/students",
+     "quote": "you will prepare your documents which will be forwarded to the employer"
+    },
+    {
+     "kk": "Жұмыс беруші қабылдағаннан кейін тағылымдама туралы ақпарат алу",
+     "ru": "После принятия работодателем получить информацию для начала стажировки",
+     "en": "Once accepted by the employer, receive the information needed to start",
+     "url": "https://iaeste.org/students",
+     "quote": "Once accepted by the employer"
+    }
+   ]
+  },
+  {
+   "key": "gi-aiesec_gt",
+   "status": "empty",
+   "reason": "https://www.aiesec.org/global-talent lists no application documents (only that life and health insurance is mandatory). Steps from the page included.",
+   "checked": "2026-11-27",
+   "docs": [],
+   "steps": [
+    {
+     "kk": "Платформада аккаунт ашып, профильді толтыру",
+     "ru": "Создать аккаунт на платформе и заполнить профиль",
+     "en": "Create an account on the platform and fill in your profile",
+     "url": "https://www.aiesec.org/global-talent",
+     "quote": "Create an account on our platform and fill in all the details on your profile."
+    },
+    {
+     "kk": "Іздеу беті сүзгілерімен өзіңізге сай мүмкіндікті табу",
+     "ru": "Найти подходящую возможность с помощью фильтров поиска",
+     "en": "Use the search filters to find a fitting opportunity",
+     "url": "https://www.aiesec.org/global-talent",
+     "quote": "Use the filters in our search page"
+    },
+    {
+     "kk": "Жобаға өтініш бергеннен кейін іріктеу процесінен өту",
+     "ru": "После подачи на проект пройти процесс отбора",
+     "en": "After applying, go through the selection process",
+     "url": "https://www.aiesec.org/global-talent",
+     "quote": "After you apply for a project you will be contacted by us"
+    },
+    {
+     "kk": "Таңдалған соң логистикаға дайындалу",
+     "ru": "После выбора подготовить логистику",
+     "en": "Once selected, prepare the logistics",
+     "url": "https://www.aiesec.org/global-talent",
+     "quote": "Once you're selected"
+    }
+   ]
+  },
+  {
+   "key": "gi-un_internship",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Inspira профилі (резюме)",
+     "name_ru": "Профиль в Inspira (резюме)",
+     "name_en": "Inspira profile (resume)",
+     "note_kk": "Профиль, білім, жұмыс тәжірибесі, тілдер бөлімдері толтырылады",
+     "note_ru": "Заполняются разделы профиля, образования, опыта работы, языков",
+     "note_en": "Fill in all required sections (Profile, Education, Work Experience, Languages)",
+     "url": "https://www.un.org/sites/un2.un.org/files/2021/07/internship_quick_guide_fact_sheet.pdf",
+     "quote": "This profile becomes your resume",
+     "kind": "cv"
+    },
+    {
+     "name_kk": "Ілеспе хат (cover letter)",
+     "name_ru": "Сопроводительное письмо",
+     "name_en": "Cover letter",
+     "note_kk": "Вакансиядағы құзыреттерге сәйкес, Job ID көрсетіледі",
+     "note_ru": "Должно соответствовать компетенциям вакансии, указать Job ID",
+     "note_en": "Match the posting's competencies and include the Job ID",
+     "url": "https://www.un.org/sites/un2.un.org/files/2021/07/internship_quick_guide_fact_sheet.pdf",
+     "quote": "Match the “Competencies” with your cover letter in Inspira (see below) and include the Job ID number.",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Жарамды медициналық сақтандыру растамасы",
+     "name_ru": "Подтверждение действующей медицинской страховки",
+     "name_en": "Proof of valid medical insurance",
+     "note_kk": "Таңдалғаннан кейін; бүкіл тағылымдама кезеңіне, әлем бойынша жарамды",
+     "note_ru": "После отбора; действует по всему миру на весь период стажировки",
+     "note_en": "Required once selected; valid globally for the entire internship",
+     "url": "https://www.un.org/sites/un2.un.org/files/2021/07/internship_quick_guide_fact_sheet.pdf",
+     "quote": "must show proof of a valid major global medical insurance coverage",
+     "kind": "medical"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "careers.un.org сайтына кіріп, Category тізімінен «Internship» таңдау",
+     "ru": "Зайти на careers.un.org и выбрать категорию «Internship»",
+     "en": "Go to careers.un.org and select “Internship” in the Category menu",
+     "url": "https://www.un.org/en/node/88847",
+     "quote": "select “Internship” in the Category drop-down menu"
+    },
+    {
+     "kk": "Вакансия сипаттамасын оқып, құзыреттерді анықтау; бірнешеуіне өтініш беруге болады",
+     "ru": "Прочитать описание вакансии и компетенции; можно подавать на несколько",
+     "en": "Read the job description and its competencies; you may apply to more than one",
+     "url": "https://www.un.org/en/node/88847",
+     "quote": "You may apply to more than one."
+    },
+    {
+     "kk": "Inspira профилін жасау немесе кіру және барлық бөлімдерді толтыру",
+     "ru": "Создать профиль Inspira или войти и заполнить все разделы",
+     "en": "Create or log into your Inspira profile and fill in all required sections",
+     "url": "https://www.un.org/en/node/88847",
+     "quote": "Create or log into your “Inspira” profile"
+    },
+    {
+     "kk": "Ілеспе хатты (Job ID-мен) дайындап, мерзімге дейін өтінішті жіберу",
+     "ru": "Подготовить сопроводительное письмо (с Job ID) и отправить заявку до дедлайна",
+     "en": "Draft your cover letter (with Job ID) and submit before the deadline",
+     "url": "https://www.un.org/en/node/88847",
+     "quote": "Submit your completed application before the deadline."
+    }
+   ]
+  },
+  {
+   "key": "gi-erasmus_traineeship",
+   "status": "filled",
+   "reason": "Programme Guide page names only the learning agreement and grant agreement; no full document checklist (that is set by each sending university).",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Learning agreement (тағылымдама келісімі)",
+     "name_ru": "Learning agreement (соглашение об обучении/стажировке)",
+     "name_en": "Learning agreement",
+     "note_kk": "Студент, жіберуші және қабылдаушы ұйым қол қояды; мобильділік басталғанға дейін",
+     "note_ru": "Подписывают студент, отправляющая и принимающая организации; до начала мобильности",
+     "note_en": "Signed by the student, sending and receiving organisation, before the mobility starts",
+     "url": "https://erasmus-plus.ec.europa.eu/programme-guide/part-b/key-action-1/mobility-higher-education-students-staff",
+     "quote": "The student, the sending and the receiving organisation must sign a learning agreement.",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Грант келісімі",
+     "name_ru": "Грантовое соглашение",
+     "name_en": "Grant agreement",
+     "note_kk": "Бенефициар мен қатысушы арасында",
+     "note_ru": "Между бенефициаром и участником",
+     "note_en": "Between the beneficiary and the participant",
+     "url": "https://erasmus-plus.ec.europa.eu/programme-guide/part-b/key-action-1/mobility-higher-education-students-staff",
+     "quote": "The rights and obligations are set out in the grant agreement",
+     "kind": "form"
+    }
+   ],
+   "steps": []
+  },
+  {
+   "key": "gi-de_opportunity_card",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Визалық өтініш нысаны (§ 54 AufenthG ескертуімен)",
+     "name_ru": "Анкета на визу с поучением по § 54 AufenthG",
+     "name_en": "Visa application form with § 54 AufenthG instruction",
+     "note_kk": "Толық толтырылып, өз қолыңызбен қол қойылған, неміс немесе ағылшын тілінде",
+     "note_ru": "Заполнена полностью, подписана собственноручно, на немецком или английском",
+     "note_en": "Fully completed, signed by hand, in German or English",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Antragsformular mit Belehrung nach § 54 AufenthG",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Биометриялық фото (2 дана)",
+     "name_ru": "Биометрические фото (2 шт.)",
+     "name_en": "Biometric passport photos (2)",
+     "note_kk": "3,5 x 4,5 см, 6 айдан ескі емес; біреуі өтінішке жапсырылады",
+     "note_ru": "3,5 x 4,5 см, не старше 6 месяцев; одно клеится на анкету",
+     "note_en": "3.5 x 4.5 cm, not older than 6 months; one glued to the form",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "nicht älter als 6 Monate",
+     "kind": "photo"
+    },
+    {
+     "name_kk": "Төлқұжат және деректер бетінің көшірмесі",
+     "name_ru": "Загранпаспорт и копия страницы с данными",
+     "name_en": "Passport and copy of the data page",
+     "note_kk": "Жарамды, қол қойылған, кемінде 3 толық бос бет",
+     "note_ru": "Действительный, подписанный, минимум 3 полностью свободные страницы",
+     "note_en": "Valid, signed, at least 3 completely blank pages",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "mindestens 3 komplett freien Seiten",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Түйіндеме (CV)",
+     "name_ru": "Резюме (CV)",
+     "name_en": "CV",
+     "note_kk": "Үзіліссіз, кесте түрінде, кәсіби жолы туралы",
+     "note_ru": "Без пропусков, в табличной форме, о профессиональном пути",
+     "note_en": "Gap-free, tabular, covering your professional career",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Lebenslauf",
+     "kind": "cv"
+    },
+    {
+     "name_kk": "Мотивациялық хат",
+     "name_ru": "Мотивационное письмо",
+     "name_en": "Motivation letter",
+     "note_kk": "Өз қолыңызбен қол қойылады; жұмыс салалары, тұратын жер, баспана және күн көріс көзі көрсетіледі",
+     "note_ru": "Подписывается собственноручно; указываются сферы работы, места проживания, жильё и источник средств",
+     "note_en": "Signed by hand; names work areas, places of stay in Germany, accommodation and means of living",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Motivationsschreiben",
+     "kind": "motivation"
+    },
+    {
+     "name_kk": "Chancenkarte өзін-өзі тексеру (Self-Check) басып шығарылымы",
+     "name_ru": "Распечатка Self-Check для Chancenkarte",
+     "name_en": "Printout of the Chancenkarte self-check",
+     "note_kk": "Make-it-in-Germany сайтындағы тест",
+     "note_ru": "Тест на сайте Make-it-in-Germany",
+     "note_en": "Completed on Make it in Germany",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Ausdruck des Self-Checks",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Білім/кәсіби біліктілік құжаты (диплом)",
+     "name_ru": "Документ об образовании/квалификации (диплом)",
+     "name_en": "Degree or vocational qualification certificate",
+     "note_kk": "Түпнұсқа және көшірме; anabin үзіндісі немесе ZAB бағалауы қажет (Fachkraft болмаса)",
+     "note_ru": "Оригинал и копия; нужна распечатка anabin или оценка ZAB",
+     "note_en": "Original and copy; anabin printout or ZAB evaluation required",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Hochschulabschluss (Original und Kopie)",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Тіл сертификаты (неміс A1 және/немесе ағылшын B2)",
+     "name_ru": "Языковой сертификат (немецкий A1 и/или английский B2)",
+     "name_en": "Language certificate (German A1 and/or English B2)",
+     "note_kk": "Түпнұсқа және көшірме; ағылшын — ALTE сертификатталған орган немесе TOEFL",
+     "note_ru": "Оригинал и копия; английский — от организации с сертификацией ALTE или TOEFL",
+     "note_en": "Original and copy; English from an ALTE-certified body or TOEFL",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Deutsch mindestens A1",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Қаржы растауы (Sperrkonto немесе Verpflichtungserklärung)",
+     "name_ru": "Подтверждение финансирования (блокированный счёт или Verpflichtungserklärung)",
+     "name_en": "Proof of financing (blocked account or Verpflichtungserklärung)",
+     "note_kk": "Айына кемінде 1091 €, 12 айға 13 092 €; тек банктің ресми растау құжаты қабылданады",
+     "note_ru": "Не менее 1091 € в месяц, за 12 месяцев 13 092 €; принимается только официальное подтверждение банка",
+     "note_en": "At least 1,091 EUR per month (13,092 EUR for 12 months); only the bank's official confirmation is accepted",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Sperrkonto: Mindestens 1.091 € pro Monat",
+     "kind": "bank"
+    },
+    {
+     "name_kk": "Жұмыс өтілін растау (еңбек анықтамасы)",
+     "name_ru": "Подтверждение опыта работы (рекомендации/справки работодателя)",
+     "name_en": "Proof of work experience (employer references)",
+     "note_kk": "Ұпай жинау үшін; түпнұсқа және көшірме",
+     "note_ru": "Для получения баллов; оригинал и копия",
+     "note_en": "For earning points; original and copy",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Arbeitszeugnisse oder Arbeitgeberbescheinigungen (Original und Kopie)",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Жол жүру медициналық сақтандыруы",
+     "name_ru": "Туристическая медицинская страховка",
+     "name_en": "Travel health insurance",
+     "note_kk": "Шенген аймағында жарамды, кемінде 30 000 €, Chancenkarte мерзіміне; визаны алғанға дейін ұсынылады",
+     "note_ru": "Действует в Шенгене, покрытие не менее 30 000 €, на весь срок карты; предъявляется не позже получения визы",
+     "note_en": "Valid in the Schengen area, minimum cover 30,000 EUR, for the full validity; proof at visa pick-up at the latest",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Mindestdeckungssumme 30.000 €",
+     "kind": "medical"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Make-it-in-Germany сайтында Self-Check толтырып, басып шығару",
+     "ru": "Заполнить и распечатать Self-Check на Make-it-in-Germany",
+     "en": "Complete and print the Self-Check on Make it in Germany",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Self-Check"
+    },
+    {
+     "kk": "Қажет болса, Sperrkonto алдын ала ашу",
+     "ru": "При необходимости заранее открыть блокированный счёт (Sperrkonto)",
+     "en": "Open a blocked account (Sperrkonto) in good time if you use one",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Sperrkonto eröffnen"
+    },
+    {
+     "kk": "digital.diplo.de арқылы өтінішті жіберу (Астана консулдық округі); құжаттар толықтығына алдын ала тексеріледі",
+     "ru": "Подать заявление через digital.diplo.de (консульский округ Астана); документы проверяются на полноту",
+     "en": "Submit the application via digital.diplo.de (Astana consular district); documents are pre-checked for completeness",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Online-Vorprüfung"
+    },
+    {
+     "kk": "Визалық бөлімге барлық түпнұсқалар мен көшірмелермен келу",
+     "ru": "Явиться в визовый отдел со всеми оригиналами и копиями",
+     "en": "Attend the visa section with all originals and copies",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Vorsprache bei der Visastelle"
+    },
+    {
+     "kk": "Оң шешімнен кейін визаны алғанға дейін сақтандыру растамасын ұсыну",
+     "ru": "После положительного решения предъявить страховку до выдачи визы",
+     "en": "After a positive decision, show travel health insurance before the visa is issued",
+     "url": "https://kasachstan.diplo.de/kz-de/2724560-2724560",
+     "quote": "Nach positiver Entscheidung"
+    }
+   ]
+  },
+  {
+   "key": "gi-bolashak_ns",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Ғылыми тағылымдамаға қатысуға үміткердің анкетасы",
+     "name_ru": "Анкета претендента для участия в конкурсе на научную стажировку",
+     "name_en": "Applicant questionnaire for the scientific internship competition",
+     "note_kk": "Жұмыс органы бекіткен нысан бойынша",
+     "note_ru": "По форме, утверждаемой Рабочим органом",
+     "note_en": "On the form approved by the Working Body",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "заполненная анкета претендента для участия в конкурсе на прохождение научной стажировки",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Жұмыс берушінің өтінімі",
+     "name_ru": "Заявка работодателя на прохождение научной стажировки",
+     "name_en": "Employer's application for the scientific internship",
+     "note_kk": "Жұмыс орны сақталу шартымен, бекітілген нысан бойынша",
+     "note_ru": "С условием сохранения места работы, по утверждённой форме",
+     "note_en": "With retention of the job, on the approved form",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "заявка работодателя на прохождение научной стажировки с условием сохранения места работы",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Төлқұжат және жеке куәлік",
+     "name_ru": "Паспорт и удостоверение личности",
+     "name_en": "Passport and ID card",
+     "note_kk": "Түпнұсқа және көшірме; түпнұсқа салыстырудан кейін қайтарылады",
+     "note_ru": "Оригиналы и копии; оригиналы возвращаются после сверки",
+     "note_en": "Originals and copies; originals returned after verification",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "оригиналы и копии паспорта и удостоверения личности",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Ғылыми дәрежесі туралы құжат (PhD, ғылым докторы/кандидаты, магистр) қосымшасымен",
+     "name_ru": "Документ о наличии ученой степени (доктор наук, кандидат наук, PhD, магистр) с приложением",
+     "name_en": "Degree certificate (Doctor/Candidate of Sciences, PhD, Master) with transcript",
+     "note_kk": "Түпнұсқа және көшірме; шетелде оқыса — білім құжатын тану куәлігі",
+     "note_ru": "Оригинал и копия; при обучении за рубежом — удостоверение о признании документа об образовании",
+     "note_en": "Original and copy; if studied abroad, certificate of recognition of the document",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "документа о наличии ученой степени доктора наук, кандидата наук, степени доктора философии (PhD), доктора по профилю, магистра с приложением",
+     "kind": "diploma"
+    },
+    {
+     "name_kk": "Ғылыми тағылымдама бағдарламасы",
+     "name_ru": "Программа прохождения научной стажировки",
+     "name_en": "Scientific internship programme",
+     "note_kk": "Жұмыс беруші бекітеді, қабылдаушы шетелдік ұйым келіседі; қазақша/орысша нотариалды аударма",
+     "note_ru": "Утверждается работодателем, согласована принимающей зарубежной организацией; нотариальный перевод на казахский или русский",
+     "note_en": "Approved by the employer, agreed by the host foreign organisation; notarised translation into Kazakh or Russian",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "программу прохождения научной стажировки, составленную в соответствии с требованиями",
+     "kind": "research_plan"
+    },
+    {
+     "name_kk": "Еңбек қызметін растайтын құжаттар және міндетті зейнетақы жарналары көшірмесі",
+     "name_ru": "Документы, подтверждающие трудовую деятельность, и выписка об обязательных пенсионных взносах",
+     "name_en": "Employment records and statement of mandatory pension contributions",
+     "note_kk": "Түпнұсқа және көшірме",
+     "note_ru": "Оригиналы и копии",
+     "note_en": "Originals and copies",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "оригиналы и копии документов, подтверждающие трудовую деятельность, а также выписку о перечисленных обязательных пенсионных взносах",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Қазақ тілі емтиханының сертификаты",
+     "name_ru": "Сертификат экзамена по казахскому языку",
+     "name_en": "Kazakh language exam certificate",
+     "note_kk": "Түпнұсқа және көшірме, ең төмен талапқа сай нәтиже",
+     "note_ru": "Оригинал и копия, результат не ниже минимального",
+     "note_en": "Original and copy, meeting the minimum requirement",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "действительного официального сертификата установленной формы о сдаче экзамена по казахскому языку",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Шет тілі емтиханының сертификаты",
+     "name_ru": "Сертификат экзамена по иностранному языку",
+     "name_en": "Foreign language exam certificate",
+     "note_kk": "Түпнұсқа және көшірме, ең төмен талапқа сай нәтиже",
+     "note_ru": "Оригинал и копия, результат не ниже минимального",
+     "note_en": "Original and copy, meeting the minimum requirement",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "действительного официального сертификата установленной формы о сдаче экзамена по иностранному языку",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Медициналық анықтама (072/у нысаны)",
+     "name_ru": "Медицинская справка (для выезжающего за границу), форма 072/у",
+     "name_en": "Medical certificate (for travelling abroad), form 072/u",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "медицинская справка (для выезжающего за границу) по форме 072/у",
+     "kind": "medical"
+    },
+    {
+     "name_kk": "Қабылдаушы шетелдік ұйымның сөзсіз шақыруы",
+     "name_ru": "Безусловное приглашение принимающей зарубежной организации",
+     "name_en": "Unconditional invitation from the host foreign organisation",
+     "note_kk": "Зерттеу бағыты, мерзімі, құны көрсетіледі; қазақша/орысша нотариалды аударма",
+     "note_ru": "С указанием исследования, сроков, стоимости; нотариальный перевод на казахский или русский",
+     "note_en": "States research, dates and cost; notarised translation into Kazakh or Russian",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "копии документов, подтверждающих безусловное приглашение",
+     "kind": "offer"
+    },
+    {
+     "name_kk": "Ғылыми нәтижелер тізімі",
+     "name_ru": "Список научных результатов",
+     "name_en": "List of scientific results",
+     "note_kk": "Web of Science/Scopus-та кемінде бір мақала немесе ұсынылған тізімдегі басылымда бір мақала; жұмыс беруші бекітеді",
+     "note_ru": "Не менее одной статьи в Web of Science/Scopus или одной в изданиях Списка 1/2; утверждается работодателем",
+     "note_en": "At least one Web of Science/Scopus article or one in listed journals; approved by the employer",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "список научных результатов (не менее одной статьи или обзора",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Аккредиттеу куәлігінің көшірмесі",
+     "name_ru": "Копия свидетельства об аккредитации",
+     "name_en": "Copy of accreditation certificate",
+     "note_kk": "Ғылым саласындағы уәкілетті орган берген",
+     "note_ru": "Выдано уполномоченным органом в области науки",
+     "note_en": "Issued by the authorised science body",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "копия действительного официального свидетельства об аккредитации",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Нотариалды сенімхат (өкіл арқылы тапсырғанда)",
+     "name_ru": "Нотариально заверенная доверенность (при подаче через представителя)",
+     "name_en": "Notarised power of attorney (if applying via a representative)",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://bolashak.gov.kz/ru/pretendentu-po-ns/kak-podat-dokumenty-po-ns",
+     "quote": "при подаче документов через представителя - нотариально заверенная доверенность",
+     "kind": "other"
+    }
+   ],
+   "steps": []
+  },
+  {
+   "key": "g-work_travel",
+   "status": "filled",
+   "reason": "Documents are from the general J-1 'Interviews & Documents' page; the Summer Work Travel page itself (j1visa.state.gov/programs/summer-work-travel) lists only eligibility, DS-2019, sponsor and job offer.",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "DS-2019 формасы (алмасу қонағы мәртебесінің сертификаты)",
+     "name_ru": "Форма DS-2019 (сертификат права на статус обменного посетителя)",
+     "name_en": "Form DS-2019 (Certificate of Eligibility for Exchange Visitor Status)",
+     "note_kk": "Спонсор SEVIS-ке деректер енгізгеннен кейін береді",
+     "note_ru": "Выдаёт спонсор после ввода данных в SEVIS",
+     "note_en": "Issued by your sponsor after your information is entered in SEVIS",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "DS 2019, Certificate of Eligibility for Exchange Visitor Status",
+     "kind": "form"
+    },
+    {
+     "name_kk": "DS-160 онлайн визалық өтініш",
+     "name_ru": "Онлайн-заявление на неиммиграционную визу DS-160",
+     "name_en": "Online Nonimmigrant Visa Electronic Application, Form DS-160",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "Online Nonimmigrant Visa Electronic Application, Form DS-160",
+     "kind": "form"
+    },
+    {
+     "name_kk": "АҚШ-қа сапарға жарамды төлқұжат",
+     "name_ru": "Паспорт, действительный для поездки в США",
+     "name_en": "Passport valid for travel to the U.S.",
+     "note_kk": "Жоспарланған болу мерзімінен кейін кемінде алты ай жарамды (елдік келісімдерде өзгеше болмаса)",
+     "note_ru": "Действителен минимум шесть месяцев после планируемого пребывания (если иное не предусмотрено соглашениями со странами)",
+     "note_en": "At least six months of validity beyond your planned stay, unless country-specific agreements provide exemptions",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "A passport valid for travel to the U.S.",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "2x2 фотосурет",
+     "name_ru": "Фотография 2x2",
+     "name_en": "One 2x2 photograph",
+     "note_kk": "Талаптар travel.state.gov сайтында",
+     "note_ru": "Требования к фото - на travel.state.gov",
+     "note_en": "Check the photograph requirements on travel.state.gov",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "One (1) 2x2 photograph.",
+     "kind": "photo"
+    },
+    {
+     "name_kk": "Визалық өтінім алымын төлегенін растайтын түбіртек",
+     "name_ru": "Квитанция об оплате визового сбора",
+     "name_en": "Receipt for the visa application processing fee",
+     "note_kk": "Сұхбатқа алып келу керек",
+     "note_ru": "Нужно принести на собеседование",
+     "note_en": "Bring proof of payment to the interview",
+     "url": "https://j1visa.state.gov/?page_id=152",
+     "quote": "You will need to provide a receipt showing the visa application processing fee has been paid",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Туған елмен байланысты растайтын құжаттар",
+     "name_ru": "Подтверждение связей с родной страной",
+     "name_en": "Evidence of ties to your home country",
+     "note_kk": "Консулдық қызметкерге көрсету керек",
+     "note_ru": "Нужно показать консульскому офицеру",
+     "note_en": "You must show this to the consular officer",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "binding ties to a residence in a foreign country",
+     "kind": "other"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Спонсорды табу және онымен байланысу",
+     "ru": "Найти и связаться со спонсором программы",
+     "en": "Find and contact a designated sponsor",
+     "url": "https://j1visa.state.gov/participants/how-to-apply/",
+     "quote": "To take part in one of the J-1 Visa programs, locate and contact a designated sponsor."
+    },
+    {
+     "kk": "Спонсордан DS-2019 алу",
+     "ru": "Получить DS-2019 от спонсора",
+     "en": "Get the DS-2019 from your sponsor",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "DS 2019, Certificate of Eligibility for Exchange Visitor Status"
+    },
+    {
+     "kk": "DS-160 толтыру",
+     "ru": "Заполнить DS-160 онлайн",
+     "en": "Complete the DS-160 online",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "Online Nonimmigrant Visa Electronic Application, Form DS-160"
+    },
+    {
+     "kk": "Елшілік сайты арқылы сұхбатқа жазылу және алымды төлеу",
+     "ru": "Записаться на собеседование через сайт посольства и оплатить сбор",
+     "en": "Schedule the interview via the embassy website and pay the application fee",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "Schedule an interview through the embassy or consulate website"
+    },
+    {
+     "kk": "Сұхбатта саусақ іздері алынады",
+     "ru": "На собеседовании снимаются отпечатки пальцев",
+     "en": "A digital fingerprint scan is taken at the interview",
+     "url": "https://j1visa.state.gov/?page_id=158",
+     "quote": "digital fingerprint scan"
+    }
+   ]
+  },
+  {
+   "key": "g-mobility",
+   "status": "filled",
+   "reason": "Verified 2026-11-27 against the official text of order No 613 (appendix: list of documents) on old.adilet.zan.kz",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Білім алушының белгіленген үлгідегі өтініші",
+     "name_ru": "Заявление обучающегося по форме",
+     "name_en": "Student application on the prescribed form",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "заявление обучающегося по форме",
+     "kind": "form"
+    },
+    {
+     "name_kk": "Қазақстан Республикасы азаматының төлқұжатының көшірмесі",
+     "name_ru": "Копия паспорта гражданина Республики Казахстан",
+     "name_en": "Copy of the Kazakhstan citizen's passport",
+     "note_kk": "",
+     "note_ru": "",
+     "note_en": "",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "копия паспорта гражданина Республики Казахстан",
+     "kind": "passport"
+    },
+    {
+     "name_kk": "Ағымдағы үлгерім транскрипті (бакалавриат)",
+     "name_ru": "Транскрипт о текущей успеваемости (бакалавриат)",
+     "name_en": "Transcript of current academic performance (bachelor's)",
+     "note_kk": "ЖОО мөрімен расталған",
+     "note_ru": "заверенный печатью ОВПО",
+     "note_en": "Certified with the university's seal",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "транскрипт о текущей успеваемости заверенный печатью ОВПО",
+     "kind": "transcript"
+    },
+    {
+     "name_kk": "Шет тілін білуді растайтын құжат",
+     "name_ru": "Документ, подтверждающий знание иностранного языка",
+     "name_en": "Proof of foreign language proficiency",
+     "note_kk": "Халықаралық сертификат, шетелдік ЖОО-ның қабылдау хаты немесе қазақстандық ЖОО тестілеуі (В2-ден төмен емес)",
+     "note_ru": "Международный сертификат, письмо принимающего вуза или результат тестирования казахстанского ОВПО (не ниже уровня В2)",
+     "note_en": "International certificate, letter of acceptance from the foreign university, or a Kazakhstani university test result (not below B2)",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "результат тестирования казахстанского ОВПО (не ниже уровня В2)",
+     "kind": "language_cert"
+    },
+    {
+     "name_kk": "Шетелге шығуға арналған медициналық анықтама",
+     "name_ru": "Медицинская справка для выезда за границу",
+     "name_en": "Medical certificate for travel abroad",
+     "note_kk": "Нысан № 072/у",
+     "note_ru": "Форма № 072/у",
+     "note_en": "Form No. 072/u",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "форма № 072/у",
+     "kind": "medical"
+    },
+    {
+     "name_kk": "Ата-аналардың немесе заңды өкілдердің жазбаша келісімі",
+     "name_ru": "Письменное согласие родителей или законных представителей",
+     "name_en": "Written consent of parents or guardians",
+     "note_kk": "Кандидат 18 жасқа толмаса",
+     "note_ru": "Если кандидату нет 18 лет",
+     "note_en": "If the candidate is under 18",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "согласие родителей",
+     "kind": "other"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Өтінішті қызмет берушінің кеңсесіне немесе порталға беру",
+     "ru": "Подать заявление через канцелярию услугодателя или портал",
+     "en": "Submit the application at the service provider's office or via the portal",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "через канцелярию услугодателя или портал"
+    },
+    {
+     "kk": "Құжаттар толықтығына және конкурс талаптарына сәйкестігіне тексеріледі",
+     "ru": "Документы проверяются на полноту и соответствие требованиям конкурса",
+     "en": "Documents are checked for completeness and against the competition requirements",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": "в течение 1 (одного) рабочего дня"
+    },
+    {
+     "kk": "Қабылдау туралы қолхат немесе жазбаша бас тарту беріледі",
+     "ru": "Выдается расписка о приёме либо письменный отказ",
+     "en": "You receive a receipt of acceptance or a written refusal",
+     "url": "https://old.adilet.zan.kz/rus/docs/V080005499_",
+     "quote": ""
+    }
+   ]
+  },
+  {
+   "key": "g-erasmus_exchange",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "docs": [
+    {
+     "name_kk": "Оқу келісімі (Learning Agreement)",
+     "name_ru": "Соглашение об обучении (Learning Agreement)",
+     "name_en": "Learning Agreement",
+     "note_kk": "Студент, жіберуші және қабылдаушы ұйым қол қояды; ұтқырлық басталғанға дейін",
+     "note_ru": "Подписывают студент, отправляющая и принимающая организации; до начала мобильности",
+     "note_en": "Signed by the student, the sending and the receiving organisation; before the mobility starts",
+     "url": "https://erasmus-plus.ec.europa.eu/programme-guide/part-b/key-action-1/mobility-higher-education-students-staff",
+     "quote": "The student, the sending and the receiving organisation must sign a learning agreement.",
+     "kind": "other"
+    },
+    {
+     "name_kk": "Грант туралы келісім",
+     "name_ru": "Грантовое соглашение",
+     "name_en": "Grant agreement",
+     "note_kk": "Студент пен бенефициар арасында; құқықтары мен міндеттері осында көрсетіледі",
+     "note_ru": "Между бенефициаром и участником; в нём закреплены права и обязанности",
+     "note_en": "Between the beneficiary and the participant; sets out the student's rights and obligations",
+     "url": "https://erasmus-plus.ec.europa.eu/programme-guide/part-b/key-action-1/mobility-higher-education-students-staff",
+     "quote": "The rights and obligations are set out in the grant agreement signed between the beneficiary and the participant",
+     "kind": "form"
+    }
+   ],
+   "steps": [
+    {
+     "kk": "Студент грантқа тікелей өтініш бере алмайды; өз ЖОО-ның іріктеуінен өтеді",
+     "ru": "Студент не подаёт заявку на грант напрямую; отбор проходит в своём вузе",
+     "en": "Students cannot apply for a grant directly; selection is run by the home institution",
+     "url": "https://erasmus-plus.ec.europa.eu/programme-guide/part-b/key-action-1/mobility-higher-education-students-staff",
+     "quote": "cannot apply directly for a grant"
+    },
+    {
+     "kk": "Қабылдаушы ұйыммен оқу келісіміне қол қою",
+     "ru": "Подписать соглашение об обучении с принимающей организацией",
+     "en": "Sign the learning agreement with the receiving organisation",
+     "url": "https://erasmus-plus.ec.europa.eu/programme-guide/part-b/key-action-1/mobility-higher-education-students-staff",
+     "quote": "prior to the start of the mobility period"
+    }
+   ]
+  }
+ ],
+ "general": [
+  {
+   "key": "passport",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Мемлекеттік корпорация «Азаматтарға арналған үкімет» арқылы (электрондық өтінім)",
+   "where_ru": "Через НАО «Государственная корпорация «Правительство для граждан» (электронная заявка)",
+   "where_en": "Through the Government for Citizens State Corporation (electronic application)",
+   "time_kk": "Жалпы тәртіпте 15 жұмыс күнінен кешіктірмей; жеделдетілген тәртіпте 1-7 жұмыс күні (қала мен санатқа байланысты). Өтінім берген және алған күн есептелмейді",
+   "time_ru": "Общий порядок - не позднее 15 рабочих дней; ускоренный - от 1 до 7 рабочих дней в зависимости от города и категории срочности. День оформления заявки и приема документа не входит",
+   "time_en": "General order: no later than 15 working days; expedited: 1 to 7 working days depending on city and urgency category. The application day and the pickup day are not counted",
+   "url": "https://old.adilet.zan.kz/rus/docs/V2000020192",
+   "quote": "Для получения документа в общем порядке не позднее 15 (пятнадцать) рабочих дней"
+  },
+  {
+   "key": "id_card",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Мемлекеттік корпорация «Азаматтарға арналған үкімет» арқылы (электрондық өтінім)",
+   "where_ru": "Через НАО «Государственная корпорация «Правительство для граждан» (электронная заявка)",
+   "where_en": "Through the Government for Citizens State Corporation (electronic application)",
+   "time_kk": "Төлқұжатпен бір қызмет: жалпы тәртіпте 15 жұмыс күнінен кешіктірмей",
+   "time_ru": "Одна услуга с паспортом: в общем порядке не позднее 15 рабочих дней",
+   "time_en": "Same service as the passport: no later than 15 working days in the general order",
+   "url": "https://old.adilet.zan.kz/rus/docs/V2000020192",
+   "quote": "Выдача паспортов, удостоверений личности гражданам Республики Казахстан"
+  },
+  {
+   "key": "ielts",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "ielts.org сайтындағы сынақ орталығын іздеу бөлімінен ел бойынша сүзіп табуға болады",
+   "where_ru": "Центр тестирования можно найти на ielts.org, отфильтровав по стране и типу теста",
+   "where_en": "Find a test centre on ielts.org; the finder can filter by country and test type",
+   "time_kk": "Компьютерлік IELTS: нәтиже әдетте 1-2 күн ішінде",
+   "time_ru": "IELTS на компьютере: результаты обычно в течение 1-2 дней",
+   "time_en": "IELTS on computer: results usually within 1-2 days",
+   "url": "https://www.ielts.org/for-test-takers/results",
+   "quote": "IELTS on computer: results usually within 1-2 days"
+  },
+  {
+   "key": "toefl",
+   "status": "empty",
+   "reason": "ets.org fetch failed (Parse Error: Header overflow); not verified.",
+   "checked": "",
+   "where_kk": "",
+   "where_ru": "",
+   "where_en": "",
+   "time_kk": "",
+   "time_ru": "",
+   "time_en": "",
+   "url": "",
+   "quote": ""
+  },
+  {
+   "key": "notary_translation",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Нотариус (нотариалдық әрекеттер ережесі)",
+   "where_ru": "У нотариуса (Правила совершения нотариальных действий нотариусами)",
+   "where_en": "At a notary (Rules of notarial actions)",
+   "time_kk": "",
+   "time_ru": "",
+   "time_en": "",
+   "url": "https://old.adilet.zan.kz/rus/docs/V1200007447",
+   "quote": "Нотариус свидетельствует верность перевода с одного языка на другой, в случае, если он владеет соответствующими языками."
+  },
+  {
+   "key": "apostille",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Мемлекеттік корпорация немесе eGov порталы арқылы өтінім; қызметті Жоғары білім сапасын қамтамасыз ету комитеті көрсетеді (ЖОО құжаттары)",
+   "where_ru": "Заявление через Государственную корпорацию или портал egov; услугодатель - Комитет по обеспечению качества в сфере науки и высшего образования (документы вузов)",
+   "where_en": "Apply via the State Corporation or the egov portal; provided by the Committee for Quality Assurance in Science and Higher Education (university documents)",
+   "time_kk": "20 жұмыс күні (ЖОО және/немесе жоғары оқу орнынан кейінгі білім құжаттары); мектеп/колледж құжаттары үшін 15 жұмыс күні",
+   "time_ru": "20 рабочих дней для документов организаций высшего и (или) послевузовского образования; 15 рабочих дней для документов школ и колледжей",
+   "time_en": "20 working days for documents of higher and postgraduate education; 15 working days for school/college documents",
+   "url": "https://old.adilet.zan.kz/rus/docs/V2300033771",
+   "quote": "с момента сдачи пакета документов в Государственную корпорацию – 20 (двадцать) рабочих дней"
+  },
+  {
+   "key": "bank_statement",
+   "status": "empty",
+   "reason": "No official page found.",
+   "checked": "",
+   "where_kk": "",
+   "where_ru": "",
+   "where_en": "",
+   "time_kk": "",
+   "time_ru": "",
+   "time_en": "",
+   "url": "",
+   "quote": ""
+  },
+  {
+   "key": "medical",
+   "status": "empty",
+   "reason": "adilet.zan.kz search found no service rules for the 075/u or 086/u certificate; only form 072/u is named (mobility order) without where/time.",
+   "checked": "",
+   "where_kk": "",
+   "where_ru": "",
+   "where_en": "",
+   "time_kk": "",
+   "time_ru": "",
+   "time_en": "",
+   "url": "",
+   "quote": ""
+  },
+  {
+   "key": "no_criminal",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Мемлекеттік корпорация, eGov порталы немесе «цифрлық үкімет» мобильді қосымшасы",
+   "where_ru": "Государственная корпорация, портал egov.kz или мобильное приложение «цифрового правительства»",
+   "where_en": "State Corporation, the egov.kz portal or the digital government mobile app",
+   "time_kk": "10 минут; қосымша тексеру болса 5 жұмыс күні. Шетелге шығу үшін қағаз түрінде: астана, облыс орталықтары мен республикалық маңызы бар қалаларда 5 жұмыс күні, басқа бөлімшелерде 10 жұмыс күні",
+   "time_ru": "10 минут; при дополнительной установочной проверке - 5 рабочих дней. Для выезда за границу (бумажная): в столице, областных центрах, городах республиканского значения - 5 рабочих дней, в других отделах - 10 рабочих дней",
+   "time_en": "10 minutes; 5 working days if an additional check is needed. For travel abroad (paper): 5 working days in the capital, regional centres and cities of republican significance, 10 working days in other branches",
+   "url": "https://old.adilet.zan.kz/rus/docs/V2000020674",
+   "quote": "со дня сдачи пакета документов в Государственную корпорацию, а также при обращении на портал – 10 (десять) минут"
+  },
+  {
+   "key": "visa_us",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Алдымен DS-160 нысанын толтырып, содан кейін ais.usvisa-info.com жүйесінде DS-160 растау нөмірімен сұхбатқа жазылу керек",
+   "where_ru": "Сначала заполнить форму DS-160, затем записаться на собеседование в системе ais.usvisa-info.com, указав номер подтверждения DS-160",
+   "where_en": "Complete the DS-160 first, then schedule the interview in the appointment system using your DS-160 confirmation number",
+   "time_kk": "",
+   "time_ru": "",
+   "time_en": "",
+   "url": "https://ais.usvisa-info.com/en-kz/niv",
+   "quote": "Enter your DS-160 confirmation number (starts with \"AA00\") in the appointment system."
+  },
+  {
+   "key": "visa_uk",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Тапсыру Ұлыбританиядан тыс жерден онлайн жүргізіледі",
+   "where_ru": "Заявление подаётся онлайн из-за пределов Великобритании",
+   "where_en": "Apply online from outside the UK",
+   "time_kk": "Шешім әдетте 3 аптада, егер Ұлыбританиядан тыс жерде болсаңыз",
+   "time_ru": "Решение обычно через 3 недели, если вы за пределами Великобритании",
+   "time_en": "Decision usually within 3 weeks if you are outside the UK",
+   "url": "https://www.gov.uk/student-visa",
+   "quote": "3 weeks, if you're outside the UK"
+  },
+  {
+   "key": "visa_de",
+   "status": "filled",
+   "reason": "",
+   "checked": "2026-11-27",
+   "where_kk": "Өтінішті тұрғылықты жерің бойынша Германияның өкілдігіне тапсырады (Қазақстанда: Астанадағы елшілік немесе Алматыдағы бас консулдық)",
+   "where_ru": "Заявление подаётся в немецкое представительство по месту жительства (в Казахстане: посольство в Астане или генконсульство в Алматы)",
+   "where_en": "Apply at the German mission for your place of residence (in Kazakhstan: Embassy in Astana or Consulate General in Almaty)",
+   "time_kk": "Студенттер үшін өңдеу әдетте 23 күннен кем емес; жалпы мерзім 3 ай",
+   "time_ru": "Для студентов обработка обычно не менее 23 дней; обычный срок - три месяца",
+   "time_en": "For students processing usually takes not less than 23 days; the regular processing time is three months",
+   "url": "https://kasachstan.diplo.de/kz-de/service/2239894-2239894",
+   "quote": "Bei Studenten dauert die Bearbeitung in der Regel nicht unter 23 Tagen"
+  }
+ ]
+}

@@ -62,6 +62,9 @@ const GuideView = dynamic(() => import('@/components/views/journey-guide').then(
 /* the book reader (pdf.js, pdf-lib, the files catalogue): only on /read/<id> */
 const Reader = dynamic(() => import('@/features/reader/Reader').then(m => m.Reader), { ssr: false, loading: () => <ScreenLoading /> });
 const Masters = dynamic(() => import('@/components/views/abroad').then(m => m.Masters), { loading: () => <ScreenLoading /> });
+/* «Құжаттарды дайындау»: the programme lists and the general guide */
+const PrepScreen = dynamic(() => import('@/components/views/doccheck').then(m => m.PrepScreen), { loading: () => <ScreenLoading /> });
+const DocGuideScreen = dynamic(() => import('@/components/views/doccheck').then(m => m.DocGuideScreen), { loading: () => <ScreenLoading /> });
 const GradInternships = dynamic(() => import('@/components/views/abroad').then(m => m.GradInternships), { loading: () => <ScreenLoading /> });
 
 /** the /admin/* screens (inside AdminLayout) */
@@ -133,6 +136,8 @@ export function Screen({ v }: { v: string }) {
     case 'journey': return prm ? <GuideView key={prm} k={prm} /> : <Journey />;
     case 'masters': return <Masters />;
     case 'grad-internships': return <GradInternships />;
+    case 'prep': return <PrepScreen key={prm} k={prm} />;
+    case 'docguide': return <DocGuideScreen key={prm} type={prm} />;
     case 'admin': return <AdminLayout view={v}>{adminScreen(prm)}</AdminLayout>;
     case 'ambassador': return prm === 'mentors' ? <AmbassadorMentors /> : <Ambassador prm={prm} />;
     case 'mentors': return <Mentors prm={prm} />;

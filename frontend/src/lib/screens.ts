@@ -2,6 +2,7 @@
    for <title> and the client for the header. */
 import { allDecks } from '@/lib/domain';
 import { GUIDE_BY_KEY } from '@/features/journey/logic';
+import { PROGRAMME_NAMES } from '@/features/doccheck/meta';
 import type { I18n } from '@/lib/format';
 import { parseView } from '@/lib/routes';
 import { SECTIONS, sectionOfView } from '@/lib/sections';
@@ -73,6 +74,8 @@ const META: Record<string, Meta> = {
   journey: { title: (key, x) => { const g = GUIDE_BY_KEY[key]; return g ? x.I.L(g.title) : t('Студенттік жол', 'Студенческий путь')(x); } },
   masters: { title: (_, x) => t('Шетелде магистратура', 'Магистратура за рубежом')(x) },
   'grad-internships': { title: (_, x) => t('Шетелде тағылымдама', 'Стажировки за рубежом')(x) },
+  prep: { title: (key, x) => { const n = PROGRAMME_NAMES[key]; return n ? `${x.I.L(n)}: ${x.I.tt('құжаттар', 'документы')}` : t('Құжаттарды дайындау', 'Подготовка документов')(x); } },
+  docguide: { title: (_, x) => t('Құжаттар: жалпы бағдар', 'Документы: общий ориентир')(x) },
   privacy: { title: (_, x) => t('Құпиялылық саясаты', 'Конфиденциальность')(x), tab: 'profile' },
   admin: {
     title: (prm, x) => ({

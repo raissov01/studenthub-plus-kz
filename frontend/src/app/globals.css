@@ -2689,3 +2689,21 @@ main > * { min-width: 0; max-width: 100%; }
 .srv-rate { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .srv-rate legend { font-weight: 600; padding: 0; }
 .srv-line { margin: 0; }
+
+/* «Құжаттарды дайындау» (views/doccheck-list.tsx, views/doccheck.tsx) */
+.doc-progress { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+.doc-progress .meter { flex: 1 1 120px; min-width: 120px; }
+.doc-item { align-items: flex-start; }
+.doc-item input { margin-top: 2px; }
+.doc-item .row-title { cursor: pointer; overflow-wrap: anywhere; }
+.doc-item .row-sub { overflow-wrap: anywhere; }
+.doc-src { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.doc-plt { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; min-height: 32px; text-align: left; }
+.doc-own-date { margin-bottom: 10px; }
+.doc-list-row { display: flex; flex-direction: column; gap: 6px; }
+.doc-list-row .doc-progress { margin: 0; }
+.doc-topic { display: flex; flex-direction: column; gap: 6px; }
+.doc-topic h3 { margin: 0; }
+.doc-topic p { margin: 0; overflow-wrap: anywhere; }
+.doc-note { border: 1px solid var(--line); }
+.doc-clear { align-self: flex-start; }
