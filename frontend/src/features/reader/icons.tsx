@@ -30,6 +30,7 @@ const RI = {
   trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>', // trash
   up: '<path d="m18 15-6-6-6 6"/>', // chevron-up
   down: '<path d="m6 9 6 6 6-6"/>', // chevron-down
+  ask: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>', // message-circle-question
 } as const;
 export type ReaderIcon = keyof typeof RI;
 

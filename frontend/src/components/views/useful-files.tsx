@@ -4,6 +4,7 @@
    «Оқу» opens a hosted PDF in the in-app reader (/read/<id>, FEATURE_READER). «Менің кітаптарым»: the books opened last, with
    the page reached (this device + the account). */
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Icon, SectionHead, ViewLink } from '@/components/ui';
 import { FILES, FILE_GROUPS, fileUrl, telegramUrl, type FileGroup, type FileItem } from '@/lib/data/files-swr';
@@ -12,6 +13,9 @@ import { useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { bookById, bookIdOf } from '@/features/reader/books';
 import { allRecent, type Recent } from '@/features/reader/sync';
+
+/** «Кітаптан сұра» own uploads (FEATURE_NOTEBOOK): its own chunk, loaded only on the «Менің кітаптарым» tab */
+const MyUploads = dynamic(() => import('@/features/notebook/Uploads').then(m => m.MyUploads), { ssr: false });
 
 const SHOWN = 5;
 const PAGE = 40;
@@ -53,6 +57,11 @@ function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
 /** «Менің кітаптарым»: the books opened last in the reader, with the page reached. Above the library it shows only
     when there is something to show; as a tab of «Оқу құралдары» (`tab`) it lists more and explains how to start. */
 export function MyBooks({ tab = false }: { tab?: boolean }) {
+  const notebook = useConfig().features.notebook === true && tab;
+  return notebook ? <><RecentBooks tab={tab} /><MyUploads /></> : <RecentBooks tab={tab} />;
+}
+
+function RecentBooks({ tab }: { tab: boolean }) {
   const { tt, lang, go } = useApp();
   const acc = useAccount();
   const [list, setList] = useState<Recent[] | null>(null);
