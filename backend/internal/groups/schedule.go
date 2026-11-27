@@ -224,3 +224,6 @@ func TodayText(lang string, now time.Time, days []Occurrence, groupNames []strin
 	}
 	return b.String()
 }
+
+// EntryLine is entryLine for other packages (the official timetable's change alerts).
+func EntryLine(lang string, e Entry) string { return entryLine(lang, e) }

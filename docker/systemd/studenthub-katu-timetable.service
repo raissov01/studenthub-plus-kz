@@ -1,0 +1,9 @@
+[Unit]
+Description=Student Hub official KATU timetable import (FEATURE_KATU_TIMETABLE)
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/studenthub/.env
+# one run downloads only the archives whose link or date changed on kazatu.edu.kz and takes well under a minute;
+# the endpoint answers 404 while the switch is off and 409 while another import runs: neither is a failure
+ExecStart=/bin/sh -c 'curl -sS -m 900 -o /dev/null -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/katu-timetable || true'

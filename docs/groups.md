@@ -82,3 +82,7 @@ offline; dropped on sign-out. Home («Бүгінгі сабақтар»), the ca
 group classes with the student's own device timetable (an own entry at the same start with the same subject is
 shown once). Paste import reads Tab / `;` / `,` separated lines: day, time, subject, room, teacher, kind, parity.
 Not done: ICS export and «Пәндер» still read only the own device timetable.
+
+Official KATU timetables (FEATURE_KATU_TIMETABLE, docs/KATU_TIMETABLE.md) reuse this model: an official group is a
+`study_groups` row with `source = 'katu_official'` and no members; `GET /api/groups/mine` adds the followed one with
+role `official`. A starosta's class wins over an overlapping official one; official rows are never writable here.

@@ -158,6 +158,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/feeds/items` | admin, moderator (admin_grants) | no | yes | feeds |
 | GET | `/api/admin/grants` | admin | no | no (no input) | — |
 | GET | `/api/admin/health` | admin | no | no (no input) | — |
+| GET | `/api/admin/katu-timetable` | admin; import report (runs, page links, problems, counts): no personal data | no | no (no input) | katu_timetable |
 | GET | `/api/admin/market/items` | admin, moderator (admin_grants) | no | yes | market |
 | GET | `/api/admin/mentors` | admin | no | yes | mentors |
 | GET | `/api/admin/mentors/pairs` | admin | no | yes | mentors |
@@ -219,6 +220,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cron/exam` | cron (CRON_SECRET) | no | yes | examsim |
 | GET | `/api/cron/fairs` | cron (CRON_SECRET) | no | yes | fairs |
 | GET | `/api/cron/feedback` | cron (CRON_SECRET) | no | yes | feedback |
+| GET | `/api/cron/katu-timetable` | cron (CRON_SECRET) | no | no (no input) | katu_timetable |
 | GET | `/api/cron/market` | cron (CRON_SECRET) | no | yes | market |
 | GET | `/api/cron/mentors` | cron (CRON_SECRET) | no | yes | mentors |
 | GET | `/api/cron/notify` | cron (CRON_SECRET) | no | yes | — |
@@ -262,6 +264,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/health` | anonymous | no | no (no input) | — |
 | GET | `/api/jobs` | anonymous | no | yes | b2b |
 | GET | `/api/jobs/{id}` | anonymous | no | yes | b2b |
+| GET | `/api/katu-timetable/catalog` | signed-in; public university data (official groups: code, institute, course, programme), the same for everyone, under RLS | no | no (no input) | katu_timetable |
 | GET | `/api/lostfound/mine` | signed-in | no | no (no input) | lostfound |
 | GET | `/api/lostfound/photos/{name}` | anonymous (active post); uploader, admin or moderator otherwise | no | yes | lostfound |
 | GET | `/api/lostfound/posts` | anonymous (no author identity in any answer) | no | yes | lostfound |
@@ -408,6 +411,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/feeds/sources/{id}` | admin | yes | yes | feeds |
 | POST | `/api/admin/grants` | admin (reason required, audited) | yes | yes | — |
 | POST | `/api/admin/grants/revoke` | admin (reason required, audited) | yes | yes | — |
+| POST | `/api/admin/katu-timetable/import` | admin; starts one background import (process mutex + one running row in the database) | yes | yes | katu_timetable |
 | POST | `/api/admin/lostfound/moderate` | admin, moderator (admin_grants) | yes | yes | lostfound |
 | POST | `/api/admin/market/bans` | admin, moderator (admin_grants) | yes | yes | market |
 | POST | `/api/admin/market/items/{id}/hide` | admin, moderator (admin_grants) | yes | yes | market |
@@ -640,6 +644,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/cafe/staff/menu/items/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
 | PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
+| PUT | `/api/katu-timetable/follow` | signed-in (consented; own katu_tt_follow row, RLS); the group must be an official one; alerts stay off unless sent | yes | yes | katu_timetable |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |

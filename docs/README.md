@@ -89,6 +89,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Сауалнама, анонимді өтініш, әл-ауқат (анонимдік схемасы) | [UNIVOICE.md](./UNIVOICE.md) |
 | Клубтар (FEATURE_CLUBS), ресми сеид | [clubs.md](./clubs.md), [clubs-seed.md](./clubs-seed.md) |
 | Оқу топтары және топ кестесі (FEATURE_GROUPS): староста, алым/бөлім апта, өзгеріс хабарламасы, /today | [groups.md](./groups.md) |
+| ҚАТУ ресми сабақ кестесі (FEATURE_KATU_TIMETABLE, әдепкі өшік): күнделікті импорт, парсер, TLS, Platonus тобы / таңдау, өзгеріс хабарламасы (тек қосқанға), әкімші есебі | [KATU_TIMETABLE.md](./KATU_TIMETABLE.md) |
 | Сақталған іздеу, жаңа сәйкестік хабарламасы, «Сізге сәйкес» реті (FEATURE_ALERTS) | [ALERTS.md](./ALERTS.md) |
 | Анықтама (справка) сұрау және күйі, ЖОО қызметкерінің кезегі (FEATURE_DOCREQ) | [DOCREQ.md](./DOCREQ.md) |
 | Университет / деканат көрсеткіштері, тек жиынтық сандар (FEATURE_DEANDASH) | [DEANDASH.md](./DEANDASH.md) |
