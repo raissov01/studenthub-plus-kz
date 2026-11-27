@@ -30,7 +30,7 @@ const META: Record<string, Meta> = {
   // the sections at the old URLs (lib/sections.ts); the header and the page <title> name the section
   opps: {
     title: (prm, x) => ({
-      intern: t('Тағылымдама', 'Стажировки')(x), events: t('Іс-шаралар', 'Мероприятия')(x), courses: t('Курстар', 'Курсы')(x),
+      intern: t('Тағылымдама', 'Стажировки')(x), grants: t('Гранттар мен стипендиялар', 'Гранты и стипендии')(x), events: t('Іс-шаралар', 'Мероприятия')(x), courses: t('Курстар', 'Курсы')(x),
     } as Record<string, string>)[prm] ?? t('Жұмыс', 'Работа')(x),
   },
   mine: { title: (_, x) => t('Менің тізімім', 'Мой список')(x) },
@@ -160,11 +160,12 @@ export function screenMeta(v: string, x: Ctx): { name: string; title: string; ta
 
 /** The header title of a section screen with a sub-tab in the URL (?t=): the tab's name («Гранттар мен стипендиялар»
     on /internships?t=grants) instead of the section's. '' when the view is no section, the tab is unknown, or it is
-    the all-in-one tab of «Іс-шаралар», or «Жеңілдіктер» (its tabs are two modules under one title); the caller then keeps screenMeta's title. */
+    the all-in-one tab of «Іс-шаралар», «Гранттар мен стипендиялар», or «Жеңілдіктер» (its tabs are two modules under one title); the caller then keeps screenMeta's title. */
 export function sectionTabTitle(v: string, tab: string | null | undefined, x: Pick<Ctx, 'I'>): string {
   const [name, prm] = parseView(v);
   const id = sectionOfView(name, prm);
-  if (!id || id === 'deals' || !tab || tab === 'all') return '';
+  // «Гранттар мен стипендиялар» keeps its own title on every tab (it is a section of its own, not one page with a tab bar)
+  if (!id || id === 'deals' || id === 'grants' || !tab || tab === 'all') return '';
   const t = SECTIONS[id].tabs.find(k => k.id === tab);
   return t ? x.I.tt(...t.label) : '';
 }

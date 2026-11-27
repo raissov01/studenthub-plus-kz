@@ -193,7 +193,7 @@ Sheets парақтарына ортақ ережелер:
 ## Бөлімдер мен ішкі қойындылар (қай жазба қайда шығады)
 
 Сайттағы үлкен бөлімдердің әрқайсысының өз ішкі қойындылары бар (`frontend/src/lib/sections.ts`). URL ескі күйінде
-қалды, ішкі қойынды `?t=` параметрінде: `/jobs?t=youth`, `/internships?t=mobility`. Жазба қай қойындыға түсетінін
+қалды, ішкі қойынды `?t=` параметрінде: `/jobs?t=youth`, `/grants?t=mobility`. Жазба қай қойындыға түсетінін
 оның өрістері шешеді; `subtype` міндетті емес, бос болса әдепкі орын қолданылады — ескі жазбалар өзгеріссіз жұмыс істейді.
 
 | Бөлім (URL) | Ішкі қойынды (`?t=`) | Не түседі |
@@ -202,12 +202,13 @@ Sheets парақтарына ортақ ережелер:
 | | Жастар практикасы (`youth`) | `jobs`: `subtype = youthpractice` |
 | | Тұрақты жұмыс (`fulltime`) | `jobs`: `subtype = fulltime` (мұндай жазба болмаса, қойынды көрінбейді) |
 | Тағылымдама (`/internships`) | Компаниядағы тағылымдама (`company`, әдепкі) | `opportunities`: `type = company` |
-| | Академиялық ұтқырлық (`mobility`) | `type = mobility` (бұрынғы «Ұтқырлық / Мобильдік» санаты) |
+| | Практика (`practice`) | `subtype = practice` |
 | | Work & Travel (`wat`) | `subtype = workandtravel` (кез келген `type`, әдетте `intl`) |
 | | Лагерь мен саммиттер (`camps`) | `subtype = camp` немесе `summit` |
 | | Зерттеу (`research`) | `subtype = research` |
-| | Алмасу және саяхат (`exchange`) | `type = intl` (`subtype` бос немесе `exchange`) |
-| | Гранттар мен стипендиялар (`grants`) | `type = grant` (`subtype` бос немесе `scholarship`) |
+| Гранттар мен стипендиялар (`/grants`) | Гранттар мен стипендиялар (`grants`, әдепкі) | `type = grant` (`subtype` бос немесе `scholarship`) |
+| | Академиялық ұтқырлық (`mobility`) | `type = mobility` (бұрынғы «Ұтқырлық / Мобильдік» санаты) |
+| | Алмасу бағдарламалары (`exchange`) | `type = intl` (`subtype` бос немесе `exchange`) |
 | Іс-шаралар (`/events`) | Барлығы (`all`, әдепкі) | барлық іс-шара + `subtype = competition` / `hackathon` мүмкіндіктер |
 | | Байқаулар (`contests`) | іс-шара `cat = contest` + мүмкіндік `subtype = competition` (мысалы `grant` түріндегі ғылыми жобалар байқауы) |
 | | Хакатондар (`hackathons`) | іс-шара `cat = hackathon` + мүмкіндік `subtype = hackathon` |
@@ -217,9 +218,11 @@ Sheets парақтарына ортақ ережелер:
 | Жеңілдіктер (`/discounts`) | Жеңілдіктер (`deals`, әдепкі) | `discounts` |
 | | Тегін беремін (`free`) | «Отдам даром» нарығы, тек `FEATURE_MARKET` қосулы болса |
 
-Бұрынғы «Грант / байқау» санаты екіге бөлінді: гранттар мен стипендиялар — «Тағылымдама» ішінде, байқаулар —
+Бұрынғы «Грант / байқау» санаты екіге бөлінді: гранттар мен стипендиялар — өз бөлімінде (`/grants`), байқаулар —
 «Іс-шаралар» ішінде. Айыратын өріс — `subtype = competition`. Ескі `/search?k=<санат>` сілтемелері тиісті бөлімге
-апарады (`k=grant` → `/internships?t=grants`, `k=mobility` → `/internships?t=mobility`, `k=market` → `/discounts?t=free`).
+апарады (`k=grant` → `/grants`, `k=mobility` → `/grants?t=mobility`, `k=market` → `/discounts?t=free`).
+«Тағылымдама» мен «Гранттар мен стипендиялар» бұрын бір бет еді; ескі `/internships?t=grants|mobility|exchange`
+сілтемелері `/grants` бетіне көшіріледі (`next.config.ts` `redirects`, `lib/sections.ts` `MOVED_TABS`).
 «Іздеу» (`/search`) бәрін бірге іздейді; санат чиптері жоқ, бөлімді сүзгі парағынан таңдауға болады.
 
 Іс-шара санаттарына `contest` және `hackathon` қосылды (`backend/internal/events/events.go` `Cats`).

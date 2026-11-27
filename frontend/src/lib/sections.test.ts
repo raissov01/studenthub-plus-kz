@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, sectionCount, sectionOfView, sectionShown, sectionView, tabCount, viewOfSearchCat, visibleTabs, SECTIONS } from "./sections";
+import { MOVED_TABS, eventInTab, jobTab, liveTabs, oppPlace, pickTab, sectionCount, sectionOfView, sectionShown, sectionView, tabCount, viewOfSearchCat, visibleTabs, SECTIONS } from "./sections";
 import type { SectionData } from "./sections";
 import type { OppType } from "./types";
-import { pathOf, staticSlugs, viewOfPath } from "./routes";
+import { pathOf, staticSlugs, viewOfLegacyHash, viewOfPath } from "./routes";
 
 test("old URLs land on their section; the sub-tab rides in ?t= and the default tab has no query", () => {
   assert.equal(viewOfPath("/jobs"), "opps:jobs");
@@ -17,27 +17,47 @@ test("old URLs land on their section; the sub-tab rides in ?t= and the default t
   assert.equal(sectionOfView("opps", ""), "jobs");
   assert.equal(pathOf(sectionView("jobs", "parttime")), "/jobs");
   assert.equal(pathOf(sectionView("jobs", "youth")), "/jobs?t=youth");
-  assert.equal(pathOf(sectionView("intern", "mobility")), "/internships?t=mobility");
+  assert.equal(pathOf(sectionView("intern", "wat")), "/internships?t=wat");
   assert.equal(pathOf(sectionView("deals", "free")), "/discounts?t=free");
-  assert.equal(pathOf("opps:intern?t=grants"), "/internships?t=grants");
+  // «Гранттар мен стипендиялар» is a section of its own; the old tabs of /internships resolve to it
+  assert.equal(viewOfPath("/grants"), "opps:grants");
+  assert.equal(sectionOfView("opps", "grants"), "grants");
+  assert.equal(sectionOfView("opps", "grants?t=mobility"), "grants");
+  assert.equal(pathOf(sectionView("grants")), "/grants");
+  assert.equal(pathOf(sectionView("grants", "mobility")), "/grants?t=mobility");
+  assert.equal(pathOf("opps:grants?t=exchange"), "/grants?t=exchange");
+  assert.equal(viewOfLegacyHash("#/grants"), "opps:grants");
+});
+
+test("old /internships?t=grants|mobility|exchange links resolve to /grants; the other tabs stay", () => {
+  assert.equal(pathOf("opps:intern?t=grants"), "/grants");
+  assert.equal(pathOf("opps:intern?t=mobility"), "/grants?t=mobility");
+  assert.equal(pathOf("opps:intern?t=exchange"), "/grants?t=exchange");
+  assert.equal(pathOf("opps:intern?t=wat"), "/internships?t=wat");
+  assert.equal(pathOf("opps:intern?t=practice"), "/internships?t=practice");
+  assert.equal(pathOf("opps:intern"), "/internships");
+  assert.deepEqual(MOVED_TABS, ["grants", "mobility", "exchange"]);
+  for (const t of MOVED_TABS) assert.ok(SECTIONS.grants.tabs.some(x => x.id === t), t);
+  for (const t of MOVED_TABS) assert.ok(!SECTIONS.intern.tabs.some(x => x.id === t), t);
 });
 
 test("/search?k=<old category> maps to the section that now holds it", () => {
   assert.equal(viewOfSearchCat("jobs"), "opps:jobs");
-  assert.equal(viewOfSearchCat("mobility"), "opps:intern?t=mobility");
-  assert.equal(viewOfSearchCat("grant"), "opps:intern?t=grants");
+  assert.equal(viewOfSearchCat("mobility"), "opps:grants?t=mobility");
+  assert.equal(viewOfSearchCat("grant"), "opps:grants");
   assert.equal(viewOfSearchCat("market"), "bonus?t=free");
   assert.equal(viewOfSearchCat("deals"), "bonus");
   assert.equal(viewOfSearchCat("all"), null);
   assert.equal(viewOfSearchCat(null), null);
-  assert.equal(pathOf("search:grant"), "/internships?t=grants");
+  assert.equal(pathOf("search:grant"), "/grants");
+  assert.equal(pathOf("search:mobility"), "/grants?t=mobility");
   assert.equal(pathOf("search:all"), "/search");
   assert.equal(pathOf("search"), "/search");
 });
 
 test("the section pages stay in the static list (no query in a prerendered path)", () => {
   const paths = staticSlugs().map(s => "/" + s.join("/"));
-  for (const p of ["/jobs", "/internships", "/events", "/courses", "/discounts", "/search"]) assert.ok(paths.includes(p), p);
+  for (const p of ["/jobs", "/internships", "/grants", "/events", "/courses", "/discounts", "/search"]) assert.ok(paths.includes(p), p);
   assert.ok(paths.every(p => !p.includes("?")));
 });
 
@@ -47,11 +67,11 @@ test("items go to their sub-tab; absent subtype falls back to the default", () =
   assert.equal(jobTab({ subtype: "fulltime" }), "fulltime");
   assert.equal(jobTab({ subtype: "unknown" }), "parttime");
   assert.deepEqual(oppPlace({ type: "company" }), { section: "intern", tab: "company" });
-  assert.deepEqual(oppPlace({ type: "mobility" }), { section: "intern", tab: "mobility" });
-  assert.deepEqual(oppPlace({ type: "intl" }), { section: "intern", tab: "exchange" });
+  assert.deepEqual(oppPlace({ type: "mobility" }), { section: "grants", tab: "mobility" });
+  assert.deepEqual(oppPlace({ type: "intl" }), { section: "grants", tab: "exchange" });
   assert.deepEqual(oppPlace({ type: "intl", subtype: "workandtravel" }), { section: "intern", tab: "wat" });
-  assert.deepEqual(oppPlace({ type: "grant" }), { section: "intern", tab: "grants" });
-  assert.deepEqual(oppPlace({ type: "grant", subtype: "scholarship" }), { section: "intern", tab: "grants" });
+  assert.deepEqual(oppPlace({ type: "grant" }), { section: "grants", tab: "grants" });
+  assert.deepEqual(oppPlace({ type: "grant", subtype: "scholarship" }), { section: "grants", tab: "grants" });
   assert.deepEqual(oppPlace({ type: "grant", subtype: "competition" }), { section: "events", tab: "contests" });
   assert.ok(eventInTab("hackathon", "hackathons"));
   assert.ok(eventInTab("conf", "conf") && eventInTab("career", "conf"));
@@ -88,11 +108,14 @@ const prod: SectionData = {
 
 test("counts per section and sub-tab", () => {
   assert.equal(sectionCount("jobs", prod), 0);
-  assert.equal(sectionCount("intern", prod), 6);
+  assert.equal(sectionCount("intern", prod), 2);
+  assert.equal(sectionCount("grants", prod), 4);
   assert.equal(sectionCount("events", prod), 2);
   assert.equal(sectionCount("deals", prod), 0);
   assert.equal(sectionCount("courses", prod), null);
-  assert.equal(tabCount("intern", "grants", prod), 3);
+  assert.equal(tabCount("grants", "grants", prod), 3);
+  assert.equal(tabCount("grants", "mobility", prod), 1);
+  assert.equal(tabCount("grants", "exchange", prod), 0);
   assert.equal(tabCount("intern", "wat", prod), 0);
   assert.equal(tabCount("events", "hackathons", prod), 1);
   assert.equal(tabCount("events", "contests", { ...prod, events: [{ cat: "contest" }, { cat: "sport" }] }), 2);
@@ -100,7 +123,8 @@ test("counts per section and sub-tab", () => {
 });
 
 test("empty sub-tabs and sections are not offered; one tab stays for a direct link; nothing hides while loading", () => {
-  assert.deepEqual(liveTabs("intern", prod).map(t => t.id), ["company", "mobility", "grants"]);
+  assert.deepEqual(liveTabs("intern", prod).map(t => t.id), ["company"]);
+  assert.deepEqual(liveTabs("grants", prod).map(t => t.id), ["grants", "mobility"]);
   assert.deepEqual(liveTabs("events", prod).map(t => t.id), ["all", "contests", "hackathons"]);
   assert.deepEqual(liveTabs("events", { ...prod, opportunities: [], clubs: true }).map(t => t.id), ["clubs"]);
   assert.deepEqual(liveTabs("jobs", prod).map(t => t.id), ["parttime"]);
@@ -111,6 +135,9 @@ test("empty sub-tabs and sections are not offered; one tab stays for a direct li
   assert.equal(sectionShown("events", { ...prod, opportunities: [] }), false);
   assert.equal(sectionShown("events", { ...prod, opportunities: [], clubs: true }), true);
   assert.equal(sectionShown("intern", prod), true);
+  assert.equal(sectionShown("grants", prod), true);
+  assert.equal(sectionShown("grants", { ...prod, opportunities: [{ type: "company" }] }), false);
+  assert.equal(sectionShown("intern", { ...prod, opportunities: [{ type: "grant" }] }), false);
   assert.equal(sectionShown("courses", prod), true);
   assert.equal(sectionShown("jobs", { ...prod, loading: true }), true);
 });
@@ -118,8 +145,8 @@ test("empty sub-tabs and sections are not offered; one tab stays for a direct li
 test("feed jobs and summer programs land in their tabs", () => {
   assert.equal(jobTab({ subtype: "parttime" }), "parttime");
   assert.equal(jobTab({ subtype: "youthpractice" }), "youth");
-  // summer school (type intl, subtype exchange) -> Тағылымдама / Алмасу және саяхат; Work & Travel keeps its tab
-  assert.deepEqual(oppPlace({ type: "intl", subtype: "exchange" }), { section: "intern", tab: "exchange" });
+  // summer school (type intl, subtype exchange) -> Гранттар мен стипендиялар / Алмасу бағдарламалары; Work & Travel keeps its tab
+  assert.deepEqual(oppPlace({ type: "intl", subtype: "exchange" }), { section: "grants", tab: "exchange" });
   assert.deepEqual(oppPlace({ type: "mobility", subtype: "workandtravel" }), { section: "intern", tab: "wat" });
 });
 
@@ -131,8 +158,8 @@ test("camps, summits and research programs have their own Тағылымдама
   assert.deepEqual(oppPlace({ type: "grant", subtype: "competition" }), { section: "events", tab: "contests" });
   const off = { jobs: [], clubs: false, market: false };
   const ids = visibleTabs("intern", off).map(t => t.id);
-  assert.deepEqual(ids, ["company", "practice", "mobility", "research", "grants", "exchange", "camps", "wat"]);
-  assert.ok(ids.indexOf("research") < ids.indexOf("exchange") && ids.indexOf("research") < ids.indexOf("camps"));
+  assert.deepEqual(ids, ["company", "practice", "research", "camps", "wat"]);
+  assert.deepEqual(visibleTabs("grants", off).map(t => t.id), ["grants", "mobility", "exchange"]);
   assert.equal(tabCount("intern", "camps", { ...prod, opportunities: [{ type: "intl", subtype: "camp" }, { type: "intl", subtype: "summit" }] }), 2);
   assert.equal(tabCount("intern", "research", { ...prod, opportunities: [{ type: "intl", subtype: "research" }] }), 1);
 });
@@ -145,7 +172,7 @@ test("an opportunity is listed in exactly one place; «Практика» and co
     { type: "intl", subtype: "conference" }, { type: "grant" }, { type: "grant", subtype: "scholarship" }, { type: "grant", subtype: "competition" },
     { type: "grant", subtype: "hackathon" }, { type: "company", subtype: "research" },
   ];
-  const tabs = [...SECTIONS.intern.tabs.map(t => ["intern", t.id]), ...SECTIONS.events.tabs.filter(t => t.id !== "all" && t.id !== "clubs").map(t => ["events", t.id])];
+  const tabs = [...SECTIONS.intern.tabs.map(t => ["intern", t.id]), ...SECTIONS.grants.tabs.map(t => ["grants", t.id]), ...SECTIONS.events.tabs.filter(t => t.id !== "all" && t.id !== "clubs").map(t => ["events", t.id])];
   for (const o of all) {
     const holders = tabs.filter(([section, tab]) => { const p = oppPlace(o); return p.section === section && p.tab === tab; });
     assert.equal(holders.length, 1, JSON.stringify(o) + " is in " + holders.length + " tabs");
@@ -159,4 +186,20 @@ test("an opportunity is listed in exactly one place; «Практика» and co
   assert.equal(inTab("company"), 1);
   assert.equal(inTab("practice"), 1);
   assert.equal(inTab("grants"), 1);
+});
+
+// the two menu items open two pages: a grant is never in «Тағылымдама», an internship never in «Гранттар мен стипендиялар»
+test("a grant never lands in Тағылымдама and an internship never in Гранттар мен стипендиялар", () => {
+  const grantish = [{ type: "grant" }, { type: "grant", subtype: "scholarship" }, { type: "mobility" }, { type: "intl" }, { type: "intl", subtype: "exchange" }] as const;
+  const internish = [{ type: "company" }, { type: "company", subtype: "practice" }, { type: "company", subtype: "research" }, { type: "intl", subtype: "camp" }, { type: "intl", subtype: "summit" }, { type: "mobility", subtype: "workandtravel" }] as const;
+  for (const o of grantish) assert.equal(oppPlace(o as never).section, "grants", JSON.stringify(o));
+  for (const o of internish) assert.equal(oppPlace(o as never).section, "intern", JSON.stringify(o));
+  const d: SectionData = { ...prod, opportunities: [...grantish, ...internish] as never };
+  assert.equal(sectionCount("grants", d), grantish.length);
+  assert.equal(sectionCount("intern", d), internish.length);
+  // each page lists only its own tabs
+  const internTabs = SECTIONS.intern.tabs.map(t => t.id), grantTabs = SECTIONS.grants.tabs.map(t => t.id);
+  for (const o of grantish) assert.ok(grantTabs.includes(oppPlace(o as never).tab) && !internTabs.includes(oppPlace(o as never).tab), JSON.stringify(o));
+  for (const o of internish) assert.ok(internTabs.includes(oppPlace(o as never).tab) && !grantTabs.includes(oppPlace(o as never).tab), JSON.stringify(o));
+  assert.notEqual(SECTIONS.intern.view, SECTIONS.grants.view);
 });

@@ -9,12 +9,13 @@ export type FilterCat = 'all' | SectionId | 'market';
 
 /** the scope of «Іздеу»: everything or one section */
 export type Scope = 'all' | SectionId;
-export const SCOPES: Scope[] = ['all', 'jobs', 'intern', 'events', 'courses', 'deals'];
+export const SCOPES: Scope[] = ['all', 'jobs', 'intern', 'grants', 'events', 'courses', 'deals'];
 export const isScope = (k: string | null | undefined): k is Scope => k === 'all' || isSectionId(k);
 
 /** a search item's kind (lib/domain searchItems + events, courses) -> the section it belongs to */
 export function scopeOfKind(k: string): SectionId {
-  if (k === 'intern' || k === 'grant' || k === 'mobility') return 'intern';
+  if (k === 'grant' || k === 'mobility') return 'grants';
+  if (k === 'intern') return 'intern';
   return isSectionId(k) ? k : 'jobs';
 }
 

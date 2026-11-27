@@ -6,7 +6,7 @@
      the header together with the search box; the sub-tab rides in ?t= so a link or «back» lands on the same tab.
    Old /search?k=<category> links land on the section that now holds the category. */
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ModuleResults } from '@/components/views/hub';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Heart, Icon, Row } from '@/components/ui';
@@ -29,7 +29,7 @@ import { ALL_EVENT_CATS, canCreateEvents, evTitle, evDesc } from '@/lib/events';
 import { plural } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
 import { activeFilters, clearAll, isScope, JOB_FLAGS, matches, SCOPES, scopeOfKind, type FilterCat, type Scope } from '@/lib/search';
-import { eventInTab, jobTab, liveTabs, oppPlace, pickTab, SECTIONS, sectionView, viewOfSearchCat, type SectionId, type SectionTab } from '@/lib/sections';
+import { eventInTab, jobTab, liveTabs, MOVED_TABS, oppPlace, pickTab, SECTIONS, sectionView, viewOfSearchCat, type SectionId, type SectionTab } from '@/lib/sections';
 import { useSectionData } from '@/components/views/hub';
 import type { App } from '@/components/app';
 import type { UiState } from '@/lib/defaults';
@@ -213,17 +213,17 @@ function JobsResults({ tab }: { tab: string }) {
 }
 
 /** the opportunities of one section sub-tab (lib/sections.ts oppPlace) */
-function useOpps(section: 'intern' | 'events', tab: string) {
+function useOpps(section: 'intern' | 'grants' | 'events', tab: string) {
   const { ui, L, content } = useApp();
   return content.opportunities
     .filter(o => { const p = oppPlace(o); return p.section === section && (tab === 'all' || p.tab === tab) && matches(ui.sq, L(o.title), L(o.org), L(o.desc)); })
     .sort((a, b) => oppLeft(a) - oppLeft(b));
 }
 
-function OppResults({ tab }: { tab: string }) {
+function OppResults({ section, tab }: { section: 'intern' | 'grants'; tab: string }) {
   const { S, ui, tt } = useApp();
-  const list = useOpps('intern', tab);
-  const any = useOpps('intern', 'all').length > 0;
+  const list = useOpps(section, tab);
+  const any = useOpps(section, 'all').length > 0;
   const ranked = useForYou(hideSeen(list, S.seen, ui.hideSeen).map(item => ({ kind: 'opportunities' as const, item })));
   if (!any) {
     return (
@@ -240,7 +240,7 @@ function OppResults({ tab }: { tab: string }) {
       <ForYouBar />
       <Count n={ranked.length} />
       {ranked.length ? <div className="list">{ranked.map(r => <OppCard key={r.item.id} o={r.item} why={r.reason} />)}</div>
-        : <NoResults icon="globe" cat="intern" msg={tt('Бұл бөлімде бағдарлама әзірге жоқ.', 'В этом разделе программ пока нет.')} />}
+        : <NoResults icon="globe" cat={section} msg={tt('Бұл бөлімде бағдарлама әзірге жоқ.', 'В этом разделе программ пока нет.')} />}
       <SuggestLink quiet={!ranked.length} />
     </>
   );
@@ -375,7 +375,7 @@ function AllResults() {
   }));
   const deals = base.filter(it => it.k === 'deals');
   const list = [...base.filter(it => it.k !== 'deals'), ...evItems, ...courseItems, ...deals]
-    .filter(it => (scope === 'all' || scopeOfKind(it.k) === scope) && matches(ui.sq, it.org, it.title, it.meta));
+    .filter(it => (scope === 'all' || (it.sec ?? scopeOfKind(it.k)) === scope) && matches(ui.sq, it.org, it.title, it.meta));
   return (
     <>
       {scope === 'all' ? <ModuleResults q={ui.sq} /> : null}
@@ -392,6 +392,7 @@ const PLACEHOLDER: Record<FilterCat, [string, string]> = {
   all: ['Жұмыс, грант, курс…', 'Работа, грант, курс…'],
   jobs: ['Вакансия, қала…', 'Вакансия, город…'],
   intern: ['Бағдарлама, ұйым…', 'Программа, вуз…'],
+  grants: ['Грант, стипендия…', 'Грант, стипендия…'],
   events: ['Іс-шара, орын…', 'Событие, место…'],
   courses: ['Курс, платформа…', 'Курс, платформа…'],
   deals: ['Серіктес, жеңілдік…', 'Партнёр, скидка…'],
@@ -451,7 +452,7 @@ function SearchBox({ cat, top, panel, scope }: { cat: FilterCat; top?: ReactNode
           {active.length > 1 ? <button className="link-btn" type="button" onClick={() => setUi(clearAll(cat))}>{tt('Барлығын тазалау', 'Сбросить все')}</button> : null}
         </div>
       ) : null}
-      {cat === 'all' || cat === 'jobs' || cat === 'intern' ? <SaveSearchBar cat={cat} /> : null}
+      {cat === 'all' || cat === 'jobs' || cat === 'intern' || cat === 'grants' ? <SaveSearchBar cat={cat === 'grants' ? 'intern' : cat} /> : null}
     </>
   );
 }
@@ -545,6 +546,14 @@ function SectionBody({ section }: { section: SectionId }) {
   // see the previous tab. A URL change is adopted when it is the live URL: an outside navigation (menu, «back») or our
   // own write catching up; a stale in-between value (two quick keys) is skipped.
   const urlT = sp.get('t');
+  // an old /internships?t=grants|mobility|exchange link (a client navigation the server redirect did not see) moves to /grants
+  const router = useRouter();
+  const moved = section === 'intern' && !!urlT && (MOVED_TABS as readonly string[]).includes(urlT);
+  useEffect(() => { if (moved) router.replace(pathOf(sectionView('grants', urlT ?? undefined))); }, [moved, urlT, router]);
+  // the server redirect keeps the query: /internships?t=grants arrives as /grants?t=grants; the first tab has no query
+  useEffect(() => {
+    if (section === 'grants' && urlT === 'grants') { try { window.history.replaceState(null, '', pathOf(sectionView('grants'))); } catch { /* ignore */ } }
+  }, [section, urlT]);
   const [st, setSt] = useState({ urlT, tab: urlT });
   if (st.urlT !== urlT) {
     const live = new URLSearchParams(window.location.search).get('t');
@@ -557,12 +566,13 @@ function SectionBody({ section }: { section: SectionId }) {
     // the tab rides in the URL without a navigation: the page stays static, «back» from an item returns here
     try { window.history.replaceState(null, '', pathOf(sectionView(section, id))); } catch { /* ignore */ }
   };
+  if (moved) return null;
   const fcat: FilterCat = section === 'deals' && tab === 'free' ? 'market' : section;
 
   let results: ReactNode;
   switch (section) {
     case 'jobs': results = <JobsResults tab={tab} />; break;
-    case 'intern': results = <OppResults tab={tab} />; break;
+    case 'intern': case 'grants': results = <OppResults section={section} tab={tab} />; break;
     case 'events': results = <EventsResults tab={tab} />; break;
     case 'courses': results = <CoursesResults />; break;
     default: results = tab === 'free' ? <MarketResults /> : <DealsResults />;

@@ -1,7 +1,7 @@
 /* View ids (the legacy router's vocabulary: 'job:j1', 'opps:intern', 'map:near', ...) <-> real URL paths.
    Shared by the server (catch-all route, metadata) and the client (navigation, header, legacy #/ links). */
 
-import { viewOfSearchCat } from '@/lib/sections';
+import { resolveMovedView, viewOfSearchCat } from '@/lib/sections';
 
 export const parseView = (v: string): [string, string] => {
   const i = v.indexOf(':');
@@ -46,6 +46,7 @@ const FIXED: Record<string, string> = {
   opps: '/jobs',
   'opps:jobs': '/jobs',
   'opps:intern': '/internships',
+  'opps:grants': '/grants',
   'opps:events': '/events',
   'opps:courses': '/courses',
   bonus: '/discounts',
@@ -61,12 +62,13 @@ const FIXED_BACK: Record<string, string> = Object.fromEntries(
 const SEGMENT_BACK: Record<string, string> = Object.fromEntries(Object.entries(SEGMENT).map(([v, s]) => [s, v]));
 
 export function pathOf(v: string): string {
+  v = resolveMovedView(v); // 'opps:intern?t=grants' -> 'opps:grants'
   if (v in FIXED) return FIXED[v];
   // a section with its sub-tab: 'opps:intern?t=mobility' -> /internships?t=mobility
   const q = v.indexOf('?');
   if (q > 0 && /^(opps|bonus)(:|\?)/.test(v)) return pathOf(v.slice(0, q)) + v.slice(q);
   const [n, prm] = parseView(v);
-  // the old search categories now live in the sections ('search:grant' -> /internships?t=grants)
+  // the old search categories now live in the sections ('search:grant' -> /grants)
   if (n === 'search') { const sv = viewOfSearchCat(prm); return sv ? pathOf(sv) : '/search'; }
   if (n === 'opps') return FIXED['opps:jobs'];
   // café: a menu is /cafe?id=<café>, an order /cafe/orders?id=<order> ('cafe:o12'): static pages, the id rides in the query
@@ -106,7 +108,7 @@ export function viewOfPath(pathname: string): string | null {
 export function viewOfLegacyHash(hash: string): string | null {
   const path = (hash || '').replace(/^#\/?/, '').replace(/\?.*$/, '');
   if (!path) return null;
-  const legacyFixed: Record<string, string> = { jobs: 'opps:jobs', internships: 'opps:intern', events: 'opps:events', discounts: 'bonus' };
+  const legacyFixed: Record<string, string> = { jobs: 'opps:jobs', internships: 'opps:intern', grants: 'opps:grants', events: 'opps:events', discounts: 'bonus' };
   if (path in legacyFixed) return legacyFixed[path];
   const i = path.indexOf('/');
   const n = i < 0 ? path : path.slice(0, i);
@@ -120,7 +122,7 @@ export function viewOfLegacyHash(hash: string): string | null {
 
 /** every parameterless screen, for generateStaticParams of the catch-all route */
 export function staticSlugs(): string[][] {
-  const views = ['home', 'opps:jobs', 'opps:intern', 'opps:events', 'opps:courses', 'map:near', ...PLAIN, ...SUB_SCREENS];
+  const views = ['home', 'opps:jobs', 'opps:intern', 'opps:grants', 'opps:events', 'opps:courses', 'map:near', ...PLAIN, ...SUB_SCREENS];
   const seen = new Set<string>();
   const out: string[][] = [];
   for (const v of views) {

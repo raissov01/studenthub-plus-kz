@@ -121,6 +121,7 @@ test('«Барлық қызметтер»: four categories, every listed module 
 test('«Соңғы ашылғандар»: the module a screen is', () => {
   assert.equal(moduleOfView('timetable')?.id, 'timetable');
   assert.equal(moduleOfView('opps:intern')?.id, 'internships');
+  assert.equal(moduleOfView('opps:grants')?.id, 'grants');
   assert.equal(moduleOfView('map:near')?.id, 'near');
   assert.equal(moduleOfView('calendar', 'tasks')?.id, 'assignments');
   assert.equal(moduleOfView('calendar', 'month')?.id, 'calendar');

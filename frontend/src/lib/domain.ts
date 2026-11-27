@@ -3,6 +3,7 @@ import { COURSES, CITIES, DEAL_CATS, FEED_CATS, LEVELS, OPP_TYPES, SKILLS, SPECS
 import { DAY, T0, dOff, daysToYmd, diffDays, money, type I18n } from '@/lib/format';
 import type { AppState, Content, Deck, IconName, Job, LText, Opportunity, Plan, PlanItem, Profile } from '@/lib/types';
 import { studyName } from '@/lib/data/katu';
+import { oppPlace, type SectionId } from '@/lib/sections';
 
 export const lvl = (l: string) => LEVELS.indexOf(l);
 
@@ -213,7 +214,7 @@ export function notifs(S: AppState, I: I18n, C: Content): Notif[] {
 export const unreadCount = (S: AppState, I: I18n, C: Content) => notifs(S, I, C).filter(n => !S.read[n.id]).length;
 
 /* ---------- one list for jobs, internships and deals ---------- */
-export interface SearchItem { k: string; id: string; go?: string; act?: 'deal' | 'course'; org: string; title: string; meta: string; badge: [string, string] | null; fav: boolean; noFav?: boolean; detail?: string; truncateDetail?: boolean }
+export interface SearchItem { k: string; /** the section an opportunity lives in (lib/sections oppPlace); absent: scopeOfKind(k) */ sec?: SectionId; id: string; go?: string; act?: 'deal' | 'course'; org: string; title: string; meta: string; badge: [string, string] | null; fav: boolean; noFav?: boolean; detail?: string; truncateDetail?: boolean }
 export function searchItems(S: AppState, I: I18n, C: Content): SearchItem[] {
   const { tt, L } = I;
   const items: SearchItem[] = [];
@@ -224,7 +225,7 @@ export function searchItems(S: AppState, I: I18n, C: Content): SearchItem[] {
   openOpps(C.opportunities).forEach(o => {
     const left = oppLeft(o);
     items.push({
-      k: oppKind(o), id: o.id, go: 'opp:' + o.id, org: L(o.org), title: L(o.title), meta: o.feed ? `${typeLabel(o, I)} · ${tt('ЖИ', 'ИИ')}: ${o.feed.source_name}` : typeLabel(o, I),
+      k: oppKind(o), sec: oppPlace(o).section, id: o.id, go: 'opp:' + o.id, org: L(o.org), title: L(o.title), meta: o.feed ? `${typeLabel(o, I)} · ${tt('ЖИ', 'ИИ')}: ${o.feed.source_name}` : typeLabel(o, I),
       badge: left <= 14 ? [I.daysLeftTxt(left), 'warn'] : o.funded ? [tt('Қаржыландырылады', 'С финансированием'), 'pick'] : null, fav: !!S.saved[o.id],
     });
   });
