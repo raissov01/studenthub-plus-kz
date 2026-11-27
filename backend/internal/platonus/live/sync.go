@@ -347,6 +347,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 	}
 	f := r.enrich(&cv, stu, tr, exams, apps)
+	f.name = firstCard.Name
 	if card != nil {
 		if err := saveSnapshot(ctx, uid, KindCard, cv, ""); err != nil {
 			r.res.Errors = append(r.res.Errors, "card")

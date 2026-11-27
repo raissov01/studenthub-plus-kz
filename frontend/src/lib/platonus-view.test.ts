@@ -130,6 +130,20 @@ test('profileFill: only empty device fields, only known institutes', async () =>
   assert.equal(profileFill({ course: 0, spec: '' }, null, known, spec), null);
 });
 
+test('profileFill: programme and name from Platonus, never over what the student typed', async () => {
+  const { profileFill, profileKnown } = await import('./platonus-view');
+  const known = (k: string) => k === 'business', spec = (i: string, c?: string) => (c ? `it:${c}` : `s:${i}`), prog = (c: string) => c === 'B057';
+  const u = { course: 2, faculty: 'business', speciality: 'B057', name: '  Аружан   Серікова ' };
+  assert.deepEqual(profileFill({ name: '', course: 0, spec: '' }, u, known, spec, prog),
+    { course: 2, institute: 'business', programme: 'B057', spec: 'it:B057', name: 'Аружан Серікова' });
+  assert.equal(profileFill({ name: 'Айдос', course: 3, institute: 'business', programme: 'B058', spec: 'econ' }, u, known, spec, prog), null, 'typed values stay');
+  assert.deepEqual(profileFill({ name: ' ', course: 3, institute: 'business', programme: 'B058', spec: 'econ' }, u, known, spec, prog), { name: 'Аружан Серікова' });
+  assert.deepEqual(profileFill({ name: '', course: 0, spec: '' }, { ...u, speciality: 'ZZZ' }, known, spec, prog)?.programme, undefined, 'unknown programme code');
+  assert.equal(profileKnown({ course: 2, institute: 'business' }), true);
+  assert.equal(profileKnown({ course: 0, institute: 'business' }), false);
+  assert.equal(profileKnown({ course: 2 }), false);
+});
+
 test('certificate errors show Platonus\'s own words once', () => {
   assert.equal(certErrorText('Platonus өтінішті қабылдамады.', { platonusMessage: 'У вас имеется невыполненная заявка' }),
     'Platonus өтінішті қабылдамады. Platonus: «У вас имеется невыполненная заявка»');

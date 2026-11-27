@@ -29,6 +29,9 @@ export interface AccountUser {
   lang: Lang;
   university: string | null;
   faculty: string | null;
+  /** programme code (data/katu.ts) and study group imported from Platonus */
+  speciality?: string | null;
+  studyGroup?: string | null;
   course: number | null;
   city: string | null;
   role: Role;

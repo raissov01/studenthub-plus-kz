@@ -226,22 +226,30 @@ export const certBody = (d: CertDraft) => ({
 
 /* ---------- profile autofill ---------- */
 
-/** what the server learned from Platonus (users.course, users.faculty = institute key) put into the device profile,
-    only where the device field is empty: a later «account sync» then cannot overwrite it with blanks. null = nothing to do */
+/** what the server learned from Platonus (users.course, users.faculty = institute key, users.speciality = programme code,
+    users.name from the student card) put into the device profile, only where the device field is empty: a later «account
+    sync» then cannot overwrite it with blanks, and nothing the student typed is replaced. null = nothing to do */
+export interface PlatonusFacts { course: number | null; faculty: string | null; speciality?: string | null; name?: string | null }
 export function profileFill(
-  p: { course: number; institute?: string; spec: string },
-  u: { course: number | null; faculty: string | null } | null | undefined,
-  knownInstitute: (key: string) => boolean, specOf: (institute: string) => string,
-): { course?: number; institute?: string; spec?: string } | null {
+  p: { name?: string; course: number; institute?: string; programme?: string; spec: string },
+  u: PlatonusFacts | null | undefined,
+  knownInstitute: (key: string) => boolean, specOf: (institute: string, programme?: string) => string,
+  knownProgramme: (code: string) => boolean = () => false,
+): { course?: number; institute?: string; programme?: string; spec?: string; name?: string } | null {
   if (!u) return null;
-  const out: { course?: number; institute?: string; spec?: string } = {};
+  const out: { course?: number; institute?: string; programme?: string; spec?: string; name?: string } = {};
   if (!(p.course > 0) && u.course != null && u.course >= 1 && u.course <= 8) out.course = u.course;
-  if (!p.institute && u.faculty && knownInstitute(u.faculty)) {
-    out.institute = u.faculty;
-    if (!p.spec) out.spec = specOf(u.faculty);
-  }
+  const inst = p.institute || (u.faculty && knownInstitute(u.faculty) ? u.faculty : '');
+  if (!p.institute && inst) out.institute = inst;
+  if (inst && !p.programme && u.speciality && knownProgramme(u.speciality)) out.programme = u.speciality;
+  if (inst && !p.spec && (out.institute || out.programme)) out.spec = specOf(inst, out.programme ?? p.programme);
+  const nm = (u.name ?? '').replace(/\s+/g, ' ').trim();
+  if (!(p.name ?? '').trim() && nm) out.name = nm.slice(0, 80);
   return Object.keys(out).length ? out : null;
 }
+
+/** does the device profile already say the two things onboarding asks about (course and institute)? */
+export const profileKnown = (p: { course: number; institute?: string }) => p.course > 0 && !!p.institute;
 
 /** the text of a failed certificate request: the server's message, plus Platonus's own words when it sent them
     (platonus_rejected, platonus_open_application: `platonusMessage` in the error body) */

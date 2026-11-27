@@ -41,6 +41,7 @@ type facts struct {
 	group     string // academic group name
 	institute string // institute key
 	programme string // programme code (users.speciality), e.g. B057
+	name      string // the student's own name from the Platonus student card (users.name)
 }
 
 // fillProfile writes what Platonus knows into the profile:
@@ -49,7 +50,8 @@ type facts struct {
 //   - study_group: the wrapper's student.groupName (verified live), else the exam rows' group when they agree;
 //   - faculty (the institute key): the student's own certificate applications (72-78, one per institute), else the
 //     programme's institute (professionID -> KATU programme list), else the learned facultyID map;
-//   - speciality: the programme code (professionID -> KATU programme list).
+//   - speciality: the programme code (professionID -> KATU programme list);
+//   - name: the student card's studentName.
 //
 // A field is written only when it is empty or still holds the value SIVA wrote last time (platonus_profile_fill):
 // a field the student edited by hand after a sync is never overwritten. Errors are logged, never fatal to a sync.
@@ -67,13 +69,16 @@ func fillProfile(ctx context.Context, userID int64, f facts) {
 	if f.programme != "" {
 		want["speciality"] = f.programme
 	}
+	if n := strings.Join(strings.Fields(f.name), " "); n != "" && len([]rune(n)) <= 80 {
+		want["name"] = n
+	}
 	if len(want) == 0 {
 		return
 	}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var course *int16
-		var faculty, group, spec *string
-		if err := tx.QueryRow(ctx, `select course, faculty, study_group, speciality from users where id = $1 for update`, userID).Scan(&course, &faculty, &group, &spec); err != nil {
+		var faculty, group, spec, name *string
+		if err := tx.QueryRow(ctx, `select course, faculty, study_group, speciality, name from users where id = $1 for update`, userID).Scan(&course, &faculty, &group, &spec, &name); err != nil {
 			return err
 		}
 		cur := map[string]string{}
@@ -88,6 +93,9 @@ func fillProfile(ctx context.Context, userID int64, f facts) {
 		}
 		if spec != nil {
 			cur["speciality"] = *spec
+		}
+		if name != nil && strings.TrimSpace(*name) != "" {
+			cur["name"] = *name
 		}
 		prev := map[string]string{}
 		rows, err := tx.Query(ctx, `select field, value from platonus_profile_fill where user_id = $1`, userID)
@@ -104,7 +112,7 @@ func fillProfile(ctx context.Context, userID int64, f facts) {
 		}
 		rows.Close()
 		wrote := false
-		for _, field := range []string{"course", "faculty", "study_group", "speciality"} {
+		for _, field := range []string{"course", "faculty", "study_group", "speciality", "name"} {
 			v, ok := want[field]
 			if !ok {
 				continue
@@ -134,6 +142,8 @@ func fillProfile(ctx context.Context, userID int64, f facts) {
 				q = `update users set faculty = $2 where id = $1`
 			case "study_group":
 				q = `update users set study_group = $2, profile_source = 'platonus', profile_imported_at = now() where id = $1`
+			case "name":
+				q = `update users set name = $2 where id = $1`
 			case "speciality":
 				q = `update users set speciality = $2, profile_source = 'platonus', profile_imported_at = now() where id = $1`
 			}

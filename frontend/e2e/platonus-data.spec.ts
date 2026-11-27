@@ -1,6 +1,6 @@
 /* «Platonus» tab of «Бағалар»: cached data, expired session and the certificate flow, mocked API. */
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, fits, label } from './fixtures';
+import { test, expect, fits, label } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -29,6 +29,8 @@ const DATA = (status: 'active' | 'expired') => ({
 });
 
 async function mock(page: Page, lang: Lang, status: 'active' | 'expired' = 'active') {
+  // the device language (the Russian project): what onboarding's language tab used to set
+  await page.addInitScript(l => { try { if (!sessionStorage.getItem('langSeed')) { sessionStorage.setItem('langSeed', '1'); localStorage.setItem('studenthub.v1', JSON.stringify({ v: 1, lang: l })); } } catch { /* ignore */ } }, lang);
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, platonusConnect: true, platonusUniversities: [{ id: 'kazatu', name: 'KATU', names: { kk: 'ҚАТУ', ru: 'КАТУ' } }] } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
   await page.route('**/api/me/platonus', route => route.fulfill({ json: { connected: true, status, university: 'kazatu', loginMask: 'b.***li' } }));
@@ -40,7 +42,6 @@ test('Platonus tab: GPA, transcript without empty periods, current semester, emp
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await mock(page, lang);
   await page.route('**/api/me/platonus/certificates', route => route.fulfill({ json: { items: [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } }));
-  await onboard(page, lang);
   await page.goto('/grades?t=platonus');
   await expect(page.locator('[data-tile="academic"]')).toContainText('3.10');
   await expect(page.locator('[data-tile="transcript"]')).toContainText('3.12');
@@ -63,7 +64,6 @@ test('Platonus tab: GPA, transcript without empty periods, current semester, emp
 test('Platonus tab: an expired session shows the saved data and «Қайта кіру», no refresh', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await mock(page, lang, 'expired');
-  await onboard(page, lang);
   await page.goto('/grades?t=platonus');
   await expect(page.locator('#pltExpired')).toContainText(t('Platonus сессиясы аяқталды', 'Сессия Platonus истекла'));
   await expect(page.locator('#pltRelogin')).toHaveText(t('Қайта кіру', 'Войти снова'));
@@ -93,7 +93,6 @@ test('certificate: form, region search, summary, explicit confirm, pending, poll
   });
   await page.route('**/api/me/platonus/regions**', route => route.fulfill({ json: { items: [{ id: 1889, name: '710000000 г.Астана' }] } }));
   await page.route('**/api/me/platonus/certificates/900777/pdf**', route => route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF' }));
-  await onboard(page, lang);
   await page.goto('/grades?t=platonus');
   await page.locator('#certStart').click();
   const form = page.locator('#certForm');
@@ -138,7 +137,6 @@ test('«Анықтама»: the ЦОО catalog grouped, online vs Platonus/ЦО�
     denied: [{ id: 45, name: { kk: 'Оқудан шығу', ru: 'Отчисление', en: 'Withdrawal' } }] } }));
   await page.route('**/api/me/platonus/certificates', r => r.fulfill({ json: { perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false,
     items: [{ id: 501, serviceId: 1, service: 'Транскрипт', created: '20-11-2026 09:00', statusId: 4, status: 'В работе', state: 'pending', languages: [], certificate: false, downloadable: false, plannedDate: '27-11-2026 18:00', delivery: 'unknown', tier: 1, group: 'study' }] } }));
-  await onboard(page, lang);
   await page.goto('/certificates');
   await expect(page.locator('#pltServices')).toBeVisible();
   await expect(page.locator('#pltServices [data-service="72"]')).toHaveCount(1); // the 72-78 family once
@@ -170,7 +168,6 @@ test('«Анықтама»: an online service by its schema (no region, «бет
     }
     return r.fulfill({ json: { perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false, items: [] } });
   });
-  await onboard(page, lang);
   await page.goto('/certificates');
   await page.locator('[data-group="contracts"] summary').click();
   await expect(page.locator('[data-service="36"] .badge')).toContainText(lang === 'ru' ? 'бета' : 'бета');

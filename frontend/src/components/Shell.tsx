@@ -15,6 +15,7 @@ import { Onboarding } from '@/components/views/profile';
 import { hasAccount } from '@/components/views/common';
 import { useInboxPoll } from '@/components/views/inbox';
 import { onSessionEnded, useAccount } from '@/lib/account';
+import { usePlatonusProfileFill } from '@/lib/platonus-fill';
 import { badgeText } from '@/lib/inbox';
 import { NetBanner, SessionBar, UpdateBar } from '@/components/Pwa';
 import { unreadCount } from '@/lib/domain';
@@ -129,14 +130,18 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // first visit: the onboarding sheet, only on the home screen (never over a deep link) and only once a load;
   // it can be closed or put off («Кейінірек»), and that counts as seen, so it never comes back on its own
+  // a Platonus-linked student is not asked what the server already knows: the fill marks the device onboarded first
+  usePlatonusProfileFill();
   const asked = useRef(false);
+  const accLoaded = useAccount().loaded;
   useEffect(() => {
     if (!hydrated || S.onboarded || asked.current || name !== 'home') return;
-    const id = setTimeout(() => { asked.current = true; if (!getState().onboarded && !document.querySelector('.sheet')) openSheet(<Onboarding />); }, 300);
+    // wait for the account answer (at most 2.5 s) before deciding the sheet is needed
+    const id = setTimeout(() => { asked.current = true; if (!getState().onboarded && !document.querySelector('.sheet')) openSheet(<Onboarding />); }, accLoaded ? 300 : 2500);
     return () => clearTimeout(id);
     // later resets open it themselves
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, name]);
+  }, [hydrated, name, accLoaded, S.onboarded]);
 
   // laptop: «/» focuses the screen's search box (or opens «Іздеу»), like most web apps
   const desktop = useDesktop();
