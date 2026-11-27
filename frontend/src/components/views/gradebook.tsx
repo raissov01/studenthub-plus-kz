@@ -13,7 +13,7 @@ import {
 } from '@/lib/gradebook';
 import { termChoices, type CalendarEvent, type Gradebook, type GradeSubject } from '@/lib/platonus-view';
 import { getGradebookTerm } from '@/lib/platonus-data';
-import { SubjectName, useSubjectTitle } from '@/components/views/subject-name';
+import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useSubjectTitle } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
 
@@ -225,7 +225,8 @@ function DetailSheet({ s }: { s: GradeSubject }) {
   const reach = need ? nextReachable(e) : null;
   return (
     <>
-      <h2><SubjectName raw={s.name} /></h2>
+      <h2><SubjectName raw={s.name} full /></h2>
+      <SubjectRename raw={s.name} />
       <div className="gb-det-top">
         <ResultBadge r={r} tt={tt} />
         <div className="tiny muted gb-det-who">{s.groups.length ? sortedGroups(s.groups).map((g, i) => <span key={i}>{[groupLabel(g.code, tt), g.teacher].filter(Boolean).join(' · ')}</span>) : null}</div>
@@ -286,7 +287,8 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
   const avg = averageRating(subjects);
   const abs = totalAbsences(subjects);
   const rk = nextBoundary(events, todayAlmaty());
-  const open = (s: GradeSubject) => openSheet(<DetailSheet s={s} />);
+  const names = useSubjectNames(); // a sheet is rendered outside the screen's provider: hand the names over
+  const open = (s: GradeSubject) => openSheet(<SubjectNamesProvider names={names}><DetailSheet s={s} /></SubjectNamesProvider>);
   return (
     <div className="gb" id="gradebook">
       {header ?? (

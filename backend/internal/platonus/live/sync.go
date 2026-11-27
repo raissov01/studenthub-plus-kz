@@ -401,7 +401,9 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 	}
 	if tr != nil {
-		if err := saveSnapshot(ctx, uid, KindNames, buildNames(tr, trKZ, trEN, pairs), ""); err != nil {
+		names := buildNames(tr, trKZ, trEN, pairs)
+		applyShortNames(ctx, &names) // never fails the sync: a model that is down leaves the rule-based short names
+		if err := saveSnapshot(ctx, uid, KindNames, names, ""); err != nil {
 			r.res.Errors = append(r.res.Errors, "names")
 		}
 	}

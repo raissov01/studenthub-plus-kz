@@ -260,7 +260,7 @@ export function certAcceptedId(r: { application?: { id?: number } | null; applic
 
 /** subject names by code in kk/ru/en (the transcript in the three Platonus languages) and the Russian name -> code map
     of the pages without a code (the JSP gradebook, IUP); backend live/view.go Names */
-export interface SubjectNames { byCode: Record<string, { kk?: string; ru?: string; en?: string; codeKk?: string; codeRu?: string; codeEn?: string }>; byName: Record<string, string> }
+export interface SubjectNames { byCode: Record<string, { kk?: string; ru?: string; en?: string; codeKk?: string; codeRu?: string; codeEn?: string; shortKk?: string; shortRu?: string; shortEn?: string }>; byName: Record<string, string> }
 
 /** the backend's NameKey: collapsed whitespace, lower case, ё as е */
 export const nameKey = (s: string) => s.trim().split(/\s+/).join(' ').toLowerCase().replace(/ё/g, 'е');
@@ -288,4 +288,18 @@ export function subjectTitle(names: SubjectNames | null | undefined, raw: string
   // Platonus localises the code too: show it in the requested language (same fallback chain), keyed by the ru code
   const lc = t ? ((lang === 'kk' ? t.codeKk : lang === 'en' ? t.codeEn : t.codeRu) || t.codeRu || t.codeKk || '') : '';
   return { title: picked ? cleanSubjectName(picked).name : clean.name, code: lc || c || clean.codes[0] || '' };
+}
+
+/** the generated short name of a subject (backend live/shortnames.go) in the language its title came from, empty when
+    there is none or it equals the title; `key` identifies the subject for the student's own short name on this device
+    (the Russian code, else the normalised raw name) */
+export function subjectShort(names: SubjectNames | null | undefined, raw: string, code: string | undefined, lang: 'kk' | 'ru' | 'en'): { short: string; key: string } {
+  const clean = cleanSubjectName(raw);
+  const c = (code || '').trim() || names?.byName?.[nameKey(raw)] || names?.byName?.[nameKey(clean.name)] || '';
+  const t = c ? names?.byCode?.[c] : undefined;
+  const from = t ? (lang === 'kk' && t.kk ? 'kk' : lang === 'en' && t.en ? 'en' : t.ru ? 'ru' : t.kk ? 'kk' : null) : null;
+  const s = t && from ? (from === 'kk' ? t.shortKk : from === 'ru' ? t.shortRu : t.shortEn) ?? '' : '';
+  const short = cleanSubjectName(s).name;
+  const title = subjectTitle(names, raw, code, lang).title;
+  return { short: short && short !== title ? short : '', key: c || nameKey(clean.name) };
 }
