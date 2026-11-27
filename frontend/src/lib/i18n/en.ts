@@ -5479,4 +5479,9 @@ export const EN: Record<string, string> = {
   "Бастапқыға қайтару": "Reset to original",
   "Тек осы құрылғыда сақталады.": "Stored on this device only.",
   "Қысқа атауы": "Short name",
+  "{0}: апталық бағалар": "{0}: weekly marks",
+  "ОСӨЖ": "Supervised self-study",
+  "Топтар бойынша апталық бағалар": "Weekly marks by group",
+  "Қалу (н): {0}": "Absences (н): {0}",
+  "Практикалық": "Practice",
 };

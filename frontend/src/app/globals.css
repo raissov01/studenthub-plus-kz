@@ -2626,3 +2626,20 @@ main > * { min-width: 0; max-width: 100%; }
 .grades-sync .plt-sync { min-height: 44px; }
 .plt-sync-err { flex-basis: 100%; margin: 0; color: var(--danger); }
 .subj-rename { margin: 4px 0 8px; }
+/* gradebook groups: one 15-week strip per group (lecture, practice, lab, СРСП) */
+.gb-groups { display: flex; flex-direction: column; gap: 6px; }
+.gb-row15 { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) 6px repeat(8, minmax(0, 1fr)); gap: 3px; }
+.gb-row15 > .gb-c { width: 100%; font-size: 10px; letter-spacing: -.02em; border-radius: 4px; }
+.gb-row15 .gb-gap { list-style: none; }
+.gb-wkhead { margin-bottom: -2px; }
+.gb-wkn { list-style: none; text-align: center; font-size: 9px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gb-grp-row { display: flex; flex-direction: column; gap: 3px; }
+.gb-grp-h { margin: 0; line-height: 1.3; }
+.gb-grp-t { font-weight: 700; }
+.gb-grp-abs { color: var(--muted); }
+.gb-subj-row > * { background: var(--surface-2); }
+.gb-subj-row .gb-sticky { background: var(--surface-2); }
+.gb-blank { background: var(--surface-2); }
+.gb-grp-tr .gb-sticky.gb-sub-row { padding-left: 22px; font-weight: 400; }
+.gb-gl { display: block; }
+.gb-grp-tr .gb-blank { background: var(--surface); }

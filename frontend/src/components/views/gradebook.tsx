@@ -7,10 +7,11 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { useApp, type App } from '@/components/app';
 import { almatyWall, hhmm } from '@/components/views/common';
 import {
-  absences, averageRating, band, currentResult, FIRST_HALF, mark, nextBoundary, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
+  absences, averageRating, band, currentResult, FIRST_HALF, groupAbsences, groupKind, groupTeacher, mark, nextBoundary, sortedGroups, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
+  type GroupKind,
   type Cell, type Result,
 } from '@/lib/gradebook';
-import { termChoices, type CalendarEvent, type Gradebook, type GradeGroup, type GradeSubject } from '@/lib/platonus-view';
+import { termChoices, type CalendarEvent, type Gradebook, type GradeSubject } from '@/lib/platonus-view';
 import { getGradebookTerm } from '@/lib/platonus-data';
 import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useSubjectTitle } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
@@ -25,7 +26,6 @@ const useWide = () => useSyncExternalStore(subscribe, () => window.matchMedia(WI
 const pad = (n: number) => String(n).padStart(2, '0');
 const todayAlmaty = () => { const d = almatyWall(new Date().toISOString()); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const dm = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}`;
-const show = (raw: string) => raw.trim() || '—';
 const shown = (v: number) => String(Math.round(v * 10) / 10);
 
 /** one weekly cell: a score tinted by its band, «н.п.» a dot, «н» a red-outlined cell, a future week empty */
@@ -37,28 +37,50 @@ function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
   const cls = c.kind === 'num' ? `gb-c gb-b-${band(c.value!)}` : `gb-c gb-${c.kind}`;
   return <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
 }
-/** РК cell inside the strip: the boundary control's score, outlined */
-function RkCell({ label, raw, tt }: { label: 'РК1' | 'РК2'; raw: string; tt: TT }) {
-  const v = mark(raw);
-  return <li className={`gb-c gb-rk${v != null ? ` gb-b-${band(v)}` : ''}`} aria-label={`${label}: ${show(raw)}`} data-rk={label} title={tt(label, label)}>{v != null ? Math.round(v) : raw.trim().slice(0, 3)}</li>;
+/** «Дәріс» / «Практика» / «Зертханалық» / «ОСӨЖ» from the group code's suffix; an unknown suffix is shown as it is */
+function groupLabel(code: string, tt: TT): string {
+  const { kind, suffix } = groupKind(code);
+  const names: Record<Exclude<GroupKind, 'other'>, string> = {
+    lecture: tt('Дәріс', 'Лекция'), practice: tt('Практикалық', 'Практика'), lab: tt('Зертханалық', 'Лабораторная'), srsp: tt('ОСӨЖ', 'СРСП'),
+  };
+  return kind === 'other' ? suffix || tt('Топ', 'Группа') : names[kind];
 }
 
-/** the two-row strip: 1–7 and РК1, 8–15 and РК2 */
-function Strip({ groups, rk1, rk2 }: { groups: Pick<GradeGroup, 'weeks'>[]; rk1: string; rk2: string }) {
+/** one subject's groups, each with its own 15-week strip (weeks 1–7 | 8–15), the lecture first; РК/Р stay subject-level chips */
+function GroupStrips({ s, detail }: { s: GradeSubject; detail?: boolean }) {
   const { tt } = useApp();
-  const cells = weekStrip(groups);
+  const real = sortedGroups(s.groups);
+  const groups = real.length ? real : [{ code: '', teacher: '', weeks: {}, tk1: '', tk2: '' }];
+  const lead = real;
   return (
-    <div className="gb-strip">
-      <p className="gb-strip-h tiny muted">{tt('1–7 апта · РК1', 'Недели 1–7 · РК1')}</p>
-      <ol className="gb-row" aria-label={tt('1–7 апта мен РК1', 'Недели 1–7 и РК1')}>
-        {cells.slice(0, FIRST_HALF).map(c => <WeekCell key={c.week} c={c} tt={tt} />)}
-        <RkCell label="РК1" raw={rk1} tt={tt} />
+    <div className="gb-groups">
+      <ol className="gb-row15 gb-wkhead" aria-hidden="true">
+        {Array.from({ length: WEEKS }, (_, i) => <li key={i} className="gb-wkn" data-gap={i === FIRST_HALF - 1 ? 'after' : undefined}>{i + 1}</li>).flatMap((n, i) => (i === FIRST_HALF ? [<li key="g" className="gb-gap" />, n] : [n]))}
       </ol>
-      <p className="gb-strip-h tiny muted">{tt('8–15 апта · РК2', 'Недели 8–15 · РК2')}</p>
-      <ol className="gb-row gb-row2" aria-label={tt('8–15 апта мен РК2', 'Недели 8–15 и РК2')}>
-        {cells.slice(FIRST_HALF).map(c => <WeekCell key={c.week} c={c} tt={tt} />)}
-        <RkCell label="РК2" raw={rk2} tt={tt} />
-      </ol>
+      {groups.map((g, gi) => {
+        const cells = weekStrip([g]);
+        const kind = groupKind(g.code).kind;
+        const teacher = groupTeacher(lead, g);
+        const abs = groupAbsences(g);
+        const label = g.code ? groupLabel(g.code, tt) : '';
+        return (
+          <div key={gi} className="gb-grp-row" data-group={kind} data-code={g.code}>
+            {label || teacher || detail ? (
+              <p className="gb-grp-h tiny">
+                {label ? <b className="gb-grp-t">{label}</b> : null}
+                {teacher ? <span className="muted"> · {teacher}</span> : null}
+                {detail && g.code ? <span className="muted"> · {g.code}</span> : null}
+                {detail && g.tk1 && mark(g.tk1) != null ? <span className="muted"> · ТК1 {g.tk1}</span> : null}
+                {detail && g.tk2 && mark(g.tk2) ? <span className="muted"> · ТК2 {g.tk2}</span> : null}
+                {detail ? <span className="gb-grp-abs" data-abs={abs}> · {tt(`Қалу (н): ${abs}`, `Пропусков (н): ${abs}`)}</span> : null}
+              </p>
+            ) : null}
+            <ol className="gb-row15" aria-label={label ? tt(`${label}: апталық бағалар`, `${label}: оценки по неделям`) : tt('Апталық бағалар', 'Оценки по неделям')}>
+              {cells.flatMap(c => (c.week === FIRST_HALF + 1 ? [<li key="g" className="gb-gap" aria-hidden="true" />, <WeekCell key={c.week} c={c} tt={tt} />] : [<WeekCell key={c.week} c={c} tt={tt} />]))}
+            </ol>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -106,7 +128,7 @@ function SubjectCard({ s, open }: { s: GradeSubject; open: () => void }) {
         </span>
         <ResultBadge r={currentResult(s)} tt={tt} />
       </button>
-      <Strip groups={s.groups} rk1={s.rk1} rk2={s.rk2} />
+      <GroupStrips s={s} />
       <Chips s={s} />
       {abs ? <p className="tiny muted gb-abs-note">{tt(`Қалу: ${abs}`, `Пропусков: ${abs}`)}</p> : null}
     </article>
@@ -145,31 +167,46 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
             {second.map(w => <th key={w} scope="col" className="gb-wk">{w}</th>)}<th scope="col" className="gb-wk">ТК2</th>
           </tr>
         </thead>
-        <tbody>
           {subjects.map(s => {
-            const cells = weekStrip(s.groups);
             const t = teacherLine(s);
-            const wc = (c: Cell) => <td key={c.week} className={`gb-t-c gb-t-${c.kind}${c.kind === 'num' ? ` gb-b-${band(c.value!)}` : ''}`} aria-label={tt(`${c.week}-апта: ${c.raw || '—'}`, `${c.week}-я неделя: ${c.raw || '—'}`)} data-week={c.week}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? '·' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</td>;
+            const groups = sortedGroups(s.groups);
+            const wc = (c: Cell, g: string) => <td key={c.week} className={`gb-t-c gb-t-${c.kind}${c.kind === 'num' ? ` gb-b-${band(c.value!)}` : ''}`} aria-label={tt(`${c.week}-апта: ${c.raw || '—'}`, `${c.week}-я неделя: ${c.raw || '—'}`)} data-week={c.week} data-group-code={g}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? '·' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</td>;
             return (
-              <tr key={s.name} data-subject={s.name}>
-                <th scope="row" className="gb-sticky">
-                  <button type="button" className="gb-name-btn" onClick={() => open(s)}>
-                    <SubjectName className="gb-name" raw={s.name} />
-                    {t.teacher || t.code ? <span className="tiny muted gb-sub">{[t.teacher, t.code].filter(Boolean).join(' · ')}</span> : null}
-                  </button>
-                </th>
-                {cells.slice(0, FIRST_HALF).map(wc)}{mk(s.tk1)}
-                {mk(s.rk1, true)}{mk(s.r1, true)}
-                {cells.slice(FIRST_HALF).map(wc)}{mk(s.tk2)}
-                {mk(s.rk2, true)}{mk(s.r2, true)}
-                {mk(s.admission)}
-                <td className={`num${mark(s.finalControl) == null && s.finalControl.trim() ? ' gb-t-bad' : ''}`}>{s.finalControl.trim()}</td>
-                {mk(s.finalPercent, true)}
-                <td className="num">{s.finalLetter.trim()}</td>
-              </tr>
+              <tbody key={s.name} className="gb-subject">
+                <tr data-subject={s.name} className="gb-subj-row">
+                  <th scope="row" className="gb-sticky">
+                    <button type="button" className="gb-name-btn" onClick={() => open(s)}>
+                      <SubjectName className="gb-name" raw={s.name} />
+                      {t.teacher ? <span className="tiny muted gb-sub">{t.teacher}</span> : null}
+                    </button>
+                  </th>
+                  <td colSpan={FIRST_HALF} className="gb-blank" />{mk(s.tk1)}
+                  {mk(s.rk1, true)}{mk(s.r1, true)}
+                  <td colSpan={WEEKS - FIRST_HALF} className="gb-blank" />{mk(s.tk2)}
+                  {mk(s.rk2, true)}{mk(s.r2, true)}
+                  {mk(s.admission)}
+                  <td className={`num${mark(s.finalControl) == null && s.finalControl.trim() ? ' gb-t-bad' : ''}`}>{s.finalControl.trim()}</td>
+                  {mk(s.finalPercent, true)}
+                  <td className="num">{s.finalLetter.trim()}</td>
+                </tr>
+                {groups.map((g, gi) => {
+                  const cells = weekStrip([g]);
+                  const teacher = groupTeacher(groups, g);
+                  return (
+                    <tr key={gi} className="gb-grp-tr" data-group-of={s.name} data-group={groupKind(g.code).kind}>
+                      <th scope="row" className="gb-sticky gb-sub-row">
+                        <span className="gb-gl tiny"><b>{groupLabel(g.code, tt)}</b>{teacher ? <span className="muted"> · {teacher}</span> : null}</span>
+                      </th>
+                      {cells.slice(0, FIRST_HALF).map(c => wc(c, g.code))}{mk(g.tk1)}
+                      <td colSpan={2} className="gb-blank" />
+                      {cells.slice(FIRST_HALF).map(c => wc(c, g.code))}{mk(g.tk2)}
+                      <td colSpan={6} className="gb-blank" />
+                    </tr>
+                  );
+                })}
+              </tbody>
             );
           })}
-        </tbody>
       </table>
     </div>
   );
@@ -192,16 +229,13 @@ function DetailSheet({ s }: { s: GradeSubject }) {
       <SubjectRename raw={s.name} />
       <div className="gb-det-top">
         <ResultBadge r={r} tt={tt} />
-        <div className="tiny muted gb-det-who">{s.groups.length ? s.groups.map((g, i) => <span key={i}>{[g.teacher, g.code].filter(Boolean).join(' · ')}</span>) : null}</div>
+        <div className="tiny muted gb-det-who">{s.groups.length ? sortedGroups(s.groups).map((g, i) => <span key={i}>{[groupLabel(g.code, tt), g.teacher].filter(Boolean).join(' · ')}</span>) : null}</div>
       </div>
       <Chips s={s} all />
       <p className="small" id="gbAbsCount">{tt(`Қалулар (н): ${abs}`, `Пропуски (н): ${abs}`)}</p>
-      {s.groups.map((g, i) => (
-        <section key={i} className="gb-det-group" aria-label={[g.code, g.teacher].filter(Boolean).join(' · ') || undefined}>
-          <p className="tiny muted">{[g.code, g.teacher].filter(Boolean).join(' · ')}{g.tk1 ? ` · ТК1 ${g.tk1}` : ''}{g.tk2 && mark(g.tk2) ? ` · ТК2 ${g.tk2}` : ''}</p>
-          <Strip groups={[g]} rk1={s.rk1} rk2={s.rk2} />
-        </section>
-      ))}
+      <section className="gb-det-group" aria-label={tt('Топтар бойынша апталық бағалар', 'Оценки по неделям по группам')}>
+        <GroupStrips s={s} detail />
+      </section>
       {need ? (
         <section aria-labelledby="gbNeedH">
           <h3 id="gbNeedH">{tt('Емтиханнан қанша керек', 'Сколько нужно на экзамене')}</h3>
