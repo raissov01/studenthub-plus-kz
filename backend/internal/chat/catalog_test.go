@@ -138,7 +138,7 @@ func TestCatalogBlock(t *testing.T) {
 
 	t.Run("empty case says none", func(t *testing.T) {
 		b := catalogBlock(content.Content{}, now, "ru", "есть грант?", "")
-		if !strings.Contains(b, "Items: none published right now.") || !strings.Contains(b, "/internships?t=grants") || !strings.Contains(b, "after your advice") {
+		if !strings.Contains(b, "Items: none published right now.") || !strings.Contains(b, "/grants") || !strings.Contains(b, "after your advice") {
 			t.Fatalf("%s", b)
 		}
 	})

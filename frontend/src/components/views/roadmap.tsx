@@ -19,8 +19,8 @@ import { awardText, pointsChanged, type PointsReply } from '@/lib/points';
 /** where an item's «link» leads in the app (also the guide pages of «Студенттік жол») */
 export const LINKS: Record<RoadmapLink, { view: string }> = {
   internships: { view: 'opps:intern' },
-  mobility: { view: 'opps:intern?t=mobility' },
-  grants: { view: 'opps:intern?t=grants' },
+  mobility: { view: 'opps:grants?t=mobility' },
+  grants: { view: 'opps:grants' },
   courses: { view: 'opps:courses' },
   events: { view: 'opps:events' },
   jobs: { view: 'opps:jobs' },

@@ -57,6 +57,15 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];
   },
+  // «Тағылымдама» and «Гранттар мен стипендиялар» are two sections now: the old tabs of /internships live in /grants
+  // (lib/sections.ts MOVED_TABS). A tab-less /internships stays «Тағылымдама».
+  async redirects() {
+    return [
+      { source: '/internships', has: [{ type: 'query' as const, key: 't', value: 'grants' }], destination: '/grants', permanent: false },
+      { source: '/internships', has: [{ type: 'query' as const, key: 't', value: 'mobility' }], destination: '/grants?t=mobility', permanent: false },
+      { source: '/internships', has: [{ type: 'query' as const, key: 't', value: 'exchange' }], destination: '/grants?t=exchange', permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

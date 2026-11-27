@@ -31,9 +31,11 @@ test('each section opens from the «Мүмкіндіктер» tab with its own 
   await onboard(page, lang);
   const sections: [string, RegExp, string[]][] = [
     [t('Жұмыс', 'Работа'), /\/jobs$/, [t('Қосымша жұмыс', 'Подработка'), t('Жастар практикасы', 'Молодёжная практика')]],
-    [t('Тағылымдама', 'Стажировки'), /\/internships$/, [t('Компаниядағы тағылымдама', 'Стажировки в компаниях'), t('Академиялық ұтқырлық', 'Академическая мобильность'),
-      t('Гранттар мен стипендиялар', 'Гранты и стипендии'), t('Алмасу және саяхат', 'Обмены и поездки'), 'Work & Travel']],
-    // «Зерттеу» and «Лагерь мен саммиттер» sit between them but are only offered when they hold something (none here)
+    // «Практика», «Зерттеу» and «Лагерь мен саммиттер» sit between them but are only offered when they hold something (none here)
+    [t('Тағылымдама', 'Стажировки'), /\/internships$/, [t('Компаниядағы тағылымдама', 'Стажировки в компаниях'), 'Work & Travel']],
+    // its own page and menu item: grants, academic mobility and exchange programmes
+    [t('Гранттар мен стипендиялар', 'Гранты и стипендии'), /\/grants$/, [t('Гранттар мен стипендиялар', 'Гранты и стипендии'), t('Академиялық ұтқырлық', 'Академическая мобильность'),
+      t('Алмасу бағдарламалары', 'Программы обмена')]],
     [t('Іс-шаралар', 'Мероприятия'), /\/events$/, [t('Барлығы', 'Все'), t('Байқаулар', 'Конкурсы'), t('Хакатондар', 'Хакатоны'), t('Конференциялар мен форумдар', 'Конференции и форумы')]],
     [t('Курстар', 'Курсы'), /\/courses$/, []],
     [t('Жеңілдіктер', 'Скидки'), /\/discounts$/, []], // «Тегін беремін» is behind FEATURE_MARKET (off here)
@@ -72,8 +74,12 @@ test('old URLs land on the right section and sub-tab', async ({ page, lang }) =>
     ['/internships?t=wat', /\/internships\?t=wat$/, 'Work & Travel'],
     ['/events?t=hackathons', /\/events\?t=hackathons$/, t('Хакатондар', 'Хакатоны')],
     ['/search?k=jobs', /\/jobs$/, t('Қосымша жұмыс', 'Подработка')],
-    ['/search?k=mobility', /\/internships\?t=mobility$/, t('Академиялық ұтқырлық', 'Академическая мобильность')],
-    ['/search?k=grant', /\/internships\?t=grants$/, t('Гранттар мен стипендиялар', 'Гранты и стипендии')],
+    ['/internships?t=mobility', /\/grants\?t=mobility$/, t('Академиялық ұтқырлық', 'Академическая мобильность')],
+    ['/internships?t=exchange', /\/grants\?t=exchange$/, t('Алмасу бағдарламалары', 'Программы обмена')],
+    ['/internships?t=grants', /\/grants$/, t('Гранттар мен стипендиялар', 'Гранты и стипендии')],
+    ['/grants', /\/grants$/, t('Гранттар мен стипендиялар', 'Гранты и стипендии')],
+    ['/search?k=mobility', /\/grants\?t=mobility$/, t('Академиялық ұтқырлық', 'Академическая мобильность')],
+    ['/search?k=grant', /\/grants$/, t('Гранттар мен стипендиялар', 'Гранты и стипендии')],
     ['/search?k=intern', /\/internships$/, t('Компаниядағы тағылымдама', 'Стажировки в компаниях')],
     ['/search?k=events', /\/events$/, t('Барлығы', 'Все')],
     ['/jobs?t=nonsense', /\/jobs\?t=nonsense$/, t('Қосымша жұмыс', 'Подработка')],
@@ -107,32 +113,29 @@ test('sub-tabs: items sort by subtype, arrow keys move, the tab is in the URL an
   await expect(selected(page)).toHaveText(t('Жастар практикасы', 'Молодёжная практика'));
 
   // keyboard: one tab stop, arrows and Home/End select and focus
-  await page.goto('/internships');
+  await page.goto('/grants');
   const first = selected(page);
   await first.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page).toHaveURL(/\/internships\?t=mobility$/);
+  await expect(page).toHaveURL(/\/grants\?t=mobility$/);
   await expect(page.getByRole('tab', { name: t('Академиялық ұтқырлық', 'Академическая мобильность'), exact: true })).toBeFocused();
   await page.keyboard.press('End');
-  await expect(selected(page)).toHaveText('Work & Travel');
+  await expect(selected(page)).toHaveText(t('Алмасу бағдарламалары', 'Программы обмена'));
   await expect(page.locator('[role=tab][tabindex="0"]')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
-  await expect(page).toHaveURL(/\/internships$/);
+  await expect(page).toHaveURL(/\/grants$/);
   await page.keyboard.press('ArrowLeft');
-  await expect(page).toHaveURL(/\/internships\?t=wat$/);
+  await expect(page).toHaveURL(/\/grants\?t=exchange$/);
   await page.getByRole('tab', { name: t('Гранттар мен стипендиялар', 'Гранты и стипендии'), exact: true }).click();
-  await expect(page).toHaveURL(/\/internships\?t=grants$/);
+  await expect(page).toHaveURL(/\/grants$/);
   // a competition is not a grant: it sits under «Іс-шаралар / Байқаулар»
   await expect(page.getByText(contestOpp.title[lang])).toHaveCount(0);
+  await page.goto('/internships');
   await page.getByRole('tab', { name: 'Work & Travel', exact: true }).click();
+  await expect(page).toHaveURL(/\/internships\?t=wat$/);
   await expect(page.getByText(watOpp.title[lang]).first()).toBeVisible();
   await page.goto('/events?t=contests');
   await expect(page.getByText(contestOpp.title[lang]).first()).toBeVisible();
-  // the long row scrolls inside itself at 360 px, the page does not
-  await page.goto('/internships');
-  const scrolls = await tabs(page).evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth, ox: getComputedStyle(el).overflowX }));
-  expect(scrolls.ox).toBe('auto');
-  expect(scrolls.sw).toBeGreaterThan(scrolls.cw);
   await fits(page);
 });
 
@@ -141,13 +144,30 @@ test('sub-tabs: items sort by subtype, arrow keys move, the tab is in the URL an
 test('sub-tab keys pressed back to back land on the right tab', async ({ page, lang }) => {
   await withData(page);
   await onboard(page, lang);
-  await page.goto('/internships');
+  await page.goto('/grants');
   await selected(page).focus();
   for (const k of ['ArrowRight', 'End', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'Home', 'ArrowLeft']) await page.keyboard.press(k);
-  // company -> mobility -> wat -> company -> wat -> exchange -> company -> wat
-  await expect(page).toHaveURL(/\/internships\?t=wat$/);
-  await expect(selected(page)).toHaveAttribute('id', 'st-intern-wat');
-  await expect(page.locator('#st-intern-wat')).toBeFocused();
+  // grants -> mobility -> exchange -> grants -> exchange -> mobility -> grants -> exchange
+  await expect(page).toHaveURL(/\/grants\?t=exchange$/);
+  await expect(selected(page)).toHaveAttribute('id', 'st-grants-exchange');
+  await expect(page.locator('#st-grants-exchange')).toBeFocused();
+});
+
+test('«Тағылымдама» and «Гранттар мен стипендиялар» are two pages: a grant is not an internship', async ({ page, lang }) => {
+  await withData(page);
+  await onboard(page, lang);
+  const grant = page.getByText(fullFeed.opportunities.find(o => o.id === 'e2e-grant')!.title[lang]);
+  const mobility = page.getByText(fullFeed.opportunities.find(o => o.id === 'e2e-mob')!.title[lang]);
+  const intern = page.getByText(opportunity.title[lang]).first();
+  await page.goto('/grants');
+  await expect(grant.first()).toBeVisible();
+  await expect(intern).toHaveCount(0);
+  await page.goto('/grants?t=mobility');
+  await expect(mobility.first()).toBeVisible();
+  await page.goto('/internships');
+  await expect(intern).toBeVisible();
+  await expect(grant).toHaveCount(0);
+  await expect(mobility).toHaveCount(0);
 });
 
 test('«Жеңілдіктер» has «Тегін беремін» when the market is on', async ({ page, lang }) => {
@@ -186,7 +206,7 @@ test('section screenshots', async ({ page, lang }, info) => {
   const dir = path.resolve(process.cwd(), '../docs/design/sections');
   const shots: [string, string][] = [
     ['home', '/'], ['search', '/search'], ['jobs', '/jobs'], ['jobs-youth', '/jobs?t=youth'],
-    ['internships', '/internships'], ['internships-mobility', '/internships?t=mobility'], ['internships-grants', '/internships?t=grants'],
+    ['internships', '/internships'], ['grants', '/grants'], ['grants-mobility', '/grants?t=mobility'],
     ['events', '/events'], ['events-contests', '/events?t=contests'], ['courses', '/courses'], ['discounts', '/discounts'], ['discounts-free', '/discounts?t=free'],
   ];
   for (const [name, url] of shots) {

@@ -1,11 +1,11 @@
-/* The big sections (Жұмыс, Тағылымдама, Іс-шаралар, Курстар, Жеңілдіктер) and their own sub-tabs.
-   Each section lives at its old URL (/jobs, /internships, /events, /courses, /discounts); the sub-tab rides in the
+/* The big sections (Жұмыс, Тағылымдама, Гранттар мен стипендиялар, Іс-шаралар, Курстар, Жеңілдіктер) and their own sub-tabs.
+   Each section lives at its own URL (/jobs, /internships, /grants, /events, /courses, /discounts); the sub-tab rides in the
    query string (/jobs?t=youth), so the prerendered pages stay static and a link or «back» lands on the same tab.
    Where an item goes is decided here from its data (Job.subtype, Opportunity.type + subtype, event cat), with a
    default when the optional field is absent (docs/CONTENT.md, «Бөлімдер мен ішкі қойындылар»). Pure: no React. */
 import type { Job, Opportunity } from '@/lib/types';
 
-export type SectionId = 'jobs' | 'intern' | 'events' | 'courses' | 'deals';
+export type SectionId = 'jobs' | 'intern' | 'grants' | 'events' | 'courses' | 'deals';
 export type Pair = [string, string];
 
 export interface SectionTab { id: string; label: Pair }
@@ -25,12 +25,17 @@ export const SECTIONS: Record<SectionId, Section> = {
     tabs: [
       { id: 'company', label: ['Компаниядағы тағылымдама', 'Стажировки в компаниях'] },
       { id: 'practice', label: ['Практика', 'Практика'] },
-      { id: 'mobility', label: ['Академиялық ұтқырлық', 'Академическая мобильность'] },
       { id: 'research', label: ['Зерттеу', 'Исследования'] },
-      { id: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'] },
-      { id: 'exchange', label: ['Алмасу және саяхат', 'Обмены и поездки'] },
       { id: 'camps', label: ['Лагерь мен саммиттер', 'Лагеря и саммиты'] },
       { id: 'wat', label: ['Work & Travel', 'Work & Travel'] },
+    ],
+  },
+  grants: {
+    id: 'grants', view: 'opps:grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'],
+    tabs: [
+      { id: 'grants', label: ['Гранттар мен стипендиялар', 'Гранты и стипендии'] },
+      { id: 'mobility', label: ['Академиялық ұтқырлық', 'Академическая мобильность'] },
+      { id: 'exchange', label: ['Алмасу бағдарламалары', 'Программы обмена'] },
     ],
   },
   events: {
@@ -61,6 +66,15 @@ export function sectionOfView(name: string, prm: string): SectionId | undefined 
   if (name !== 'opps') return undefined;
   const p = prm.replace(/\?.*$/, '');
   return isSectionId(p) && p !== 'deals' ? p : 'jobs';
+}
+
+/** «Тағылымдама» and «Гранттар мен стипендиялар» used to be one page: /internships?t=grants|mobility|exchange.
+    Those tabs now live in /grants; an old view id or link is resolved here ('opps:intern?t=mobility' -> 'opps:grants?t=mobility'). */
+export const MOVED_TABS = ['grants', 'mobility', 'exchange'] as const;
+export function resolveMovedView(v: string): string {
+  const m = /^opps:intern\?t=([^&#]*)/.exec(v);
+  if (!m || !(MOVED_TABS as readonly string[]).includes(m[1])) return v;
+  return sectionView('grants', m[1]);
 }
 
 /** the view id of a section and sub-tab; the default (first) tab gets no query, so the plain old URL stays canonical */
@@ -101,9 +115,9 @@ export function jobTab(j: Pick<Job, 'subtype'>): 'parttime' | 'youth' | 'fulltim
     subtype 'competition' -> Іс-шаралар / Байқаулар, 'hackathon' -> Іс-шаралар / Хакатондар (whatever the type);
     'workandtravel' -> Work & Travel; 'camp' / 'summit' -> Лагерь мен саммиттер; 'research' -> Зерттеу (academic tabs come first);
     'practice' -> Практика (its own list, not «Компаниядағы тағылымдама»); 'conference' -> Іс-шаралар / Конференциялар;
-    type company -> Компаниядағы тағылымдама, mobility -> Академиялық ұтқырлық, intl -> Алмасу және саяхат,
-    grant (no subtype, or 'scholarship') -> Гранттар мен стипендиялар. */
-export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: 'intern' | 'events'; tab: string } {
+    type company -> Тағылымдама / Компаниядағы тағылымдама; in «Гранттар мен стипендиялар»: mobility -> Академиялық ұтқырлық,
+    intl -> Алмасу бағдарламалары, grant (no subtype, or 'scholarship') -> Гранттар мен стипендиялар. */
+export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: 'intern' | 'grants' | 'events'; tab: string } {
   if (o.subtype === 'competition') return { section: 'events', tab: 'contests' };
   if (o.subtype === 'hackathon') return { section: 'events', tab: 'hackathons' };
   if (o.subtype === 'workandtravel') return { section: 'intern', tab: 'wat' };
@@ -112,9 +126,9 @@ export function oppPlace(o: Pick<Opportunity, 'type' | 'subtype'>): { section: '
   if (o.subtype === 'practice') return { section: 'intern', tab: 'practice' };
   if (o.subtype === 'conference') return { section: 'events', tab: 'conf' };
   switch (o.type) {
-    case 'mobility': return { section: 'intern', tab: 'mobility' };
-    case 'intl': return { section: 'intern', tab: 'exchange' };
-    case 'grant': return { section: 'intern', tab: 'grants' };
+    case 'mobility': return { section: 'grants', tab: 'mobility' };
+    case 'intl': return { section: 'grants', tab: 'exchange' };
+    case 'grant': return { section: 'grants', tab: 'grants' };
     default: return { section: 'intern', tab: 'company' };
   }
 }
@@ -132,8 +146,8 @@ export function viewOfSearchCat(k: string | null | undefined): string | null {
   switch (k) {
     case 'jobs': return sectionView('jobs');
     case 'intern': return sectionView('intern');
-    case 'mobility': return sectionView('intern', 'mobility');
-    case 'grant': return sectionView('intern', 'grants');
+    case 'mobility': return sectionView('grants', 'mobility');
+    case 'grant': return sectionView('grants');
     case 'events': return sectionView('events');
     case 'courses': return sectionView('courses');
     case 'deals': return sectionView('deals');
@@ -156,7 +170,7 @@ export interface SectionData extends TabCtx {
 export function tabCount(id: SectionId, tab: string, d: SectionData): number | null {
   switch (id) {
     case 'jobs': return d.jobs.filter(j => jobTab(j) === tab).length;
-    case 'intern': return d.opportunities.filter(o => { const p = oppPlace(o); return p.section === 'intern' && p.tab === tab; }).length;
+    case 'intern': case 'grants': return d.opportunities.filter(o => { const p = oppPlace(o); return p.section === id && p.tab === tab; }).length;
     case 'events':
       if (tab === 'clubs') return null;
       return d.events.filter(e => eventInTab(e.cat, tab)).length
@@ -170,7 +184,7 @@ export function tabCount(id: SectionId, tab: string, d: SectionData): number | n
 export function sectionCount(id: SectionId, d: SectionData): number | null {
   switch (id) {
     case 'jobs': return d.jobs.length;
-    case 'intern': return d.opportunities.filter(o => oppPlace(o).section === 'intern').length;
+    case 'intern': case 'grants': return d.opportunities.filter(o => oppPlace(o).section === id).length;
     case 'events': return tabCount('events', 'all', d);
     case 'deals': return d.discounts.length;
     default: return null;

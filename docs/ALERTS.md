@@ -5,7 +5,7 @@
 
 ## Saved searches
 
-- «Іздеуді сақтау және хабарлау» under the search box of `/search`, `/jobs`, `/internships` saves the query and the
+- «Іздеуді сақтау және хабарлау» under the search box of `/search`, `/jobs`, `/internships`, `/grants` saves the query and the
   filters being looked at: scope (`all | jobs | opps`), category (opportunity type/subtype or job subtype), city,
   paid/unpaid, no experience, deadline window (1–365 days), job tags (`remote`, `evening`, `daily`, `near`).
 - At most 10 per account (409 `limit_reached`), the same search twice is 409 `duplicate`, 30 saves/user/hour.
