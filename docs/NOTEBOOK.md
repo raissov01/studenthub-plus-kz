@@ -10,7 +10,7 @@ NotebookLM сияқты: ИИ **тек таңдалған кітаптан** ж�
 | --- | --- |
 | API, индекстеу, іздеу, жауап, конспект / карточка / тест | `backend/internal/notebook` (`notebook.go`, `ingest.go`, `answer.go`, `study.go`) |
 | ИИ шақыруы — чаттың upstream-і (кілт, модель, клиент, минуттық лимит) | `backend/internal/chat/upstream.go` |
-| Кестелер, RLS | `backend/migrations/20261127000200_notebook.sql` |
+| Кестелер, RLS | `backend/migrations/20261128000200_notebook.sql` |
 | Алдын ала индекстеу және құн өлшеу құралы | `backend/cmd/notebook-ingest` (API image-інде `/app/notebook-ingest`) |
 | Оқу құралындағы «Кітаптан сұра» панелі (`#rdAsk`), дәйексөз → бет (`#page=N`) | `frontend/src/features/notebook/AskPanel.tsx`, `features/reader/Reader.tsx` |
 | «Менің кітаптарым → Өз PDF-ім → Жүктеу» | `frontend/src/features/notebook/Uploads.tsx` (`/tools?t=books`) |
