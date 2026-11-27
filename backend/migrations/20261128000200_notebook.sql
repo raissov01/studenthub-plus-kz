@@ -24,6 +24,7 @@ create table notebook_books (
   status         text not null default 'pending' check (status in ('pending', 'indexing', 'ready', 'failed')),
   error          text not null default '' check (length(error) <= 300),
   done_pages     int not null default 0,
+  attempts       int not null default 0, -- indexing runs since the last success (an upload stops retrying at 3)
   ocr_pages      int not null default 0,
   chunks         int not null default 0,
   embed_tokens   bigint not null default 0,

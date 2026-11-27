@@ -2,7 +2,8 @@
 // from one book, with page citations, and makes a summary, flashcards and a test from a page range. Sources are the
 // licensed library PDFs (indexed once, on the first question, shared by everyone) and a student's own uploads
 // (private: RLS, owner only; deleting one removes its file and every passage). It uses the chat's upstream
-// (internal/chat: OPENAI_* key, model, client) and its per-minute limit, plus a daily limit per student.
+// (internal/chat: OPENAI_* key, model, client) and the value of its per-minute limit, counted per student, plus a
+// daily limit per student.
 package notebook
 
 import (
@@ -20,6 +21,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -48,6 +50,29 @@ func userIndexPerDay() int  { return config.Int("NOTEBOOK_USER_INDEX_PER_DAY", 5
 
 const maxTextUpload = 1 << 20
 
+// maxUploadAttempts: a failed upload is retried by later questions at most this many runs in all.
+const maxUploadAttempts = 3
+
+func concurrentAnswers() int { return config.Int("NOTEBOOK_CONCURRENT", 4) }
+
+var answerSlots = sync.OnceValue(func() chan struct{} { return make(chan struct{}, max(1, concurrentAnswers())) })
+
+// busy takes one of the NOTEBOOK_CONCURRENT answer slots (retrieval + the model call), waiting up to 15 s; false
+// = the handler answered 503 busy.
+func busy(w http.ResponseWriter, r *http.Request) (func(), bool) {
+	t := time.NewTimer(15 * time.Second)
+	defer t.Stop()
+	select {
+	case answerSlots() <- struct{}{}:
+		return func() { <-answerSlots() }, true
+	case <-t.C:
+	case <-r.Context().Done():
+	}
+	w.Header().Set("Retry-After", "10")
+	httpx.Error(w, r, http.StatusServiceUnavailable, "busy", msgLoad)
+	return nil, false
+}
+
 var (
 	refRe    = regexp.MustCompile(`^(?:[0-9]{1,12}|u[0-9]{1,12})$`)
 	storedRe = regexp.MustCompile(`^[0-9a-f]{32}\.(pdf|txt)$`)
@@ -64,6 +89,7 @@ var (
 	msgLarge    = httpx.Msg{KK: "Файл тым үлкен.", RU: "Файл слишком большой."}
 	msgPages    = httpx.Msg{KK: "Файлда бет тым көп.", RU: "В файле слишком много страниц."}
 	msgInvalid  = httpx.Msg{KK: "Файл ашылмады: бұзылған немесе құпиясөзбен қорғалған.", RU: "Файл не открылся: повреждён или защищён паролем."}
+	msgLoad     = httpx.Msg{KK: "Қазір сұрақ көп. Бірнеше секундтан кейін қайталаңыз.", RU: "Сейчас много вопросов. Повторите через несколько секунд."}
 	msgMany     = httpx.Msg{KK: "Жүктелген кітап тым көп. Біразын өшіріңіз.", RU: "Слишком много загруженных книг. Удалите часть."}
 )
 
@@ -72,21 +98,43 @@ func init() {
 		return me.Rows(ctx, tx, `select id, title, bytes, pages, status, created_at from notebook_books
 			where owner_id = app_user_id() order by created_at`)
 	})
-	// the rows go with the account (cascade); the files are removed here
+	// the rows go with the account (cascade); the files only once the deletion has committed (the hook runs inside
+	// the deletion transaction, which may still roll back)
 	me.RegisterDeleteHook(func(ctx context.Context, tx pgx.Tx, uid int64) error {
 		rows, err := tx.Query(ctx, `select stored_name from notebook_books where owner_id = $1 and stored_name is not null`, uid)
 		if err != nil {
 			return err
 		}
 		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
+		if err != nil || len(names) == 0 {
 			return err
 		}
-		for _, n := range names {
-			removeStored(n)
-		}
+		go removeAfterDelete(uid, names, 2*time.Second, 15)
 		return nil
 	})
+}
+
+// removeAfterDelete removes the files of a deleted account once its users row is really gone: the deletion
+// transaction commits within moments; if it rolled back the row stays and so do the files.
+func removeAfterDelete(uid int64, names []string, every time.Duration, tries int) bool {
+	for range tries {
+		time.Sleep(every)
+		var exists bool
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := db.QueryRow(ctx, `select exists(select 1 from users where id = $1)`, uid).Scan(&exists)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if !exists {
+			for _, n := range names {
+				removeStored(n)
+			}
+			return true
+		}
+	}
+	log.Printf("notebook: account %d still exists, its %d files are kept", uid, len(names))
+	return false
 }
 
 // Routes wires the notebook endpoints behind FEATURE_NOTEBOOK.
@@ -141,14 +189,20 @@ type BookState struct {
 	CreatedAt time.Time `json:"createdAt"`
 	ID        int64     `json:"-"`
 	updated   time.Time
+	attempts  int
 }
 
-const stateCols = `id, kind, coalesce(file_id, ''), title, status, pages, done_pages, chunks, error, bytes, created_at, updated_at`
+const stateCols = `id, kind, coalesce(file_id, ''), title, status, pages, done_pages, chunks, error, bytes, created_at, updated_at, attempts`
+
+// book is the indexed book a question uses; Version (the row's last change) keys its cached vectors.
+func (s BookState) book() Book {
+	return Book{ID: s.ID, Ref: s.Book, Title: s.Title, Version: s.updated.UnixNano()}
+}
 
 func scanState(row pgx.Row) (BookState, error) {
 	var s BookState
 	var file string
-	err := row.Scan(&s.ID, &s.Kind, &file, &s.Title, &s.Status, &s.Pages, &s.DonePages, &s.Chunks, &s.Note, &s.Bytes, &s.CreatedAt, &s.updated)
+	err := row.Scan(&s.ID, &s.Kind, &file, &s.Title, &s.Status, &s.Pages, &s.DonePages, &s.Chunks, &s.Note, &s.Bytes, &s.CreatedAt, &s.updated, &s.attempts)
 	s.Book = file
 	if s.Kind == "upload" {
 		s.Book = "u" + strconv.FormatInt(s.ID, 10)
@@ -192,7 +246,8 @@ func stale(s BookState) bool {
 	case "pending", "indexing":
 		return !isRunning(s.ID)
 	case "failed":
-		return time.Since(s.updated) > time.Hour
+		// a library book retries hourly (its file may be fixed); an upload at most maxUploadAttempts times
+		return time.Since(s.updated) > time.Hour && (s.Kind == "library" || s.attempts < maxUploadAttempts)
 	}
 	return false
 }
@@ -222,13 +277,16 @@ func ensureIndexed(w http.ResponseWriter, r *http.Request, u *auth.User, s BookS
 				return s, false
 			}
 		}
+	} else if limited(w, r, "notebook:ix:u:"+uidKey(u), userIndexPerDay(), 24*time.Hour, "index_limit", msgBusy) {
+		// re-indexing an own upload (interrupted or failed) costs like a library book
+		return s, false
 	}
 	db.Tx(ctx, func(tx pgx.Tx) error { //nolint:errcheck // best effort: the run sets it again
 		_, err := tx.Exec(ctx, `update notebook_books set status = 'pending', updated_at = now() where id = $1 and status <> 'ready'`, s.ID)
 		return err
 	})
 	s.Status = "pending"
-	kick(s.ID)
+	kick(s.ID, s.Kind == "library")
 	if !async { // tests: the run is over
 		if fresh, ok, err := lookup(ctx, u.ID, s.Book); err == nil && ok {
 			s = fresh
@@ -278,6 +336,7 @@ func gate(w http.ResponseWriter, r *http.Request, u *auth.User, ref string) (Boo
 		httpx.Error(w, r, http.StatusServiceUnavailable, "ai_off", msgOff)
 		return BookState{}, false
 	}
+	// the chat's per-minute limit value (CHAT_LIMIT_PER_MIN), counted per student (the chat itself counts per IP)
 	if limited(w, r, "notebook:m:"+uidKey(u), chat.PerMinute(), time.Minute, "rate_limited", httpx.MsgSlow) {
 		return BookState{}, false
 	}
@@ -329,7 +388,12 @@ func askHandler(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if limited(w, r, "notebook:d:"+uidKey(u), perDay(), 24*time.Hour, "day_limit", msgDay) {
 		return
 	}
-	ans, st, err := ask(r.Context(), u.ID, []Book{{ID: s.ID, Ref: s.Book, Title: s.Title}}, q, lang)
+	done, ok := busy(w, r)
+	if !ok {
+		return
+	}
+	defer done()
+	ans, st, err := ask(r.Context(), u.ID, []Book{s.book()}, q, lang)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("notebook: ask book %s: %v", s.Book, err)
@@ -376,7 +440,12 @@ func studyHandler(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if limited(w, r, "notebook:s:"+uidKey(u), studyPerDay(), 24*time.Hour, "day_limit", msgDay) {
 		return
 	}
-	out, usage, err := study(r.Context(), u.ID, Book{ID: s.ID, Ref: s.Book, Title: s.Title}, body.Kind, lang, body.From, body.To, count)
+	done, ok := busy(w, r)
+	if !ok {
+		return
+	}
+	defer done()
+	out, usage, err := study(r.Context(), u.ID, s.book(), body.Kind, lang, body.From, body.To, count)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("notebook: study book %s: %v", s.Book, err)
@@ -423,6 +492,7 @@ var (
 	errType    = errors.New("type")
 	errLarge   = errors.New("large")
 	errInvalid = errors.New("invalid")
+	errMany    = errors.New("many")
 )
 
 // readFile reads the one "file" part of a multipart body into a temporary file in dir (never in memory whole).
@@ -621,6 +691,17 @@ func upload(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	var s BookState
 	err = db.WithUser(ctx, u.ID, func(tx pgx.Tx) error {
+		// one upload of a student at a time: two parallel ones cannot both pass the cap
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('notebook:upload:' || $1::text, 0))`, u.ID); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `select count(*) from notebook_books where owner_id = app_user_id()`).Scan(&n); err != nil {
+			return err
+		}
+		if n >= uploadsMax() {
+			return errMany
+		}
 		var err error
 		s, err = scanState(tx.QueryRow(ctx, `insert into notebook_books (kind, owner_id, stored_name, title, bytes, pages)
 			values ('upload', app_user_id(), $1, $2, $3, $4) returning `+stateCols, name, title, size, pages))
@@ -628,10 +709,14 @@ func upload(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	})
 	if err != nil {
 		removeStored(name)
+		if errors.Is(err, errMany) {
+			httpx.Error(w, r, http.StatusConflict, "limit_reached", msgMany)
+			return
+		}
 		fail(w, r, "insert upload", err)
 		return
 	}
-	kick(s.ID)
+	kick(s.ID, false)
 	if !async {
 		if fresh, ok, err := lookup(ctx, u.ID, s.Book); err == nil && ok {
 			s = fresh

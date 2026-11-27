@@ -9,7 +9,7 @@ NotebookLM сияқты: ИИ **тек таңдалған кітаптан** ж�
 | Бөлік | Қайда |
 | --- | --- |
 | API, индекстеу, іздеу, жауап, конспект / карточка / тест | `backend/internal/notebook` (`notebook.go`, `ingest.go`, `answer.go`, `study.go`) |
-| ИИ шақыруы — чаттың upstream-і (кілт, модель, клиент, минуттық лимит) | `backend/internal/chat/upstream.go` |
+| ИИ шақыруы — чаттың upstream-і (кілт, модель, клиент; минуттық лимит мәні `CHAT_LIMIT_PER_MIN`) | `backend/internal/chat/upstream.go` |
 | Кестелер, RLS | `backend/migrations/20261128000200_notebook.sql` |
 | Алдын ала индекстеу және құн өлшеу құралы | `backend/cmd/notebook-ingest` (API image-інде `/app/notebook-ingest`) |
 | Оқу құралындағы «Кітаптан сұра» панелі (`#rdAsk`), дәйексөз → бет (`#page=N`) | `frontend/src/features/notebook/AskPanel.tsx`, `features/reader/Reader.tsx` |
@@ -23,20 +23,31 @@ NotebookLM сияқты: ИИ **тек таңдалған кітаптан** ж�
 2. **Студенттің өз файлы**: PDF (≤ `NOTEBOOK_UPLOAD_MAX_MB`=20, ≤ `NOTEBOOK_UPLOAD_MAX_PAGES`=300 бет) не UTF-8
    `.txt`/`.md` (≤ 1 МБ). Тек иесі көреді (RLS), `UPLOAD_DIR/notebook/<кездейсоқ>.pdf` (0640). Жүктелгенде фонда
    индекстеледі. «Өшіру» — жол, беттер, үзінділер (cascade) және файлдың өзі. Аккаунт өшсе — файлдары да
-   (`me.RegisterDeleteHook`), `/api/me/export`-та `notebookUploads`.
+   (`me.RegisterDeleteHook` атауларды өшіру транзакциясында алады, файлдар users жолы шынымен жойылғаннан
+   кейін ғана өшіріледі — транзакция кері қайтса, файлдар қалады), `/api/me/export`-та `notebookUploads`.
 
 ## Индекстеу
 
 - Мәтін қабаты: poppler `pdftotext -layout` (25 беттен), poppler жоқ болса — API-дің өз PDF парсері (`internal/pdf`).
   Бет тазартылады (басқару таңбалары, бос орын тізбегі).
 - Мәтіні жоқ / бұзық бет (`poor`: < 40 таңба, әріп < 50 %, `U+FFFD` көп) → `pdftoppm` (JPEG, 1400 px) → vision
-  (`OPENAI_VISION_MODEL`, әдепкі — чат моделі). Шегі: кітапқа `NOTEBOOK_OCR_MAX_PAGES`=80, тәулігіне барлығы
-  `NOTEBOOK_OCR_PAGES_PER_DAY`=400. Нәтиже `notebook_pages`-те кэштеледі: қайта іске қосу OCR-ды қайталамайды; шегі
+  (`OPENAI_VISION_MODEL`, әдепкі — чат моделі). Шегі: кітапқа `NOTEBOOK_OCR_MAX_PAGES`=80; тәулігіне бөлек
+  пулдар — кітапхана `NOTEBOOK_OCR_PAGES_PER_DAY`=400, студент файлдары барлығы `NOTEBOOK_OCR_UPLOAD_PAGES_PER_DAY`=200
+  және бір иесіне `NOTEBOOK_OCR_PAGES_PER_USER_DAY`=40 (бір студент кітапхананың бюджетін жей алмайды). Нәтиже `notebook_pages`-те кэштеледі: қайта іске қосу OCR-ды қайталамайды; шегі
   біткен бет сақталмайды, келесі іске қосуда қайта сыналады.
 - Үзінді: ~900 таңба, бір беттен шықпайды (дәйексөз дәл), алдыңғысының соңғы ~150 таңбасы қосылады.
 - Embedding: `text-embedding-3-small`, **512 өлшем** (6 КБ орнына 2 КБ), `real[]`.
-- Процесте бір уақытта бір кітап (API контейнері 150 МБ). Үзілсе — `pending/indexing` күйі келесі сұрақта қайта
-  басталады; `failed` бір сағаттан кейін қайта сыналады.
+- poppler әр іске қосылуда шектеулі: `ulimit -v` `NOTEBOOK_TOOL_MEM_MB`=200 МБ, `ulimit -t`
+  `NOTEBOOK_TOOL_CPU_SECONDS`=60 с (busybox `sh`, қосымша пакет керек емес), stdout ≤ 16 МБ (асса процесс өлтіріледі),
+  уақыт шегі. Шектен асқан ауқым (25 бет) бетпе-бет қайта оқылады; оқылмаған бет `empty` болып сақталады, OCR-ға
+  жіберілмейді, кітап дайын болады (`note`: «pages over the PDF tool limits»). Ішкі XObject-тері бар 2 КБ «бомба»
+  шектеусіз pdftotext-ті 400–600 МБ-қа жеткізеді — тест (`TestPDFBombIsContained`) кішірек бомбаны 48 МБ шекпен тексереді.
+- Процесте бір уақытта бір кітап (API контейнері 150 МБ); кезекте кітапхана кітабы студент файлынан **бұрын** алады.
+  Индекстеу уақыты: кітапхана `NOTEBOOK_INGEST_MINUTES`=30, өз файлы `NOTEBOOK_UPLOAD_INGEST_MINUTES`=10.
+- Кітапқа ең көбі `NOTEBOOK_MAX_CHUNKS`=4000 үзінді (≈ 8 МБ вектор), артығы индекстелмейді (`note`-та жазылады).
+- Үзілсе — `pending/indexing` күйі келесі сұрақта қайта басталады. `failed`: кітапхана кітабы сағат сайын, өз файлы
+  барлығы ең көбі 3 рет (`attempts`) қайта сыналады; өз файлын қайта индекстеу де студенттің тәуліктік индекстеу
+  шегіне (`NOTEBOOK_USER_INDEX_PER_DAY`) кіреді.
 
 ## Сақтау: неге pgvector емес
 
@@ -46,6 +57,10 @@ Production Postgres — `postgres:16-alpine`, **pgvector жоқ**. Таңдау 
   Go-да `cosine` 600 × 512 ≈ 0,3 млн көбейту — микросекундтар; Postgres-тен 600 × 2 КБ ≈ 1,2 МБ оқу — бірнеше мс.
   Мәтін тек таңдалған 8 үзіндіге оқылады.
 - Пилотта бүкіл сұрақ 1–4 с, оның басым бөлігі — модель жауабы.
+- Соңғы сұралған кітаптардың векторлары процесте кэштеледі (LRU: ≤ 3 кітап, ≤ `NOTEBOOK_VECTOR_CACHE_MB`=24 МБ;
+  кілті — кітап id + жолдың соңғы өзгерісі, қайта индекстелсе ескісі түседі). Кэш тек RLS-пен табылған кітапқа
+  қолданылады, үзінді мәтіні әрқашан RLS арқылы оқылады. Бір уақытта ең көбі `NOTEBOOK_CONCURRENT`=4 жауап
+  (іздеу + модель), қалғаны 15 с күтеді, сосын `503 busy` + `Retry-After`.
 - Trade-off: барлық кітапханадан (803 кітап) бірден іздеу, ANN индексі (HNSW) жоқ. Бұл функцияда қажет емес; керек
   болса — төмендегі қадам.
 
@@ -90,8 +105,8 @@ image-де `create extension` құлар еді).
 | `DELETE /api/notebook/uploads/{id}` | файл + үзінділер |
 | `GET /api/notebook/uploads/{id}/file` | өз файлым (дәйексөз оны жаңа қойындыда `#page=N`-мен ашады) |
 
-Лимиттер: чаттың `CHAT_LIMIT_PER_MIN` (студентке, минутына), `NOTEBOOK_LIMIT_PER_DAY`=30 сұрақ,
-`NOTEBOOK_STUDY_PER_DAY`=10, `NOTEBOOK_UPLOADS_PER_DAY`=5 (тек қабылданған файл), `NOTEBOOK_UPLOADS_MAX`=10 сақталған,
+Лимиттер: минутына чаттың `CHAT_LIMIT_PER_MIN` мәні, бірақ өз есептегішімен (студентке; чат IP бойынша санайды), `NOTEBOOK_LIMIT_PER_DAY`=30 сұрақ,
+`NOTEBOOK_STUDY_PER_DAY`=10, `NOTEBOOK_UPLOADS_PER_DAY`=5 (тек қабылданған файл), `NOTEBOOK_UPLOADS_MAX`=10 сақталған (санау мен insert бір транзакцияда, студентке advisory lock),
 кітапхана кітабын индекстеу: студентке `NOTEBOOK_USER_INDEX_PER_DAY`=5, барлығы `NOTEBOOK_LIBRARY_INDEX_PER_DAY`=30.
 Бәрі 429 + `Retry-After`.
 

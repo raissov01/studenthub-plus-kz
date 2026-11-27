@@ -41,7 +41,7 @@ func AskLibrary(ctx context.Context, fileID, question, lang string) (Answer, Ask
 		}
 		return Answer{}, AskStats{}, err
 	}
-	return ask(ctx, 0, []Book{{ID: s.ID, Ref: s.Book, Title: s.Title}}, question, lang)
+	return ask(ctx, 0, []Book{s.book()}, question, lang)
 }
 
 // StudyLibrary makes a study output from pages from..to of an indexed library book.
@@ -53,5 +53,5 @@ func StudyLibrary(ctx context.Context, fileID, kind, lang string, from, to, coun
 		}
 		return Study{}, chat.Usage{}, err
 	}
-	return study(ctx, 0, Book{ID: s.ID, Ref: s.Book, Title: s.Title}, kind, lang, from, to, count)
+	return study(ctx, 0, s.book(), kind, lang, from, to, count)
 }

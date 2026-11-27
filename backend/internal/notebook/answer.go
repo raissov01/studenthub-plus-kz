@@ -63,9 +63,10 @@ type Answer struct {
 
 // Book is one indexed book a question is about.
 type Book struct {
-	ID    int64
-	Ref   string // "147" (library file id) or "u12" (upload)
-	Title string
+	ID      int64
+	Ref     string // "147" (library file id) or "u12" (upload)
+	Title   string
+	Version int64 // the row's last change: a re-indexed book is not served from stale cached vectors
 }
 
 type vecRow struct {
@@ -208,9 +209,8 @@ func translated(ctx context.Context, question, target string) (string, chat.Usag
 // retrieve embeds the question and returns the best passages of the books, with their text.
 func retrieve(ctx context.Context, uid int64, books []Book, question string) ([]Hit, chat.Usage, chat.Usage, error) {
 	ids := make([]int64, len(books))
-	idx := map[int64]int{}
 	for i, b := range books {
-		ids[i], idx[b.ID] = b.ID, i
+		ids[i] = b.ID
 	}
 	// the books' writing, then the question once more in it when it differs
 	queries := []string{question}
@@ -242,22 +242,14 @@ func retrieve(ctx context.Context, uid int64, books []Book, question string) ([]
 	var rows []vecRow
 	var hits []Hit
 	err = withRead(ctx, uid, func(tx pgx.Tx) error {
-		rs, err := tx.Query(ctx, `select book_id, n, page, embedding from notebook_chunks where book_id = any($1)`, ids)
-		if err != nil {
-			return err
-		}
-		defer rs.Close()
-		for rs.Next() {
-			var r vecRow
-			var bid int64
-			if err := rs.Scan(&bid, &r.n, &r.page, &r.vec); err != nil {
+		for i, b := range books {
+			vs, err := bookVectors(ctx, tx, b)
+			if err != nil {
 				return err
 			}
-			r.book = idx[bid]
-			rows = append(rows, r)
-		}
-		if err := rs.Err(); err != nil {
-			return err
+			for _, v := range vs {
+				rows = append(rows, vecRow{book: i, n: v.n, page: v.page, vec: v.vec})
+			}
 		}
 		hits = rank(qv[0], rows, topK, qv[1:]...)
 		for i := range hits {
@@ -485,4 +477,111 @@ func ask(ctx context.Context, uid int64, books []Book, question, lang string) (A
 		return Answer{}, st, err
 	}
 	return buildAnswer(content, lang, books, hits), st, nil
+}
+
+// ---------- per-book vectors cache ----------
+
+func vectorCacheBytes() int { return config.Int("NOTEBOOK_VECTOR_CACHE_MB", 24) << 20 }
+
+const vectorCacheBooks = 3
+
+type vec struct {
+	n, page int
+	vec     []float32
+}
+
+// vecCache keeps the vectors of the last few books asked about (LRU, ≤ 3 books and ≤ NOTEBOOK_VECTOR_CACHE_MB), so a
+// run of questions about one book does not read all its passages from Postgres each time. It is filled and read
+// only after the caller found the book under the student's RLS (lookup), and the passage texts are always read
+// under RLS, so it never shows a student a book they cannot see.
+var vecCache struct {
+	mu      sync.Mutex
+	order   []string // most recent last
+	entries map[string][]vec
+	bytes   map[string]int
+	total   int
+}
+
+func cacheKey(b Book) string {
+	return strconv.FormatInt(b.ID, 10) + "@" + strconv.FormatInt(b.Version, 10)
+}
+
+func cacheGet(key string) ([]vec, bool) {
+	vecCache.mu.Lock()
+	defer vecCache.mu.Unlock()
+	v, ok := vecCache.entries[key]
+	if ok {
+		for i, k := range vecCache.order {
+			if k == key {
+				vecCache.order = append(append(vecCache.order[:i:i], vecCache.order[i+1:]...), key)
+				break
+			}
+		}
+	}
+	return v, ok
+}
+
+func cachePut(key string, id int64, vs []vec) {
+	size := 0
+	for _, v := range vs {
+		size += 4*len(v.vec) + 48
+	}
+	vecCache.mu.Lock()
+	defer vecCache.mu.Unlock()
+	if vecCache.entries == nil {
+		vecCache.entries, vecCache.bytes = map[string][]vec{}, map[string]int{}
+	}
+	if size > vectorCacheBytes() {
+		return // a book bigger than the whole cache is read each time
+	}
+	prefix := strconv.FormatInt(id, 10) + "@"
+	drop := func(k string) {
+		vecCache.total -= vecCache.bytes[k]
+		delete(vecCache.entries, k)
+		delete(vecCache.bytes, k)
+	}
+	kept := vecCache.order[:0]
+	for _, k := range vecCache.order {
+		if strings.HasPrefix(k, prefix) || k == key { // an older version of this book
+			drop(k)
+			continue
+		}
+		kept = append(kept, k)
+	}
+	vecCache.order = kept
+	for len(vecCache.order) > 0 && (len(vecCache.order) >= vectorCacheBooks || vecCache.total+size > vectorCacheBytes()) {
+		drop(vecCache.order[0])
+		vecCache.order = vecCache.order[1:]
+	}
+	vecCache.entries[key], vecCache.bytes[key] = vs, size
+	vecCache.total += size
+	vecCache.order = append(vecCache.order, key)
+}
+
+// bookVectors returns one book's passage vectors (at most NOTEBOOK_MAX_CHUNKS), from the cache or Postgres.
+func bookVectors(ctx context.Context, tx pgx.Tx, b Book) ([]vec, error) {
+	key := cacheKey(b)
+	if vs, ok := cacheGet(key); ok {
+		return vs, nil
+	}
+	rs, err := tx.Query(ctx, `select n, page, embedding from notebook_chunks where book_id = $1 order by n limit $2`, b.ID, maxChunks())
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var vs []vec
+	for rs.Next() {
+		var v vec
+		if err := rs.Scan(&v.n, &v.page, &v.vec); err != nil {
+			return nil, err
+		}
+		vs = append(vs, v)
+	}
+	if err := rs.Err(); err != nil {
+		return nil, err
+	}
+	if b.Version != 0 {
+		cachePut(key, b.ID, vs)
+	}
+	return vs, nil
 }

@@ -49,7 +49,15 @@ func embedModel() string { return config.Str("NOTEBOOK_EMBED_MODEL", "text-embed
 func maxPages() int      { return config.Int("NOTEBOOK_MAX_PAGES", 1500) }
 func ocrPerBook() int    { return config.Int("NOTEBOOK_OCR_MAX_PAGES", 80) }
 func ocrPerDay() int     { return config.Int("NOTEBOOK_OCR_PAGES_PER_DAY", 400) }
-func ocrEnabled() bool   { return config.Bool("NOTEBOOK_OCR", true) }
+func ocrUploadsPerDay() int {
+	return config.Int("NOTEBOOK_OCR_UPLOAD_PAGES_PER_DAY", 200)
+}
+func ocrPerUserDay() int { return config.Int("NOTEBOOK_OCR_PAGES_PER_USER_DAY", 40) }
+func maxChunks() int     { return config.Int("NOTEBOOK_MAX_CHUNKS", 4000) }
+func uploadIngestTimeout() time.Duration {
+	return time.Duration(config.Int("NOTEBOOK_UPLOAD_INGEST_MINUTES", 10)) * time.Minute
+}
+func ocrEnabled() bool { return config.Bool("NOTEBOOK_OCR", true) }
 func ingestTimeout() time.Duration {
 	return time.Duration(config.Int("NOTEBOOK_INGEST_MINUTES", 30)) * time.Minute
 }
@@ -116,16 +124,62 @@ func titleOf(name string) string {
 
 // ---------- PDF text ----------
 
+func toolMemMB() int      { return config.Int("NOTEBOOK_TOOL_MEM_MB", 200) }
+func toolCPUSeconds() int { return config.Int("NOTEBOOK_TOOL_CPU_SECONDS", 60) }
+
+// maxToolOutput caps what one poppler run may print (25 pages of text, or one page image).
+const maxToolOutput = 16 << 20
+
+var errTool = errors.New("notebook: PDF tool limit")
+
+// capWriter keeps at most max bytes and kills the run (cancel) when more arrive.
+type capWriter struct {
+	buf    bytes.Buffer
+	max    int
+	over   bool
+	cancel func()
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	if w.over || w.buf.Len()+len(p) > w.max {
+		if !w.over {
+			w.over = true
+			if w.cancel != nil {
+				w.cancel()
+			}
+		}
+		return 0, errTool
+	}
+	return w.buf.Write(p)
+}
+
+// run starts a poppler tool under limits: address space NOTEBOOK_TOOL_MEM_MB (200), CPU NOTEBOOK_TOOL_CPU_SECONDS
+// (60, ulimit in a POSIX sh: no extra package), wall time, and stdout ≤ maxToolOutput. A hostile PDF (nested
+// XObjects that make pdftotext allocate hundreds of MB) is killed instead of taking the container's memory.
 func run(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%s: %w (%s)", name, err, strings.TrimSpace(firstLine(errb.String())))
+	script := `ulimit -v "$1" || exit 97; ulimit -t "$2" || exit 97; shift 2; exec "$@"`
+	argv := append([]string{"-c", script, "nb-tool", strconv.Itoa(toolMemMB() * 1024), strconv.Itoa(toolCPUSeconds()), name}, args...)
+	cmd := exec.CommandContext(ctx, "sh", argv...)
+	out := &capWriter{max: maxToolOutput, cancel: cancel}
+	errb := &capWriter{max: 8 << 10}
+	cmd.Stdout, cmd.Stderr = out, errb
+	err := cmd.Run()
+	if out.over {
+		return nil, fmt.Errorf("%s: %w: output over %d bytes", name, errTool, maxToolOutput)
 	}
-	return out.Bytes(), nil
+	if err != nil {
+		if ctx.Err() != nil && !errors.Is(ctx.Err(), context.Canceled) {
+			return nil, fmt.Errorf("%s: %w: %v", name, errTool, ctx.Err())
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && (ee.ExitCode() < 0 || ee.ExitCode() > 128) { // killed by a signal (memory, CPU)
+			return nil, fmt.Errorf("%s: %w: %v", name, errTool, err)
+		}
+		return nil, fmt.Errorf("%s: %w (%s)", name, err, strings.TrimSpace(firstLine(errb.buf.String())))
+	}
+	return out.buf.Bytes(), nil
 }
 
 func firstLine(s string) string {
@@ -450,28 +504,63 @@ func textPages(s string) []string {
 
 // Stats is what one indexing run spent (the batch tool prints it; the row keeps the totals).
 type Stats struct {
-	Pages, TextPages, OCRPages, OCRSkipped, EmptyPages, Chunks int
-	Embed, OCR                                                 chat.Usage
-	Took                                                       time.Duration
+	Pages, TextPages, OCRPages, OCRSkipped, EmptyPages, BadPages, Chunks int
+	Embed, OCR                                                           chat.Usage
+	Took                                                                 time.Duration
+}
+
+// slot is the one indexing run per process; a waiting library book goes before waiting uploads (shared books are
+// what most students ask about, and an upload burst must not hold them back).
+var slot = struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	busy    bool
+	waitLib int
+}{}
+
+func init() { slot.cond = sync.NewCond(&slot.mu) }
+
+func acquire(library bool) {
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if library {
+		slot.waitLib++
+		defer func() { slot.waitLib-- }()
+	}
+	for slot.busy || (!library && slot.waitLib > 0) {
+		slot.cond.Wait()
+	}
+	slot.busy = true
+}
+
+func release() {
+	slot.mu.Lock()
+	slot.busy = false
+	slot.cond.Broadcast()
+	slot.mu.Unlock()
 }
 
 var (
-	ingestSem = make(chan struct{}, 1)
-	running   sync.Map // book id → struct{}
+	running sync.Map // book id → struct{}
 	// async: tests and the batch tool index in the caller's goroutine
 	async = true
 )
 
-// kick starts indexing book id in the background unless it is already running in this process.
-func kick(id int64) {
+// kick starts indexing book id in the background unless it is already running in this process. Library books have
+// priority for the slot; an upload's run is shorter (NOTEBOOK_UPLOAD_INGEST_MINUTES).
+func kick(id int64, library bool) {
 	if _, busy := running.LoadOrStore(id, struct{}{}); busy {
 		return
 	}
 	work := func() {
 		defer running.Delete(id)
-		ingestSem <- struct{}{}
-		defer func() { <-ingestSem }()
-		ctx, cancel := context.WithTimeout(context.Background(), ingestTimeout())
+		acquire(library)
+		defer release()
+		timeout := ingestTimeout()
+		if !library {
+			timeout = uploadIngestTimeout()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		if _, err := Ingest(ctx, id); err != nil {
 			log.Printf("notebook: index book %d: %v", id, err)
@@ -492,6 +581,21 @@ type bookFile struct {
 	FileID     *string
 	StoredName *string
 	Pages      int
+	Owner      *int64
+}
+
+// ocrBudget counts one OCR page against the book's pool: library books and uploads have separate daily pools
+// (an uploader cannot use up the library's), and an upload also against its owner's own daily share.
+func ocrBudget(ctx context.Context, b bookFile) bool {
+	if b.Kind == "library" || b.Owner == nil {
+		ok, _ := ratelimit.Allow(ctx, "notebook:ocr:lib:day", ocrPerDay(), 24*time.Hour)
+		return ok
+	}
+	if ok, _ := ratelimit.Allow(ctx, "notebook:ocr:u:"+strconv.FormatInt(*b.Owner, 10), ocrPerUserDay(), 24*time.Hour); !ok {
+		return false
+	}
+	ok, _ := ratelimit.Allow(ctx, "notebook:ocr:up:day", ocrUploadsPerDay(), 24*time.Hour)
+	return ok
 }
 
 func (b bookFile) path() (string, bool) {
@@ -531,8 +635,9 @@ func Ingest(ctx context.Context, id int64) (st Stats, err error) {
 	}()
 	var b bookFile
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select id, kind, file_id, stored_name, pages from notebook_books where id = $1`, id).
-			Scan(&b.ID, &b.Kind, &b.FileID, &b.StoredName, &b.Pages)
+		return tx.QueryRow(ctx, `update notebook_books set attempts = attempts + 1 where id = $1
+			returning id, kind, file_id, stored_name, pages, owner_id`, id).
+			Scan(&b.ID, &b.Kind, &b.FileID, &b.StoredName, &b.Pages, &b.Owner)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, errGone
@@ -619,9 +724,30 @@ func Ingest(ctx context.Context, id int64) (st Stats, err error) {
 				continue
 			}
 			var layer []string
+			heavy := map[int]bool{} // pages the PDF tool could not read within its limits: empty, never OCR'd
 			if havePoppler() {
 				if layer, err = textRange(ctx, path, from, to); err != nil {
-					return st, err
+					if ctx.Err() != nil {
+						return st, ctx.Err()
+					}
+					// one bad page must not sink the book: read the range page by page
+					layer = make([]string, to-from+1)
+					for p := from; p <= to; p++ {
+						if _, ok := cached[p]; ok {
+							continue
+						}
+						one, perr := textRange(ctx, path, p, p)
+						if ctx.Err() != nil {
+							return st, ctx.Err()
+						}
+						if perr != nil {
+							log.Printf("notebook: book %d page %d: %v", id, p, perr)
+							heavy[p] = true
+							st.BadPages++
+							continue
+						}
+						layer[p-from] = one[0]
+					}
 				}
 			} else {
 				for p := from; p <= to; p++ {
@@ -645,10 +771,12 @@ func Ingest(ctx context.Context, id int64) (st Stats, err error) {
 				}
 				t := cleanPage(layer[p-from])
 				src, keep := "text", true
-				if poor(t) {
+				if heavy[p] {
+					t, src = "", "empty"
+				} else if poor(t) {
 					ocrOK := ocrEnabled() && haveRender() && chat.Ready() && ocrDone < ocrPerBook()
 					if ocrOK {
-						ocrOK, _ = ratelimit.Allow(ctx, "notebook:ocr:day", ocrPerDay(), 24*time.Hour)
+						ocrOK = ocrBudget(ctx, b)
 					}
 					if ocrOK {
 						ot, usage, oerr := ocrPage(ctx, path, p)
@@ -710,6 +838,10 @@ func Ingest(ctx context.Context, id int64) (st Stats, err error) {
 	if len(ps) == 0 {
 		return st, errors.New("no text in the book")
 	}
+	truncated := false
+	if len(ps) > maxChunks() { // bounds a book's vectors (≈ 2 KB each) for retrieval and its cache
+		ps, truncated = ps[:maxChunks()], true
+	}
 	vecs := make([][]float32, 0, len(ps))
 	for i := 0; i < len(ps); i += embedBatch {
 		batch := ps[i:min(len(ps), i+embedBatch)]
@@ -745,11 +877,18 @@ func Ingest(ctx context.Context, id int64) (st Stats, err error) {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"notebook_chunks"}, []string{"book_id", "n", "page", "text", "embedding"}, pgx.CopyFromRows(src)); err != nil {
 			return err
 		}
-		note := ""
+		var notes []string
 		if st.OCRSkipped > 0 {
-			note = fmt.Sprintf("%d scanned pages without text (OCR limit)", st.OCRSkipped)
+			notes = append(notes, fmt.Sprintf("%d scanned pages without text (OCR limit)", st.OCRSkipped))
 		}
-		_, err := tx.Exec(ctx, `update notebook_books set status = 'ready', error = $2, chunks = $3, done_pages = pages,
+		if st.BadPages > 0 {
+			notes = append(notes, fmt.Sprintf("%d pages over the PDF tool limits", st.BadPages))
+		}
+		if truncated {
+			notes = append(notes, fmt.Sprintf("only the first %d passages", maxChunks()))
+		}
+		note := strings.Join(notes, "; ")
+		_, err := tx.Exec(ctx, `update notebook_books set status = 'ready', error = $2, chunks = $3, done_pages = pages, attempts = 0,
 			embed_tokens = embed_tokens + $4, updated_at = now() where id = $1`, id, note, len(ps), st.Embed.PromptTokens)
 		return err
 	})

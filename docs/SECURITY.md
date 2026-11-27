@@ -531,7 +531,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/mentors/pairs/{id}/score` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/requests` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/requests/close` | signed-in | yes | no (no input) | mentors |
-| POST | `/api/notebook/ask` | signed-in (consented; library book or own upload, RLS); the chat's per-minute limit + NOTEBOOK_LIMIT_PER_DAY; indexing a library book counted per user and globally | yes | yes | notebook |
+| POST | `/api/notebook/ask` | signed-in (consented; library book or own upload, RLS); per-minute limit (CHAT_LIMIT_PER_MIN value, own per-student counter) + NOTEBOOK_LIMIT_PER_DAY; ≤ NOTEBOOK_CONCURRENT answers at once; indexing a library book counted per user and globally | yes | yes | notebook |
 | POST | `/api/notebook/study` | signed-in (consented; library book or own upload, RLS); ≤ 30 pages; per-minute limit + NOTEBOOK_STUDY_PER_DAY | yes | yes | notebook |
 | POST | `/api/notebook/uploads` | signed-in (consented); one PDF (magic bytes, page count) or UTF-8 .txt/.md; size, page, count and daily limits; random private file name | yes | yes | notebook |
 | POST | `/api/points/claim` | signed-in (consented; device-only actions: XP only, no coins, capped; 20/user/hour; profile_setup read from the account) | yes (+ per-user claim limit) | yes | points |

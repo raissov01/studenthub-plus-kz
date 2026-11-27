@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -795,5 +797,284 @@ func TestLibraryFileOnlyFromDir(t *testing.T) {
 	texts, err := goPages(filepath.Join(libDir, "901_Test Biology.pdf"))
 	if err != nil || len(texts) != 4 || !strings.Contains(texts[0], "Photosynthesis") || texts[2] != "" {
 		t.Fatalf("goPages: %v %q", err, texts)
+	}
+}
+
+// ---------- review fixes: resource limits, cache, budgets ----------
+
+// bombPDF is a two-page PDF: page 1 plain text, page 2 a form XObject drawn `fan` times by each of `depth` nested
+// forms (fan^depth draws: pdftotext allocates hundreds of MB at depth 6; the scratchpad's mk.py, ported).
+func bombPDF(depth, fan int) []byte {
+	objs := map[int]string{
+		1: "<< /Type /Catalog /Pages 2 0 R >>",
+		2: "<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>",
+		4: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	stream := func(dict, body string) string {
+		return fmt.Sprintf("<< %s /Length %d >>\nstream\n%s\nendstream", dict, len(body), body)
+	}
+	text := "BT /F1 11 Tf 50 750 Td (Plain page about rivers and the delta of the Nile river.) Tj ET"
+	objs[3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>"
+	objs[5] = stream("", text)
+	first := 10
+	objs[7] = fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 8 0 R /Resources << /XObject << /X %d 0 R >> /Font << /F1 4 0 R >> >> >>", first)
+	objs[8] = stream("", "/X Do")
+	for i := range depth {
+		id := first + i
+		body := strings.TrimSpace(strings.Repeat("/X Do ", fan))
+		res := fmt.Sprintf("<< /XObject << /X %d 0 R >> /Font << /F1 4 0 R >> >>", id+1)
+		if i == depth-1 {
+			body, res = "BT /F1 1 Tf 0 0 Td (Hello world bomb text) Tj ET", "<< /Font << /F1 4 0 R >> >>"
+		}
+		objs[id] = stream("/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources "+res, body)
+	}
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	n := first + depth
+	offs := make([]int, n)
+	for k := 1; k < n; k++ {
+		if o, ok := objs[k]; ok {
+			offs[k] = b.Len()
+			fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", k, o)
+		}
+	}
+	x := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", n)
+	for k := 1; k < n; k++ {
+		if offs[k] == 0 {
+			b.WriteString("0000000000 65535 f \n")
+		} else {
+			fmt.Fprintf(&b, "%010d 00000 n \n", offs[k])
+		}
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", n, x)
+	return b.Bytes()
+}
+
+func TestPDFBombIsContained(t *testing.T) {
+	if !havePoppler() {
+		t.Skip("poppler not installed")
+	}
+	u := newUser(t)
+	// a small fixture (10^5 draws, ~90 MB unrestricted) against a 48 MB limit: the same mechanism as 200 MB in production
+	t.Setenv("NOTEBOOK_TOOL_MEM_MB", "48")
+	t.Setenv("NOTEBOOK_TOOL_CPU_SECONDS", "20")
+	_ = os.WriteFile(filepath.Join(libDir, "905_Bomb.pdf"), bombPDF(5, 10), 0o644)
+	libCache.mu.Lock()
+	libCache.files = nil
+	libCache.mu.Unlock()
+	setAnswer(citeFirst)
+	start := time.Now()
+	w := do(t, "POST", "/api/notebook/ask", u, map[string]any{"book": "905", "question": "What about the Nile river delta?"})
+	if w.Code != 200 || w.json(t)["found"] != true {
+		t.Fatalf("ask: %d %s", w.Code, w.Body)
+	}
+	if time.Since(start) > 30*time.Second {
+		t.Fatalf("took %s", time.Since(start))
+	}
+	var src, note string
+	_ = db.Tx(ctx(), func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx(), `select p.source, b.error from notebook_pages p join notebook_books b on b.id = p.book_id
+			where b.file_id = '905' and p.page = 2`).Scan(&src, &note)
+	})
+	if src != "empty" || !strings.Contains(note, "PDF tool limits") {
+		t.Fatalf("bomb page: source %q note %q", src, note)
+	}
+	if fake.ocrCalls.Load() > 0 && strings.Contains(lastAsk(), "bomb") {
+		t.Fatal("bomb page reached the model")
+	}
+}
+
+func TestRunCapsOutput(t *testing.T) {
+	if _, err := exec.LookPath("yes"); err != nil {
+		t.Skip("no yes")
+	}
+	start := time.Now()
+	_, err := run(ctx(), 20*time.Second, "yes", strings.Repeat("x", 1000))
+	if !errors.Is(err, errTool) || time.Since(start) > 10*time.Second {
+		t.Fatalf("endless output: %v after %s", err, time.Since(start))
+	}
+	out, err := run(ctx(), 5*time.Second, "echo", "fine")
+	if err != nil || strings.TrimSpace(string(out)) != "fine" {
+		t.Fatalf("echo: %q %v", out, err)
+	}
+}
+
+func TestVectorCacheLRU(t *testing.T) {
+	t.Setenv("NOTEBOOK_VECTOR_CACHE_MB", "1")
+	vecCache.mu.Lock()
+	vecCache.order, vecCache.entries, vecCache.bytes, vecCache.total = nil, nil, nil, 0
+	vecCache.mu.Unlock()
+	mk := func(n int) []vec {
+		out := make([]vec, n)
+		for i := range out {
+			out[i] = vec{n: i, page: 1, vec: make([]float32, EmbedDims)}
+		}
+		return out
+	}
+	b := func(id, ver int64) Book { return Book{ID: id, Version: ver} }
+	cachePut(cacheKey(b(1, 1)), 1, mk(100)) // ≈ 205 KB each
+	cachePut(cacheKey(b(2, 1)), 2, mk(100))
+	cachePut(cacheKey(b(3, 1)), 3, mk(100))
+	if _, ok := cacheGet(cacheKey(b(1, 1))); !ok {
+		t.Fatal("book 1 evicted early")
+	}
+	cachePut(cacheKey(b(4, 1)), 4, mk(100)) // 4th book: the least recently used (2) goes
+	if _, ok := cacheGet(cacheKey(b(2, 1))); ok {
+		t.Fatal("LRU kept book 2")
+	}
+	if _, ok := cacheGet(cacheKey(b(1, 1))); !ok {
+		t.Fatal("recently used book 1 dropped")
+	}
+	cachePut(cacheKey(b(1, 2)), 1, mk(10)) // re-indexed: the old version is gone
+	if _, ok := cacheGet(cacheKey(b(1, 1))); ok {
+		t.Fatal("stale version served")
+	}
+	cachePut(cacheKey(b(9, 1)), 9, mk(1000)) // bigger than the whole cache: not kept
+	if _, ok := cacheGet(cacheKey(b(9, 1))); ok {
+		t.Fatal("oversized book cached")
+	}
+	vecCache.mu.Lock()
+	total := vecCache.total
+	vecCache.mu.Unlock()
+	if total > 1<<20 {
+		t.Fatalf("cache %d bytes", total)
+	}
+}
+
+func TestOCRPoolsSeparate(t *testing.T) {
+	testdb.Need(t)
+	owner := newUser(t)
+	t.Setenv("NOTEBOOK_OCR_PAGES_PER_USER_DAY", "2")
+	up := bookFile{Kind: "upload", Owner: &owner}
+	if !ocrBudget(ctx(), up) || !ocrBudget(ctx(), up) || ocrBudget(ctx(), up) {
+		t.Fatal("per-owner OCR share not applied")
+	}
+	// the uploader's exhausted share and the uploads pool do not touch the library's pool
+	t.Setenv("NOTEBOOK_OCR_UPLOAD_PAGES_PER_DAY", "0")
+	if !ocrBudget(ctx(), bookFile{Kind: "library"}) {
+		t.Fatal("library OCR blocked by uploads")
+	}
+}
+
+func TestLibraryFirstForTheSlot(t *testing.T) {
+	acquire(true)
+	var order []string
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	got := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
+	wg.Add(2)
+	go func() { defer wg.Done(); acquire(false); got("upload"); release() }()
+	time.Sleep(50 * time.Millisecond) // the upload waits first
+	go func() { defer wg.Done(); acquire(true); got("library"); release() }()
+	time.Sleep(50 * time.Millisecond)
+	release()
+	wg.Wait()
+	if len(order) != 2 || order[0] != "library" {
+		t.Fatalf("order: %v", order)
+	}
+}
+
+func TestUploadCapIsAtomic(t *testing.T) {
+	u := newUser(t)
+	t.Setenv("NOTEBOOK_UPLOADS_MAX", "1")
+	t.Setenv("NOTEBOOK_UPLOADS_PER_DAY", "100")
+	var wg sync.WaitGroup
+	codes := make([]int, 5)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = uploadReq(t, u, fmt.Sprintf("n%d.md", i), []byte("Parallel note number with several words in it.")).Code
+		}()
+	}
+	wg.Wait()
+	created := 0
+	for _, c := range codes {
+		if c == 201 {
+			created++
+		} else if c != 409 {
+			t.Fatalf("codes: %v", codes)
+		}
+	}
+	var n int
+	_ = db.Tx(ctx(), func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx(), `select count(*) from notebook_books where owner_id = $1`, u).Scan(&n)
+	})
+	if created != 1 || n != 1 {
+		t.Fatalf("created %d, rows %d (%v)", created, n, codes)
+	}
+}
+
+func TestFailedUploadRetriesAreBounded(t *testing.T) {
+	old := time.Now().Add(-2 * time.Hour)
+	if !stale(BookState{Kind: "upload", Status: "failed", updated: old, attempts: 1}) {
+		t.Fatal("first retry refused")
+	}
+	if stale(BookState{Kind: "upload", Status: "failed", updated: old, attempts: maxUploadAttempts}) {
+		t.Fatal("upload retried past the attempt cap")
+	}
+	if !stale(BookState{Kind: "library", Status: "failed", updated: old, attempts: 9}) {
+		t.Fatal("library book never retried")
+	}
+	// re-indexing an own upload counts against the student's daily indexing budget
+	u := newUser(t)
+	w := uploadReq(t, u, "f.md", []byte("Some words for a note that will fail later on."))
+	ref := w.json(t)["book"].(string)
+	_ = db.Tx(ctx(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx(), `update notebook_books set status = 'pending' where id = $1`, strings.TrimPrefix(ref, "u"))
+		return err
+	})
+	err := db.Tx(ctx(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx(), `insert into rate_limits (key, window_start, hits) values ($1, $2, $3)`,
+			fmt.Sprintf("notebook:ix:u:%d", u), time.Now().Truncate(24*time.Hour), userIndexPerDay())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do(t, "POST", "/api/notebook/ask", u, map[string]any{"book": ref, "question": "note words"}); w.Code != 429 || w.code() != "index_limit" {
+		t.Fatalf("re-index budget: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestFilesRemovedOnlyAfterTheAccountIsGone(t *testing.T) {
+	u := newUser(t)
+	_ = os.MkdirAll(filepath.Join(upDir, "notebook"), 0o750)
+	name := strings.Repeat("c", 32) + ".pdf"
+	p := filepath.Join(upDir, "notebook", name)
+	_ = os.WriteFile(p, []byte("%PDF-1.4"), 0o640)
+	if removeAfterDelete(u, []string{name}, time.Millisecond, 2) {
+		t.Fatal("removed while the account exists (deletion rolled back)")
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal("file gone with the account still there")
+	}
+	_ = db.Tx(ctx(), func(tx pgx.Tx) error { _, err := tx.Exec(ctx(), `delete from users where id = $1`, u); return err })
+	if !removeAfterDelete(u, []string{name}, time.Millisecond, 2) {
+		t.Fatal("not removed after the deletion")
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("file kept after the deletion")
+	}
+}
+
+func TestBusyWhenAllSlotsTaken(t *testing.T) {
+	slots := answerSlots()
+	n := cap(slots) - len(slots)
+	for range n {
+		slots <- struct{}{}
+	}
+	defer func() {
+		for range n {
+			<-slots
+		}
+	}()
+	c, cancel := context.WithCancel(ctx())
+	cancel()
+	r := httptest.NewRequest("POST", "/api/notebook/ask", nil).WithContext(c)
+	w := httptest.NewRecorder()
+	if _, ok := busy(w, r); ok || w.Code != 503 || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("busy: ok=%v %d", ok, w.Code)
 	}
 }
