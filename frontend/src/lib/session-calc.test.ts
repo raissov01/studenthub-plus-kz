@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/session-calc.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTyped, clearSubject, emptyWeeks, groupMarks, groupWeights, halfOf, parseTyped, predict, roundPl, setTyped, slotKey, storageKey } from './session-calc';
+import { cleanTyped, clearSubject, emptyWeeks, groupId, groupMarks, groupWeights, halfOf, parseTyped, predict, roundPl, setTyped, slotKey, storageKey } from './session-calc';
 import { mark } from './gradebook';
 import type { GradeSubject } from './platonus-view';
 
@@ -53,6 +53,7 @@ test('group ТК: numbers count, «н» is 0, «н.п.» and empty are skipped, 
   assert.deepEqual(groupMarks(g, 'A-1-L', 1, { 'A-1-L|5': 70, 'A-1-L|1': 10, 'A-1-L|3': 50 }), [80, 0, 100, 70]);
   assert.deepEqual(groupMarks(g, 'A-1-L', 2), [90]);
   assert.deepEqual(emptyWeeks(g), [5, 6, 7, 8, 10, 11, 12, 13, 14, 15]);
+  assert.ok(!emptyWeeks(g).includes(3), '«н.п.» is read-only: no input slot');
 });
 
 test('weights: lecture 0.2, СРСП 0.3, practical groups share the rest; one group is 1', () => {
@@ -73,7 +74,7 @@ test('partial typed marks: only the touched half is recomputed, the other keeps 
   const base = predict(s);
   assert.equal(base.h1!.r, 73.9); // printed value wins while untouched
   near(base.h2!.r, (0.4 * 80 + 0.6 * 100 + (80 + 100) / 2) / 2, 1e-9, 'Р2 from real marks only (no practice mark yet → lecture + СРСП)');
-  const typed = { 'B-2-P|9': 60, 'B-2-P|10': 80 };
+  const typed = { 'B-2-P#1|9': 60, 'B-2-P#1|10': 80 };
   const p = predict(s, typed);
   assert.equal(p.h1!.r, 73.9);
   const tk2 = 0.2 * 80 + 0.5 * 70 + 0.3 * 100, rk2 = (80 + 70 + 100) / 3;
@@ -90,7 +91,7 @@ test('admission below 50: not admitted, no exam table', () => {
   const p = predict(s);
   assert.equal(p.admitted, false);
   assert.equal(p.need, null);
-  const q = predict(s, { 'C-1-P|9': 100, 'C-1-P|10': 100, 'C-1-P|11': 100, 'C-1-P|2': 100 });
+  const q = predict(s, { 'C-1-P#0|9': 100, 'C-1-P#0|10': 100, 'C-1-P#0|11': 100, 'C-1-P#0|2': 100 });
   assert.equal(q.admitted, true);
 });
 
@@ -99,7 +100,7 @@ test('empty subjects: no groups or no marks give no prediction; one half only is
     const p = predict(s);
     assert.equal(p.h1, null); assert.equal(p.h2, null); assert.equal(p.admission, null); assert.equal(p.admitted, null); assert.equal(p.need, null);
   }
-  const one = predict(sub({ groups: [grp('D-1-L', {})] }), { 'D-1-L|3': 80 });
+  const one = predict(sub({ groups: [grp('D-1-L', {})] }), { 'D-1-L#0|3': 80 });
   assert.equal(one.partial, true); assert.equal(one.admission, 80); assert.equal(one.admitted, null);
 });
 
@@ -117,4 +118,31 @@ test('typed marks: parse, set, clear, store key, damaged storage', () => {
   assert.equal(storageKey(null, 2026, -1), 'siva.sesscalc.v1:guest:2026:-1');
   assert.deepEqual(cleanTyped(null), {}); assert.deepEqual(cleanTyped([1]), {});
   assert.deepEqual(cleanTyped({ a: { 'x|3': 50, 'x|4': 150, bad: 3, 'x|5': '9' }, b: 'no', c: {} }), { a: { 'x|3': 50 } });
+});
+
+test('admitted on the printed (rounded) admission: 49.6 → 50 admitted with an exam table, 49.4 → 49 not', () => {
+  // one practice group: Р = ТК = РК, so the admission is the mean of the two halves' marks
+  const at = (a: number, b: number) => predict(sub({ groups: [grp('E-1-P', { '1': String(a), '8': String(b) })] }));
+  const yes = at(49.2, 50);
+  assert.ok(Math.abs(yes.admission! - 49.6) < 1e-9);
+  assert.equal(roundPl(yes.admission!), 50);
+  assert.equal(yes.admitted, true);
+  assert.ok(yes.need && yes.need.some(n => n.need != null), 'the exam table is shown and reachable');
+  const no = at(48.8, 50);
+  assert.ok(Math.abs(no.admission! - 49.4) < 1e-9);
+  assert.equal(roundPl(no.admission!), 49);
+  assert.equal(no.admitted, false);
+  assert.equal(no.need, null);
+});
+
+test('two groups with the same code keep their own slots; a stale typed key (cell since graded) changes nothing', () => {
+  const s = sub({ groups: [grp('F-1-P', { '1': '80' }), grp('F-1-P', { '1': '60' })], r1: '70', tk1: '70', rk1: '70' });
+  assert.notEqual(groupId(s.groups[0], 0), groupId(s.groups[1], 1));
+  const p = predict(s, { [slotKey(groupId(s.groups[0], 0), 2)]: 100 });
+  assert.deepEqual(p.h1!.groups, [90, 60]);
+  assert.equal(p.typedCount, 1);
+  // a key for week 1, already graded: ignored, Platonus' printed Р1 stays
+  const q = predict(s, { [slotKey(groupId(s.groups[0], 0), 1)]: 0 });
+  assert.equal(q.h1!.r, 70);
+  assert.equal(q.typedCount, 0);
 });

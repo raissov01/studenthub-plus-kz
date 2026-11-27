@@ -29,14 +29,14 @@ const todayAlmaty = () => { const d = almatyWall(new Date().toISOString()); retu
 const dm = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}`;
 const shown = (v: number) => String(Math.round(v * 10) / 10);
 
-/** one weekly cell: a score tinted by its band, «н.п.» a dot, «н» a red-outlined cell, a future week empty */
+/** one weekly cell: a score tinted by its band, «н.п.» (no mark provided) a grey «н.п», «н» a red-outlined cell, a future week empty */
 function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
   const label = c.kind === 'num' ? tt(`${c.week}-апта: ${c.raw}`, `${c.week}-я неделя: ${c.raw}`)
-    : c.kind === 'np' ? tt(`${c.week}-апта: сабақ болмады (н.п.)`, `${c.week}-я неделя: занятия не было (н.п.)`)
+    : c.kind === 'np' ? tt(`${c.week}-апта: баға қарастырылмаған (н.п.)`, `${c.week}-я неделя: оценка не предусмотрена (н.п.)`)
       : c.kind === 'abs' ? tt(`${c.week}-апта: қатыспады (н)`, `${c.week}-я неделя: отсутствие (н)`)
         : c.kind === 'text' ? `${c.week}: ${c.raw}` : tt(`${c.week}-апта: әлі жоқ`, `${c.week}-я неделя: ещё нет`);
   const cls = c.kind === 'num' ? `gb-c gb-b-${band(c.value!)}` : `gb-c gb-${c.kind}`;
-  return <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
+  return <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
 }
 /** «Дәріс» / «Практика» / «Зертханалық» / «ОСӨЖ» from the group code's suffix; an unknown suffix is shown as it is */
 function groupLabel(code: string, tt: TT): string {
@@ -171,7 +171,7 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
           {subjects.map(s => {
             const t = teacherLine(s);
             const groups = sortedGroups(s.groups);
-            const wc = (c: Cell, g: string) => <td key={c.week} className={`gb-t-c gb-t-${c.kind}${c.kind === 'num' ? ` gb-b-${band(c.value!)}` : ''}`} aria-label={tt(`${c.week}-апта: ${c.raw || '—'}`, `${c.week}-я неделя: ${c.raw || '—'}`)} data-week={c.week} data-group-code={g}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? '·' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</td>;
+            const wc = (c: Cell, g: string) => <td key={c.week} className={`gb-t-c gb-t-${c.kind}${c.kind === 'num' ? ` gb-b-${band(c.value!)}` : ''}`} aria-label={tt(`${c.week}-апта: ${c.raw || '—'}`, `${c.week}-я неделя: ${c.raw || '—'}`)} data-week={c.week} data-group-code={g}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</td>;
             return (
               <tbody key={s.name} className="gb-subject">
                 <tr data-subject={s.name} className="gb-subj-row">
@@ -273,7 +273,7 @@ function Legend() {
       <li><span className="gb-c gb-b-b" aria-hidden="true">80</span>75–89</li>
       <li><span className="gb-c gb-b-c" aria-hidden="true">60</span>50–74</li>
       <li><span className="gb-c gb-b-d" aria-hidden="true">40</span>&lt; 50</li>
-      <li><span className="gb-c gb-np" aria-hidden="true" />{tt('н.п. — сабақ болмады', 'н.п. — занятия не было')}</li>
+      <li><span className="gb-c gb-np" aria-hidden="true">н.п</span>{tt('н.п. — бұл аптаға баға қарастырылмаған', 'н.п. — оценка не предусмотрена')}</li>
       <li><span className="gb-c gb-abs" aria-hidden="true">н</span>{tt('н — қатыспады', 'н — отсутствие')}</li>
       <li><span className="gb-c gb-empty" aria-hidden="true" />{tt('әлі жоқ', 'ещё нет')}</li>
     </ul>

@@ -69,7 +69,7 @@ function summary(e: ScoreEntry | undefined, g: Grading, tt: TT): string {
   const parts: string[] = [];
   const r = admission(e, g);
   const f = final(e, g);
-  if (r != null) parts.push(admissionPartial(e) ? tt(`АБ1 ғана: ${fmtScore(r)}`, `только РК1: ${fmtScore(r)}`) : `R ${fmtScore(r)}`);
+  if (r != null) parts.push(admissionPartial(e) ? tt(`Р1 ғана: ${fmtScore(r)}`, `только Р1: ${fmtScore(r)}`) : `R ${fmtScore(r)}`);
   if (f != null) parts.push(`F ${fmtScore(f)} · ${letter(f, g)}`);
   else if (r != null && !admissionPartial(e)) parts.push(scoreState(e, g) === 'not_admitted' ? tt('рұқсат жоқ', 'нет допуска') : tt('емтихан күтілуде', 'ждёт экзамена'));
   if (e.absences || e.absenceLimit) parts.push(tt(`жоқ: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`, `пропуски: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`));
@@ -91,7 +91,7 @@ function useGradesPlatonus() {
 }
 type GradesPlatonus = ReturnType<typeof useGradesPlatonus>;
 
-/** the gradebook's subjects become rows of the sheet and its marks fill РК1/РК2/exam (lib/scores.ts mergeGradebook:
+/** the gradebook's subjects become rows of the sheet and its ratings fill Р1/Р2 (fields rk1/rk2, РК when Р is missing)/exam (lib/scores.ts mergeGradebook:
     adds, never deletes, never overwrites what the student typed) */
 function useGradebookSync(book: GradeSubject[], list: { id: string; names: string[] }[], ready: boolean) {
   const { S, update } = useApp();
@@ -203,8 +203,8 @@ function FormulaCard({ g }: { g: Grading }) {
   return (
     <details className="card" id="gradeFormula">
       <summary className="row-title">{tt('Есептеу формуласы', 'Формула расчёта')}{GRADING.confirmed ? null : <span className="badge b-sun" style={{ marginInlineStart: 8 }}>{tt('расталмаған', 'не подтверждена')}</span>}</summary>
-      <p className="small">{tt(`R = (АБ1 + АБ2) / 2; қорытынды = ${fmtScore(g.admission * 100)} % · R + ${fmtScore(g.exam * 100)} % · емтихан. Рұқсат пен өту шегі: ${g.minFinal}.`,
-        `R = (РК1 + РК2) / 2; итог = ${fmtScore(g.admission * 100)} % · R + ${fmtScore(g.exam * 100)} % · экзамен. Допуск и порог: ${g.minFinal}.`)}</p>
+      <p className="small">{tt(`R = (Р1 + Р2) / 2; қорытынды = ${fmtScore(g.admission * 100)} % · R + ${fmtScore(g.exam * 100)} % · емтихан. Рұқсат пен өту шегі: ${g.minFinal}.`,
+        `R = (Р1 + Р2) / 2; итог = ${fmtScore(g.admission * 100)} % · R + ${fmtScore(g.exam * 100)} % · экзамен. Допуск и порог: ${g.minFinal}.`)}</p>
       <p className="tiny muted">{L(GRADING.note)} {isDefault(g) ? '' : tt('Сіз өзгерткен мәндер қолданылуда.', 'Используются ваши значения.')}</p>
       <div className="grid-2">
         <div className="field"><label htmlFor="gfExam">{tt('Емтихан үлесі, %', 'Доля экзамена, %')}</label>
@@ -274,7 +274,7 @@ function GradeSheet({ id }: { id: string }) {
         <span className="eyebrow">{tt('Өз есебіңіз, ресми журнал емес', 'Ваш личный учёт, не официальный журнал')}</span>
         <h1 id="gradeTitle" className="subj-title">{s.name}</h1>
         <div className="stat-grid">
-          <div className="stat"><b className="num" id="gradeR">{fmtScore(r)}</b><span>{admissionPartial(e) ? tt('рейтинг (АБ1 ғана)', 'рейтинг (только РК1)') : tt('рұқсат рейтингі', 'рейтинг допуска')}</span></div>
+          <div className="stat"><b className="num" id="gradeR">{fmtScore(r)}</b><span>{admissionPartial(e) ? tt('рейтинг (Р1 ғана)', 'рейтинг (только Р1)') : tt('рұқсат рейтингі', 'рейтинг допуска')}</span></div>
           <div className="stat"><b className="num" id="gradeF">{f == null ? '—' : `${fmtScore(f)} · ${letter(f, g)}`}</b><span>{tt('қорытынды', 'итог')}</span></div>
         </div>
         <StateLine e={e} g={g} state={state} />
@@ -284,8 +284,8 @@ function GradeSheet({ id }: { id: string }) {
         <SectionHead title={<span id="gradeScores">{tt('Баллдар', 'Баллы')}</span>} />
         <div className="card">
           <div className="grid-2">
-            <ScoreField id="gRk1" label={tt('АБ1 (РК1)', 'РК1')} value={e.rk1} disabled={ro} platonus={e.pl?.rk1} onSave={v => set({ rk1: v })} />
-            <ScoreField id="gRk2" label={tt('АБ2 (РК2)', 'РК2')} value={e.rk2} disabled={ro} platonus={e.pl?.rk2} onSave={v => set({ rk2: v })} />
+            <ScoreField id="gRk1" label={tt('Р1 (1-рейтинг)', 'Р1 (рейтинг 1)')} value={e.rk1} disabled={ro} platonus={e.pl?.rk1} onSave={v => set({ rk1: v })} />
+            <ScoreField id="gRk2" label={tt('Р2 (2-рейтинг)', 'Р2 (рейтинг 2)')} value={e.rk2} disabled={ro} platonus={e.pl?.rk2} onSave={v => set({ rk2: v })} />
             <ScoreField id="gExam" label={tt('Емтихан', 'Экзамен')} value={e.exam} disabled={ro} platonus={e.pl?.exam} onSave={v => set({ exam: v })} />
             <ScoreField id="gRetake" label={tt('Қайта тапсыру (FX)', 'Пересдача (FX)')} value={e.retake ?? null} disabled={ro} onSave={v => set({ retake: v })} />
           </div>
@@ -346,7 +346,7 @@ function StateLine({ e, g, state }: { e: ScoreEntry; g: Grading; state: ReturnTy
   const { tt } = useApp();
   const f = final(e, g);
   switch (state) {
-    case 'empty': return <p className="small muted">{tt('АБ1 мен АБ2 баллын енгізіңіз — рейтинг пен емтихан талабы бірден шығады.', 'Введите баллы РК1 и РК2 — рейтинг и требования к экзамену появятся сразу.')}</p>;
+    case 'empty': return <p className="small muted">{tt('Р1 мен Р2 баллын енгізіңіз — рейтинг пен емтихан талабы бірден шығады.', 'Введите баллы Р1 и Р2 — рейтинг и требования к экзамену появятся сразу.')}</p>;
     case 'partial': return <p className="small muted">{tt('Екінші АБ енгізілгенде рұқсат рейтингі мен емтихан талабы есептеледі.', 'Когда будет второй РК, посчитаем рейтинг допуска и требования к экзамену.')}</p>;
     case 'not_admitted': return <p className="small" role="status" id="gradeState">{tt(`Емтиханға рұқсат жоқ: рейтинг ${g.minAdmission}-ден төмен, АБ бойынша ${fmtScore(admissionShortfall(e, g))} балл жетпейді. Оқытушымен не эдвайзермен қайта тапсыру мүмкіндігін сөйлесіңіз.`,
       `Нет допуска к экзамену: рейтинг ниже ${g.minAdmission}, по РК не хватает ${fmtScore(admissionShortfall(e, g))} балла. Обсудите с преподавателем или эдвайзером возможность пересдачи.`)}</p>;

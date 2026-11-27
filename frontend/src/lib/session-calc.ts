@@ -23,7 +23,8 @@ export type SubjectTyped = Record<string, number>;
 export type TermTyped = Record<string, SubjectTyped>;
 
 /** a group's slot: its stream code (or position when Platonus gave none) and the week */
-export const groupId = (g: Pick<GradeGroup, 'code'>, i: number) => g.code.trim() || `#${i}`;
+/** a group's slot id: its stream code and its position (two groups may share a code) */
+export const groupId = (g: Pick<GradeGroup, 'code'>, i: number) => `${g.code.trim()}#${i}`;
 export const slotKey = (gid: string, week: number) => `${gid}|${week}`;
 
 export const halfWeeks = (half: 1 | 2): number[] => (half === 1 ? Array.from({ length: FIRST_HALF }, (_, i) => i + 1) : Array.from({ length: WEEKS - FIRST_HALF }, (_, i) => FIRST_HALF + 1 + i));
@@ -90,7 +91,7 @@ export interface Prediction {
   admission: number | null;
   /** only one half has marks yet */
   partial: boolean;
-  /** admission ≥ the minimum (needs both halves) */
+  /** the printed (rounded) admission ≥ the minimum (needs both halves) */
   admitted: boolean | null;
   /** the exam Platonus already has (a number), and the final it gives */
   exam: number | null; final: number | null;
@@ -105,8 +106,9 @@ export interface Prediction {
     but what Platonus says wins); a half with a typed mark is recomputed */
 function halfShown(s: Pick<GradeSubject, 'groups' | 'tk1' | 'rk1' | 'r1' | 'tk2' | 'rk2' | 'r2'>, half: 1 | 2, typed: SubjectTyped): Half | null {
   const calc = halfOf(s, half, typed);
-  const weeks = new Set(halfWeeks(half));
-  const touched = Object.keys(typed).some(k => weeks.has(Number(k.split('|').pop())));
+  // only a typed mark still sitting in an empty cell of this half counts (a stale one, since graded, does not)
+  const slots = new Set(s.groups.flatMap((g, i) => emptyWeeks(g).filter(w => halfWeeks(half).includes(w)).map(w => slotKey(groupId(g, i), w))));
+  const touched = Object.keys(typed).some(k => slots.has(k));
   const r = mark(half === 1 ? s.r1 : s.r2);
   if (touched || r == null) return calc;
   const tk = mark(half === 1 ? s.tk1 : s.tk2), rk = mark(half === 1 ? s.rk1 : s.rk2);
@@ -118,14 +120,17 @@ export function predict(s: Pick<GradeSubject, 'groups' | 'finalControl' | 'tk1' 
   const e = { rk1: h1?.r ?? null, rk2: h2?.r ?? null };
   const adm = admission(e);
   const both = h1 != null && h2 != null;
-  const admitted = both ? adm! >= GRADING.minAdmission - 1e-9 : null;
+  // admitted on the value Platonus prints (rounded half up): 49.6 shows 50 and is admitted, 49.4 shows 49 and is not
+  const admitted = both ? roundPl(adm!) >= GRADING.minAdmission : null;
+  // the exam table follows the same edge (lib/scores.ts compares the unrounded rating)
+  const g = { ...GRADING, minAdmission: GRADING.minAdmission - 0.5 };
   const exam = mark(s.finalControl);
   const fin = both && exam != null ? final({ ...e, exam }) : null;
-  const need = both && admitted && exam == null ? needTable(e) : null;
+  const need = both && admitted && exam == null ? needTable(e, g) : null;
   const ids = new Set(s.groups.flatMap((g, i) => emptyWeeks(g).map(w => slotKey(groupId(g, i), w))));
   return {
     h1, h2, admission: adm, partial: (h1 == null) !== (h2 == null), admitted, exam, final: fin,
-    need, reach: need ? nextReachable(e) : null, typedCount: Object.keys(typed).filter(k => ids.has(k)).length,
+    need, reach: need ? nextReachable(e, g) : null, typedCount: Object.keys(typed).filter(k => ids.has(k)).length,
   };
 }
 

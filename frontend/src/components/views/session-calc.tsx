@@ -33,16 +33,21 @@ function kindLabel(code: string, tt: TT): string {
 }
 
 /** a group's 15 weeks: real marks as in the gradebook, a typed mark outlined and dashed */
-function Strip({ g, gid, typed, tt }: { g: GradeGroup; gid: string; typed: SubjectTyped; tt: TT }) {
+function Strip({ g, gid, label, typed, tt }: { g: GradeGroup; gid: string; label: string; typed: SubjectTyped; tt: TT }) {
   const cells = Array.from({ length: WEEKS }, (_, i) => {
     const w = i + 1;
     const c = cellOf(w, g.weeks[String(w)]);
     const t = c.kind === 'empty' ? typed[slotKey(gid, w)] : undefined;
     if (t != null) return <li key={w} className={`gb-c sc-typed gb-b-${band(t)}`} data-week={w} data-kind="typed" aria-label={tt(`${w}-апта: болжам ${fmtScore(t)}`, `${w}-я неделя: прогноз ${fmtScore(t)}`)}>{Math.round(t)}</li>;
     const cls = c.kind === 'num' ? `gb-c gb-b-${band(c.value!)}` : `gb-c gb-${c.kind}`;
-    return <li key={w} className={cls} data-week={w} data-kind={c.kind} aria-hidden="true">{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
+    // the same spoken labels as the gradebook's own cells: a real mark is read out, never only seen
+    const said = c.kind === 'num' ? tt(`${w}-апта: ${c.raw}`, `${w}-я неделя: ${c.raw}`)
+      : c.kind === 'np' ? tt(`${w}-апта: баға қарастырылмаған (н.п.)`, `${w}-я неделя: оценка не предусмотрена (н.п.)`)
+        : c.kind === 'abs' ? tt(`${w}-апта: қатыспады (н)`, `${w}-я неделя: отсутствие (н)`)
+          : c.kind === 'text' ? `${w}: ${c.raw}` : tt(`${w}-апта: әлі жоқ`, `${w}-я неделя: ещё нет`);
+    return <li key={w} className={cls} data-week={w} data-kind={c.kind} aria-label={said}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
   });
-  return <ol className="gb-row15">{cells.flatMap((c, i) => (i === FIRST_HALF ? [<li key="g" className="gb-gap" aria-hidden="true" />, c] : [c]))}</ol>;
+  return <ol className="gb-row15" aria-label={tt(`${label}: апталық бағалар`, `${label}: оценки по неделям`)}>{cells.flatMap((c, i) => (i === FIRST_HALF ? [<li key="g" className="gb-gap" aria-hidden="true" />, c] : [c]))}</ol>;
 }
 
 /** the empty weeks of a group as number fields (0–100); an invalid entry is flagged and not counted */
@@ -59,13 +64,14 @@ function Slots({ g, gid, label, typed, onSet, tt }: { g: GradeGroup; gid: string
         return (
           <label key={w} className="sc-slot" data-slot={key}>
             <span className="tiny muted">{tt(`${w}-апта`, `${w} нед.`)}</span>
-            <input className="input num" inputMode="numeric" enterKeyHint="next" autoComplete="off" maxLength={5} value={val} data-filled={val ? '' : undefined} aria-invalid={bad || undefined}
+            <input className="input num" inputMode="decimal" enterKeyHint="next" autoComplete="off" maxLength={5} value={val} data-filled={val ? '' : undefined} aria-invalid={bad || undefined}
               aria-label={tt(`${label}, ${w}-апта: болжамды баға 0–100`, `${label}, ${w}-я неделя: предполагаемая оценка 0–100`)}
               onChange={e => {
                 const raw = e.target.value;
                 setDraft(d => ({ ...d, [key]: raw }));
                 const v = parseTyped(raw);
-                if (v !== 'invalid') onSet(key, v);
+                // an invalid entry («150», «8a») is flagged and takes the old value out of the calculation
+                onSet(key, v === 'invalid' ? null : v);
               }}
               onBlur={() => setDraft(d => { const n = { ...d }; delete n[key]; return n; })} />
           </label>
@@ -147,7 +153,7 @@ function SubjectCalc({ s, typed, open, toggle, onSet, onClear }: {
             return (
               <div key={g.gid} className="sc-grp" data-group={groupKind(g.code).kind}>
                 <p className="gb-grp-h tiny"><b className="gb-grp-t">{label}</b>{g.teacher ? <span className="muted"> · {g.teacher}</span> : null}</p>
-                <Strip g={g} gid={g.gid} typed={typed} tt={tt} />
+                <Strip g={g} gid={g.gid} label={label} typed={typed} tt={tt} />
                 <Slots g={g} gid={g.gid} label={label} typed={typed} onSet={onSet} tt={tt} />
               </div>
             );
@@ -163,15 +169,20 @@ function SubjectCalc({ s, typed, open, toggle, onSet, onClear }: {
 export function SessionCalc({ book, onClose }: { book: Gradebook; onClose: () => void }) {
   const { tt } = useApp();
   const acc = useAccount();
-  const key = storageKey(acc.user?.id, book.year, book.term);
+  // no key until /api/me has answered: a signed-in student must never read or write the guest copy meanwhile
+  const key = acc.loaded ? storageKey(acc.user?.id, book.year, book.term) : '';
   const [typed, setTypedState] = useState<TermTyped>({});
   const loaded = useRef('');
   const [open, setOpen] = useState<string | null>(null);
   // read the device copy once per account/term (the shell is static: never during the server render)
-  useEffect(() => { const t = setTimeout(() => { setTypedState(load(key)); loaded.current = key; }, 0); return () => clearTimeout(t); }, [key]);
+  useEffect(() => {
+    if (!key) return;
+    const t = setTimeout(() => { setTypedState(load(key)); loaded.current = key; }, 0);
+    return () => clearTimeout(t);
+  }, [key]);
   const update = (fn: (t: TermTyped) => TermTyped) => setTypedState(prev => {
     const next = fn(prev);
-    if (loaded.current === key) save(key, next);
+    if (key && loaded.current === key) save(key, next);
     return next;
   });
   const any = Object.keys(typed).length > 0;

@@ -13,7 +13,7 @@ type MarkKind string
 
 const (
 	MarkEmpty   MarkKind = ""         // nothing entered
-	MarkNotHeld MarkKind = "not_held" // «н.п.» (grey cell): the control was not held / not applicable
+	MarkNotHeld MarkKind = "not_held" // «н.п.» (grey cell): «не предусмотрено», no mark is provided for that week / group (the name is historical)
 	MarkNumber  MarkKind = "number"
 	MarkText    MarkKind = "text" // anything else («недоп.», letters, ...)
 )
