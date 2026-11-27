@@ -5475,4 +5475,8 @@ export const EN: Record<string, string> = {
   "ЦОО өңдейді, ~{0} күн; ЦОО-дан алыңыз": "Processed by the service centre, ~{0} days; collect it there",
   "ЦОО өңдейді; дайын болса PDF осында": "Processed by the service centre; the PDF appears here when ready",
   "ЦОО өңдейді; ЦОО-дан алыңыз": "Processed by the service centre; collect it there",
+  "Атауын өзгерту": "Rename",
+  "Бастапқыға қайтару": "Reset to original",
+  "Тек осы құрылғыда сақталады.": "Stored on this device only.",
+  "Қысқа атауы": "Short name",
 };

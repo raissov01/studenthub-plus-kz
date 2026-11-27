@@ -465,6 +465,10 @@ type SubjectName struct {
 	CodeKK string `json:"codeKk,omitempty"`
 	CodeRU string `json:"codeRu,omitempty"`
 	CodeEN string `json:"codeEn,omitempty"`
+	// short display names (≤ ~22 characters, only where they differ from the full name), see shortnames.go
+	ShortKK string `json:"shortKk,omitempty"`
+	ShortRU string `json:"shortRu,omitempty"`
+	ShortEN string `json:"shortEn,omitempty"`
 }
 
 // NameKey normalises a name for the name -> code map: collapsed whitespace, lower case, ё as е.

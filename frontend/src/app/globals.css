@@ -2625,3 +2625,4 @@ main > * { min-width: 0; max-width: 100%; }
 .grades-sync { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .grades-sync .plt-sync { min-height: 44px; }
 .plt-sync-err { flex-basis: 100%; margin: 0; color: var(--danger); }
+.subj-rename { margin: 4px 0 8px; }
