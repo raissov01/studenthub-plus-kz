@@ -6,11 +6,9 @@ import { useApp } from '@/components/app';
 import { Icon, Row, SectionHead } from '@/components/ui';
 import { ConsentSheet, LinkTelegramSheet, SignInSheet } from '@/components/views/account';
 import { errText, hasAccount, useFeature } from '@/components/views/common';
-import { openModule } from '@/components/views/hub';
 import { useGuestXpTotal } from '@/components/views/guestxp';
 import { api, syncProfile, useAccount } from '@/lib/account';
 import { CITIES, SPECS } from '@/lib/data/static';
-import { moduleById } from '@/lib/nav';
 import { awardText, pointsChanged, type PointsReply } from '@/lib/points';
 import { SETUP_STEPS, SETUP_XP, ringDash, setupCount, setupDone, type SetupStep } from '@/lib/setup';
 import { SEIFULLIN } from '@/lib/universities';
@@ -116,7 +114,6 @@ export function ProgressRows() {
   const points = useFeature('points'), groups = useFeature('groups');
   const guestXp = useGuestXpTotal();
   const open = S.deadlines.filter(d => !d.done).length;
-  const assign = moduleById('assignments')!;
   return (
     <section className="section" aria-labelledby="progressH">
       <SectionHead title={<span id="progressH">{tt('Менің прогресім', 'Мой прогресс')}</span>} />
@@ -124,7 +121,7 @@ export function ProgressRows() {
         {points ? <Row go="points" icon="trophy" title={tt('Ұпай', 'Баллы')} sub={tt('XP, серия, сыйлықтар', 'XP, серия, награды')} end={guestXp ? <span className="badge b-line num">{guestXp} XP</span> : undefined} /> : null}
         <Row go="applications" icon="file" title={tt('Өтінімдерім', 'Мои отклики')} end={S.applications.length ? <span className="badge b-line num">{S.applications.length}</span> : undefined} />
         <Row go="grades" icon="grades" title={tt('Бағалар', 'Оценки')} />
-        <Row onClick={() => openModule(app, assign)} icon="check" title={tt('Тапсырмалар', 'Задания')} end={open ? <span className="badge b-line num">{open}</span> : undefined} />
+        <Row onClick={() => { app.setUi({ calView: 'tasks' }); app.go('calendar'); }} icon="check" title={tt('Тапсырмалар', 'Задания')} end={open ? <span className="badge b-line num">{open}</span> : undefined} />
         {groups ? <Row go="group" icon="users" title={tt('Тобым', 'Моя группа')} /> : null}
       </div>
     </section>

@@ -286,7 +286,7 @@ test('tab bar: four tabs; «Күнтізбе» lives in «Оқу»; notification
   await expect(bell).toBeVisible();
   await expect(bell).toHaveAccessibleName(new RegExp('^' + t('Хабарламалар', 'Уведомления')));
   await expect(page.locator('#mine-count')).toBeHidden(); // no unread personal items: no badge (the catalogue is not a notification)
-  await hubRow(page, t('Күнтізбе', 'Календарь')).click(); // a tile of the «Оқу» tab
+  await hubRow(page, t('Күнтізбе мен тапсырмалар', 'Календарь и задания')).click(); // a tile of the «Оқу» tab
   await expect(page).toHaveURL(/\/calendar$/);
   // a module inside a tab: back button, the tab still marked (aria-current="true", not "page")
   await expect(page.locator('#back')).toBeVisible();

@@ -582,10 +582,20 @@ function SectionBody({ section }: { section: SectionId }) {
     <Filtered cat={fcat}>
       {panel => <>
         <SearchBox cat={fcat} panel={panel} scope={tt(...(tabs.find(x => x.id === tab)?.label ?? SECTIONS[section].label))} top={many ? <SubTabs section={section} tabs={tabs} cur={tab} onPick={pick} /> : null} />
-        <div id="sList" className="section" {...(many ? { role: 'tabpanel', 'aria-labelledby': `st-${section}-${tab}` } : {})}>{results}</div>
+        <div id="sList" className="section" {...(many ? { role: 'tabpanel', 'aria-labelledby': `st-${section}-${tab}` } : {})}>{results}<SectionLinks section={section} /></div>
       </>}
     </Filtered>
   );
+}
+
+/** the screens that used to be entries of their own, one tap from the section they belong to (menu cleanup 2026-11-27):
+    the master's and the graduate internships abroad, the interview prep. Their old addresses still open them. */
+function SectionLinks({ section }: { section: SectionId }) {
+  const { tt } = useApp();
+  if (section === 'grants') return <div className="group" id="sectionLinks"><Row go="masters" icon="cap" title={tt('Шетелде магистратура', 'Магистратура за рубежом')} sub={tt('Стипендиялар, университеттер, мерзімдер', 'Стипендии, университеты, сроки')} /></div>;
+  if (section === 'intern') return <div className="group" id="sectionLinks"><Row go="grad-internships" icon="globe" title={tt('Шетелде тағылымдама', 'Стажировки за рубежом')} sub={tt('Бітіргеннен кейін', 'После выпуска')} /></div>;
+  if (section === 'jobs') return <div className="group" id="sectionLinks"><Row go="interview" icon="mic" title={tt('Сұхбатқа дайындық', 'Подготовка к собеседованию')} sub={tt('Сұрақтар мен жауаптарды жаттықтыру', 'Тренировка вопросов и ответов')} /></div>;
+  return null;
 }
 
 /** /jobs, /internships, /events, /courses, /discounts */

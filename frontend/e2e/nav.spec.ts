@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, label, deviceState, seedTimetable, hubRow, openTab, openFromHub } from './fixtures';
 import { config, opportunity } from './content';
 import { CONFIG } from '../src/lib/config';
-import { LEGACY_DESTINATIONS, MODULES, menuModule } from '../src/lib/nav';
+import { LEGACY_DESTINATIONS, MODULES, menuModule, moduleHoldingView } from '../src/lib/nav';
 import type { Lang } from '../src/lib/types';
 
 /* The information architecture (src/lib/nav.ts): five tabs (Бүгін · Оқу · ЖИ · Барлығы · Мен), «Барлық қызметтер»
@@ -43,7 +43,7 @@ test('four tabs: Бүгін · Оқу · ЖИ · Барлығы, aria-current, f
   await expect(bar.locator('[aria-current]')).toHaveCount(1);
   await expect(page.locator('#back')).toBeHidden();
   await expect.poll(async () => (await page.locator('#hub-learn .svc').evaluateAll(els => els.map(e => e.getAttribute('data-mod')))).slice(0, 6))
-    .toEqual(['timetable', 'grades', 'assignments', 'tools', 'subjects', 'calendar']);
+    .toEqual(['timetable', 'grades', 'tools', 'subjects', 'calendar', 'journey']);
   await expect(page.locator('#learnTools [data-mod="notes"]')).toBeVisible();
   await fits(page);
 
@@ -117,7 +117,7 @@ test('«Барлығы»: search filters the services, pins (edit mode, kept on 
   // the category pages: a short primary list, then the collapsed «Тағы» group, remembered on this device
   for (const [tab, title, first, more] of [
     ['opportunities', t('Мүмкіндіктер', 'Возможности'), [t('Тағылымдама', 'Стажировки'), t('Іс-шаралар', 'Мероприятия'), t('Жұмыс', 'Работа')], [t('Мүмкіндік ұсыну', 'Предложить возможность')]],
-    ['campus-life', t('Кампус', 'Кампус'), [t('Ресми хабарландырулар', 'Официальные объявления'), t('Университет қызметтері', 'Услуги университета'), t('Кампус картасы', 'Карта кампуса')], []],
+    ['campus-life', t('Кампус', 'Кампус'), [t('Университет қызметтері', 'Услуги университета'), t('Кампус картасы', 'Карта кампуса')], []],
   ] as [('opportunities' | 'campus-life'), string, string[], string[]][]) {
     await openTab(page, tab, { more: false });
     await expect(page.locator('#title')).toHaveText(title);
@@ -221,7 +221,7 @@ test('every former menu destination and every orphan module is reachable: its pa
   const L = (p: [string, string]) => (lang === 'ru' ? p[1] : p[0]);
   for (const v of LEGACY_DESTINATIONS) {
     if (v === 'admin') continue; // needs an account with a panel (unit test: lib/nav.test.ts)
-    const mod = MODULES.find(x => x.view === v)!;
+    const mod = (MODULES.find(x => x.view === v) ?? moduleHoldingView(v))!;
     // its tile in «Барлық қызметтер» (a module inside another page: that page's tile), with the full name
     const owner = menuModule(mod);
     await page.goto('/all');
@@ -269,7 +269,7 @@ test('«Оқу құралдары» and the other merged pages: one entry, tabs 
   // the hub row opens the page on its first tab; the tab is written into the URL and survives a reload
   await openFromHub(page, 'learn', t('Оқу құралдары', 'Учебные инструменты'));
   await expect(page).toHaveURL(/\/tools$/);
-  const names = [t('Конспектілер', 'Конспекты'), t('Карточкалар', 'Карточки'), t('Қайталау', 'Повторение'), t('Файлдан оқу', 'Учёба по файлам'), t('Оқу материалдары', 'Учебные материалы'), t('Менің кітаптарым', 'Мои книги')];
+  const names = [t('Конспектілер', 'Конспекты'), t('Карточкалар', 'Карточки'), t('Қайталау', 'Повторение'), t('Файлдан оқу', 'Учёба по файлам'), t('Емтиханға дайындық', 'Подготовка к экзамену'), t('Менің кітаптарым', 'Мои книги')];
   await expect(tabs(t('Оқу құралдары', 'Учебные инструменты'))).toHaveText(names);
   await expect(tabs(t('Оқу құралдары', 'Учебные инструменты')).first()).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: names[1], exact: true }).click();
@@ -282,7 +282,9 @@ test('«Оқу құралдары» and the other merged pages: one entry, tabs 
   // the old addresses still open, each on its own tab
   for (const [path, tab, list] of [
     ['/notes', names[0], t('Оқу құралдары', 'Учебные инструменты')], ['/cards', names[1], t('Оқу құралдары', 'Учебные инструменты')], ['/review', names[2], t('Оқу құралдары', 'Учебные инструменты')],
-    ['/materials', names[4], t('Оқу құралдары', 'Учебные инструменты')],
+    ['/materials', names[0], t('Оқу құралдары', 'Учебные инструменты')], ['/exam', names[4], t('Оқу құралдары', 'Учебные инструменты')],
+    ['/journey', t('Студенттік жол', 'Студенческий путь'), t('Менің жолым', 'Мой путь')], ['/roadmap', t('Даму жоспары', 'План развития'), t('Менің жолым', 'Мой путь')],
+    ['/certificates', t('Анықтама', 'Справка'), t('Анықтама мен құжаттар', 'Справки и документы')], ['/docs', t('Құжаттар', 'Документы'), t('Анықтама мен құжаттар', 'Справки и документы')],
     ['/gpa', t('GPA калькулятор', 'Калькулятор GPA'), t('Бағалар', 'Оценки')], ['/grades', t('Бағалар', 'Оценки'), t('Бағалар', 'Оценки')],
     ['/privacy', t('Құпиялылық', 'Конфиденциальность'), t('Параметрлер', 'Параметры')], ['/mine', t('Іс-әрекет тарихы', 'История действий'), t('Параметрлер', 'Параметры')],
     ['/surveys', t('Сауалнамалар', 'Опросы'), t('Ұсыныс және шағым', 'Предложения и жалобы')], ['/alerts', t('Сақталған іздеулер', 'Сохранённые поиски'), t('Менің өтінімдерім', 'Мои отклики')],
@@ -383,7 +385,7 @@ test('profile: «3 қадам → +50 XP» checklist with a ring, progress rows,
   const rows = page.locator('#progressRows .row-title');
   await expect(rows).toHaveText([t('Ұпай', 'Баллы'), t('Өтінімдерім', 'Мои отклики'), t('Бағалар', 'Оценки'), t('Тапсырмалар', 'Задания')]);
   await page.locator('#progressRows .row', { hasText: t('Тапсырмалар', 'Задания') }).click();
-  await expect(page).toHaveURL(/\/calendar$/);
+  await expect(page).toHaveURL(/\/calendar$/); // the calendar opened on its tasks view
   await expect(page.getByRole('button', { name: t('Тапсырмалар', 'Задачи'), exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.goBack();
   await fits(page);

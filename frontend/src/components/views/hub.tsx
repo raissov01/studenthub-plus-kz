@@ -39,9 +39,8 @@ export function useNavCtx(): NavCtx {
   return useMemo(() => ({ features: cfg.features, sections, signedIn: !!acc.user, console: hasConsole, platonus }), [cfg.features, sections, acc.user, hasConsole, platonus]);
 }
 
-/** open a module (the «Тапсырмалар» module opens the calendar on its tasks view) */
-export function openModule(app: Pick<App, 'go' | 'setUi'>, x: NavModule) {
-  if (x.calView) app.setUi({ calView: x.calView });
+/** open a module */
+export function openModule(app: Pick<App, 'go'>, x: NavModule) {
   app.go(x.view);
 }
 

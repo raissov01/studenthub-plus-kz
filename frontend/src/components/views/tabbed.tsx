@@ -1,6 +1,6 @@
 'use client';
 /* A menu entry that holds several screens as tabs (lib/pages.ts): «Оқу құралдары» (notes, cards, review, files,
-   materials), «Бағалар» (+ GPA, Platonus), «Менің өтінімдерім» (+ saved searches), «Ұсыныс және шағым» (+ surveys),
+   exam prep, books), «Менің жолым» (student path + development plan), «Анықтама мен құжаттар», «Бағалар» (+ GPA, Platonus), «Менің өтінімдерім» (+ saved searches), «Ұсыныс және шағым» (+ surveys),
    «Жетістіктер» (+ points), «Параметрлер» (+ privacy, history), «Жеке ақпарат» (+ student status).
    A thin wrapper: the tab bar and the existing screens, which are not changed. The tab lives in the URL (?t=) and is
    written without a navigation, like the sub-tabs of the sections (views/search.tsx); an old address (/cards, /gpa…)
@@ -13,9 +13,10 @@ import { useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { pageOfView, pageTabView, pickPageTab, visiblePageTabs, type TabPage } from '@/lib/pages';
 import { pathOf } from '@/lib/routes';
-import { Cards } from '@/components/views/ai';
-import { Materials } from '@/components/views/home';
-import { Edit, Gpa, Portfolio, Settings } from '@/components/views/profile';
+import { Cards, Exam } from '@/components/views/ai';
+import { Docs, Edit, Gpa, Portfolio, Settings } from '@/components/views/profile';
+import { Journey } from '@/components/views/journey';
+import { Roadmap } from '@/components/views/roadmap';
 import { Mine } from '@/components/views/opps';
 import { Privacy } from '@/components/views/privacy';
 import { Points } from '@/components/views/points';
@@ -27,7 +28,7 @@ import { NotesScreen } from '@/components/views/notes';
 import { ReviewScreen } from '@/components/views/review';
 import { StudyFromFilesSheet } from '@/components/views/study-files';
 import { VerifySection } from '@/components/views/verify';
-import { PlatonusScreen } from '@/components/views/platonus-data';
+import { CertificatesScreen, PlatonusScreen } from '@/components/views/platonus-data';
 import { hasAccount, useFeature } from '@/components/views/common';
 import dynamic from 'next/dynamic';
 
@@ -54,8 +55,12 @@ const SCREENS: Record<string, () => ReactNode> = {
   cards: () => <Cards />,
   review: () => <ReviewScreen />,
   files: () => <FilesTab />,
-  materials: () => <Materials />,
+  exam: () => <Exam />,
   books: () => <MyBooks tab />,
+  journey: () => <Journey />,
+  roadmap: () => <Roadmap />,
+  certificates: () => <CertificatesScreen />,
+  docs: () => <Docs />,
   grades: () => <GradesScreen />,
   gpa: () => <Gpa />,
   platonus: () => <PlatonusScreen />,

@@ -23,18 +23,37 @@ export interface TabPage {
   view: string;
   label: Pair;
   tabs: PageTab[];
+  /** old screens that were a tab of this page and are not any more: view name -> the tab that opens instead */
+  aliases?: Record<string, string>;
 }
 
 export const PAGES: TabPage[] = [
   {
     id: 'tools', view: 'tools', label: ['Оқу құралдары', 'Учебные инструменты'],
+    // «Оқу материалдары» was a list of links to the tabs here, to «Курстар» and to the interview prep: the page is gone
+    // and /materials opens the first tab
+    aliases: { materials: 'notes' },
     tabs: [
       { id: 'notes', view: 'notes', label: ['Конспектілер', 'Конспекты'] },
       { id: 'cards', view: 'cards', label: ['Карточкалар', 'Карточки'] },
       { id: 'review', view: 'review', label: ['Қайталау', 'Повторение'] },
       { id: 'files', label: ['Файлдан оқу', 'Учёба по файлам'], flags: ['studyai', 'quiz'] },
-      { id: 'materials', view: 'materials', label: ['Оқу материалдары', 'Учебные материалы'] },
+      { id: 'exam', view: 'exam', label: ['Емтиханға дайындық', 'Подготовка к экзамену'] },
       { id: 'books', label: ['Менің кітаптарым', 'Мои книги'], flags: ['reader'] },
+    ],
+  },
+  {
+    id: 'journey', view: 'journey', label: ['Менің жолым', 'Мой путь'],
+    tabs: [
+      { id: 'journey', view: 'journey', label: ['Студенттік жол', 'Студенческий путь'] },
+      { id: 'roadmap', view: 'roadmap', label: ['Даму жоспары', 'План развития'] },
+    ],
+  },
+  {
+    id: 'certificates', view: 'certificates', label: ['Анықтама мен құжаттар', 'Справки и документы'],
+    tabs: [
+      { id: 'certificates', view: 'certificates', label: ['Анықтама', 'Справка'] },
+      { id: 'docs', view: 'docs', label: ['Құжаттар', 'Документы'] },
     ],
   },
   {
@@ -88,7 +107,7 @@ export const pageOfModule = (id: string) => PAGES.find(p => p.id === id);
 
 /** the page a view name belongs to: its own address or the old address of one of its tabs ('gpa' -> grades) */
 export function pageOfView(name: string): TabPage | undefined {
-  return PAGES.find(p => p.view === name) ?? PAGES.find(p => p.tabs.some(t => t.view === name));
+  return PAGES.find(p => p.view === name) ?? PAGES.find(p => p.tabs.some(t => t.view === name) || (!!p.aliases && Object.hasOwn(p.aliases, name)));
 }
 
 /** what a tab needs: the switches and the account */
@@ -104,7 +123,7 @@ export const visiblePageTabs = (p: TabPage, e: TabEnv) => p.tabs.filter(t => tab
 export function pickPageTab(p: TabPage, name: string, t: string | null | undefined, e: TabEnv): string {
   const vis = visiblePageTabs(p, e);
   if (t && vis.some(x => x.id === t)) return t;
-  const own = p.tabs.find(x => x.view === name);
+  const own = p.tabs.find(x => x.view === name) ?? p.tabs.find(x => !!p.aliases && Object.hasOwn(p.aliases, name) && x.id === p.aliases[name]);
   if (own && vis.includes(own)) return own.id;
   return (vis[0] ?? p.tabs[0]).id;
 }

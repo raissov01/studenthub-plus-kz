@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG, type FeatureName } from './config';
-import { HUBS, HUB_IDS, LEARN_MAIN, LEGACY_DESTINATIONS, MODULES, TAB_IDS, TABS, allSections, hubMenu, hubSections, learnLayout, menuModule, moduleById, moduleCount, moduleOfView, moduleShown, moduleTab, searchModules, tabOfModule, tabOfView, tileLabel, type NavCtx } from './nav';
+import { HUBS, HUB_IDS, LEARN_MAIN, LEGACY_DESTINATIONS, MODULES, MODULE_ALIASES, TAB_IDS, TABS, allSections, hubMenu, hubSections, learnLayout, menuModule, moduleById, moduleCount, moduleHoldingView, moduleOfView, moduleShown, moduleTab, searchModules, tabOfModule, tabOfView, tileLabel, type NavCtx } from './nav';
 import { PAGES, pageOfView, pickPageTab, pageTabView, visiblePageTabs } from './pages';
 import { PLAIN, ROOTS, pathOf, viewOfPath } from './routes';
+import { cleanIds } from './pins';
 import type { SectionData } from './sections';
 
 /** a feed where every section and sub-tab holds something */
@@ -42,11 +43,12 @@ test('four tabs in order (Бүгін · Оқу · ЖИ · Барлығы); each 
 
 /** modules that live inside a page which is not a tab page: the map's own «Жақын маңда» switch, the sub-tabs of
     «Іс-шаралар», the rows of «Университет қызметтері» and the verification block of the «Мен» page */
-const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'docs', 'mydocs', 'certificates', 'verify', 'roadmap'];
+const INSIDE_OTHER = ['near', 'hackathons', 'fairs', 'verify', 'masters', 'gradintern'];
 
 test('every former menu destination and every orphan module is still reachable: in a hub (primary or «Тағы») or inside its page, and found by search', () => {
   for (const v of LEGACY_DESTINATIONS) {
-    const mod = MODULES.find(x => x.view === v);
+    // a screen that became a tab of a page (the roadmap, the materials) is held by that page's entry
+    const mod = MODULES.find(x => x.view === v) ?? moduleHoldingView(v);
     assert.ok(mod, `${v}: no module`);
     assert.ok(moduleShown(mod, ALL_ON), `${v}: hidden with every switch on`);
     if (mod.slot === 'console') { assert.ok(hubMenu(mod.hub, ALL_ON).console.includes(mod), `${v}: not in the console slot`); continue; }
@@ -80,8 +82,8 @@ test('the category lists: academic first, rarely used ones in «Тағы»; «О
   const ids = (hub: Parameters<typeof hubMenu>[0], c: NavCtx = ALL_ON) => { const m = hubMenu(hub, c); return { primary: m.primary.map(x => x.id), more: m.more.map(x => x.id), console: m.console.map(x => x.id) }; };
   for (const h of ['opportunities', 'campus-life'] as const) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
   assert.deepEqual(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary, ['grants', 'internships', 'events', 'jobs', 'courses', 'applications']);
-  assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'masters', 'gradintern', 'suggest'], console: [] });
-  assert.deepEqual(ids('campus-life'), { primary: ['announcements', 'services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
+  assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
+  assert.deepEqual(ids('campus-life'), { primary: ['services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
   // «Мен»: Platonus only while the server offers it to a signed-in account; «Хабарламалар» lives here (and the bell)
   assert.deepEqual(ids('profile'), { primary: ['edit', 'platonus', 'portfolio', 'saved', 'notif', 'settings', 'privacy'], more: [], console: ['admin'] });
   assert.ok(!ids('profile', { ...ALL_ON, platonus: false }).primary.includes('platonus'));
@@ -123,12 +125,13 @@ test('«Соңғы ашылғандар»: the module a screen is', () => {
   assert.equal(moduleOfView('opps:intern')?.id, 'internships');
   assert.equal(moduleOfView('opps:grants')?.id, 'grants');
   assert.equal(moduleOfView('map:near')?.id, 'near');
-  assert.equal(moduleOfView('calendar', 'tasks')?.id, 'assignments');
-  assert.equal(moduleOfView('calendar', 'month')?.id, 'calendar');
+  assert.equal(moduleOfView('calendar')?.id, 'calendar', 'the calendar and the tasks are one entry');
   assert.equal(moduleOfView('notes')?.id, 'notes');
   assert.equal(moduleOfView('cafe')?.id, 'cafe');
   for (const v of ['home', 'learn', 'ai', 'all', 'profile', 'opportunities', 'campus-life', 'job:j1', 'search']) assert.equal(moduleOfView(v), undefined, v);
-  assert.equal(moduleOfView('docs')?.view, 'docs');
+  assert.equal(moduleOfView('docs')?.id, 'certificates', '/docs is a tab of «Анықтама мен құжаттар»');
+  assert.equal(moduleOfView('roadmap')?.id, 'journey');
+  assert.equal(moduleOfView('announcements')?.id, 'campus');
 });
 
 test('a page with tabs is in the menu while any of its tabs is on: surveys without feedback', () => {
@@ -147,10 +150,11 @@ test('merged pages: tab in the URL, every old address opens its tab, switched-of
   const env = { features: ALL_ON.features, signedIn: true };
   const off = { features: {}, signedIn: false };
   const tools = PAGES.find(p => p.id === 'tools')!;
-  assert.deepEqual(visiblePageTabs(tools, env).map(t => t.id), ['notes', 'cards', 'review', 'files', 'materials', 'books']);
-  assert.deepEqual(visiblePageTabs(tools, off).map(t => t.id), ['notes', 'cards', 'review', 'materials'], 'files need studyai + quiz, «Менің кітаптарым» the reader');
+  assert.deepEqual(visiblePageTabs(tools, env).map(t => t.id), ['notes', 'cards', 'review', 'files', 'exam', 'books']);
+  assert.deepEqual(visiblePageTabs(tools, off).map(t => t.id), ['notes', 'cards', 'review', 'exam'], 'files need studyai + quiz, «Менің кітаптарым» the reader');
   // old addresses -> the page and the tab
-  for (const [name, page, tab] of [['notes', 'tools', 'notes'], ['cards', 'tools', 'cards'], ['review', 'tools', 'review'], ['materials', 'tools', 'materials'], ['tools', 'tools', 'notes'],
+  for (const [name, page, tab] of [['notes', 'tools', 'notes'], ['cards', 'tools', 'cards'], ['review', 'tools', 'review'], ['materials', 'tools', 'notes'], ['exam', 'tools', 'exam'], ['tools', 'tools', 'notes'],
+    ['journey', 'journey', 'journey'], ['roadmap', 'journey', 'roadmap'], ['certificates', 'certificates', 'certificates'], ['docs', 'certificates', 'docs'],
     ['gpa', 'grades', 'gpa'], ['grades', 'grades', 'grades'], ['alerts', 'applications', 'alerts'], ['surveys', 'feedback', 'surveys'], ['points', 'portfolio', 'points'],
     ['privacy', 'settings', 'privacy'], ['mine', 'settings', 'mine'], ['edit', 'edit', 'edit']] as const) {
     const p = pageOfView(name);
@@ -167,7 +171,7 @@ test('merged pages: tab in the URL, every old address opens its tab, switched-of
   assert.equal(pageTabView(tools, 'cards'), 'tools?t=cards');
   assert.ok((PLAIN as readonly string[]).includes('tools'));
   // the page's address and the old addresses are all screens
-  for (const p of PAGES) for (const v of [p.view, ...p.tabs.flatMap(t => (t.view ? [t.view] : []))]) assert.ok(viewOfPath(pathOf(v).replace(/\?.*$/, '')), `${v} is not a screen`);
+  for (const p of PAGES) for (const v of [p.view, ...p.tabs.flatMap(t => (t.view ? [t.view] : [])), ...Object.keys(p.aliases ?? {})]) assert.ok(viewOfPath(pathOf(v).replace(/\?.*$/, '')), `${v} is not a screen`);
 });
 
 test('module views are real screens and ids are unique', () => {
@@ -206,10 +210,7 @@ test('switched-off modules are hidden everywhere; empty ones only from the hubs'
   const loading: NavCtx = { ...empty, sections: { ...empty.sections!, loading: true } };
   assert.ok(hubSections('opportunities', loading).flatMap(s => s.items).some(i => i.id === 'jobs'));
   assert.equal(moduleCount(MODULES.find(x => x.id === 'jobs')!, loading), null);
-  // replacements: «Құжаттарым» instead of the sample documents while FEATURE_DOCREQ is on
   const byId = (id: string) => moduleById(id)!;
-  assert.ok(moduleShown(byId('mydocs'), ALL_ON) && !moduleShown(byId('docs'), ALL_ON));
-  assert.ok(moduleShown(byId('docs'), ALL_OFF) && !moduleShown(byId('mydocs'), ALL_OFF));
   assert.ok(moduleShown(byId('studyfiles'), ALL_ON) && !moduleShown(byId('studyfiles'), ALL_OFF));
   assert.ok(moduleShown(byId('alerts'), ALL_ON) && !moduleShown(byId('alerts'), ALL_OFF));
   // a segment left with nothing is dropped; the admin entry needs a console
@@ -227,7 +228,12 @@ test('search: both languages and keywords, the best name match first, empty quer
   // every module is found by its Kazakh and its Russian name, merged or not
   for (const x of MODULES.filter(y => moduleShown(y, ALL_ON))) for (const name of x.label) assert.ok(searchModules(name, ALL_ON).includes(x), `«${name}» (${x.id}) not found`);
   // the old names of what became tabs
-  for (const [q, id] of [['Конспектілер', 'notes'], ['Карточкалар', 'cards'], ['Қайталау', 'review'], ['GPA калькулятор', 'gpa'], ['Хакатондар', 'hackathons'], ['Мансап жәрмеңкелері', 'fairs'],
+  for (const [q, id] of [['Конспектілер', 'notes'], ['Карточкалар', 'cards'], ['Қайталау', 'review'], ['GPA калькулятор', 'gpa'], ['Хакатондар', 'hackathons'],
+    // the entries merged by the menu cleanup are still found by their old names (both languages)
+    ['Тапсырмалар', 'calendar'], ['Задания', 'calendar'], ['Күнтізбе', 'calendar'], ['Құжаттарым', 'certificates'], ['Документы и справки', 'certificates'], ['Анықтама', 'certificates'],
+    ['Оқу материалдары', 'tools'], ['Учебные материалы', 'tools'], ['Студенттік жол', 'journey'], ['План развития', 'journey'], ['Даму жоспары', 'journey'],
+    ['Ресми хабарландырулар', 'campus'], ['Кампус сұрақтары', 'campus'], ['Вопросы кампуса', 'campus'], ['Әл-ауқат', 'wellbeing'], ['Сен үшін', 'foryou'], ['Для тебя', 'foryou'],
+    ['Пайдалы материалдар', 'useful'], ['Полезные материалы', 'useful'], ['Шетелде магистратура', 'masters'], ['Шетелде тағылымдама', 'gradintern'], ['Сұхбатқа дайындық', 'jobs'], ['Мансап жәрмеңкелері', 'fairs'],
     ['Жақын маңда', 'near'], ['Сауалнамалар', 'surveys'], ['Құпиялылық', 'privacy'], ['Іс-әрекет тарихы', 'mine'], ['Ұпай', 'points'], ['Сақталған іздеулер', 'alerts']] as const) {
     assert.ok(searchModules(q, ALL_ON).some(x => x.id === id), `«${q}» does not find ${id}`);
   }
@@ -261,4 +267,60 @@ test('the tab that lights up', () => {
   assert.equal(moduleTab('search'), '');
   assert.equal(moduleTab('learn'), 'learn');
   assert.equal(moduleTab('all'), 'all');
+});
+
+test('menu cleanup 2026-11-27: every old module id, view and URL resolves to its new destination', () => {
+  // old module id -> the entry that took it over (a saved pin or a recent keeps working)
+  const OLD_IDS: [string, string][] = [
+    ['assignments', 'calendar'], ['calendar', 'calendar'], ['mydocs', 'certificates'], ['docs', 'certificates'], ['certificates', 'certificates'],
+    ['materials', 'tools'], ['roadmap', 'journey'], ['journey', 'journey'], ['announcements', 'campus'], ['campus', 'campus'],
+    ['masters', 'masters'], ['gradintern', 'gradintern'], ['useful', 'useful'], ['foryou', 'foryou'], ['wellbeing', 'wellbeing'],
+  ];
+  for (const [old, now] of OLD_IDS) assert.equal(moduleById(old)?.id, now, `${old} -> ${now}`);
+  assert.deepEqual(Object.keys(MODULE_ALIASES).sort(), ['announcements', 'assignments', 'docs', 'materials', 'mydocs', 'roadmap']);
+  for (const [old, now] of Object.entries(MODULE_ALIASES)) assert.ok(!MODULES.some(x => x.id === old) && MODULES.some(x => x.id === now), `${old} is an alias, ${now} a module`);
+  // old view -> the entry that holds it and the tab it opens on; the old URL is still a screen
+  const env = { features: ALL_ON.features, signedIn: true, platonus: true };
+  const OLD_VIEWS: [string, string, string | null][] = [
+    ['materials', 'tools', 'notes'], ['exam', 'tools', 'exam'], ['roadmap', 'journey', 'roadmap'], ['journey', 'journey', 'journey'],
+    ['docs', 'certificates', 'docs'], ['certificates', 'certificates', 'certificates'], ['announcements', 'campus', null],
+    ['masters', 'masters', null], ['grad-internships', 'gradintern', null], ['foryou', 'foryou', null], ['useful', 'useful', null],
+    ['wellbeing', 'wellbeing', null], ['campus', 'campus', null], ['calendar', 'calendar', null],
+  ];
+  for (const [view, entry, tab] of OLD_VIEWS) {
+    const url = pathOf(view);
+    assert.equal(viewOfPath(url), view, `${view}: ${url} still opens it`);
+    const holder = MODULES.find(x => x.view === view) ?? moduleHoldingView(view);
+    assert.equal(holder?.id, entry, `${view} -> ${entry}`);
+    const page = pageOfView(view);
+    if (tab) assert.equal(pickPageTab(page!, view, null, env), tab, `${view} opens the ${tab} tab`);
+    else assert.equal(page, undefined, `${view} is no tab`);
+    // the entry is on a menu somewhere (primary, «Тағы» or inside its page) and found by search
+    const owner = menuModule(moduleById(entry)!);
+    assert.ok(allSections(ALL_ON).some(sec => sec.items.includes(owner)), `${entry}: ${owner.id} not in «Барлығы»`);
+  }
+  // the merged entries
+  assert.ok(!MODULES.some(x => ['assignments', 'mydocs', 'docs', 'materials', 'roadmap', 'announcements'].includes(x.id)));
+  assert.deepEqual(moduleById('calendar')!.label, ['Күнтізбе мен тапсырмалар', 'Календарь и задания']);
+  assert.deepEqual(moduleById('certificates')!.label, ['Анықтама мен құжаттар', 'Справки и документы']);
+  assert.deepEqual(moduleById('useful')!.label, ['Кітапхана мен материалдар', 'Библиотека и материалы']);
+  assert.deepEqual(moduleById('journey')!.label, ['Менің жолым', 'Мой путь']);
+  assert.deepEqual(moduleById('foryou')!.label, ['Саған сай', 'Подобрано для тебя']);
+  assert.deepEqual(moduleById('campus')!.label, ['Университет жаңалықтары', 'Новости университета']);
+  assert.deepEqual(moduleById('wellbeing')!.label, ['Психологиялық қолдау', 'Психологическая поддержка']);
+  // the journey page: the path first, the plan second
+  assert.deepEqual(PAGES.find(p => p.id === 'journey')!.tabs.map(t => t.id), ['journey', 'roadmap']);
+  assert.deepEqual(PAGES.find(p => p.id === 'certificates')!.tabs.map(t => t.id), ['certificates', 'docs']);
+  // masters / grad internships live inside the grants / internships sections, not as entries of their own
+  for (const [id, owner] of [['masters', 'grants'], ['gradintern', 'internships']] as const) {
+    const x = moduleById(id)!;
+    assert.equal(x.slot, 'sub'); assert.equal(x.in, owner);
+    assert.ok(!hubMenu('opportunities', ALL_ON).primary.includes(x) && !hubMenu('opportunities', ALL_ON).more.includes(x));
+    assert.equal(menuModule(x).id, owner);
+  }
+  // visible entries per hub (every switch on, signed in, a full feed)
+  const n = (h: Parameters<typeof hubMenu>[0]) => { const m = hubMenu(h, ALL_ON); return m.primary.length + m.more.length; };
+  assert.deepEqual(HUB_IDS.map(n), [12, 11, 11, 7]);
+  // old pins and recents are cleaned to the new ids, once
+  assert.deepEqual(cleanIds(['assignments', 'calendar', 'roadmap', 'nope', 'docs', 'certificates'], 8), ['calendar', 'journey', 'certificates']);
 });
