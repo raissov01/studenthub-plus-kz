@@ -2,7 +2,7 @@
 
 Timed practice mocks of **Digital SAT** and **IELTS Academic**, built from a content bank that admins import as
 `exam-bundle/1` JSON and publish only after a human key check. Code: `backend/internal/exam`, migration
-`backend/migrations/20261120000100_exam_sim.sql`. Design (stack, schema, routes, slices):
+`backend/migrations/20261128000100_exam_sim.sql`. Design (stack, schema, routes, slices):
 `~/replica-studenthub/sim/{architecture,schema,api,build-order}.md`. **The Go code wins** where this page and the
 design differ.
 
@@ -12,7 +12,7 @@ slices. NUET is out of scope (owner decision, 2026-11-21).
 
 ## API changes after review
 
-Schema: `20261120000100_exam_sim.sql` was edited in place during the review (it was never applied anywhere). **From now on every schema change needs a new migration file.**
+Schema: `20261128000100_exam_sim.sql` was edited in place during the review and renumbered after the platform migrations up to 20261127000100 (it was never applied anywhere). **From now on every schema change needs a new migration file.**
 
 Changes after the first review of the engine (frontend: `agent-examsim-fe` should follow these):
 
