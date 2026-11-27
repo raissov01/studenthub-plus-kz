@@ -1,13 +1,15 @@
 /* AI chat certificate card: «sent» only after the server accepted the request; every error keeps the card editable.
    The «Анықтама» screen shows the same list and form. Mocked API. */
 import type { Page } from '@playwright/test';
-import { test, expect, onboard, label } from './fixtures';
+import { test, expect, label } from './fixtures';
 import { config } from './content';
 
 const user = (lang: string) => ({ id: 616, name: 'Дана Ерлан', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'Сейфуллин университеті', faculty: 'business', course: 2, platonusLinked: true });
 const app = { id: 900777, serviceId: 73, service: 'СПРАВКА', created: '24-11-2026 10:11', statusId: 4, status: '', state: 'pending', languages: [2], certificate: true, downloadable: false };
 
 async function base(page: Page, lang: string) {
+  // a Platonus-linked account skips onboarding (its profile is filled from Platonus): set the device language directly
+  await page.addInitScript(l => { try { if (!sessionStorage.getItem('langSeed')) { sessionStorage.setItem('langSeed', '1'); localStorage.setItem('studenthub.v1', JSON.stringify({ v: 1, lang: l })); } } catch { /* ignore */ } }, lang);
   await page.route('**/api/me/platonus/services', route => route.fulfill({ json: { services: [], denied: [], platonusUrl: 'https://platonus.kazatu.kz', perDay: 3 } }));
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, platonusConnect: true, platonusUniversities: [{ id: 'kazatu', name: 'KATU', names: { kk: 'ҚАТУ', ru: 'КАТУ' } }] } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
@@ -32,7 +34,6 @@ test('chat card: errors keep the draft editable, only an accepted request shows 
     if (route.request().method() === 'POST') { const r = replies[Math.min(posts++, replies.length - 1)]; return route.fulfill(r); }
     return route.fulfill({ json: { items: posts >= replies.length ? [app] : [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } });
   });
-  await onboard(page, lang);
   await page.goto('/chat');
   await page.locator('#chatIn').fill('справка');
   await page.locator('#composer button[type=submit]').click();
@@ -72,7 +73,6 @@ test('«Анықтама» screen: the certificate list and form on their own pa
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await base(page, lang);
   await page.route('**/api/me/platonus/certificates', route => route.fulfill({ json: { items: [app], perDay: 3, usedToday: 1, institute: 'business', serviceId: 73, cached: false } }));
-  await onboard(page, lang);
   await page.goto('/certificates');
   await expect(page.locator('#pltCerts')).toBeVisible();
   await expect(page.locator('.plt-cert')).toHaveCount(1);
