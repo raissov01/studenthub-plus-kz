@@ -28,7 +28,7 @@ automatically an expired session).
   `-SRSP`). **Per-group**: group code, teacher, weekly marks, ТК1, ТК2. **Per-subject** (rowspan): everything else.
   The parser expands the rowspan grid and classifies columns by their (Russian) header; every subject-level column is also
   in `Subject.Columns[label]`.
-- Cell values: number, empty, `н.п.` (grey cell; read as "not held / not applicable", `MarkNotHeld`) or text (`недоп.`, `F`).
+- Cell values: number, empty, `н.п.` (grey cell; «не предусмотрено»: no mark is provided for that week / group, `MarkNotHeld`) or text (`недоп.`, `F`).
 - The page has **no attendance/absence columns**. Absence marks, if any, would appear as text in week cells (UNVERIFIED).
 - `DiffGradebook` reports new/changed marks by (subject name, group code, column). `Change.Derived` marks computed
   aggregates (ТК, ТК ОБЩ., Р1/Р2, рейтинг допуска, итог): notify on `!Derived` only, otherwise every new weekly mark

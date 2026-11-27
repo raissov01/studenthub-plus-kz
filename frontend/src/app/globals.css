@@ -2424,8 +2424,9 @@ a.side-item { color: inherit; text-decoration: none; }
 .gb-b-c { background: var(--p-peach); color: var(--p-peach-ink); }
 .gb-b-d { background: var(--p-rose); color: var(--p-rose-ink); }
 .gb-c { list-style: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; aspect-ratio: 1; min-width: 0; border-radius: var(--r-sw); border: 1px solid transparent; font-size: var(--fs-cap); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
-.gb-np { background: transparent; border-color: transparent; position: relative; }
-.gb-np::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
+/* «н.п.» («не предусмотрено», no mark provided): flat grey with a small muted «н.п», never mistaken for an empty (dashed) week */
+.gb-np { background: var(--surface-2); border-color: transparent; color: var(--muted); font-weight: 500; font-size: 8px; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.gb-row15 > .gb-c.gb-np { font-size: 8px; letter-spacing: -.05em; }
 .gb-abs { background: var(--surface); border: 1.5px solid var(--danger); color: var(--danger); }
 .gb-empty { background: var(--surface); border: 1px dashed var(--line); }
 .gb-text { background: var(--surface-2); color: var(--muted); }
@@ -2434,6 +2435,7 @@ a.side-item { color: inherit; text-decoration: none; }
 .gb-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); }
 .gb-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .gb-legend .gb-c { width: 22px; height: 22px; font-size: 11px; }
+.gb-legend .gb-np { font-size: 9px; }
 .gb-cards { display: flex; flex-direction: column; gap: 10px; }
 .gb-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; min-width: 0; }
 .gb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; width: 100%; padding: 0; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -2472,7 +2474,7 @@ a.side-item { color: inherit; text-decoration: none; }
 .gb-wk { min-width: 30px; }
 .gb-t-c { min-width: 30px; font-variant-numeric: tabular-nums; font-weight: 600; }
 .gb-t-c.gb-b-a, .gb-t-c.gb-b-b, .gb-t-c.gb-b-c, .gb-t-c.gb-b-d { border-radius: 0; }
-.gb-t-np { color: var(--line-strong); }
+.gb-t-np { background: var(--surface-2); color: var(--muted); font-size: var(--fs-cap); font-weight: 500; }
 .gb-t-abs { color: var(--danger); box-shadow: none; outline: 1.5px solid var(--danger); outline-offset: -4px; }
 .gb-t-emph { font-weight: 700; background: var(--surface-2); }
 .gb-t-bad { color: var(--danger); }
@@ -2643,3 +2645,33 @@ main > * { min-width: 0; max-width: 100%; }
 .gb-grp-tr .gb-sticky.gb-sub-row { padding-left: 22px; font-weight: 400; }
 .gb-gl { display: block; }
 .gb-grp-tr .gb-blank { background: var(--surface); }
+/* «Сессия калькуляторы» (components/views/session-calc.tsx): what-if mode of the gradebook; flat, 1px borders.
+   A typed mark is dashed and outlined in the primary colour so it never passes for a real one. */
+.sc-open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; }
+.sc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sc-top { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.sc-top p { margin: 0; }
+.sc-title { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sc-list { display: flex; flex-direction: column; gap: 10px; }
+.sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); min-width: 0; }
+.sc-card[data-open] { border-color: var(--line-strong); }
+.sc-head { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; min-height: 44px; padding: 12px; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sc-head-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sc-ok { background: var(--p-mint); color: var(--p-mint-ink); }
+.sc-bad { background: var(--danger-soft); color: var(--danger); }
+.sc-body { border-top: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.sc-grp { display: flex; flex-direction: column; gap: 6px; }
+.gb-c.sc-typed { border: 1.5px dashed var(--primary); font-style: italic; }
+.sc-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.sc-slot { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sc-slot .input { min-height: 44px; padding: 8px; text-align: center; border-style: dashed; }
+.sc-slot .input[data-filled] { border-color: var(--primary); border-width: 1.5px; }
+.sc-result { display: flex; flex-direction: column; gap: 8px; }
+.sc-result p { margin: 0; }
+.sc-table { width: 100%; }
+.sc-h { margin: 0; }
+.sc-need { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.sc-need li { border: 1px solid var(--line); border-radius: var(--r-sw); padding: 6px 8px; display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-sm); }
+.sc-warn { color: var(--danger); }
+.sc-clear { align-self: flex-start; }
+@media (min-width: 900px) { .sc-head { flex-direction: row; align-items: center; justify-content: space-between; } .sc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }

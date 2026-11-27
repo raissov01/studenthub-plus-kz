@@ -71,6 +71,7 @@ test('phone: a card per subject with the week strip, chips, result, summary, leg
   await expect(srsp.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
   await expect(lec.locator('[data-week="4"]')).toHaveAttribute('data-kind', 'abs');
   await expect(lec.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'np');
+  await expect(lec.locator('[data-week="1"]')).toHaveText('н.п'); // «н.п.» is labelled, unlike an empty (dashed) week
   await expect(srsp.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'empty');
   await expect(lec.locator('[data-week="12"]')).toHaveAttribute('data-kind', 'empty');
   await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
@@ -137,6 +138,7 @@ test('laptop: a full table with a sticky subject column, week headers under ТК
   await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
   await expect(lec.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
   await expect(lec.locator('[data-week="4"]')).toHaveText('н');
+  await expect(lec.locator('[data-week="1"]')).toHaveText('н.п');
   const srsp = table.locator('tr.gb-grp-tr[data-group-of^="Вероятность"][data-group="srsp"]');
   await expect(srsp.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
   await expect(srsp.locator('[data-week="5"]')).toHaveClass(/gb-t-empty/);
@@ -211,4 +213,77 @@ test('term picker: another year / term loads from Platonus, the current term com
   expect(asked.length).toBe(n + 1); // only the intermediate 2026:2 pick asked
   await expect(page.locator('#gbTranscript')).toBeVisible();
   await fits(page);
+});
+
+test('«Сессия калькуляторы»: open → type into an empty week → admission and the exam table follow → reload keeps it → clear → leave', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mock(page, lang);
+  const sent: string[] = [];
+  page.on('request', r => { if (r.method() !== 'GET' && r.url().includes('/api/')) sent.push(`${r.method()} ${r.url()}`); });
+  await onboard(page, lang);
+  await page.goto('/grades');
+  await page.locator('#scOpen').click();
+  const calc = page.locator('#sessCalc');
+  await expect(calc).toBeVisible();
+  await expect(page.locator('.gb-card')).toHaveCount(0); // the normal view steps aside
+  await expect(calc).toContainText(t('болжам', 'прогноз'));
+  const card = calc.locator('.sc-card[data-subject^="Вероятность"]');
+  // closed: the status only; Р1 is Platonus' own 80.67, Р2 from the one СРСП mark (45) → admission 63
+  await expect(card.locator('[data-status="admitted"]')).toContainText('63');
+  await card.locator('.sc-head').click();
+  await expect(card.locator('.sc-head')).toHaveAttribute('aria-expanded', 'true');
+  const lec = card.locator('[data-group="lecture"]');
+  // real marks are read-only: no field for a graded, absent or «н.п.» week
+  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|5"]')).toHaveCount(0);
+  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|4"]')).toHaveCount(0);
+  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('data-kind', 'num');
+  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95')); // read out, not only seen
+  // «н.п.» (weeks 1–3) is read-only too: shown as «н.п», no field; only truly empty weeks get one
+  for (const w of [1, 2, 3]) {
+    await expect(lec.locator(`[data-slot="VSKN 112152-17-L#0|${w}"]`)).toHaveCount(0);
+    await expect(lec.locator(`[data-week="${w}"]`)).toHaveText('н.п');
+  }
+  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|8"] input')).toBeVisible();
+  await expect(card.locator('[data-row="r1"]')).toContainText('80.7');
+  sent.length = 0; // from here on the typed marks must stay on the device
+  const wk9 = lec.locator('[data-slot="VSKN 112152-17-L#0|9"] input');
+  await expect(wk9).toHaveAttribute('inputmode', 'decimal');
+  await wk9.fill('100');
+  // lecture 100 + СРСП 45 → Р2 69.75 → admission (80.67 + 69.75) / 2 = 75.2 → 75; B+ needs 99.7, A is out of reach
+  await expect(card.locator('[data-row="r2"]')).toContainText('69.8');
+  await expect(card.locator('[data-status="admitted"]')).toContainText('75');
+  await expect(card.locator('[data-letter="B+"]')).toContainText('99.7');
+  await expect(card.locator('[data-letter="A"]')).toContainText(t('жетпейді', 'недостижимо'));
+  await expect(lec.locator('[data-week="9"]')).toHaveAttribute('data-kind', 'typed');
+  // an invalid value («150», «8a») is flagged and takes the old 100 out of the calculation; a valid one brings it back
+  for (const bad of ['150', '8a']) {
+    await wk9.fill(bad);
+    await expect(wk9).toHaveAttribute('aria-invalid', 'true');
+    await expect(card.locator('[data-status="admitted"]')).toContainText('63');
+  }
+  await wk9.fill('100');
+  await expect(wk9).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(card.locator('[data-status="admitted"]')).toContainText('75');
+  // kept on this device only, per account + year + term; nothing was sent
+  const stored = await page.evaluate(() => localStorage.getItem('siva.sesscalc.v1:902:2026:1'));
+  expect(JSON.parse(stored!)).toEqual({ [BOOK.subjects[0].name]: { 'VSKN 112152-17-L#0|9': 100 } });
+  expect(sent).toEqual([]);
+  await fits(page);
+  await page.reload();
+  await page.locator('#scOpen').click();
+  await expect(page.locator('.sc-card[data-subject^="Вероятность"] [data-status="admitted"]')).toContainText('75');
+  // «Барлығын тазалау» / per subject «Пәнді тазалау»
+  await page.locator('.sc-card[data-subject^="Вероятность"] .sc-head').click();
+  await page.locator('.sc-card[data-subject^="Вероятность"] .sc-clear').click();
+  await expect(page.locator('.sc-card[data-subject^="Вероятность"] [data-status="admitted"]')).toContainText('63');
+  await expect(page.locator('#scClearAll')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('siva.sesscalc.v1:902:2026:1'))).toBeNull();
+  await page.locator('.sc-card[data-subject^="Философия"] .sc-head').click();
+  await page.locator('.sc-card[data-subject^="Философия"] [data-slot="PHIL-201-L#0|7"] input').fill('90');
+  await page.locator('#scClearAll').click();
+  await expect(page.locator('.sc-card[data-subject^="Философия"] [data-typed]')).toHaveCount(0);
+  // leaving restores the normal gradebook
+  await page.locator('#scExit').click();
+  await expect(page.locator('#sessCalc')).toHaveCount(0);
+  await expect(page.locator('.gb-card')).toHaveCount(4);
 });

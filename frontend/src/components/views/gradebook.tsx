@@ -16,6 +16,7 @@ import { getGradebookTerm } from '@/lib/platonus-data';
 import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useSubjectTitle } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
+import { SessionCalc } from '@/components/views/session-calc';
 
 type TT = App['tt'];
 const WIDE = '(min-width: 900px)';
@@ -28,14 +29,14 @@ const todayAlmaty = () => { const d = almatyWall(new Date().toISOString()); retu
 const dm = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}`;
 const shown = (v: number) => String(Math.round(v * 10) / 10);
 
-/** one weekly cell: a score tinted by its band, «н.п.» a dot, «н» a red-outlined cell, a future week empty */
+/** one weekly cell: a score tinted by its band, «н.п.» (no mark provided) a grey «н.п», «н» a red-outlined cell, a future week empty */
 function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
   const label = c.kind === 'num' ? tt(`${c.week}-апта: ${c.raw}`, `${c.week}-я неделя: ${c.raw}`)
-    : c.kind === 'np' ? tt(`${c.week}-апта: сабақ болмады (н.п.)`, `${c.week}-я неделя: занятия не было (н.п.)`)
+    : c.kind === 'np' ? tt(`${c.week}-апта: баға қарастырылмаған (н.п.)`, `${c.week}-я неделя: оценка не предусмотрена (н.п.)`)
       : c.kind === 'abs' ? tt(`${c.week}-апта: қатыспады (н)`, `${c.week}-я неделя: отсутствие (н)`)
         : c.kind === 'text' ? `${c.week}: ${c.raw}` : tt(`${c.week}-апта: әлі жоқ`, `${c.week}-я неделя: ещё нет`);
   const cls = c.kind === 'num' ? `gb-c gb-b-${band(c.value!)}` : `gb-c gb-${c.kind}`;
-  return <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
+  return <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
 }
 /** «Дәріс» / «Практика» / «Зертханалық» / «ОСӨЖ» from the group code's suffix; an unknown suffix is shown as it is */
 function groupLabel(code: string, tt: TT): string {
@@ -170,7 +171,7 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
           {subjects.map(s => {
             const t = teacherLine(s);
             const groups = sortedGroups(s.groups);
-            const wc = (c: Cell, g: string) => <td key={c.week} className={`gb-t-c gb-t-${c.kind}${c.kind === 'num' ? ` gb-b-${band(c.value!)}` : ''}`} aria-label={tt(`${c.week}-апта: ${c.raw || '—'}`, `${c.week}-я неделя: ${c.raw || '—'}`)} data-week={c.week} data-group-code={g}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? '·' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</td>;
+            const wc = (c: Cell, g: string) => <td key={c.week} className={`gb-t-c gb-t-${c.kind}${c.kind === 'num' ? ` gb-b-${band(c.value!)}` : ''}`} aria-label={tt(`${c.week}-апта: ${c.raw || '—'}`, `${c.week}-я неделя: ${c.raw || '—'}`)} data-week={c.week} data-group-code={g}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</td>;
             return (
               <tbody key={s.name} className="gb-subject">
                 <tr data-subject={s.name} className="gb-subj-row">
@@ -217,8 +218,9 @@ function DetailSheet({ s }: { s: GradeSubject }) {
   const { tt } = useApp();
   const r = currentResult(s);
   const abs = absences(s.groups);
-  // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' РК1 and РК2
-  const e = { rk1: mark(s.rk1), rk2: mark(s.rk2) };
+  // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' ratings Р1 and Р2
+  // (admission = (Р1 + Р2) / 2 on the real pages); the РК columns only when a rating is missing
+  const e = { rk1: mark(s.r1) ?? mark(s.rk1), rk2: mark(s.r2) ?? mark(s.rk2) };
   const adm = e.rk1 != null && e.rk2 != null ? admission(e) : null;
   const examIn = mark(s.finalControl) != null;
   const need = adm != null && adm >= GRADING.minAdmission && !examIn ? needTable(e) : null;
@@ -271,7 +273,7 @@ function Legend() {
       <li><span className="gb-c gb-b-b" aria-hidden="true">80</span>75–89</li>
       <li><span className="gb-c gb-b-c" aria-hidden="true">60</span>50–74</li>
       <li><span className="gb-c gb-b-d" aria-hidden="true">40</span>&lt; 50</li>
-      <li><span className="gb-c gb-np" aria-hidden="true" />{tt('н.п. — сабақ болмады', 'н.п. — занятия не было')}</li>
+      <li><span className="gb-c gb-np" aria-hidden="true">н.п</span>{tt('н.п. — бұл аптаға баға қарастырылмаған', 'н.п. — оценка не предусмотрена')}</li>
       <li><span className="gb-c gb-abs" aria-hidden="true">н</span>{tt('н — қатыспады', 'н — отсутствие')}</li>
       <li><span className="gb-c gb-empty" aria-hidden="true" />{tt('әлі жоқ', 'ещё нет')}</li>
     </ul>
@@ -289,6 +291,10 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
   const rk = nextBoundary(events, todayAlmaty());
   const names = useSubjectNames(); // a sheet is rendered outside the screen's provider: hand the names over
   const open = (s: GradeSubject) => openSheet(<SubjectNamesProvider names={names}><DetailSheet s={s} /></SubjectNamesProvider>);
+  // «Сессия калькуляторы»: the same subjects in what-if mode (components/views/session-calc.tsx), per year and term
+  const termKey = `${book.year}:${book.term}`;
+  const [calcFor, setCalcFor] = useState('');
+  const calc = calcFor === termKey && subjects.length > 0;
   return (
     <div className="gb" id="gradebook">
       {header ?? (
@@ -303,8 +309,11 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
         <Tile id="abs" label={tt('Қалулар (н)', 'Пропуски (н)')} value={abs} />
         {rk ? <Tile id="rk" label={tt('Келесі РК', 'Следующий РК')} value={rk.number ? `РК${rk.number}` : 'РК'} sub={rk.start === rk.end ? dm(rk.start) : `${dm(rk.start)}–${dm(rk.end)}`} /> : null}
       </div>
-      <Legend />
-      {subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
+      {subjects.length > 0 && !calc ? (
+        <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>{tt('Сессия калькуляторы', 'Калькулятор сессии')}<span className="tiny muted">{tt('рұқсатты есептеу', 'расчёт допуска')}</span></button>
+      ) : null}
+      {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : <Legend />}
+      {calc ? null : subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
         : wide ? <Table subjects={subjects} open={open} />
           : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} />)}</div>}
     </div>

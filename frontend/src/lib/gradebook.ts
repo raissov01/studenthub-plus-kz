@@ -1,5 +1,5 @@
 /* The Platonus gradebook for the «Бағалар» screen: pure shaping of GET /api/me/platonus/data → data.gradebook
-   (lib/platonus-view.ts GradeSubject). Marks are Platonus' own text: «85», «н.п.» (class not held), «н» (absent), «»
+   (lib/platonus-view.ts GradeSubject). Marks are Platonus' own text: «85», «н.п.» («не предусмотрено»: no mark is provided for that week / group), «н» (absent), «»
    (still to come). Pure, no React; tested in gradebook.test.ts. */
 import type { CalendarEvent, GradeGroup, GradeSubject } from '@/lib/platonus-view';
 
@@ -32,7 +32,7 @@ export function cellOf(week: number, raw: string | undefined): Cell {
   return v != null ? { week, kind: 'num', value: v, raw: t } : { week, kind: 'text', value: null, raw: t };
 }
 
-/** one week across the subject's groups (lecture, seminar, SRSP…): a number wins, then an absence, then «not held»,
+/** one week across the subject's groups (lecture, seminar, SRSP…): a number wins, then an absence, then «н.п.» (not provided),
     then other text; an empty cell only when every group is empty */
 export function weekCell(groups: Pick<GradeGroup, 'weeks'>[], week: number): Cell {
   const cells = groups.map(g => cellOf(week, g.weeks[String(week)]));
