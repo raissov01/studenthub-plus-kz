@@ -16,6 +16,7 @@ import { ErrorLine, ErrorState, Loading, SignInCard, almatyWall, errKind, errTex
 import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { getPlatonusData, syncPlatonus, usePlatonusData } from '@/lib/platonus-data';
+import { termText } from '@/components/views/grades-help';
 import { gpaTiles, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -33,10 +34,11 @@ function lastUpdate(d: PlatonusData): string | null {
   return times.length ? times.reduce((a, b) => (a > b ? a : b)) : null;
 }
 
-function Sec({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Sec({ id, title, hint, children }: { id: string; title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="section" id={id} aria-labelledby={`${id}H`}>
       <div className="section-head"><h2 id={`${id}H`}>{title}</h2></div>
+      {hint ? <p className="small muted plt-hint">{hint}</p> : null}
       {children}
     </section>
   );
@@ -144,7 +146,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
       </section>
 
       {card || tr ? (
-        <Sec id="pltGpa" title="GPA">
+        <Sec id="pltGpa" title="GPA" hint={`${termText('gpa', tt).text} ${tt('Негізгісі — академиялық GPA: ол оқу бағаларыңыздан есептеледі.', 'Главный — академический GPA: он считается по вашим учебным оценкам.')}`}>
           <div className="plt-tiles">
             {gpaTiles(card).map(t => (
               <div key={t.key} className="plt-tile" data-tile={t.key}>
@@ -156,7 +158,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
           </div>
           {tr ? (
             <p className="small plt-facts" id="pltFacts">
-              <span>{tt('Кредит', 'Кредиты')}: <b className="num">{num(tr.creditsEarned)}</b> / {num(tr.creditsTotal)}</span>{' · '}
+              <span>{tt('Жиналған кредит', 'Набрано кредитов')}: <b className="num">{num(tr.creditsEarned)}</b> / {num(tr.creditsTotal)}</span>{' · '}
               <span>ECTS: <b className="num">{num(tr.ectsEarned)}</b> / {num(tr.ectsTotal)}</span>{' · '}
               <span>{tt('Курс', 'Курс')}: <b className="num">{tr.currentCourse || '—'}</b></span>
             </p>
@@ -165,7 +167,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
       ) : null}
 
       {tr && tr.terms.length ? (
-        <Sec id="pltTranscript" title={tt('Транскрипт', 'Транскрипт')}>
+        <Sec id="pltTranscript" title={tt('Транскрипт', 'Транскрипт')} hint={termText('transcript', tt).text}>
           <div className="plt-terms">{tr.terms.map((t, i) => <Term key={`${t.course}-${t.sequence}-${i}`} t={t} open={t.state === 'current'} />)}</div>
         </Sec>
       ) : null}

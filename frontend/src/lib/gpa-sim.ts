@@ -72,6 +72,15 @@ export function fromTranscript(t: Transcript): { standing: Standing; sim: Pick<G
   return { standing: usePast ? standingFromSubjects(past) : { gpa, credits }, sim: { gpa, credits, past, usePast } };
 }
 
+/** the simulator's inputs with a connected Platonus transcript under them: what the student typed wins, an empty field
+    takes the transcript's GPA / credits, and the transcript's subjects are used while the student listed none. Both the
+    «Ағымдағы GPA» card and the simulator read this, so they never disagree */
+export function withTranscript(manual: GpaSim, t: Transcript | null | undefined): GpaSim {
+  const plat = fromTranscript(t ?? { gpa: null, credits: 0 });
+  if (plat.sim.gpa == null && !(plat.sim.credits ?? 0)) return manual;
+  return { ...manual, gpa: manual.gpa ?? plat.sim.gpa, credits: manual.credits ?? (plat.sim.credits || null), ...(manual.past.length ? {} : { past: plat.sim.past, usePast: plat.sim.usePast }) };
+}
+
 /** the standing the simulator starts from: computed from past subjects, else typed values, else the profile's */
 export function currentStanding(sim: GpaSim, profile: { gpa: number | null; credits: number }): Standing {
   if (sim.usePast && sim.past.length) return standingFromSubjects(sim.past);

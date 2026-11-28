@@ -4,9 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
-import { clears, currentStanding, fromTranscript, LETTERS, project, retakeEffect, solveTarget, toLetter, type GpaSim } from '@/lib/gpa-sim';
-import { usePlatonusData } from '@/lib/platonus-data';
-import { transcriptForGpa } from '@/lib/platonus-view';
+import { clears, currentStanding, fromTranscript, LETTERS, project, retakeEffect, solveTarget, toLetter, withTranscript, type GpaSim, type Transcript } from '@/lib/gpa-sim';
 import { update } from '@/lib/store';
 
 const fmt = (x: number | null) => (x == null ? '—' : x.toFixed(2));
@@ -56,17 +54,15 @@ function NumField({ id, label, value, placeholder, disabled, onCommit, decimal =
   );
 }
 
-export function GpaSimulator() {
-  const { S, ui, tt, setUi, lang } = useApp();
+/** `transcript`: the connected Platonus transcript, loaded once by the GPA page (views/profile.tsx Gpa) */
+export function GpaSimulator({ transcript }: { transcript?: Transcript | null }) {
+  const { S, ui, tt, setUi } = useApp();
   const manual = S.gpaSim;
   const plan = S.gpaPlan;
   // the transcript of a connected Platonus account is the starting point; what the student typed wins over it
-  const pl = usePlatonusData(lang);
-  const plat = fromTranscript(transcriptForGpa(pl.data?.data.transcript?.data) ?? { gpa: null, credits: 0 });
+  const plat = fromTranscript(transcript ?? { gpa: null, credits: 0 });
   const fromPlat = plat.sim.gpa != null || (plat.sim.credits ?? 0) > 0;
-  const sim: GpaSim = fromPlat
-    ? { ...manual, gpa: manual.gpa ?? plat.sim.gpa, credits: manual.credits ?? (plat.sim.credits || null), ...(manual.past.length ? {} : { past: plat.sim.past, usePast: plat.sim.usePast }) }
-    : manual;
+  const sim: GpaSim = withTranscript(manual, transcript);
   const st = currentStanding(sim, S.profile);
   const computed = sim.usePast && sim.past.length > 0;
   const pr = project(st, plan.map(x => ({ cr: x.cr, g: x.g })));

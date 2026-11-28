@@ -15,7 +15,9 @@ import { MyDocs } from '@/components/views/docreq';
 import { CertificatesSection } from '@/components/views/cert-files';
 import { ADMISSION, CITIES, DOCS, GRADES, HOME_CITIES, LEVELS, SKILLS, SPECS } from '@/lib/data/static';
 import { GpaSimulator, GradeInput } from '@/components/views/gpa-sim';
-import { currentStanding, pointsOf, project } from '@/lib/gpa-sim';
+import { currentStanding, pointsOf, project, withTranscript } from '@/lib/gpa-sim';
+import { usePlatonusData } from '@/lib/platonus-data';
+import { transcriptForGpa } from '@/lib/platonus-view';
 import { certificates, profileFill, studentCode } from '@/lib/domain';
 import { LANG_NAMES, LANG_SHORT, LANGS } from '@/lib/i18n';
 import { getState, resetState, update } from '@/lib/store';
@@ -40,6 +42,7 @@ function studyOf(inst: string, prog: string, p: ProfileT) {
 }
 import { useFeature } from '@/components/views/common';
 import { FillGpaButton } from '@/components/views/grades';
+import { termText } from '@/components/views/grades-help';
 
 /* ---------- profile form (edit page and onboarding) ---------- */
 /** KATU institute, then the programme of that institute grouped by level (data/katu.ts). The two selects are read by id
@@ -333,8 +336,11 @@ export function StudentCardHero() {
 }
 
 export function Gpa() {
-  const { S, tt } = useApp();
-  const st = currentStanding(S.gpaSim, S.profile);
+  const { S, tt, lang } = useApp();
+  // the same inputs as the simulator below: the Platonus transcript fills what the student left empty
+  const pl = usePlatonusData(lang);
+  const transcript = transcriptForGpa(pl.data?.data.transcript?.data);
+  const st = currentStanding(withTranscript(S.gpaSim, transcript), S.profile);
   const plan = S.gpaPlan;
   const pr = project(st, plan.map(x => ({ cr: x.cr, g: x.g })));
   const risk = plan.filter(x => (pointsOf(x.g) ?? 0) < 2.67);
@@ -352,6 +358,7 @@ export function Gpa() {
           <div style={{ textAlign: 'right' }}><span className="eyebrow">{tt('Сессиядан кейін', 'После сессии')}</span><div className="big-num" style={{ color: 'var(--sky)' }}>{pr.newGpa == null || st.gpa == null ? '—' : pr.newGpa.toFixed(2)}</div></div>
         </div>
         <span className="tiny muted num">{st.credits} {tt('кредит жиналды', 'кредитов набрано')} · {tt('4.0 шкаласы', 'шкала 4.0')}</span>
+        <p className="tiny muted" id="gpaWhat">{termText('gpa', tt).text} {tt('Мұнда сессиядан кейін GPA қалай өзгеретінін алдын ала көресіз.', 'Здесь можно заранее увидеть, как GPA изменится после сессии.')}</p>
       </div>
       <section className="section">
         <SectionHead title={tt('Осы сессиядағы пәндер', 'Дисциплины этой сессии')} more={<button className="link-btn" type="button" onClick={() => update(s => { s.gpaPlan.push({ n: '', cr: 5, g: 'B' }); })}>+ {tt('Пән қосу', 'Добавить')}</button>} />
@@ -376,7 +383,7 @@ export function Gpa() {
           `Назар аударыңыз: ${riskNames} — C немесе одан төмен баға. Әдетте мемлекеттік шәкіртақы «өте жақсы» және «жақсы» бағалармен (B− және жоғары) жабылған сессияға беріледі. Ережені университеттен нақтылаңыз.`,
           `Внимание: ${riskNames} — оценка C или ниже. Обычно госстипендия назначается за сессию, закрытую на «отлично» и «хорошо» (B− и выше). Уточните правила в университете.`)}</span></div>
       ) : null}
-      <GpaSimulator />
+      <GpaSimulator transcript={transcript} />
       <section className="section"><h2>{tt('Бағалау шкаласы', 'Шкала оценок')}</h2>
         <div className="group table-wrap"><table><thead><tr><th>{tt('Әріп', 'Буква')}</th><th className="r">{tt('Балл', 'Балл')}</th><th className="r">%</th></tr></thead>
           <tbody>{GRADES.map(g => <tr key={g[0]}><td><b>{g[0]}</b></td><td className="r">{g[1].toFixed(2)}</td><td className="r">{g[2]}</td></tr>)}</tbody></table></div>

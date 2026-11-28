@@ -24,6 +24,7 @@ import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
 import type { Gradebook, GradeSubject } from '@/lib/platonus-view';
 import { GradebookTerms } from '@/components/views/gradebook';
 import { SubjectNamesProvider } from '@/components/views/subject-name';
+import { HowButton } from '@/components/views/grades-help';
 import { PlatonusSyncButton } from '@/components/views/platonus-data';
 
 type TT = App['tt'];
@@ -69,8 +70,8 @@ function summary(e: ScoreEntry | undefined, g: Grading, tt: TT): string {
   const parts: string[] = [];
   const r = admission(e, g);
   const f = final(e, g);
-  if (r != null) parts.push(admissionPartial(e) ? tt(`Р1 ғана: ${fmtScore(r)}`, `только Р1: ${fmtScore(r)}`) : `R ${fmtScore(r)}`);
-  if (f != null) parts.push(`F ${fmtScore(f)} · ${letter(f, g)}`);
+  if (r != null) parts.push(admissionPartial(e) ? tt(`1-рейтинг: ${fmtScore(r)}`, `рейтинг 1: ${fmtScore(r)}`) : tt(`рұқсат ${fmtScore(r)}`, `допуск ${fmtScore(r)}`));
+  if (f != null) parts.push(tt(`қорытынды ${fmtScore(f)} · ${letter(f, g)}`, `итог ${fmtScore(f)} · ${letter(f, g)}`));
   else if (r != null && !admissionPartial(e)) parts.push(scoreState(e, g) === 'not_admitted' ? tt('рұқсат жоқ', 'нет допуска') : tt('емтихан күтілуде', 'ждёт экзамена'));
   if (e.absences || e.absenceLimit) parts.push(tt(`жоқ: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`, `пропуски: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`));
   return parts.join(' · ') || tt('Балл енгізілмеген', 'Баллы не введены');
@@ -130,11 +131,11 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
   const nudge = <PlatonusNudge surface="grades" />;
   // Platonus connected: «Жаңарту» at the top of the screen (refresh the marks now)
   const sync = gp.status === 'active' ? (
-    <div className="grades-sync" id="gradesSyncBar"><span className="small muted">Platonus</span><PlatonusSyncButton onUpdated={gp.reload} /></div>
+    <div className="grades-sync" id="gradesSyncBar"><span className="small muted">{tt('Бағалар Platonus-тан күн сайын келеді', 'Оценки приходят из Platonus каждый день')}</span><PlatonusSyncButton onUpdated={gp.reload} /></div>
   ) : null;
   const intro = (
-      <p className="small muted">{tt('Аралық бақылау (АБ), емтихан мен қорытынды балл және сабақтан қалғаныңыз — өз есебіңіз. Деректер тек осы құрылғыда.',
-        'Рубежные контроли (РК), экзамен, итог и пропуски — ваш личный учёт. Данные только на этом устройстве.')}</p>
+      <p className="small muted">{tt('Рейтингтерді (Р1, Р2), емтихан балын және қатыспаған сабақтарды өзіңіз жазып есептейсіз. Деректер тек осы құрылғыда.',
+        'Вы сами вписываете рейтинги (Р1, Р2), балл экзамена и пропуски и считаете итог. Данные только на этом устройстве.')}</p>
   );
   const listEl = (
     <>
@@ -148,7 +149,7 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
           })}
         </div>
       ) : gp.loading ? <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p> : emptyKind === 'gradebook-empty' ? (
-        <Empty icon="grades"><span id="gradeEmptyPlt">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</span></Empty>
+        <Empty icon="grades"><span id="gradeEmptyPlt">{tt('Platonus журналында бұл семестрге баға әлі жоқ. Оқытушы баға қойғанда осында өзі шығады; жоғарыдағы «Жаңарту» батырмасымен қазір тексеруге болады.', 'В журнале Platonus за этот семестр оценок пока нет. Когда преподаватель поставит оценку, она появится здесь сама; проверить сейчас можно кнопкой «Обновить» выше.')}</span></Empty>
       ) : emptyKind === 'connect' ? (
         <Empty icon="grades" action={<button className="btn" type="button" id="gradeEmptyConnect" onClick={() => openSheet(<PlatonusConnectSheet />)}>{tt('Platonus-ты қосу', 'Подключить Platonus')}</button>}>
           <span id="gradeEmptyPlt">{tt('Platonus-ты қоссаңыз, пәндер мен бағалар өзі түседі', 'Если подключить Platonus, предметы и оценки появятся сами')}</span>
@@ -175,7 +176,7 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
   if (gp.book && gp.book.subjects.length) {
     const own = (
       <details className="card gb-own" id="gradeOwn">
-        <summary className="row-title">{tt('Өз есептеуім', 'Мой расчёт')}</summary>
+        <summary className="row-title">{tt('Өз есептеуім', 'Мой расчёт')} <span className="tiny muted">{tt('— бағаны қолмен жазу', '— ввести оценки вручную')}</span></summary>
         {intro}{listEl}{desktop ? null : side}
       </details>
     );
@@ -205,6 +206,7 @@ function FormulaCard({ g }: { g: Grading }) {
       <summary className="row-title">{tt('Есептеу формуласы', 'Формула расчёта')}{GRADING.confirmed ? null : <span className="badge b-sun" style={{ marginInlineStart: 8 }}>{tt('расталмаған', 'не подтверждена')}</span>}</summary>
       <p className="small">{tt(`R = (Р1 + Р2) / 2; қорытынды = ${fmtScore(g.admission * 100)} % · R + ${fmtScore(g.exam * 100)} % · емтихан. Рұқсат пен өту шегі: ${g.minFinal}.`,
         `R = (Р1 + Р2) / 2; итог = ${fmtScore(g.admission * 100)} % · R + ${fmtScore(g.exam * 100)} % · экзамен. Допуск и порог: ${g.minFinal}.`)}</p>
+      <HowButton id="gfHow" />
       <p className="tiny muted">{L(GRADING.note)} {isDefault(g) ? '' : tt('Сіз өзгерткен мәндер қолданылуда.', 'Используются ваши значения.')}</p>
       <div className="grid-2">
         <div className="field"><label htmlFor="gfExam">{tt('Емтихан үлесі, %', 'Доля экзамена, %')}</label>
@@ -284,8 +286,8 @@ function GradeSheet({ id }: { id: string }) {
         <SectionHead title={<span id="gradeScores">{tt('Баллдар', 'Баллы')}</span>} />
         <div className="card">
           <div className="grid-2">
-            <ScoreField id="gRk1" label={tt('Р1 (1-рейтинг)', 'Р1 (рейтинг 1)')} value={e.rk1} disabled={ro} platonus={e.pl?.rk1} onSave={v => set({ rk1: v })} />
-            <ScoreField id="gRk2" label={tt('Р2 (2-рейтинг)', 'Р2 (рейтинг 2)')} value={e.rk2} disabled={ro} platonus={e.pl?.rk2} onSave={v => set({ rk2: v })} />
+            <ScoreField id="gRk1" label={tt('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)')} value={e.rk1} disabled={ro} platonus={e.pl?.rk1} onSave={v => set({ rk1: v })} />
+            <ScoreField id="gRk2" label={tt('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)')} value={e.rk2} disabled={ro} platonus={e.pl?.rk2} onSave={v => set({ rk2: v })} />
             <ScoreField id="gExam" label={tt('Емтихан', 'Экзамен')} value={e.exam} disabled={ro} platonus={e.pl?.exam} onSave={v => set({ exam: v })} />
             <ScoreField id="gRetake" label={tt('Қайта тапсыру (FX)', 'Пересдача (FX)')} value={e.retake ?? null} disabled={ro} onSave={v => set({ retake: v })} />
           </div>
@@ -346,9 +348,9 @@ function StateLine({ e, g, state }: { e: ScoreEntry; g: Grading; state: ReturnTy
   const { tt } = useApp();
   const f = final(e, g);
   switch (state) {
-    case 'empty': return <p className="small muted">{tt('Р1 мен Р2 баллын енгізіңіз — рейтинг пен емтихан талабы бірден шығады.', 'Введите баллы Р1 и Р2 — рейтинг и требования к экзамену появятся сразу.')}</p>;
-    case 'partial': return <p className="small muted">{tt('Екінші АБ енгізілгенде рұқсат рейтингі мен емтихан талабы есептеледі.', 'Когда будет второй РК, посчитаем рейтинг допуска и требования к экзамену.')}</p>;
-    case 'not_admitted': return <p className="small" role="status" id="gradeState">{tt(`Емтиханға рұқсат жоқ: рейтинг ${g.minAdmission}-ден төмен, АБ бойынша ${fmtScore(admissionShortfall(e, g))} балл жетпейді. Оқытушымен не эдвайзермен қайта тапсыру мүмкіндігін сөйлесіңіз.`,
+    case 'empty': return <p className="small muted">{tt('1- және 2-рейтингті (Р1, Р2) жазыңыз — рұқсат рейтингі мен емтиханға керек балл бірден шығады.', 'Впишите рейтинги 1 и 2 (Р1, Р2) — рейтинг допуска и нужный балл на экзамене появятся сразу.')}</p>;
+    case 'partial': return <p className="small muted">{tt('2-рейтингті (Р2) жазғанда рұқсат рейтингі мен емтиханға керек балл есептеледі.', 'Когда впишете рейтинг 2 (Р2), посчитаем рейтинг допуска и нужный балл на экзамене.')}</p>;
+    case 'not_admitted': return <p className="small" role="status" id="gradeState">{tt(`Емтиханға рұқсат жоқ: рейтинг ${g.minAdmission}-ден төмен, рейтинг бойынша ${fmtScore(admissionShortfall(e, g))} балл жетпейді. Оқытушымен не эдвайзермен қайта тапсыру мүмкіндігін сөйлесіңіз.`,
       `Нет допуска к экзамену: рейтинг ниже ${g.minAdmission}, по РК не хватает ${fmtScore(admissionShortfall(e, g))} балла. Обсудите с преподавателем или эдвайзером возможность пересдачи.`)}</p>;
     case 'awaiting_exam': return <p className="small" id="gradeState">{tt('Рұқсат бар, емтихан күтілуде.', 'Допуск есть, экзамен впереди.')}</p>;
     case 'exam_failed': return <p className="small" role="status" id="gradeState">{tt(`Емтихан ${g.minExam}-ден төмен — пән жабылмады. Қайта тапсыру (FX) нәтижесін жоғарыға енгізіңіз.`, `Экзамен ниже ${g.minExam} — предмет не закрыт. Внесите результат пересдачи (FX) выше.`)}</p>;
@@ -362,7 +364,7 @@ export function SubjectScoreRow({ id }: { id: string }) {
   const { S, tt } = useApp();
   const g = useGrading();
   const e = S.scores.find(x => x.subject === id);
-  if (!e) return <Row go={'grades:' + id} icon="grades" title={tt('Бағалар парағы', 'Лист оценок')} sub={tt('АБ, емтихан, сабақтан қалу', 'РК, экзамен, пропуски')} />;
+  if (!e) return <Row go={'grades:' + id} icon="grades" title={tt('Бағалар парағы', 'Лист оценок')} sub={tt('Рейтинг, емтихан, қатыспаған сабақ', 'Рейтинг, экзамен, пропуски')} />;
   return <Row go={'grades:' + id} icon="grades" title={tt('Бағалар парағы', 'Лист оценок')} sub={summary(e, g, tt)} />;
 }
 
