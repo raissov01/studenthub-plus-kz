@@ -238,6 +238,13 @@ test('settings: lesson reminder (+ minutes) and new marks are separate switches,
   const calls: { method: string; path: string; body: unknown }[] = [];
   await signedIn(page, lang, calls, true);
   await onDevice(page, lang);
+  // this browser has a push subscription (notifications allowed earlier)
+  await page.addInitScript(() => {
+    const sub = { endpoint: 'https://push.example.test/send/abc', options: { applicationServerKey: null }, toJSON: () => ({}), unsubscribe: async () => true };
+    if (!('PushManager' in window)) Object.assign(window, { PushManager: function PushManager() {} });
+    Object.defineProperty(window, 'Notification', { configurable: true, value: class { static get permission() { return 'granted'; } static async requestPermission() { return 'granted'; } } });
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ pushManager: { getSubscription: async () => sub } } as unknown as ServiceWorkerRegistration);
+  });
   await page.goto('/');
   await seedTimetable(page, [0, 2]);
   await page.goto('/settings');
@@ -262,6 +269,18 @@ test('settings: lesson reminder (+ minutes) and new marks are separate switches,
   await expect.poll(() => calls.some(c => c.path === '/api/me/notifications' && JSON.stringify(c.body) === '{"categories":{"grades":false}}')).toBe(true);
   // no counters anywhere in the settings
   await expect(page.locator('#notify-settings .count, #notify-settings .badge')).toHaveCount(0);
+});
+
+test('the device timetable is not uploaded from a browser without a push subscription', async ({ page, lang }) => {
+  const calls: { method: string; path: string; body: unknown }[] = [];
+  await signedIn(page, lang, calls, true);
+  await onDevice(page, lang);
+  await page.goto('/');
+  await seedTimetable(page, [0, 2]);
+  await page.goto('/settings');
+  await expect(page.locator('#lessonToggle')).toBeChecked();
+  await page.waitForTimeout(3000); // the shell's sync runs 2 s after load
+  expect(calls.filter(c => c.method === 'PUT')).toEqual([]);
 });
 
 test('settings: without Web Push on the server only «Жаңа бағалар» shows', async ({ page, lang }) => {

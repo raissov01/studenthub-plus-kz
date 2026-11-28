@@ -99,6 +99,11 @@ export function savedAccount<T>(ls: KV, now: number): Saved<T> | null {
   return uid ? readCached<T>(ls, '/api/me', uid, now) : null;
 }
 
+/** forget one saved answer (Platonus disconnected: its grades) */
+export function dropCached(ls: KV, path: string): void {
+  try { ls.removeItem(READ_PREFIX + path); } catch { /* ignore */ }
+}
+
 /** sign-out, account deletion, «delete all data», a definite «nobody» from the server */
 export function clearReadCache(ls: KV): void {
   try {

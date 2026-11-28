@@ -1,6 +1,7 @@
 package lessonremind
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -120,37 +121,76 @@ func TestWeekParityAndOneDayChanges(t *testing.T) {
 	}
 }
 
-func TestMergeOwnAndOfficialPrecedence(t *testing.T) {
+func TestDayClassesPrecedenceAfterOneDayChanges(t *testing.T) {
 	const official = 50
+	tue := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	entries := []groups.Entry{
-		{ID: 1, GroupID: official, Weekday: 1, Starts: "10:00", Ends: "10:50", Subject: "Химия"},    // under an own class
-		{ID: 2, GroupID: official, Weekday: 1, Starts: "12:00", Ends: "12:50", Subject: "Физика"},   // stays
-		{ID: 3, GroupID: 9, Weekday: 1, Starts: "14:00", Ends: "14:50", Subject: "Тарих"},           // a starosta's group
-		{ID: 4, GroupID: official, Weekday: 2, Starts: "10:00", Ends: "10:50", Subject: "Сәрсенбі"}, // another weekday
+		{ID: 1, GroupID: official, Weekday: 1, Starts: "10:00", Ends: "10:50", Subject: "Химия"},   // under an own class
+		{ID: 2, GroupID: official, Weekday: 1, Starts: "12:00", Ends: "12:50", Subject: "Физика"},  // moved under an own class today
+		{ID: 3, GroupID: 9, Weekday: 1, Starts: "14:00", Ends: "14:50", Subject: "Тарих"},          // a starosta's group
+		{ID: 4, GroupID: official, Weekday: 1, Starts: "16:00", Ends: "16:50", Subject: "Ағылшын"}, // moved away from an own class
+		{ID: 5, GroupID: 9, Weekday: 1, Starts: "08:00", Ends: "08:50", Subject: "Алгебра"},        // moved to 09:00 today
+	}
+	nine, nineEnd, seventeen, seventeenEnd := "09:00", "09:50", "17:00", "17:50"
+	thirteen, thirteenEnd := "13:00", "13:50"
+	ov := []groups.Override{
+		{EntryID: 2, GroupID: official, Date: "2026-12-01", Starts: &thirteen, Ends: &thirteenEnd},
+		{EntryID: 4, GroupID: official, Date: "2026-12-01", Starts: &seventeen, Ends: &seventeenEnd},
+		{EntryID: 5, GroupID: 9, Date: "2026-12-01", Starts: &nine, Ends: &nineEnd},
 	}
 	own := []OwnEntry{
-		{Wd: 1, T: "10:15", End: "11:00", Name: "Математика"}, // overlaps the official 10:00
-		{Wd: 1, T: "14:00", End: "14:50", Name: "тарих"},      // the same class as the group's: shown once
+		{Wd: 1, T: "10:15", End: "11:00", Name: "Математика"}, // hides the official 10:00
+		{Wd: 1, T: "13:00", End: "13:50", Name: "Өз сабағым"}, // hides the official class moved here
+		{Wd: 1, T: "16:00", End: "16:50", Name: "Спорт"},      // the official 16:00 moved to 17:00: both happen
+		{Wd: 1, T: "14:00", End: "14:50", Name: "  ТАРИХ "},   // the group's class: shown once
+		{Wd: 1, T: "08:00", End: "08:50", Name: "Алгебра"},    // the group's 08:00 moved to 09:00: the own 08:00 is a class of its own
+		{Wd: 2, T: "10:00", End: "10:50", Name: "Сәрсенбі"},   // another weekday
 	}
-	got := Merge(entries, official, own)
-	names := map[string]bool{}
-	for _, e := range got {
-		names[e.Subject] = true
+	got := DayClasses(groups.Day(entries, ov, tue, nil), official, own, "2026-12-01", 1)
+	var names []string
+	for _, o := range got {
+		names = append(names, o.Starts+" "+o.Subject)
 	}
-	if names["Химия"] || !names["Физика"] || !names["Тарих"] || names["тарих"] || !names["Математика"] || !names["Сәрсенбі"] || len(got) != 4 {
-		t.Fatalf("merge: %+v", got)
+	want := []string{"08:00 Алгебра", "09:00 Алгебра", "10:15 Математика", "13:00 Өз сабағым", "14:00 Тарих", "16:00 Спорт", "17:00 Ағылшын"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v\nwant %v", names, want)
+	}
+	if NormName(" Ёлка  ЕЛКА") != "елка елка" {
+		t.Fatal(NormName(" Ёлка  ЕЛКА"))
+	}
+	// «ё» and «е» name the same class
+	got = DayClasses([]groups.Occurrence{{Entry: groups.Entry{ID: 7, GroupID: 9, Starts: "09:00", Ends: "09:50", Subject: "Учёт"}, Date: "2026-12-01"}},
+		0, []OwnEntry{{Wd: 1, T: "09:00", End: "09:50", Name: "учет"}}, "2026-12-01", 1)
+	if len(got) != 1 || got[0].ID != 7 {
+		t.Fatalf("ё/е: %+v", got)
+	}
+	// a cancelled group class keeps its own copy from being reminded
+	got = DayClasses([]groups.Occurrence{{Entry: groups.Entry{ID: 7, GroupID: 9, Starts: "09:00", Ends: "09:50", Subject: "Тарих"}, Date: "2026-12-01", Cancelled: true}},
+		0, []OwnEntry{{Wd: 1, T: "09:00", End: "09:50", Name: "Тарих"}}, "2026-12-01", 1)
+	if len(Due(got, almaty(2026, 12, 1, 8, 50, 0), 15)) != 0 {
+		t.Fatal("a cancelled class reminded through its own copy")
 	}
 }
 
 func TestHolidays(t *testing.T) {
+	HolidaysFile = "../../data/kz-holidays.json"
 	d := func(s string) time.Time { v, _ := time.Parse("2006-01-02", s); return v }
-	for _, h := range []string{"2026-12-16", "2027-01-01", "2027-01-02", "2027-03-08", "2027-03-22", "2027-05-09"} {
+	for _, h := range []string{
+		"2026-12-16", "2027-01-01", "2027-01-07", "2027-03-08", "2027-03-22", "2027-05-10", // fixed; 9 May 2027 is a Sunday: 10 May
+		"2026-03-09",               // 8 March 2026 is a Sunday
+		"2026-03-24", "2026-03-25", // Nauryz 21–22 March 2026 on the weekend
+		"2026-05-11", "2026-08-31", "2026-10-26", // 9 May, 30 August, 25 October 2026 on the weekend
+		"2027-01-04", // 2 January 2027 is a Saturday
+		"2026-05-27", // Kurban ait, from data/kz-holidays.json
+	} {
 		if !Holiday(d(h), nil) {
-			t.Errorf("%s is a public day off", h)
+			t.Errorf("%s is a day off", h)
 		}
 	}
-	if Holiday(d("2026-12-01"), nil) {
-		t.Error("an ordinary Tuesday")
+	for _, w := range []string{"2026-12-01", "2026-03-26", "2027-01-05", "2027-01-08", "2027-05-17"} {
+		if Holiday(d(w), nil) {
+			t.Errorf("%s is a working day (Christmas and Kurban ait never move)", w)
+		}
 	}
 	winter := []Period{{From: d("2026-12-28"), To: d("2027-01-10")}}
 	if !Holiday(d("2027-01-05"), winter) || !Holiday(d("2026-12-28"), winter) || !Holiday(d("2027-01-10"), winter) || Holiday(d("2027-01-11"), winter) {

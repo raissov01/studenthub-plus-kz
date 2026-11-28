@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cachedOwner, clearReadCache, failKind, isTransient, READ_MAX_DAYS, READ_PREFIX, readCacheable, readCached, savedAccount,
+  cachedOwner, clearReadCache, dropCached, failKind, isTransient, READ_MAX_DAYS, READ_PREFIX, readCacheable, readCached, savedAccount,
   updatedLabel, writeCached, type KV,
 } from './offline';
 
@@ -51,6 +51,8 @@ test('the Platonus snapshot (grades) may be bigger than the other saved answers,
   assert.equal(readCached<{ big: string }>(ls, '/api/me/platonus/data', 42, 2000)?.data.big.length, 300_000);
   writeCached(ls, '/api/card/token', 42, { big }, 1000);
   assert.equal(readCached(ls, '/api/card/token', 42, 2000), null);
+  dropCached(ls, '/api/me/platonus/data'); // Platonus disconnected
+  assert.equal(readCached(ls, '/api/me/platonus/data', 42, 2000), null);
   writeCached(ls, '/api/me/platonus/data', 42, { big: 'x'.repeat(700_000) }, 1000);
   assert.equal(readCached(ls, '/api/me/platonus/data', 42, 2000), null, 'too big: dropped, not a stale copy');
 });

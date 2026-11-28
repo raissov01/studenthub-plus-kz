@@ -26,6 +26,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -53,6 +54,9 @@ var (
 func init() {
 	me.RegisterExport("lessonReminders", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return me.Rows(ctx, tx, `select enabled, minutes, own_entries, own_synced_at, updated_at from lesson_remind_prefs where user_id = app_user_id()`)
+	})
+	me.RegisterExport("lessonReminderSends", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select on_date, starts, subject, state, attempts, sent_at from lesson_remind_sends where user_id = app_user_id() order by on_date, starts`)
 	})
 }
 
@@ -172,6 +176,11 @@ func put(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if b.Enabled != nil {
 			p.Enabled = *b.Enabled
 		}
+		if !p.Enabled {
+			// switched off: the device timetable copy is not kept (the browser sends it again when turned on)
+			p.Own, p.OwnAt = []OwnEntry{}, nil
+			own, b.Own = nil, nil
+		}
 		if b.Minutes != nil {
 			p.Minutes = *b.Minutes
 		}
@@ -199,13 +208,19 @@ func put(w http.ResponseWriter, r *http.Request, u *auth.User) {
 
 // Stats is the cron's answer.
 type Stats struct {
-	Students int `json:"students"` // with a browser subscription and reminders on
-	Due      int `json:"due"`
-	Sent     int `json:"sent"`
-	Failed   int `json:"failed"`
-	Holiday  int `json:"holiday"`
-	Pruned   int `json:"pruned"`
+	Students int  `json:"students"` // with a browser subscription, reminders on and some timetable
+	Due      int  `json:"due"`
+	Sent     int  `json:"sent"`
+	Failed   int  `json:"failed"`
+	Holiday  int  `json:"holiday"`
+	Pruned   int  `json:"pruned"`
+	Capped   bool `json:"capped,omitempty"`  // more students than MaxPerRun: the rest waited (logged)
+	Stopped  bool `json:"stopped,omitempty"` // the run's deadline came first (logged)
+	Left     int  `json:"left,omitempty"`    // students not looked at because of Capped / Stopped
 }
+
+// MaxAttempts: a class whose push failed transiently is tried once more by the next run, then given up.
+const MaxAttempts = 2
 
 type student struct {
 	id      int64
@@ -214,9 +229,31 @@ type student struct {
 	own     []byte
 }
 
-// Run sends every reminder due at now. A class is claimed (lesson_remind_sends) before its push, so two runs at
-// once never send it twice; when no browser took it and one may later (5xx, network), the claim is released and the
-// next run tries again while the class has not started.
+// a student's group timetable and holidays, kept for a few minutes: the cron runs every minute, the timetable changes
+// rarely (a starosta's one-day change shows within CacheFor)
+type cached struct {
+	at        time.Time
+	day       string
+	entries   []groups.Entry
+	overrides []groups.Override
+	starts    map[int64]*time.Time
+	official  int64
+	periods   []Period
+}
+
+var (
+	// CacheFor is how long a student's timetable is reused between runs.
+	CacheFor = 5 * time.Minute
+	cacheMu  sync.Mutex
+	cache    = map[int64]cached{}
+)
+
+// ResetCache forgets every cached timetable (tests).
+func ResetCache() { cacheMu.Lock(); cache = map[int64]cached{}; cacheMu.Unlock() }
+
+// Run sends every reminder due at now. A class is claimed (lesson_remind_sends, its primary key) before its push, so
+// two runs at once never send it twice; a transient push failure leaves it to the next run once (MaxAttempts) and
+// never counts towards the subscription's failures (webpush.SendTimed).
 func Run(ctx context.Context, now time.Time) (Stats, error) {
 	var st Stats
 	sender := Sender()
@@ -227,16 +264,23 @@ func Run(ctx context.Context, now time.Time) (Stats, error) {
 	if err != nil {
 		return st, err
 	}
-	tag, err := pool.Exec(ctx, `delete from lesson_remind_sends where sent_at < $1`, now.Add(-KeepSends))
+	l := now.In(groups.Almaty)
+	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
+	tag, err := pool.Exec(ctx, `delete from lesson_remind_sends where on_date < $1::date`, day.Add(-KeepSends).Format("2006-01-02"))
 	if err != nil {
 		return st, err
 	}
 	st.Pruned = int(tag.RowsAffected())
+	// only students who have a timetable at all: a study group, an official one (picked, or their Platonus group) or
+	// classes kept on the device
 	rows, err := pool.Query(ctx, `select u.id, coalesce(u.lang, 'kk'), coalesce(p.minutes, $1), coalesce(p.own_entries, '[]'::jsonb)
 		from users u left join lesson_remind_prefs p on p.user_id = u.id
 		where u.deleted_at is null and coalesce(p.enabled, true)
 			and exists (select 1 from push_subscriptions s where s.user_id = u.id)
-		order by u.id limit $2`, DefaultMinutes, MaxPerRun)
+			and (jsonb_array_length(coalesce(p.own_entries, '[]'::jsonb)) > 0 or u.study_group is not null
+				or exists (select 1 from study_group_members m where m.user_id = u.id)
+				or exists (select 1 from katu_tt_follow f where f.user_id = u.id and f.group_id is not null and not f.hidden))
+		order by u.id limit $2`, DefaultMinutes, MaxPerRun+1)
 	if err != nil {
 		return st, err
 	}
@@ -247,11 +291,16 @@ func Run(ctx context.Context, now time.Time) (Stats, error) {
 	if err != nil {
 		return st, err
 	}
-	l := now.In(groups.Almaty)
-	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
-	for _, s := range list {
+	if len(list) > MaxPerRun {
+		list = list[:MaxPerRun]
+		st.Capped = true
+		log.Printf("lessonremind: more than %d students with reminders: the rest are not looked at (raise MaxPerRun or precompute a daily queue)", MaxPerRun)
+	}
+	for i, s := range list {
 		if ctx.Err() != nil {
-			return st, ctx.Err()
+			st.Stopped, st.Left = true, len(list)-i
+			log.Printf("lessonremind: the run's deadline came with %d students left (precompute a daily queue)", st.Left)
+			return st, nil
 		}
 		st.Students++
 		due, holiday, err := dueFor(ctx, s, day, now)
@@ -279,45 +328,61 @@ func Run(ctx context.Context, now time.Time) (Stats, error) {
 	return st, nil
 }
 
+// load is the student's group timetable and holidays for day (cached for CacheFor).
+func load(ctx context.Context, uid int64, day, now time.Time) (cached, error) {
+	key := day.Format("2006-01-02")
+	cacheMu.Lock()
+	c, ok := cache[uid]
+	cacheMu.Unlock()
+	if ok && c.day == key && now.Sub(c.at) < CacheFor && !now.Before(c.at) {
+		return c, nil
+	}
+	c = cached{at: now, day: key, starts: map[int64]*time.Time{}}
+	if err := db.Tx(ctx, func(tx pgx.Tx) error { var e error; c.periods, e = holidayPeriods(ctx, tx, uid); return e }); err != nil {
+		return c, err
+	}
+	if features.Enabled("groups") {
+		var m *groups.Mine
+		if err := db.WithUser(ctx, uid, func(tx pgx.Tx) error { var e error; m, e = groups.LoadMine(ctx, tx); return e }); err != nil {
+			return c, err
+		}
+		c.entries, c.overrides = m.Entries, m.Overrides
+		if m.Official != nil {
+			c.official = m.Official.GroupID
+		}
+		for _, g := range m.Groups {
+			if g.SemesterStart != nil {
+				if t, ok := groups.ParseDate(*g.SemesterStart); ok {
+					c.starts[g.ID] = &t
+				}
+			}
+		}
+	}
+	cacheMu.Lock()
+	if len(cache) > 4*MaxPerRun {
+		cache = map[int64]cached{}
+	}
+	cache[uid] = c
+	cacheMu.Unlock()
+	return c, nil
+}
+
 // dueFor is the student's classes of day whose reminder is due at now.
 func dueFor(ctx context.Context, s student, day, now time.Time) ([]Reminder, bool, error) {
 	var own []OwnEntry
 	if err := json.Unmarshal(s.own, &own); err != nil {
 		own = nil
 	}
-	var periods []Period
-	if err := db.Tx(ctx, func(tx pgx.Tx) error { var e error; periods, e = holidayPeriods(ctx, tx, s.id); return e }); err != nil {
+	c, err := load(ctx, s.id, day, now)
+	if err != nil {
 		return nil, false, err
 	}
-	if Holiday(day, periods) {
+	if Holiday(day, c.periods) {
 		return nil, true, nil
 	}
-	var entries []groups.Entry
-	var overrides []groups.Override
-	starts := map[int64]*time.Time{}
-	var official int64
-	if features.Enabled("groups") {
-		var m *groups.Mine
-		if err := db.WithUser(ctx, s.id, func(tx pgx.Tx) error { var e error; m, e = groups.LoadMine(ctx, tx); return e }); err != nil {
-			return nil, false, err
-		}
-		entries, overrides = m.Entries, m.Overrides
-		if m.Official != nil {
-			official = m.Official.GroupID
-		}
-		for _, g := range m.Groups {
-			if g.SemesterStart != nil {
-				if t, ok := groups.ParseDate(*g.SemesterStart); ok {
-					starts[g.ID] = &t
-				}
-			}
-		}
-	}
-	all := Merge(entries, official, own)
-	if len(all) == 0 {
-		return nil, false, nil
-	}
-	return Due(groups.Day(all, overrides, day, starts), now, s.minutes), false, nil
+	wd := (int(day.Weekday()) + 6) % 7
+	classes := DayClasses(groups.Day(c.entries, c.overrides, day, c.starts), c.official, own, day.Format("2006-01-02"), wd)
+	return Due(classes, now, s.minutes), false, nil
 }
 
 // holidayPeriods: the «Каникулы» / «Праздники» entries of the student's Platonus academic calendar (if synced).
@@ -356,7 +421,7 @@ func holidayPeriods(ctx context.Context, tx pgx.Tx, userID int64) ([]Period, err
 	return out, nil
 }
 
-// send claims the class and pushes it to every browser of the student.
+// send claims the class (a new row, or the second attempt of a transient failure) and pushes it to every browser.
 func send(ctx context.Context, sender *webpush.Sender, s student, r Reminder, now time.Time) (bool, error) {
 	pool, err := db.Pool(ctx)
 	if err != nil {
@@ -366,38 +431,47 @@ func send(ctx context.Context, sender *webpush.Sender, s student, r Reminder, no
 	if len([]rune(subj)) > 200 {
 		subj = string([]rune(subj)[:200])
 	}
-	tag, err := pool.Exec(ctx, `insert into lesson_remind_sends (user_id, on_date, starts, subject, sent_at) values ($1, $2::date, $3::time, $4, $5)
-		on conflict do nothing`, s.id, r.Date, r.Starts, subj, now)
-	if err != nil || tag.RowsAffected() == 0 {
-		return false, err // already reminded
+	var attempt int
+	err = pool.QueryRow(ctx, `insert into lesson_remind_sends as s (user_id, on_date, starts, subject, sent_at) values ($1, $2::date, $3::time, $4, $5)
+		on conflict (user_id, on_date, starts) do update set attempts = s.attempts + 1, state = 'sending', sent_at = excluded.sent_at
+			where s.state = 'retry' and s.attempts < $6
+		returning attempts`, s.id, r.Date, r.Starts, subj, now, MaxAttempts).Scan(&attempt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // already reminded (or given up, or another run has it)
 	}
-	release := func() {
-		if _, err := pool.Exec(ctx, `delete from lesson_remind_sends where user_id = $1 and on_date = $2::date and starts = $3::time`, s.id, r.Date, r.Starts); err != nil {
-			log.Printf("lessonremind: release %d: %v", s.id, err)
+	if err != nil {
+		return false, err
+	}
+	finish := func(state string) {
+		if _, err := pool.Exec(ctx, `update lesson_remind_sends set state = $4 where user_id = $1 and on_date = $2::date and starts = $3::time`, s.id, r.Date, r.Starts, state); err != nil {
+			log.Printf("lessonremind: mark %d: %v", s.id, err)
 		}
 	}
 	subs, err := webpush.List(ctx, pool, s.id)
 	if err != nil || len(subs) == 0 {
-		release()
+		finish("failed")
 		return false, err
 	}
 	title, body := Text(s.lang, r)
 	payload, err := webpush.Message{Title: title, Body: body, URL: "/timetable", Tag: "lesson-" + r.Date + "-" + strings.ReplaceAll(r.Starts, ":", "")}.Payload()
 	if err != nil {
-		release()
+		finish("failed")
 		return false, err
 	}
 	// an undelivered reminder is useless once the class began: the push service drops it then
 	sd := *sender
 	sd.TTL = max(time.Minute, r.At.Sub(now))
-	res := sd.SendAll(ctx, pool, subs, payload, "high")
+	res := sd.SendTimed(ctx, pool, subs, payload, "high")
 	if res.Delivered > 0 {
+		finish("sent")
 		return true, nil
 	}
-	if res.Retryable {
-		release()
+	if res.Retryable && attempt < MaxAttempts {
+		finish("retry")
+	} else {
+		finish("failed")
 	}
-	return false, fmt.Errorf("push: %d gone, %d failed", res.Gone, res.Failed)
+	return false, fmt.Errorf("push (attempt %d): %d gone, %d failed", attempt, res.Gone, res.Failed)
 }
 
 func cron(w http.ResponseWriter, r *http.Request) {

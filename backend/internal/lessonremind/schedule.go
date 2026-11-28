@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,77 +63,54 @@ func CleanOwn(in []OwnEntry) ([]OwnEntry, bool) {
 	return out, true
 }
 
-// Merge is the student's whole weekly timetable as the reminders read it: the classes of their groups (the
-// official one already filtered by groups.LoadMine: period, a starosta's class wins) plus the device timetable.
-// The same precedence as the client (lib/timetable classesForDate): an own device class hides an official class
-// that overlaps it on that weekday, and an own class equal to a group class (same day, start and subject) is one
-// class, not two.
-func Merge(entries []groups.Entry, officialGroup int64, own []OwnEntry) []groups.Entry {
-	mine := make([]groups.Entry, 0, len(own))
-	for i, o := range own {
-		mine = append(mine, groups.Entry{ID: -int64(i + 1), Weekday: o.Wd, Starts: o.T, Ends: o.End, Subject: o.Name, Room: o.Room, Parity: "every"})
+// DayClasses is the student's classes of one date as the screen shows them (frontend lib/groups.ts classesForDate),
+// compared after the one-day changes: groupDay is groups.Day of their groups (the official one already filtered by
+// groups.LoadMine: period, a starosta's class wins; week parity and one-day changes applied). An official class that
+// overlaps an own device class (by its changed time) gives way to it; an own class at the start of a group class with
+// the same subject (case, «ё» and spaces aside) is that class, shown once — the group's, which has the changes (also
+// when it is cancelled that day). wd is the date's weekday (Monday = 0).
+func DayClasses(groupDay []groups.Occurrence, officialGroup int64, own []OwnEntry, date string, wd int) []groups.Occurrence {
+	var mine []OwnEntry
+	for _, o := range own {
+		if o.Wd == wd {
+			mine = append(mine, o)
+		}
 	}
-	out := make([]groups.Entry, 0, len(entries)+len(mine))
-	for _, e := range entries {
-		if officialGroup != 0 && e.GroupID == officialGroup && overlaps(e, mine) {
+	out := make([]groups.Occurrence, 0, len(groupDay)+len(mine))
+	taken := map[string]bool{}
+	for _, o := range groupDay {
+		if officialGroup != 0 && o.GroupID == officialGroup && overlapsOwn(o, mine) {
 			continue
 		}
-		out = append(out, e)
+		out = append(out, o)
+		taken[o.Starts+"|"+NormName(o.Subject)] = true
 	}
-	for _, m := range mine {
-		dup := false
-		for _, e := range out {
-			if e.ID > 0 && e.Weekday == m.Weekday && e.Starts == m.Starts && strings.EqualFold(strings.TrimSpace(e.Subject), m.Subject) {
-				dup = true
-				break
-			}
+	for i, m := range mine {
+		if taken[m.T+"|"+NormName(m.Name)] {
+			continue
 		}
-		if !dup {
-			out = append(out, m)
-		}
+		out = append(out, groups.Occurrence{Entry: groups.Entry{ID: -int64(i + 1), Weekday: wd, Starts: m.T, Ends: m.End, Subject: m.Name, Room: m.Room, Parity: "every"}, Date: date})
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Starts < out[j].Starts })
 	return out
 }
 
-func overlaps(e groups.Entry, list []groups.Entry) bool {
-	for _, m := range list {
-		if m.Weekday == e.Weekday && m.Starts < e.Ends && e.Starts < m.Ends {
+func overlapsOwn(o groups.Occurrence, own []OwnEntry) bool {
+	for _, m := range own {
+		if m.T < o.Ends && o.Starts < m.End {
 			return true
 		}
 	}
 	return false
+}
+
+// NormName compares subject names like the client: lower case, «ё» = «е», single spaces.
+func NormName(s string) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(strings.ToLower(s)), " "), "ё", "е")
 }
 
 // Period is a span of calendar dates (inclusive), e.g. «Каникулы» of the student's Platonus academic calendar.
 type Period struct{ From, To time.Time }
-
-// fixedHolidays are Kazakhstan's public days off that fall on the same date every year (Labour Code art. 84 and
-// the law on holidays). Movable ones (Kurban ait) and the government's yearly day-off transfers are not here: on
-// those days a reminder may still go out.
-var fixedHolidays = map[[2]int]bool{
-	{1, 1}: true, {1, 2}: true, {1, 7}: true, {3, 8}: true, {3, 21}: true, {3, 22}: true, {3, 23}: true,
-	{5, 1}: true, {5, 7}: true, {5, 9}: true, {7, 6}: true, {8, 30}: true, {10, 25}: true, {12, 16}: true,
-}
-
-// Holiday reports whether the calendar date d (its year, month and day; the clock is ignored) is a public day off
-// or inside one of the university's holiday periods.
-func Holiday(d time.Time, periods []Period) bool {
-	if fixedHolidays[[2]int{int(d.Month()), d.Day()}] {
-		return true
-	}
-	day := date(d)
-	for _, p := range periods {
-		if !day.Before(date(p.From)) && !day.After(date(p.To)) {
-			return true
-		}
-	}
-	return false
-}
-
-func date(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-}
 
 // Reminder is one class to remind about now.
 type Reminder struct {

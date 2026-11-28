@@ -9,7 +9,8 @@ import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { ErrorLine, errText, useLoad } from '@/components/views/common';
 import { useConfig } from '@/lib/config';
-import { putLessonPrefs, type LessonPrefs } from '@/lib/lessonremind';
+import { useAccount } from '@/lib/account';
+import { disableLessons, enableLessons, putLessonPrefs, type LessonPrefs } from '@/lib/lessonremind';
 
 export function StudyAlerts({ grades, disabled, onGrades }: { grades: boolean; disabled: boolean; onGrades: (on: boolean) => void }) {
   const { tt } = useApp();
@@ -27,7 +28,9 @@ export function StudyAlerts({ grades, disabled, onGrades }: { grades: boolean; d
 }
 
 function LessonReminder() {
-  const { tt, lang } = useApp();
+  const { tt, lang, S } = useApp();
+  const acc = useAccount();
+  const uid = acc.user?.id ?? 0;
   const { data, err } = useLoad<LessonPrefs>('/api/me/lesson-reminders');
   const [local, setLocal] = useState<LessonPrefs | null>(null);
   const prefs = local ?? data;
@@ -40,7 +43,11 @@ function LessonReminder() {
     setLocal({ ...prefs, ...patch });
     setBusy(true);
     setError('');
-    try { setLocal(await putLessonPrefs(patch, lang)); } catch (e) {
+    try {
+      const r = patch.enabled === true ? await enableLessons(uid, S.timetable, lang)
+        : patch.enabled === false ? await disableLessons(uid, lang) : await putLessonPrefs(patch, lang);
+      setLocal(r);
+    } catch (e) {
       setLocal(before);
       setError(errText(e, tt('Сақталмады', 'Не сохранилось')));
     } finally { setBusy(false); }

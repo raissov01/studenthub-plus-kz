@@ -25,3 +25,40 @@ test('the signature changes with the timetable, not with the order or the device
 test('at most 120 classes', () => {
   assert.equal(ownClasses(Array.from({ length: 130 }, (_, i) => e({ name: 'P' + i }))).length, 120);
 });
+
+/* the upload decision: no subscription, an account switch, an unchanged timetable never reach the network */
+function fakeStorage() {
+  const m = new Map<string, string>();
+  const ls = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); } };
+  (globalThis as unknown as { window: unknown }).window = { localStorage: ls, dispatchEvent: () => true };
+  return m;
+}
+
+test('no upload without a push subscription in this browser; the timetable stays unsent for later', async () => {
+  const { syncLessonTimetable } = await import('./lessonremind');
+  const m = fakeStorage();
+  m.set('siva.lessonsync.device', '5');
+  assert.equal(await syncLessonTimetable(5, [e({})], async () => false), 'skipped');
+  assert.equal(m.get('siva.lessonsync.5'), undefined, 'not marked as sent');
+});
+
+test('after another account signed in on this device, its timetable is a baseline, not an upload', async () => {
+  const { syncLessonTimetable } = await import('./lessonremind');
+  const m = fakeStorage();
+  m.set('siva.lessonsync.device', '5'); // A used this device
+  let asked = 0;
+  assert.equal(await syncLessonTimetable(6, [e({})], async () => { asked++; return true; }), 'switched');
+  assert.equal(asked, 0, 'nothing checked or sent');
+  assert.equal(m.get('siva.lessonsync.device'), '6');
+  // the same timetable on the next look: still nothing to send
+  assert.equal(await syncLessonTimetable(6, [e({})], async () => { asked++; return true; }), 'same');
+  assert.equal(asked, 0);
+});
+
+test('turning the reminder off forgets what was sent, so turning it on sends the timetable again', async () => {
+  const { clearLessonSig } = await import('./lessonremind');
+  const m = fakeStorage();
+  m.set('siva.lessonsync.6', '1:abc');
+  clearLessonSig(6);
+  assert.equal(m.get('siva.lessonsync.6'), undefined);
+});

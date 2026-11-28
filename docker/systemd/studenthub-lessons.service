@@ -4,5 +4,6 @@ Description=Student Hub lesson reminders: browser push before each class of the 
 [Service]
 Type=oneshot
 EnvironmentFile=/opt/studenthub/.env
-# each class is reminded once (lesson_remind_sends); the endpoint answers 404 while Web Push is off: not a failure
-ExecStart=/bin/sh -c 'curl -sS -m 55 -o /dev/null -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/lessons || true'
+# each class is reminded once (lesson_remind_sends). 404 = Web Push is off: not a failure; any other error status or
+# a transport error fails the unit (systemctl --failed / journal shows it)
+ExecStart=/bin/sh -c 'code=$(curl -sS -m 55 -o /dev/null -w "%%{http_code}" -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/lessons) || exit 1; [ "$code" = 200 ] || [ "$code" = 404 ] || { echo "lessons cron: HTTP $code"; exit 1; }'

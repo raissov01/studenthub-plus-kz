@@ -36,6 +36,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("ALLOWED_HOSTS", "localhost")
 	os.Setenv("CRON_SECRET", "cron-test-secret")
 	os.Setenv("FEATURE_KATU_TIMETABLE", "true")
+	HolidaysFile = "../../data/kz-holidays.json"
 	os.Exit(testdb.Main(m, "lessonremind"))
 }
 
@@ -93,15 +94,20 @@ type pushService struct {
 	keys   map[string]*ecdh.PrivateKey
 	auth   map[string][]byte
 	got    []delivered
+	onHit  func(path string)
 }
 
 func newPushService(t *testing.T) *pushService {
 	exec(t, `delete from push_subscriptions`) // students of other tests drop out of Run
+	ResetCache()
 	p := &pushService{status: map[string]int{}, keys: map[string]*ecdh.PrivateKey{}, auth: map[string][]byte{}}
 	p.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if p.onHit != nil {
+			p.onHit(r.URL.Path)
+		}
 		code := p.status[r.URL.Path]
 		if code == 0 {
 			code = 201
@@ -359,14 +365,14 @@ func TestRunCleansUpGoneSubscriptionsAndRetries(t *testing.T) {
 	}
 	p.take()
 
-	// the push service is down (503): the claim is released, the next minute retries and delivers once
+	// the push service is down (503): the next minute tries once more and delivers
 	flaky := newUser(t, "kk", code)
 	p.subscribe(t, flaky, "/flaky", 503)
 	if st := at(t, almaty(2026, 12, 1, 11, 46, 0)); st.Sent != 0 || st.Failed != 1 {
 		t.Fatalf("503: %+v", st)
 	}
-	if n := count(t, `select count(*) from lesson_remind_sends where user_id = $1`, flaky); n != 0 {
-		t.Fatal("a failed push kept its claim")
+	if n := count(t, `select count(*) from lesson_remind_sends where user_id = $1 and state = 'retry' and attempts = 1`, flaky); n != 1 {
+		t.Fatal("a transient failure is not left for one more attempt")
 	}
 	p.setStatus("/flaky", 201)
 	if st := at(t, almaty(2026, 12, 1, 11, 47, 0)); st.Sent != 1 {
@@ -387,6 +393,80 @@ func TestRunCleansUpGoneSubscriptionsAndRetries(t *testing.T) {
 	exec(t, `insert into lesson_remind_sends (user_id, on_date, starts, subject, sent_at) values ($1, '2026-11-01', '08:00', 'x', $2)`, uid, almaty(2026, 11, 1, 7, 45, 0))
 	if st := at(t, almaty(2026, 12, 1, 18, 0, 0)); st.Pruned < 1 {
 		t.Fatalf("prune: %+v", st)
+	}
+}
+
+// A long push service outage (503 every minute of the lesson window) must not delete a working subscription, and a
+// class is tried at most MaxAttempts times.
+func TestRepeated503KeepsSubscriptionAndStopsAfterTwoAttempts(t *testing.T) {
+	testdb.Need(t)
+	p := newPushService(t)
+	code := codeFor(seq.Add(1))
+	officialGroup(t, code, "2026-11-01", "2026-12-31")
+	uid := newUser(t, "kk", code)
+	p.subscribe(t, uid, "/down", 503)
+	exec(t, `insert into lesson_remind_prefs (user_id, minutes) values ($1, 30)`, uid)
+	var tries int
+	p.onHit = func(path string) {
+		if path == "/down" {
+			tries++
+		}
+	}
+	for m := 30; m < 60; m++ { // 11:30 … 11:59, the whole window of the 12:00 class
+		at(t, almaty(2026, 12, 1, 11, m, 0))
+	}
+	if tries != MaxAttempts {
+		t.Fatalf("push attempts %d, want %d", tries, MaxAttempts)
+	}
+	if n := count(t, `select count(*) from push_subscriptions where user_id = $1 and failures = 0`, uid); n != 1 {
+		t.Fatal("a transient outage deleted (or counted against) the subscription")
+	}
+	if n := count(t, `select count(*) from lesson_remind_sends where user_id = $1 and state = 'failed' and attempts = 2`, uid); n != 1 {
+		t.Fatal("the class was not given up after two attempts")
+	}
+	// the service is back: the next class is delivered as usual (16:00 has no class here; the 10:00 one was before)
+	p.setStatus("/down", 201)
+	exec(t, `insert into group_timetable_entries (group_id, weekday, starts, ends, subject, source, source_key)
+		select group_id, 1, '15:00', '15:50', 'Тарих', 'katu_official', '1|15:00' from katu_tt_groups where code = $1`, code)
+	ResetCache()
+	if st := at(t, almaty(2026, 12, 1, 14, 30, 0)); st.Sent != 1 {
+		t.Fatalf("after the outage: %+v", st)
+	}
+}
+
+// Two runs at the same minute (a slow run overlapping the next timer tick): one push.
+func TestConcurrentRunsSendOnce(t *testing.T) {
+	testdb.Need(t)
+	p := newPushService(t)
+	code := codeFor(seq.Add(1))
+	officialGroup(t, code, "2026-11-01", "2026-12-31")
+	for i := 0; i < 5; i++ {
+		uid := newUser(t, "kk", code)
+		p.subscribe(t, uid, fmt.Sprintf("/c%d", i), 201)
+	}
+	now := almaty(2026, 12, 1, 11, 45, 0)
+	prevG := groups.Now
+	groups.Now = func() time.Time { return now }
+	defer func() { groups.Now = prevG }()
+	var wg sync.WaitGroup
+	sent := make([]int, 4)
+	for i := range sent {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			st, err := Run(bg(), now)
+			if err != nil {
+				t.Error(err)
+			}
+			sent[i] = st.Sent
+		}(i)
+	}
+	wg.Wait()
+	if total := sent[0] + sent[1] + sent[2] + sent[3]; total != 5 {
+		t.Fatalf("sent %v, want 5 in total (one per student)", sent)
+	}
+	if got := p.take(); len(got) != 5 {
+		t.Fatalf("pushes %d, want 5", len(got))
 	}
 }
 
@@ -431,8 +511,8 @@ func TestSettingsAPI(t *testing.T) {
 	}
 	w = call(t, "PUT", "/api/me/lesson-reminders", uid, map[string]any{"enabled": false})
 	_ = json.Unmarshal(w.Body.Bytes(), &p)
-	if w.Code != 200 || p.Enabled || p.Minutes != 30 || p.OwnCount != 1 {
-		t.Fatalf("switch off keeps the rest: %d %s", w.Code, w.Body)
+	if w.Code != 200 || p.Enabled || p.Minutes != 30 || p.OwnCount != 0 || p.OwnSyncedAt != nil {
+		t.Fatalf("switch off keeps the minutes and drops the device timetable copy: %d %s", w.Code, w.Body)
 	}
 	for _, bad := range []map[string]any{{"minutes": 20}, {"own": []OwnEntry{{Wd: 9, T: "08:00", End: "08:50", Name: "x"}}}} {
 		if w := call(t, "PUT", "/api/me/lesson-reminders", uid, bad); w.Code != 400 {
