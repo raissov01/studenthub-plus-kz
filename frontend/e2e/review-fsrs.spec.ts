@@ -137,3 +137,25 @@ test('cards saved by the old SM-2 scheduler are migrated, keep their due day, an
   await page.getByRole('group').getByRole('button', { name: new RegExp('^' + t('Жақсы', 'Хорошо')) }).click();
   await expect.poll(async () => (await idbAll(page, 'srs')).find(x => x.key === key(1))?.due).toBe(plusDays(today, good));
 });
+
+test.describe('the scheduler chunk fails to load', () => {
+  test.use({ serviceWorkers: 'block' }); // page.route does not see requests a service worker answers
+  test('a message and «Қайта жүктеу» appear instead of an endless loading state', async ({ page, lang }) => {
+    const t = (kk: string, ru: string) => label(lang, kk, ru);
+    await onboard(page, lang);
+    await seedDeck(page);
+    let blocked = 0;
+    await page.route('**/_next/static/chunks/*.js', async route => {
+      const res = await route.fetch();
+      if ((await res.text()).includes('request_retention')) { blocked++; await route.fulfill({ status: 404, body: 'gone' }); } else await route.fulfill({ response: res });
+    });
+    await page.goto('/review');
+    const alert = page.locator('#main').getByRole('alert');
+    await expect(alert).toContainText(t('Қайталау жүктелмеді', 'Не удалось загрузить повторение'));
+    expect(blocked).toBeGreaterThan(0);
+    await expect(page.locator('#reviewLeft')).toHaveCount(0);
+    await page.unroute('**/_next/static/chunks/*.js');
+    await alert.getByRole('button', { name: t('Қайта жүктеу', 'Перезагрузить') }).click();
+    await expect(page.locator('#reviewLeft')).toContainText('3');
+  });
+});

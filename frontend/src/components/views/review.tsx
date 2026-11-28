@@ -19,7 +19,14 @@ export function ReviewScreen() {
   const [engine, setEngine] = useState<Engine | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => { import('@/lib/srs-engine').then(setEngine, () => setFailed(true)); }, []);
-  if (failed) return <p className="small muted" role="alert">{tt('Қайталау жүктелмеді. Бетті жаңартыңыз.', 'Не удалось загрузить повторение. Обновите страницу.')}</p>;
+  if (failed) {
+    return (
+      <div role="alert" style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
+        <p className="small muted">{tt('Қайталау жүктелмеді. Бетті жаңартыңыз.', 'Не удалось загрузить повторение. Обновите страницу.')}</p>
+        <button className="btn" type="button" onClick={() => window.location.reload()}>{tt('Қайта жүктеу', 'Перезагрузить')}</button>
+      </div>
+    );
+  }
   if (!study.ready || !engine) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
   return <Session key={id} subject={id} study={study} engine={engine} />;
 }

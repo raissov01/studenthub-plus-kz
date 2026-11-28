@@ -109,9 +109,12 @@ export function dueQueue(
   return [...old.map(c => ({ key: c.key, deckId: c.deckId, q: c.q, a: c.a, isNew: false, ...(c.src ? { src: c.src } : {}) })), ...fresh.slice(0, Math.max(0, newLimit))];
 }
 
-/** a stored row -> true when it is in the old SM-2 shape and must be rewritten */
+/** a stored row -> true when it is in the old SM-2 shape (no `v`, has `ease`) and must be rewritten; a row of any other
+    version (e.g. a future v3 written by a newer bundle) is never touched */
 export function isLegacyState(raw: unknown): boolean {
-  return !!raw && typeof raw === 'object' && (raw as { v?: unknown }).v !== SR_VERSION;
+  if (!raw || typeof raw !== 'object') return false;
+  const x = raw as { v?: unknown };
+  return x.v === undefined && 'ease' in x;
 }
 
 const ymd = (v: unknown): v is Ymd => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -147,5 +150,6 @@ export function cleanState(raw: unknown): SrState | undefined {
       due: x.due, lapses: Math.floor(num(x.lapses, 0)), last: ymd(x.last) ? x.last : x.due, ease: easeFromDifficulty(difficulty),
     };
   }
+  if (x.v !== undefined) return undefined; // another version: not ours to read or rewrite
   return migrateLegacy(x, x.due);
 }

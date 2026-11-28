@@ -1,6 +1,6 @@
 /* The FSRS scheduler (see lib/srs.ts for the algorithm and the stored shape). Kept apart from lib/srs.ts so that
    `ts-fsrs` is loaded only by the review screen (dynamic import), not by every page. */
-import { fsrs, createEmptyCard, generatorParameters, Rating, type Card, type FSRS, type State } from 'ts-fsrs';
+import { fsrs, createEmptyCard, generatorParameters, Rating, StrategyMode, type Card, type FSRS, type State } from 'ts-fsrs';
 import { addDays, type Ymd } from './calendar';
 import { cleanRetention, clamp, easeFromDifficulty, GRADES, MAX_DAYS, round2, type Grade, type SrState } from './srs';
 
@@ -12,10 +12,14 @@ export interface SrOptions {
 }
 
 const engines = new Map<number, FSRS>();
+/** the fuzz seed of the call in progress: the library builds a fresh scheduler per repeat() and re-seeds it from its
+    own strategy, so the seed must come from a strategy (`f.seed = …` is overwritten). Calls are synchronous. */
+let seedKey = '';
 function engine(retention: number): FSRS {
   let f = engines.get(retention);
   if (!f) {
-    f = fsrs(generatorParameters({ request_retention: retention, maximum_interval: MAX_DAYS, enable_fuzz: true, enable_short_term: false }));
+    f = fsrs(generatorParameters({ request_retention: retention, maximum_interval: MAX_DAYS, enable_fuzz: true, enable_short_term: false }))
+      .useStrategy(StrategyMode.SEED, function () { return `${seedKey}:${this.current.reps}`; });
     engines.set(retention, f);
   }
   return f;
@@ -35,7 +39,7 @@ function toCard(s: SrState | undefined, today: Ymd): Card {
 
 function plan(s: SrState | undefined, today: Ymd, opts: SrOptions): { next: Record<Grade, SrState>; days: Record<Grade, number> } {
   const f = engine(cleanRetention(opts.retention));
-  f.seed = `${opts.key ?? ''}:${s?.reps ?? 0}`;
+  seedKey = opts.key ?? '';
   const rec = f.repeat(toCard(s, today), dayDate(today));
   const cards: Record<Grade, Card> = { again: rec[Rating.Again].card, hard: rec[Rating.Hard].card, good: rec[Rating.Good].card, easy: rec[Rating.Easy].card };
   // whole days, at least 1, strictly hard < good < easy, never over the cap
@@ -48,7 +52,7 @@ function plan(s: SrState | undefined, today: Ymd, opts: SrOptions): { next: Reco
     const c = cards[g];
     const difficulty = round2(clamp(c.difficulty, 1, 10));
     next[g] = {
-      v: 2, stability: Math.max(0.01, round2(c.stability)), difficulty, phase: g === 'again' ? (s ? 3 : 1) : 2, reps: (s?.reps ?? 0) + 1,
+      v: 2, stability: Math.max(0.01, round2(c.stability)), difficulty, phase: g === 'again' ? (!s || s.phase === 1 ? 1 : 3) : 2, reps: (s?.reps ?? 0) + 1,
       interval: days[g], due: addDays(today, days[g]), lapses: c.lapses, last: today, ease: easeFromDifficulty(difficulty),
     };
   }

@@ -43,6 +43,34 @@ test("the interval under a button is exactly the one the button gives (fuzz is s
   }
 });
 
+test("fuzz differs per card: two cards in the same state can get different gaps, each preview still equals its answer", () => {
+  const { s, day } = grown(3, "good", { key: "base" });
+  assert.ok(previewIntervals(s, day, { key: "base" }).good >= 3);
+  const goods = new Set<number>();
+  for (const key of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
+    const p = previewIntervals(s, day, { key });
+    for (const g of ["hard", "good", "easy"] as const) assert.equal(review(s, g, day, { key }).interval, p[g]);
+    goods.add(p.good);
+  }
+  assert.ok(goods.size > 1, `all keys gave ${[...goods]}`);
+});
+
+test("again keeps a learning card in the learning phase, a review card goes to relearning", () => {
+  const learning = review(undefined, "again", T, K);
+  assert.equal(learning.phase, 1);
+  assert.equal(review(learning, "again", T, K).phase, 1);
+  const g = grown(3);
+  assert.equal(review(g.s, "again", g.day, K).phase, 3);
+});
+
+test("rows of another version are neither read nor rewritten", () => {
+  const future = { v: 3, due: T, stability: 4, difficulty: 5, ease: 2.5 };
+  assert.equal(isLegacyState(future), false);
+  assert.equal(cleanState(future), undefined);
+  assert.equal(isLegacyState({ v: 2, due: T }), false);
+  assert.equal(isLegacyState({ reps: 1, interval: 2, ease: 2.5, due: T }), true);
+});
+
 test("intervals grow with every good answer and keep hard < good < easy", () => {
   let s: SrState | undefined;
   let day = T;
