@@ -5,6 +5,7 @@
    comment; the daily limit's message is shown. */
 import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, label } from './fixtures';
+import { config } from './content';
 import raw from '../src/lib/data/campus-map.json';
 import type { Lang } from '../src/lib/types';
 
@@ -134,4 +135,80 @@ test('corrections from the moderators are applied over the data', async ({ page,
   await page.locator('#mapQ').fill('');
   await expect(page.locator('#mapRes [data-building="b1"]')).toBeVisible();
   await expect(page.locator('#mapRes [data-building="b15"]')).toHaveCount(0);
+});
+
+test('3D tilt and the map style: toggles, remembered on the device; screenshots at 390 px', async ({ page, lang }, info) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await onboard(page, lang);
+  await tilesOk(page);
+  await page.goto('/map');
+  const map = page.locator('#campusMap');
+  await expect(page.locator('.gl-wrap[data-mode="gl"]')).toBeVisible({ timeout: 20_000 });
+  // opens top-down, like 2GIS
+  await expect(map).toHaveAttribute('data-view', '2d');
+  const b3 = page.locator('#map3d');
+  await expect(b3).toHaveAttribute('aria-pressed', 'false');
+  const shot = async (name: string) => {
+    if (info.project.name !== 'kk-390') return;
+    await page.waitForTimeout(1200);
+    await map.screenshot({ path: `../docs/design/campus-map/${name}-390.png` });
+  };
+  await map.scrollIntoViewIfNeeded();
+  await shot('siva-2d');
+  await b3.click();
+  await expect(map).toHaveAttribute('data-view', '3d');
+  await expect(b3).toHaveAttribute('aria-pressed', 'true');
+  await shot('siva-3d');
+  // remembered: the next visit opens tilted
+  await page.reload();
+  await expect(page.locator('#campusMap')).toHaveAttribute('data-view', '3d', { timeout: 20_000 });
+  // the compass returns to north and pitch 0
+  await page.locator('.maplibregl-ctrl-compass').click();
+  await expect(page.locator('#campusMap')).toHaveAttribute('data-view', '2d');
+
+  // «Кешкі қала»: a second colour style, remembered
+  const ev = page.locator('.map-style-sw [data-style="evening"]');
+  await expect(ev).toHaveText(t('Кешкі қала', 'Вечерний город'));
+  await ev.click();
+  await expect(ev).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.gl-wrap[data-mode="gl"] #campusMap')).toBeVisible({ timeout: 20_000 });
+  await shot('evening-2d');
+  await page.locator('#map3d').click();
+  await expect(page.locator('#campusMap')).toHaveAttribute('data-view', '3d');
+  await shot('evening-3d');
+  await page.reload();
+  await expect(page.locator('.map-style-sw [data-style="evening"]')).toHaveAttribute('aria-pressed', 'true');
+  await fits(page);
+});
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+test('satellite: hidden without config; with it, «Спутник» shows the raster under our outlines with its credit', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await onboard(page, lang);
+  await tilesOk(page);
+  await page.goto('/map');
+  await expect(page.locator('.gl-wrap[data-mode="gl"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.map-base-sw')).toHaveCount(0);
+
+  await page.route('**/api/config', r => r.fulfill({ json: { ...config, mapSatellite: {
+    tiles: 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg?access_token=pk.test', attribution: '© Mapbox © Maxar', maxzoom: 19 } } }));
+  let tiles = 0;
+  await page.route('https://api.mapbox.com/**', r => { tiles++; return r.fulfill({ status: 200, contentType: 'image/png', body: PNG }); });
+  await page.reload();
+  const sat = page.locator('.map-base-sw [data-base="satellite"]');
+  await expect(sat).toHaveText(t('Спутник', 'Спутник'));
+  await sat.click();
+  await expect(sat).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#campusMap')).toHaveAttribute('data-base', 'satellite', { timeout: 20_000 });
+  await page.locator('.maplibregl-ctrl-attrib-button').click().catch(() => undefined);
+  await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('Maxar');
+  await expect.poll(() => tiles).toBeGreaterThan(0);
+  // our buildings stay on top, as outlines with labels
+  await expect(page.locator('.gl-label[data-building="b1"]')).toBeVisible();
+  // remembered
+  await page.reload();
+  await expect(page.locator('#campusMap')).toHaveAttribute('data-base', 'satellite', { timeout: 20_000 });
+  await page.locator('.map-base-sw [data-base="scheme"]').click();
+  await expect(page.locator('#campusMap')).toHaveAttribute('data-base', 'scheme', { timeout: 20_000 });
 });

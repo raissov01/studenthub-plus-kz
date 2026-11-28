@@ -6,10 +6,10 @@ import prov from './data/campus-map.provenance.json';
 import { INSTITUTES } from './data/katu';
 import { BUILDINGS } from './data/campus';
 import {
-  applyFixes, fieldMatches, fold, hoursText, inAstana, openNow, roomToBuilding, routeLinks, searchMap,
+  applyFixes, facingBearing, fieldMatches, fold, hoursText, inAstana, openNow, roomToBuilding, routeLinks, searchMap,
   type CampusMapData, type LngLat,
 } from './campus-map';
-import { mapStyle, tileConfig, ATTRIBUTION } from './map-style';
+import { contrast, mapStyle, PALETTES, tileConfig, ATTRIBUTION } from './map-style';
 
 const data = raw as unknown as CampusMapData;
 const cyr = /[А-Яа-яӘәҒғҚқҢңӨөҰұҮүҺһІі]/;
@@ -210,6 +210,27 @@ test('tiles: OpenFreeMap by default, a self-hosted TileJSON (pmtiles serve) by c
   assert.ok(s.sources.base);
   assert.match(ATTRIBUTION, /© .*OpenStreetMap.* contributors/);
   assert.ok(String(JSON.stringify(s)).includes('OpenMapTiles'));
-  // flat: no extrusions, no blur, no gradients
-  assert.ok(!JSON.stringify(s).match(/fill-extrusion|blur|gradient/));
+  // flat colours: no blur, no gradient shading; city volumes only from zoom 15 and only with a tile height
+  assert.ok(!JSON.stringify(s).match(/blur|"fill-extrusion-vertical-gradient":true/));
+  const city = s.layers.find(l => l.id === 'building-3d')!;
+  assert.equal(city.type, 'fill-extrusion');
+  assert.equal(city.minzoom, 15);
+});
+
+test('3D: the tilt looks at the main building from its entrance side (Жеңіс даңғылы, the west)', () => {
+  const b1 = data.buildings.find(b => b.id === 'b1')!;
+  const br = facingBearing(b1);
+  assert.ok(br > 45 && br < 135, `bearing ${br}: the camera looks east, the west front faces the viewer`);
+  assert.equal(facingBearing(undefined), 0);
+});
+
+test('map styles: «SIVA» and «Кешкі қала»; labels ≥ 4.5:1 on their halo and on the land; flat (no blur)', () => {
+  for (const [name, P] of Object.entries(PALETTES)) {
+    assert.ok(contrast(P.label, P.labelHalo) >= 4.5, `${name}: label on halo ${contrast(P.label, P.labelHalo).toFixed(2)}`);
+    assert.ok(contrast(P.label, P.ground) >= 4.5, `${name}: label on land ${contrast(P.label, P.ground).toFixed(2)}`);
+    const s = mapStyle(tileConfig({}), name as 'siva' | 'evening');
+    assert.equal(s.layers.find(l => l.id === 'ground')!.paint!['background-color' as never], P.ground);
+    assert.ok(!JSON.stringify(s).match(/blur|"fill-extrusion-vertical-gradient":true/));
+  }
+  assert.equal(contrast('#000000', '#FFFFFF').toFixed(0), '21');
 });

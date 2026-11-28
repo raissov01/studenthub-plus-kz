@@ -5812,4 +5812,10 @@ export const EN: Record<string, string> = {
   "Бойлық (lon), мысалы 71.40970": "Longitude, e.g. 71.40970",
   "Ескертпе картада": "Note on the map",
   "Жоқ: картадан алып тастау": "Gone: remove from the map",
+  "Көлемді көрініс (3D)": "3D view (tilt)",
+  "Карта стилі": "Map style",
+  "Кешкі қала": "Evening city",
+  "Карта негізі": "Map base",
+  "Схема": "Map",
+  "Спутник": "Satellite",
 };

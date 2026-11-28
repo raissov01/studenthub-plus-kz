@@ -21,7 +21,10 @@ const devWs = process.env.NODE_ENV === "development" ? " ws://localhost:8080" : 
 // the campus map (docs/CAMPUS_MAP.md): MapLibre's worker fetches the vector tiles and glyphs. OpenFreeMap by default;
 // a self-hosted TileJSON (NEXT_PUBLIC_MAP_TILEJSON, e.g. `pmtiles serve`) and its glyphs (NEXT_PUBLIC_MAP_GLYPHS) add
 // their own origins (lib/map-style.ts reads the same variables)
-const mapOrigins = [...new Set(["https://tiles.openfreemap.org", ...[process.env.NEXT_PUBLIC_MAP_TILEJSON, process.env.NEXT_PUBLIC_MAP_GLYPHS]
+// The satellite raster (MAP_SATELLITE_TILES, served at run time by /api/config) is allowed for the two documented
+// providers (Esri ArcGIS basemap tiles, Mapbox); another provider's origin goes in NEXT_PUBLIC_MAP_SATELLITE_ORIGIN.
+const mapOrigins = [...new Set(["https://tiles.openfreemap.org", "https://ibasemaps-api.arcgis.com", "https://api.mapbox.com",
+  ...[process.env.NEXT_PUBLIC_MAP_TILEJSON, process.env.NEXT_PUBLIC_MAP_GLYPHS, process.env.NEXT_PUBLIC_MAP_SATELLITE_ORIGIN]
   .filter((u): u is string => !!u && /^https:\/\//.test(u)).map(u => new URL(u.replace(/[{}]/g, "")).origin)])].join(" ");
 const csp = [
   "default-src 'self'",

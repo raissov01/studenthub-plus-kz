@@ -226,6 +226,15 @@ export function roomToBuilding(code: string): RoomPlace | null {
   return { code: `${m[1]}${m[2]}${m[3]}`, corp, floor, building: CORP_BUILDING[corp] ?? null, confirmed: false };
 }
 
+/** the bearing that puts a building's main entrance towards the viewer: the camera looks the way one walks in */
+export function facingBearing(b: MapBuilding | undefined): number {
+  const e = b?.entrances[0];
+  if (!e?.from) return 0;
+  const [x0, y0] = e.from, [x1, y1] = e.at;
+  const deg = Math.atan2((x1 - x0) * Math.cos(y1 * Math.PI / 180), y1 - y0) * 180 / Math.PI;
+  return Math.round(((deg % 360) + 360) % 360);
+}
+
 /* ---------- names ---------- */
 
 export const instituteNames = (b: MapBuilding, lang: Lang): string[] =>
