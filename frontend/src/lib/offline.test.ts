@@ -39,9 +39,20 @@ test('failKind tells offline, network, timeout, server, session and client apart
 });
 
 test('only the essential GET endpoints are kept, exactly', () => {
-  for (const p of ['/api/me', '/api/groups/7', '/api/card/token']) assert.ok(readCacheable(p), p);
-  for (const p of ['/api/me/export', '/api/groups/mine', '/api/groups/7/members', '/api/groups/x', '/api/card/check', '/api/me?x=1', '/api/content', '/api/auth/logout', '/api/groups/1234567890123'])
+  for (const p of ['/api/me', '/api/groups/7', '/api/card/token', '/api/me/platonus/data']) assert.ok(readCacheable(p), p);
+  for (const p of ['/api/me/export', '/api/me/platonus/gradebook', '/api/me/platonus/certificates', '/api/me/platonus/data?x=1', '/api/groups/mine', '/api/groups/7/members', '/api/groups/x', '/api/card/check', '/api/me?x=1', '/api/content', '/api/auth/logout', '/api/groups/1234567890123'])
     assert.ok(!readCacheable(p), p);
+});
+
+test('the Platonus snapshot (grades) may be bigger than the other saved answers, still within a limit', () => {
+  const ls = mem();
+  const big = 'x'.repeat(300_000);
+  writeCached(ls, '/api/me/platonus/data', 42, { big }, 1000);
+  assert.equal(readCached<{ big: string }>(ls, '/api/me/platonus/data', 42, 2000)?.data.big.length, 300_000);
+  writeCached(ls, '/api/card/token', 42, { big }, 1000);
+  assert.equal(readCached(ls, '/api/card/token', 42, 2000), null);
+  writeCached(ls, '/api/me/platonus/data', 42, { big: 'x'.repeat(700_000) }, 1000);
+  assert.equal(readCached(ls, '/api/me/platonus/data', 42, 2000), null, 'too big: dropped, not a stale copy');
 });
 
 test('a saved answer comes back only for the same account, and not when too old', () => {

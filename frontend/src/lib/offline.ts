@@ -3,7 +3,7 @@
    (offline.test.ts). The browser wiring lives in lib/account.ts (api(), apiRead()) and lib/netstate.ts.
 
    Read cache: the last answer of a few GET endpoints the student needs at the desk — their account (to open the app offline),
-   a group's timetable with today's changes and the student card token — is kept in localStorage
+   a group's timetable with today's changes, the student card token and their Platonus grades — is kept in localStorage
    under the signed-in account's id. It is read only for that same account, only when the network or the server
    failed, and is dropped on sign-out, account deletion, «delete all data», a definite «signed out» answer from the
    server, or when another account signs in on this device. Writes are never cached or replayed. */
@@ -31,12 +31,16 @@ export const READ_TIMEOUT_MS = 15_000;
 export const READ_PREFIX = 'siva.read.';
 /** an answer older than this is not shown any more (a group timetable can change during the semester) */
 export const READ_MAX_DAYS = 30;
-/** a bigger answer is not kept (localStorage is ~5 MB for the whole site) */
+/** a bigger answer is not kept (localStorage is ~5 MB for the whole site); the Platonus snapshot (gradebook,
+    transcript, exams, calendar) may be larger than the others */
 const MAX_CHARS = 200_000;
+const MAX_CHARS_PLATONUS = 600_000;
+const maxChars = (path: string) => path === '/api/me/platonus/data' ? MAX_CHARS_PLATONUS : MAX_CHARS;
 
-/** the endpoints whose answer may be kept, exactly (no query string) */
+/** the endpoints whose answer may be kept, exactly (no query string): the account, a group, the card token and the
+    Platonus snapshot behind «Бағалар» (gradebook, transcript, exams) */
 /** (GET /api/groups/mine has its own device copy, lib/groupstore.ts) */
-const CACHEABLE = /^\/api\/(?:me|groups\/\d{1,12}|card\/token)$/;
+const CACHEABLE = /^\/api\/(?:me|groups\/\d{1,12}|card\/token|me\/platonus\/data)$/;
 export const readCacheable = (path: string) => CACHEABLE.test(path);
 
 export interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void; readonly length: number; key(i: number): string | null }
@@ -70,7 +74,7 @@ export function writeCached(ls: KV, path: string, uid: number, data: unknown, no
   if (!readCacheable(path) || !validUid(uid)) return;
   try {
     const json = JSON.stringify({ v: 1, uid, at: now, data } satisfies Stored);
-    if (json.length > MAX_CHARS) { ls.removeItem(READ_PREFIX + path); return; }
+    if (json.length > maxChars(path)) { ls.removeItem(READ_PREFIX + path); return; }
     if (cachedOwner(ls) !== uid) clearReadCache(ls);
     ls.setItem(READ_PREFIX + path, json);
   } catch { /* storage full or blocked: the next answer comes from the network again */ }

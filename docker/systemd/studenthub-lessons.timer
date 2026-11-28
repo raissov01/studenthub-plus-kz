@@ -1,0 +1,11 @@
+[Unit]
+Description=Student Hub «Сабаққа 15 минут қалды» lesson reminders every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+# a missed minute is not caught up later: a late run still reminds while the class has not started
+Persistent=false
+
+[Install]
+WantedBy=timers.target

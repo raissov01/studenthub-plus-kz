@@ -28,6 +28,7 @@ var catTitle = map[Category][3]string{ // kk, ru, en
 	CatCafe:       {"Кофехана", "Кофейня", "Café"},
 	CatPrint:      {"Полиграфия", "Полиграфия", "Print shop"},
 	CatGroups:     {"Тобым", "Моя группа", "My group"},
+	CatGrades:     {"Жаңа баға", "Новая оценка", "New mark"},
 }
 
 var (

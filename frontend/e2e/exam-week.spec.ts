@@ -4,7 +4,7 @@ import { config, opportunity } from './content';
 import type { E2ELang } from './fixtures';
 
 /* «Works during exam week» (docs/PWA.md → «Емтихан аптасы»): every essential screen opens from the service worker and
-   the device copy when the network is gone — with the «соңғы жаңарту HH:MM» line, never a blank page — and a server
+   the device copy when the network is gone — with the «Офлайн · жаңартылды HH:MM» line, never a blank page — and a server
    that answers 500 / 401 gets an honest, friendly state with a way forward. Phone width 390 in kk and ru. */
 test.beforeEach(({}, info) => { test.skip(!info.project.name.endsWith('-390'), 'exam-week flows run at 390 px'); });
 
@@ -55,8 +55,8 @@ async function reloadOffline(page: Page, context: BrowserContext, path: string) 
 /** the line on top: no internet + the time of the last answer from the server */
 async function expectOfflineBanner(page: Page, lang: E2ELang) {
   const bar = page.locator('.offline-bar[data-net="offline"]');
-  await expect(bar).toContainText(label(lang, 'Интернет жоқ — сақталған деректер көрсетілуде', 'Нет интернета — показаны сохранённые данные'));
-  await expect(bar).toContainText(new RegExp(label(lang, 'соңғы жаңарту', 'последнее обновление') + ' \\d\\d:\\d\\d'));
+  // one thin line: «Офлайн · жаңартылды 08:42»
+  await expect(bar).toContainText(new RegExp('Офлайн · ' + label(lang, 'жаңартылды', 'обновлено') + ' \\d\\d:\\d\\d'));
 }
 
 const deviceSet = (page: Page, patch: Record<string, unknown>) => page.evaluate(p => {

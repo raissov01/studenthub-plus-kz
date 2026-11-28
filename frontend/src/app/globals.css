@@ -1100,7 +1100,30 @@ main.bare { padding-block: 12px 40px; max-width: 760px; }
   flex: none; min-height: 36px; padding: 6px 14px; border-radius: 10px; border: 1px solid var(--bg);
   background: var(--bg); color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
 }
-@media print { .offline-bar, .update-bar { display: none !important; } }
+/* «Жүктеп алыңыз — интернетсіз де ашылады» (components/InstallHint.tsx): a small chip in the top right corner */
+.install-chip {
+  display: flex; align-items: center; width: max-content; max-width: 100%; margin: 0 0 10px auto;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text);
+}
+.install-chip-main {
+  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 4px 6px 12px; border: 0; background: none;
+  color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: left; cursor: pointer; min-width: 0;
+}
+.install-chip-main svg { flex: none; color: var(--primary); }
+.install-chip-main span { min-width: 0; overflow-wrap: anywhere; }
+.install-chip-x {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 999px; background: none;
+  color: var(--muted); cursor: pointer;
+}
+.install-sheet { display: flex; flex-direction: column; gap: 12px; }
+.install-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.install-step { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.install-step-n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: var(--surface-2); font-weight: 700; font-size: var(--fs-sm); }
+.install-step-t { flex: 1; min-width: 0; }
+.install-step svg { flex: none; color: var(--primary); }
+.install-url { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.offline-bar.offline-thin { padding: 4px 10px; margin-bottom: 8px; font-size: var(--fs-cap); }
+@media print { .offline-bar, .update-bar, .install-chip { display: none !important; } }
 /* ---------- admin content editor, suggestion form: field errors, kk/ru pairs, list rows, preview ---------- */
 .field-err { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); font-weight: 600; color: var(--danger); overflow-wrap: anywhere; }
 .ac-srv { display: block; font-weight: 500; overflow-wrap: anywhere; }

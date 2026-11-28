@@ -382,4 +382,8 @@ var routePolicies = map[string]RoutePolicy{
 	"POST /api/me/push":      {"signed-in", "yes", "yes (https endpoint, P-256 p256dh, 16-byte auth)", "webpush"},
 	"DELETE /api/me/push":    {"signed-in (own rows only, RLS)", "yes", "yes", "webpush"},
 	"POST /api/me/push/test": {"signed-in (own subscriptions)", "yes (+ 5 per user per 10 min)", "no (no input)", "webpush"},
+	// «Сабаққа N минут қалды» (internal/lessonremind, docs/PUSH.md)
+	"GET /api/me/lesson-reminders": {"signed-in (own row, RLS)", "no", "no (no input)", "webpush"},
+	"PUT /api/me/lesson-reminders": {"signed-in (own row, RLS)", "yes", "yes (10/15/30 minutes; ≤ 120 device classes: weekday, HH:MM, subject ≤ 120, room ≤ 40)", "webpush"},
+	"GET /api/cron/lessons":        {"cron (CRON_SECRET)", "no", "no (no input)", "webpush"},
 }

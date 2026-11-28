@@ -331,6 +331,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		kg := id(`insert into study_groups(university,name,join_code,source) values ('Сейфуллин университеті','06-057-26-99','KATUDEL2','katu_official') returning id`)
 		exec(`insert into katu_tt_follow(user_id,group_id,notify) values ($1,$2,true)`, uid, kg)
 		exec(`insert into katu_tt_runs(trigger,by_user,status) values ('admin',$1,'ok')`, uid)
+		// lesson reminders: the setting with the device timetable copy and one reminded class
+		exec(`insert into lesson_remind_prefs(user_id,minutes,own_entries) values ($1,30,'[{"wd":0,"t":"08:00","end":"08:50","name":"Fixture","room":""}]')`, uid)
+		exec(`insert into lesson_remind_sends(user_id,on_date,starts,subject) values ($1,current_date,'08:00','Fixture')`, uid)
 		return nil
 	})
 	if err != nil {

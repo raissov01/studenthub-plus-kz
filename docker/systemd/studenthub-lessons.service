@@ -1,0 +1,8 @@
+[Unit]
+Description=Student Hub lesson reminders: browser push before each class of the student's timetable (with FEATURE_WEBPUSH)
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/studenthub/.env
+# each class is reminded once (lesson_remind_sends); the endpoint answers 404 while Web Push is off: not a failure
+ExecStart=/bin/sh -c 'curl -sS -m 55 -o /dev/null -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/lessons || true'

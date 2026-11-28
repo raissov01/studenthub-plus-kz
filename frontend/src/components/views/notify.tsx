@@ -10,8 +10,9 @@ import { api, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { StreakReminderSetting } from '@/components/views/streak';
 import { PushToggle } from '@/components/views/push';
+import { StudyAlerts } from '@/components/views/study-alerts';
 
-export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups';
+export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups' | 'grades';
 export interface NotifyPrefs {
   categories: Record<Cat, boolean>;
   quietHours: { enabled: boolean; start: string; end: string; timezone: string };
@@ -118,6 +119,9 @@ function NotifySection_() {
       <PushToggle />
       {!prefs ? (err ? <ErrorLine err={err} /> : <Loading />) : (
         <>
+          {/* «Сабақ пен баға»: lesson reminders (browser push) and new marks, each its own switch */}
+          <StudyAlerts grades={prefs.categories.grades !== false} disabled={saving}
+            onGrades={v => save({ categories: { grades: v } }, { ...prefs, categories: { ...prefs.categories, grades: v } })} />
           <div className="group">
             {CATS.map(([k, name, sub]) => (
               <label key={k} className="row toggle-row">

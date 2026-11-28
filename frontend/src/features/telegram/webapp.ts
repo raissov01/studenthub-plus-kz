@@ -12,6 +12,8 @@ type TgWebApp = {
   ready(): void;
   expand(): void;
   openTelegramLink(url: string): void;
+  /** opens an https link in the external browser */
+  openLink?(url: string): void;
   onEvent(e: string, cb: () => void): void;
   BackButton: { show(): void; hide(): void; onClick(cb: () => void): void; offClick(cb: () => void): void };
 };

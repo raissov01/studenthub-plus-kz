@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/client"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
@@ -521,6 +523,10 @@ func TestDailySyncAnnouncesOnlyEnteredMarksAndSkipsSemesterKinds(t *testing.T) {
 	if _, err := Sync(ctx(), uid, ModeInitial); err != nil {
 		t.Fatal(err)
 	}
+	// the first sync after linking is the baseline: every mark already there is not «new»
+	if n := notesFor(uid); len(n) != 0 {
+		t.Fatalf("initial sync announced %+v", n)
+	}
 	// pretend the last sync had not seen one weekly mark and one computed rating yet
 	var g Gradebook
 	if _, err := loadOne(ctx(), uid, KindGradebook, &g); err != nil {
@@ -555,7 +561,7 @@ func TestDailySyncAnnouncesOnlyEnteredMarksAndSkipsSemesterKinds(t *testing.T) {
 		t.Fatalf("new marks %d (week %s)", res.NewMarks, week)
 	}
 	n := notesFor(uid)
-	if len(n) != 1 || !strings.HasPrefix(n[0].text, "Platonus: 1 жаңа баға — ") || !strings.Contains(n[0].text, strings.TrimSpace(subj)+" "+mark) {
+	if len(n) != 1 || !strings.HasPrefix(n[0].text, "Жаңа баға: <b>") || !strings.Contains(n[0].text, html.EscapeString(strings.TrimSpace(subj)+" — "+mark)) {
 		t.Fatalf("notification %+v", n)
 	}
 	if m.count("GET /indcur") != iupBefore {
@@ -970,6 +976,23 @@ func ptr[T any](v T) *T { return &v }
 
 /* ---------- pure ---------- */
 
+// A daily sync that finds no stored gradebook (the first one ever, or after a relink: the snapshots cascade with the
+// link) only records the baseline: a gradebook full of marks must not arrive as a flood of «Жаңа баға».
+func TestFirstDailySyncWithoutSnapshotIsBaseline(t *testing.T) {
+	newMini(t)
+	uid := student(t, true, "")
+	res, err := Sync(ctx(), uid, ModeDaily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.NewMarks != 0 || len(notesFor(uid)) != 0 {
+		t.Fatalf("baseline announced %d marks: %+v", res.NewMarks, notesFor(uid))
+	}
+	if scalar[int](t, `select count(*) from platonus_snapshots where user_id = $1 and kind = 'gradebook'`, uid) != 1 {
+		t.Fatal("baseline gradebook not stored")
+	}
+}
+
 func TestGradesTextGroupsAndPlurals(t *testing.T) {
 	ch := func(n int) []legacy.Change {
 		var out []legacy.Change
@@ -978,14 +1001,24 @@ func TestGradesTextGroupsAndPlurals(t *testing.T) {
 		}
 		return out
 	}
-	if got := gradesText("kk", ch(2)); got != "Platonus: 2 жаңа баға — Пән0 90, Пән1 90" {
+	if got := gradesText("kk", ch(2)); got != "Жаңа бағалар: <b>Пән0 — 90, Пән1 — 90</b>" {
 		t.Fatal(got)
 	}
-	if got := gradesText("ru", ch(1)); got != "Platonus: 1 новая оценка — Пән0 90" {
+	if got := gradesText("ru", ch(1)); got != "Новая оценка: <b>Пән0 — 90</b>" {
 		t.Fatal(got)
 	}
-	if got := gradesText("ru", ch(6)); !strings.HasPrefix(got, "Platonus: 6 новых оценок — ") || !strings.HasSuffix(got, "ещё 2") {
+	if got := gradesText("ru", ch(6)); !strings.HasPrefix(got, "Новые оценки: <b>") || !strings.HasSuffix(got, "ещё 2</b>") {
 		t.Fatal(got)
+	}
+	// a boundary control is named, a week number is not; subject names are escaped for Telegram HTML
+	got := gradesText("en", []legacy.Change{{Subject: "R&D <1>", Column: "РК1", New: "85"}, {Subject: "Math", Column: "7", New: "90"}})
+	if got != "New marks: <b>R&amp;D &lt;1&gt; (РК1) — 85, Math — 90</b>" {
+		t.Fatal(got)
+	}
+	// the browser push: the bold part is the title
+	title, _ := notify.PushText(notify.CatGrades, "kk", gradesText("kk", ch(1)))
+	if title != "Жаңа баға: Пән0 — 90" {
+		t.Fatal(title)
 	}
 }
 

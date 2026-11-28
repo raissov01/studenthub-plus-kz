@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
 	"net/url"
@@ -46,10 +47,10 @@ var (
 	platonusLang = "ru"
 )
 
-// Notify sends the grouped «new marks» message; tests replace it. CatGroups («Тобым»: study group and classes) is
-// the study category the student's notification settings already have; quiet hours and the daily cap apply.
+// Notify sends the grouped «new marks» message; tests replace it. Category «grades» («Жаңа бағалар» in the
+// settings, on by default): quiet hours and the daily cap apply, a browser push goes first (docs/PUSH.md).
 var Notify = func(ctx context.Context, userID int64, text, key string) error {
-	_, err := notify.Send(ctx, userID, notify.CatGroups, text, notify.Opts{Key: key, Link: "/grades?t=platonus"})
+	_, err := notify.Send(ctx, userID, notify.CatGrades, text, notify.Opts{Key: key, Link: "/grades?t=platonus"})
 	return err
 }
 
@@ -543,7 +544,8 @@ func announce(ctx context.Context, userID int64, old, next Gradebook, parsed *le
 	return len(picked)
 }
 
-// gradesText: «Platonus: 2 жаңа баға — Математика 85, Физика 90» (at most 4 listed, then «+N»).
+// gradesText: «Жаңа баға: <b>Математика — 90</b>», several «Жаңа бағалар: <b>Математика — 90, Физика (РК1) — 85</b>»
+// (at most 4 listed, then «тағы N»). Telegram HTML: the bold part is also the browser push title (notify.PushText).
 func gradesText(lang string, cs []legacy.Change) string {
 	var parts []string
 	for i, c := range cs {
@@ -552,27 +554,31 @@ func gradesText(lang string, cs []legacy.Change) string {
 			parts = append(parts, fmt.Sprintf(more, len(cs)-4))
 			break
 		}
-		parts = append(parts, strings.TrimSpace(c.Subject)+" "+c.New)
-	}
-	n := len(cs)
-	head := "Platonus: %d жаңа баға — "
-	switch lang {
-	case "ru":
-		switch {
-		case n%10 == 1 && n%100 != 11:
-			head = "Platonus: %d новая оценка — "
-		case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
-			head = "Platonus: %d новые оценки — "
-		default:
-			head = "Platonus: %d новых оценок — "
+		name := strings.TrimSpace(c.Subject)
+		if col := strings.TrimSpace(c.Column); col != "" && !isWeek(col) {
+			name += " (" + col + ")"
 		}
-	case "en":
-		head = "Platonus: %d new marks — "
-		if n == 1 {
-			head = "Platonus: %d new mark — "
+		parts = append(parts, html.EscapeString(name+" — "+c.New))
+	}
+	head := map[string][2]string{"kk": {"Жаңа баға", "Жаңа бағалар"}, "ru": {"Новая оценка", "Новые оценки"}, "en": {"New mark", "New marks"}}[lang]
+	if head[0] == "" {
+		head = [2]string{"Жаңа баға", "Жаңа бағалар"}
+	}
+	h := head[0]
+	if len(cs) > 1 {
+		h = head[1]
+	}
+	return h + ": <b>" + strings.Join(parts, ", ") + "</b>"
+}
+
+// isWeek: a weekly column of the gradebook is its week number («5»), not worth showing next to the mark
+func isWeek(col string) bool {
+	for _, r := range col {
+		if r < '0' || r > '9' {
+			return false
 		}
 	}
-	return fmt.Sprintf(head, len(cs)) + strings.Join(parts, ", ")
+	return true
 }
 
 func userLang(ctx context.Context, userID int64) string {

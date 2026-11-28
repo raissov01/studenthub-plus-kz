@@ -18,6 +18,7 @@ import { onSessionEnded, useAccount } from '@/lib/account';
 import { usePlatonusProfileFill } from '@/lib/platonus-fill';
 import { badgeText } from '@/lib/inbox';
 import { NetBanner, SessionBar, UpdateBar } from '@/components/Pwa';
+import { InstallHint } from '@/components/InstallHint';
 import { unreadCount } from '@/lib/domain';
 import { IC, type IconName } from '@/lib/icons';
 import { CHECKIN_KEY } from '@/lib/events';
@@ -242,7 +243,7 @@ export function Shell({ children }: { children: ReactNode }) {
             onSignIn={acc.loaded && !hasAccount(acc) ? () => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />) : undefined} />
         ) : null}
       </aside>
-      <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined} aria-live={name === 'quiz' ? undefined : 'polite'}>{hydrated ? <><NetBanner /><SessionBar onSignIn={() => setRelogin(<SignInSheet />)} />{children}</> : null}</main>
+      <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined} aria-live={name === 'quiz' ? undefined : 'polite'}>{hydrated ? <><InstallHint /><NetBanner /><SessionBar onSignIn={() => setRelogin(<SignInSheet />)} />{children}</> : null}</main>
       {hydrated ? <Boot root={root} /> : null}
       <nav className="tabbar" aria-label="SIVA">
         <div className="tabbar-in">

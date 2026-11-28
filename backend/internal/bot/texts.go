@@ -214,6 +214,7 @@ var allTexts = map[string]*texts{
 			notify.CatMarket: "Маркет", notify.CatJobs: "Жұмыс ұсыныстары",
 			notify.CatCommunity: "Қауымдастық және бот жауаптары", notify.CatModeration: "Модерация",
 			notify.CatGroups: "Топ: кесте өзгерісі және старостаның хабарлары",
+			notify.CatGrades: "Жаңа бағалар (Platonus)",
 		},
 		BtnQuiet: func(on bool, start, end string) string {
 			if on {
@@ -310,6 +311,7 @@ var allTexts = map[string]*texts{
 			notify.CatMarket: "Маркет", notify.CatJobs: "Вакансии",
 			notify.CatCommunity: "Сообщество и ответы бота", notify.CatModeration: "Модерация",
 			notify.CatGroups: "Группа: изменения расписания и объявления старосты",
+			notify.CatGrades: "Новые оценки (Platonus)",
 		},
 		BtnQuiet: func(on bool, start, end string) string {
 			if on {

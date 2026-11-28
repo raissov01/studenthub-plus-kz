@@ -26,7 +26,8 @@ const SERVER = 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01';
 
 /** The line on top of every screen when the saved copy is what the student sees (docs/PWA.md → «Емтихан аптасы»):
     no internet, or the internet works but the server is down / slow / unreachable — said in those words, with the
-    time of the last answer from the server («соңғы жаңарту 08:42») and, for the server case, «Қайталау». */
+    time of the last answer from the server («соңғы жаңарту 08:42») and, for the server case, «Қайталау». Offline it is
+    one thin line, «Офлайн · жаңартылды 08:42». */
 export function NetBanner() {
   const { tt } = useApp();
   const online = useOnline();
@@ -39,20 +40,34 @@ export function NetBanner() {
   const now = useSyncExternalStore(noSub, () => Math.floor(Date.now() / 60_000) * 60_000, () => 0);
   const when = net.lastOk ? updatedLabel(net.lastOk, now || net.lastOk) : '';
   if (online && !net.problem) return null;
-  const text = !online ? tt('Интернет жоқ — сақталған деректер көрсетілуде', 'Нет интернета — показаны сохранённые данные')
-    : net.problem === 'server' ? tt('Сервер уақытша істемей тұр — сақталған деректер көрсетілуде', 'Сервер временно не работает — показаны сохранённые данные')
+  // no internet: one thin line «Офлайн · жаңартылды 08:42» (the owner's wording); every screen shows its saved copy
+  if (!online) {
+    return (
+      <div className="offline-bar offline-thin" role="status" data-net="offline">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={WIFI_OFF} />
+        </svg>
+        <span className="offline-text">
+          {when
+            ? <>{tt('Офлайн', 'Офлайн')} · {tt('жаңартылды', 'обновлено')} <span className="num">{when}</span></>
+            : tt('Офлайн — сақталған деректер көрсетілуде', 'Офлайн — показаны сохранённые данные')}
+        </span>
+      </div>
+    );
+  }
+  const text = net.problem === 'server' ? tt('Сервер уақытша істемей тұр — сақталған деректер көрсетілуде', 'Сервер временно не работает — показаны сохранённые данные')
       : net.problem === 'timeout' ? tt('Сервер баяу жауап беріп жатыр — сақталған деректер көрсетілуде', 'Сервер отвечает медленно — показаны сохранённые данные')
         : tt('Серверге жету мүмкін болмады — сақталған деректер көрсетілуде', 'Не удалось связаться с сервером — показаны сохранённые данные');
   return (
-    <div className="offline-bar" role="status" data-net={online ? net.problem : 'offline'}>
+    <div className="offline-bar" role="status" data-net={net.problem}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={online ? SERVER : WIFI_OFF} />
+        <path d={SERVER} />
       </svg>
       <span className="offline-text">
         <span>{text}</span>
         {when ? <span className="offline-when"> · {tt('соңғы жаңарту', 'последнее обновление')} <span className="num">{when}</span></span> : null}
       </span>
-      {online ? <button className="offline-retry" type="button" onClick={retryAll}>{tt('Қайталау', 'Повторить')}</button> : null}
+      <button className="offline-retry" type="button" onClick={retryAll}>{tt('Қайталау', 'Повторить')}</button>
     </div>
   );
 }

@@ -13,7 +13,7 @@ test('student QR on /discounts opens after an offline reload', async ({ page, co
   await context.setOffline(true);
   const response = await page.reload();
   expect(response?.fromServiceWorker()).toBe(true);
-  await expect(page.getByText(t('Интернет жоқ — сақталған деректер көрсетілуде', 'Нет интернета — показаны сохранённые данные'))).toBeVisible();
+  await expect(page.locator('.offline-bar[data-net="offline"]')).toContainText('Офлайн');
   await page.getByRole('button', { name: new RegExp(t('Цифрлық студенттік', 'Цифровой студенческий')) }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('dialog').locator('svg, canvas, img').first()).toBeVisible();
