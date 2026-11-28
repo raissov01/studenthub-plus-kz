@@ -98,6 +98,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Кітап оқу құралы: бет / мәтін режимі, белгілер, синхрон, экспорт, OCR және reflow (FEATURE_READER) | [READER.md](./READER.md) |
 | Емтихан симуляторы: Digital SAT, IELTS Academic (FEATURE_EXAMSIM, әдепкі өшік): қозғалтқыш, импорт, кілт тексеру, нәтиже | [exam-sim.md](./exam-sim.md) |
 | «Кітаптан сұра»: тек кітаптан жауап, бет дәйексөзі, конспект / карточка / тест, өз PDF (FEATURE_NOTEBOOK), сақтау таңдауы, пилот құны | [NOTEBOOK.md](./NOTEBOOK.md) |
+| Карточкаларды аралықпен қайталау: FSRS (`ts-fsrs`), «Қайталау қарқыны», SM-2-ден көшу, сақтау пішімі | [FLASHCARDS.md](./FLASHCARDS.md) |
 | «Пәндерге пікір»: пән туралы аноним бағалар мен модерацияланған кеңестер, Platonus арқылы рұқсат, 5 пікірден бастап (FEATURE_SUBJECT_REVIEWS) | [SUBJECT_REVIEWS.md](./SUBJECT_REVIEWS.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
 | API модульдері | [api/](./api/) |

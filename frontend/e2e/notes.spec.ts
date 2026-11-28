@@ -110,7 +110,7 @@ test('study core: subject page from the menu, Cornell note survives reload, expo
     await expect(page.getByRole('region', { name: t('Қорытынды', 'Итог'), exact: true }).getByRole('textbox')).toHaveCount(2);
   });
 
-  await test.step('spaced repetition: «Жақсы» moves the card two days ahead; home shows what is still due', async () => {
+  await test.step('spaced repetition: «Жақсы» moves the card ahead by the days shown on the button; home shows what is still due', async () => {
     await page.goto(subjectUrl);
     await expect(page.getByText(t('Бүгін қайталау: 2 карточка', 'Повторить сегодня: 2 карточки'))).toBeVisible();
     await page.getByRole('button', { name: t('Қайталауды бастау', 'Начать повторение') }).click();
@@ -119,9 +119,12 @@ test('study core: subject page from the menu, Cornell note survives reload, expo
     await page.getByRole('button', { name: t('Жауапты көрсету', 'Показать ответ') }).click();
     await expect(page.locator('.flash .q')).toHaveText('Баға өссе, сұраныс азаяды');
     await fits(page);
-    await page.getByRole('group', { name: t('Қаншалықты есте қалды?', 'Насколько хорошо помните?') }).getByRole('button', { name: new RegExp('^' + t('Жақсы', 'Хорошо')) }).click();
+    const goodBtn = page.getByRole('group', { name: t('Қаншалықты есте қалды?', 'Насколько хорошо помните?') }).getByRole('button', { name: new RegExp('^' + t('Жақсы', 'Хорошо')) });
+    const goodDays = Number((await goodBtn.innerText()).match(/\d+/)![0]); // FSRS: the interval is written under the button
+    expect(goodDays).toBeGreaterThanOrEqual(1);
+    await goodBtn.click();
     await expect(page.locator('#reviewLeft')).toContainText('1');
-    await expect.poll(async () => (await idbAll(page, 'srs')).map(x => x.due)).toEqual([plusDays(almatyToday(), 2)]);
+    await expect.poll(async () => (await idbAll(page, 'srs')).map(x => x.due)).toEqual([plusDays(almatyToday(), goodDays)]);
 
     // the subjects section has no entry points any more: the home «next class» card shows no subject link
     const morning = new Date(); morning.setHours(8, 0, 0, 0);

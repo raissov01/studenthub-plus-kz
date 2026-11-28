@@ -1,20 +1,34 @@
 'use client';
 /* «Қайталау»: today's spaced-repetition session over the student's own decks (/review), or one subject's
-   (/review?id=<subject id>). Scheduler: lib/srs.ts (SM-2); states are kept on the device (lib/studydb.ts). */
-import { useState } from 'react';
+   (/review?id=<subject id>). Scheduler: lib/srs.ts (FSRS); states are kept on the device (lib/studydb.ts). */
+import { useEffect, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { subjectDecks, todayYmd, useQueryId, useSubjects } from '@/components/views/subjects';
 import { plural } from '@/lib/format';
-import { dueQueue, GRADES, previewIntervals, review, type Grade, type QueueCard } from '@/lib/srs';
+import { dueQueue, GRADES, RETENTIONS, type Grade, type QueueCard } from '@/lib/srs';
+// the scheduler (ts-fsrs) is loaded only here, on demand: lib/srs-engine.ts
+type Engine = typeof import('@/lib/srs-engine');
+import { readRetention, writeRetention } from '@/lib/srs-prefs';
 import { saveReview, useStudy, type StudySnap } from '@/lib/studydb';
 
 export function ReviewScreen() {
   const id = useQueryId() ?? '';
   const { tt } = useApp();
   const study = useStudy();
-  if (!study.ready) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
-  return <Session key={id} subject={id} study={study} />;
+  const [engine, setEngine] = useState<Engine | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { import('@/lib/srs-engine').then(setEngine, () => setFailed(true)); }, []);
+  if (failed) {
+    return (
+      <div role="alert" style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
+        <p className="small muted">{tt('Қайталау жүктелмеді. Бетті жаңартыңыз.', 'Не удалось загрузить повторение. Обновите страницу.')}</p>
+        <button className="btn" type="button" onClick={() => window.location.reload()}>{tt('Қайта жүктеу', 'Перезагрузить')}</button>
+      </div>
+    );
+  }
+  if (!study.ready || !engine) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
+  return <Session key={id} subject={id} study={study} engine={engine} />;
 }
 
 const GRADE_LABEL: Record<Grade, [string, string]> = {
@@ -22,7 +36,8 @@ const GRADE_LABEL: Record<Grade, [string, string]> = {
 };
 const GRADE_CLASS: Record<Grade, string> = { again: 'btn danger', hard: 'btn ghost', good: 'btn', easy: 'btn secondary' };
 
-function Session({ subject, study }: { subject: string; study: StudySnap }) {
+function Session({ subject, study, engine }: { subject: string; study: StudySnap; engine: Engine }) {
+  const { previewIntervals, review } = engine;
   const { S, tt, go, back } = useApp();
   const { list } = useSubjects();
   const s = subject ? list.find(x => x.id === subject) : undefined;
@@ -31,10 +46,13 @@ function Session({ subject, study }: { subject: string; study: StudySnap }) {
   const [queue, setQueue] = useState<QueueCard[]>(() => dueQueue(decks, study.srs, todayYmd()));
   const [flipped, setFlipped] = useState(false);
   const [done, setDone] = useState(0);
+  const [retention, setRetention] = useState(readRetention);
+  const pace = <PaceChoice value={retention} onChange={r => { setRetention(r); writeRetention(r); }} />;
   const days = (n: number) => (n === 0 ? tt('бүгін', 'сегодня') : tt(`${n} күн`, `${n} ${plural(n, ['день', 'дня', 'дней'])}`));
 
   if (!queue.length) {
     return (
+      <>
       <Empty icon="check" action={
         <div className="btn-row">
           {s ? <button className="btn secondary" type="button" onClick={() => go('subjects:' + s.id, { replace: true })}>{s.name}</button> : null}
@@ -44,12 +62,15 @@ function Session({ subject, study }: { subject: string; study: StudySnap }) {
         {done ? tt(`Бүгінге бітті: ${done} жауап. Келесі қайталау күні сақталды.`, `На сегодня всё: ответов ${done}. Дата следующего повтора сохранена.`)
           : tt('Бүгін қайталайтын карточка жоқ.', 'Сегодня повторять нечего.')}
       </Empty>
+      {pace}
+      </>
     );
   }
   const c = queue[0];
-  const pre = previewIntervals(study.srs[c.key]);
+  const opts = { key: c.key, retention };
+  const pre = previewIntervals(study.srs[c.key], todayYmd(), opts);
   const answer = (g: Grade) => {
-    const st = review(study.srs[c.key], g, todayYmd());
+    const st = review(study.srs[c.key], g, todayYmd(), opts);
     void saveReview(c.key, st);
     setDone(n => n + 1);
     setFlipped(false);
@@ -81,8 +102,27 @@ function Session({ subject, study }: { subject: string; study: StudySnap }) {
       ) : (
         <button className="btn block" type="button" onClick={() => setFlipped(true)}>{tt('Жауапты көрсету', 'Показать ответ')}</button>
       )}
-      <p className="tiny muted">{tt('Аралықпен қайталау (SM-2): жақсы білетін карточка сирек, қиыны жиі шығады.', 'Интервальное повторение (SM-2): то, что знаете хорошо, — реже, трудное — чаще.')}</p>
+      <p className="tiny muted">{tt('Аралықпен қайталау (FSRS): жақсы білетін карточка сирек, қиыны жиі шығады.', 'Интервальное повторение (FSRS): то, что знаете хорошо, — реже, трудное — чаще.')}</p>
+      {pace}
     </>
+  );
+}
+
+/** «Қайталау қарқыны»: the desired retention of the scheduler (lib/srs.ts RETENTIONS) */
+function PaceChoice({ value, onChange }: { value: number; onChange: (r: number) => void }) {
+  const { tt } = useApp();
+  return (
+    <div id="reviewPace" role="group" aria-label={tt('Қайталау қарқыны', 'Темп повторения')} style={{ display: 'grid', gap: 6 }}>
+      <span className="tiny muted">{tt('Қайталау қарқыны', 'Темп повторения')}</span>
+      <div className="btn-row">
+        {RETENTIONS.map(r => (
+          <button key={r} type="button" className={r === value ? 'btn secondary' : 'btn ghost'} aria-pressed={r === value} data-retention={r} onClick={() => onChange(r)}>
+            {Math.round(r * 100)}%
+          </button>
+        ))}
+      </div>
+      <span className="tiny muted">{tt('Қанша пайызын есте сақтағыңыз келеді: жоғары болса карточка жиірек қайталанады, төмен болса сирегірек.', 'Сколько хотите помнить: чем выше процент, тем чаще повторяются карточки; чем ниже, тем реже.')}</span>
+    </div>
   );
 }
 
