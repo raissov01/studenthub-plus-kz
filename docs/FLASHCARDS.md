@@ -1,7 +1,7 @@
 # Карточкалар: аралықпен қайталау (FSRS)
 
 «Карточкалар» / «Қайталау» (`/review`) экраны карточканың келесі қайталау күнін **FSRS** алгоритмімен есептейді.
-Код: `frontend/src/lib/srs.ts` (таза планировщик, DOM жоқ), сақтау: `lib/studydb.ts` (IndexedDB `srs` қоймасы),
+Код: `frontend/src/lib/srs.ts` (жеңіл модуль: түрлер, `dueQueue`, көшу; `ts-fsrs` жоқ) және `lib/srs-engine.ts` (FSRS планировщигі; тек қайталау экраны динамикалық импорттайды, сондықтан `ts-fsrs` ортақ бандлға кірмейді), сақтау: `lib/studydb.ts` (IndexedDB `srs` қоймасы),
 қарқын баптауы: `lib/srs-prefs.ts`, экран: `components/views/review.tsx`. Тесттер: `lib/srs.test.ts`,
 `e2e/review-fsrs.spec.ts`.
 

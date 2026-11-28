@@ -12,13 +12,14 @@
      Per-user parameter optimisation is NOT done (it needs hundreds of reviews) — a possible later step.
    - Same-day learning steps are off: the day is the unit, as everywhere in the app. Fuzz is on and seeded by the card
      key and review count, so the interval shown under a button is exactly the one that button gives.
+   This module is light (no ts-fsrs): the home/subject screens use it. The scheduler itself is lib/srs-engine.ts, which only
+   the review screen loads (dynamic import).
    Days are Almaty calendar days 'YYYY-MM-DD' (lib/calendar), so «today» does not depend on the device zone.
 
    Storage shape: `v: 2` rows (stability, difficulty, phase …). Rows written by the SM-2 scheduler (no `v`, with
    `ease`) are migrated by cleanState / migrateLegacy: stability ≈ the interval, difficulty mapped from ease,
    last review = due − interval, due unchanged — so no card becomes due earlier than SM-2 planned. The migration is
    idempotent. New rows also carry a derived `ease` so a cached old bundle still reads something sensible. */
-import { fsrs, createEmptyCard, generatorParameters, Rating, type Card, type FSRS, type State } from 'ts-fsrs';
 import { addDays, type Ymd } from './calendar';
 
 export type Grade = 'again' | 'hard' | 'good' | 'easy';
@@ -56,73 +57,13 @@ export const DEFAULT_RETENTION = 0.9;
 export const MAX_DAYS = 365;
 export const NEW_PER_DAY = 20;
 
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const cleanRetention = (r: unknown) => (typeof r === 'number' && Number.isFinite(r) ? clamp(r, 0.7, 0.97) : DEFAULT_RETENTION);
-
-const engines = new Map<number, FSRS>();
-function engine(retention: number): FSRS {
-  let f = engines.get(retention);
-  if (!f) {
-    f = fsrs(generatorParameters({ request_retention: retention, maximum_interval: MAX_DAYS, enable_fuzz: true, enable_short_term: false }));
-    engines.set(retention, f);
-  }
-  return f;
-}
-
-/** a calendar day as one fixed instant (UTC noon), so the library's whole-day arithmetic is exact */
-const dayDate = (d: Ymd) => new Date(d + 'T12:00:00Z');
+export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+export const cleanRetention = (r: unknown) => (typeof r === 'number' && Number.isFinite(r) ? clamp(r, 0.7, 0.97) : DEFAULT_RETENTION);
 
 /** SM-2 ease 2.5 (the start) -> difficulty 5, ease 1.3 (hardest) -> 10, ease 3.7 and up -> 1 */
 export const difficultyFromEase = (ease: number) => round2(clamp(5 + (2.5 - ease) * (5 / 1.2), 1, 10));
-const easeFromDifficulty = (d: number) => round2(clamp(2.5 - (d - 5) * (1.2 / 5), 1.3, 3.7));
-
-function toCard(s: SrState | undefined, today: Ymd): Card {
-  if (!s) return createEmptyCard(dayDate(today));
-  return {
-    due: dayDate(s.due), stability: s.stability, difficulty: s.difficulty, elapsed_days: 0, scheduled_days: s.interval,
-    learning_steps: 0, reps: s.reps, lapses: s.lapses, state: s.phase as State, last_review: dayDate(s.last),
-  };
-}
-
-export interface SrOptions {
-  /** the card's key: seeds the fuzz so the preview and the answer agree */
-  key?: string;
-  /** desired retention, RETENTIONS; default 0.9 */
-  retention?: number;
-}
-
-function plan(s: SrState | undefined, today: Ymd, opts: SrOptions): { next: Record<Grade, SrState>; days: Record<Grade, number> } {
-  const f = engine(cleanRetention(opts.retention));
-  f.seed = `${opts.key ?? ''}:${s?.reps ?? 0}`;
-  const rec = f.repeat(toCard(s, today), dayDate(today));
-  const cards: Record<Grade, Card> = { again: rec[Rating.Again].card, hard: rec[Rating.Hard].card, good: rec[Rating.Good].card, easy: rec[Rating.Easy].card };
-  // whole days, at least 1, strictly hard < good < easy, never over the cap
-  const hard = clamp(Math.round(cards.hard.scheduled_days), 1, MAX_DAYS);
-  const good = clamp(Math.max(Math.round(cards.good.scheduled_days), hard + (hard < MAX_DAYS ? 1 : 0)), 1, MAX_DAYS);
-  const easy = clamp(Math.max(Math.round(cards.easy.scheduled_days), good + (good < MAX_DAYS ? 1 : 0)), 1, MAX_DAYS);
-  const days: Record<Grade, number> = { again: 0, hard, good, easy };
-  const next = {} as Record<Grade, SrState>;
-  for (const g of GRADES) {
-    const c = cards[g];
-    const difficulty = round2(clamp(c.difficulty, 1, 10));
-    next[g] = {
-      v: 2, stability: Math.max(0.01, round2(c.stability)), difficulty, phase: g === 'again' ? (s ? 3 : 1) : 2, reps: (s?.reps ?? 0) + 1,
-      interval: days[g], due: addDays(today, days[g]), lapses: c.lapses, last: today, ease: easeFromDifficulty(difficulty),
-    };
-  }
-  return { next, days };
-}
-
-/** the intervals (days) each answer would give on `today`, for the button hints; again is always 0 */
-export function previewIntervals(s: SrState | undefined, today: Ymd, opts: SrOptions = {}): Record<Grade, number> {
-  return plan(s, today, opts).days;
-}
-
-/** the card's state after one answer on `today` */
-export function review(s: SrState | undefined, grade: Grade, today: Ymd, opts: SrOptions = {}): SrState {
-  return plan(s, today, opts).next[grade];
-}
+export const easeFromDifficulty = (d: number) => round2(clamp(2.5 - (d - 5) * (1.2 / 5), 1.3, 3.7));
 
 /** a never-reviewed card is due; otherwise when its day has come */
 export const isDue = (s: SrState | undefined, today: Ymd) => !s || s.due <= today;

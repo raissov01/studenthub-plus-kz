@@ -1,12 +1,14 @@
 'use client';
 /* «Қайталау»: today's spaced-repetition session over the student's own decks (/review), or one subject's
    (/review?id=<subject id>). Scheduler: lib/srs.ts (FSRS); states are kept on the device (lib/studydb.ts). */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { subjectDecks, todayYmd, useQueryId, useSubjects } from '@/components/views/subjects';
 import { plural } from '@/lib/format';
-import { dueQueue, GRADES, previewIntervals, RETENTIONS, review, type Grade, type QueueCard } from '@/lib/srs';
+import { dueQueue, GRADES, RETENTIONS, type Grade, type QueueCard } from '@/lib/srs';
+// the scheduler (ts-fsrs) is loaded only here, on demand: lib/srs-engine.ts
+type Engine = typeof import('@/lib/srs-engine');
 import { readRetention, writeRetention } from '@/lib/srs-prefs';
 import { saveReview, useStudy, type StudySnap } from '@/lib/studydb';
 
@@ -14,8 +16,12 @@ export function ReviewScreen() {
   const id = useQueryId() ?? '';
   const { tt } = useApp();
   const study = useStudy();
-  if (!study.ready) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
-  return <Session key={id} subject={id} study={study} />;
+  const [engine, setEngine] = useState<Engine | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { import('@/lib/srs-engine').then(setEngine, () => setFailed(true)); }, []);
+  if (failed) return <p className="small muted" role="alert">{tt('Қайталау жүктелмеді. Бетті жаңартыңыз.', 'Не удалось загрузить повторение. Обновите страницу.')}</p>;
+  if (!study.ready || !engine) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
+  return <Session key={id} subject={id} study={study} engine={engine} />;
 }
 
 const GRADE_LABEL: Record<Grade, [string, string]> = {
@@ -23,7 +29,8 @@ const GRADE_LABEL: Record<Grade, [string, string]> = {
 };
 const GRADE_CLASS: Record<Grade, string> = { again: 'btn danger', hard: 'btn ghost', good: 'btn', easy: 'btn secondary' };
 
-function Session({ subject, study }: { subject: string; study: StudySnap }) {
+function Session({ subject, study, engine }: { subject: string; study: StudySnap; engine: Engine }) {
+  const { previewIntervals, review } = engine;
   const { S, tt, go, back } = useApp();
   const { list } = useSubjects();
   const s = subject ? list.find(x => x.id === subject) : undefined;

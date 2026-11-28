@@ -695,6 +695,7 @@ export const EN: Record<string, string> = {
   "Аралық қайталау": "Spaced repetition",
   "Аралықпен қайталау (FSRS): жақсы білетін карточка сирек, қиыны жиі шығады.": "Spaced repetition (FSRS): well-known cards appear less, difficult ones more often.",
   "Қайталау қарқыны": "Review pace",
+  "Қайталау жүктелмеді. Бетті жаңартыңыз.": "Could not load review. Reload the page.",
   "Қанша пайызын есте сақтағыңыз келеді: жоғары болса карточка жиірек қайталанады, төмен болса сирегірек.": "How much you want to remember: a higher percentage repeats cards more often, a lower one less often.",
   "Арзан ас": "Budget meal",
   "Артқа": "Back",

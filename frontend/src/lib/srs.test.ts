@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardKey, cleanState, dueQueue, isDue, isLegacyState, MAX_DAYS, migrateLegacy, previewIntervals, review, RETENTIONS, type SrState } from "./srs";
+import { cardKey, cleanState, dueQueue, isDue, isLegacyState, MAX_DAYS, migrateLegacy, RETENTIONS, type SrState } from "./srs";
+import { previewIntervals, review } from "./srs-engine";
 import { daysBetween } from "./calendar";
 
 const T = "2026-11-04";
