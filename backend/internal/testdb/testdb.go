@@ -39,6 +39,14 @@ func Main(m *testing.M, name string) int {
 		log.Printf("testdb: postgres unreachable, database tests skip: %v", err)
 		return m.Run()
 	}
+	// app_user is a cluster-wide role: packages run in parallel (go test ./...), and two first migrations racing on
+	// «if not exists … create role» hit pg_authid's unique index on a fresh server (CI). Create it once here, under a
+	// cluster-wide transaction-level advisory lock, so the migration's own check finds it.
+	if tx, err := admin.Begin(ctx); err == nil {
+		_, _ = tx.Exec(ctx, "select pg_advisory_xact_lock(724311)")
+		_, _ = tx.Exec(ctx, "do $$ begin if not exists (select 1 from pg_roles where rolname = 'app_user') then create role app_user nologin; end if; end $$")
+		_ = tx.Commit(ctx)
+	}
 	dbName := fmt.Sprintf("studenthub_%s_test_%d", name, os.Getpid())
 	if _, err := admin.Exec(ctx, "create database "+dbName); err != nil {
 		admin.Close(ctx)

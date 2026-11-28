@@ -32,6 +32,8 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      # the notebook ingest shells out to poppler (pdftotext/pdftoppm), as in the API image
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
       - run: go vet ./...
       # each package creates and drops its own throwaway database on this server (internal/testdb)
       - run: go test ./...
