@@ -18,7 +18,7 @@
 | Ғимарат / орын парағы, «Қате бар» | `frontend/src/components/views/campus-sheet.tsx` |
 | Карта бетінің жалқау бөлігі (парақтар, іздеу, түзетулер — дерекпен бірге бір chunk) | `frontend/src/components/views/campus-kit.tsx` |
 | Бет, іздеу, офлайн сызба | `frontend/src/components/views/map.tsx` |
-| «Қате бар» API, модерация, түзету қабаты | `backend/internal/campusmap`, миграция `20261130000100_campus_map_fixes.sql` |
+| «Қате бар» API, модерация, түзету қабаты | `backend/internal/campusmap`, миграция `20261201000200_campus_map_fixes.sql` |
 | e2e | `frontend/e2e/campus-map.spec.ts` (+ бұрынғы `map.spec.ts`, `security.spec.ts`) |
 
 ## Дерек: 2GIS + OSM
