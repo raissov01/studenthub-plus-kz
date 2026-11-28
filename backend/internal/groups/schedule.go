@@ -29,6 +29,18 @@ type Entry struct {
 	Teacher string `json:"teacher"`
 	Kind    string `json:"kind"`   // lecture | practice | lab
 	Parity  string `json:"parity"` // every | num | den
+	// Subgroup: the official class is for one subgroup of the group (A, B, C, 1…4; internal/subgroup). In Mine it is
+	// set only on a class that still shows without the student's choice (the screens tag it «А»); a class the student's
+	// choice kept carries "". Manual (starosta) classes never have one.
+	Subgroup string `json:"subgroup,omitempty"`
+}
+
+// Title is the subject with the subgroup tag when the class is for one subgroup only: «Python тілінде программалау (А)».
+func (e Entry) Title() string {
+	if e.Subgroup == "" {
+		return e.Subject
+	}
+	return e.Subject + " (" + SubgroupLabel(e.Subgroup) + ")"
 }
 
 // Override changes one class on one date: cancelled, or another room / time.
@@ -206,7 +218,7 @@ func TodayText(lang string, now time.Time, days []Occurrence, groupNames []strin
 			b.WriteString("\n" + fmt.Sprintf(tr(lang, "+%d тағы", "ещё %d"), len(days)-shown))
 			break
 		}
-		line := o.Starts + " " + o.Subject
+		line := o.Starts + " " + o.Title()
 		if k := kindName(lang, o.Kind); k != "" {
 			line += " (" + k + ")"
 		}

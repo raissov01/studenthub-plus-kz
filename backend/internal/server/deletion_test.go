@@ -330,6 +330,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		// official KATU timetable: the student's choice and an import run they (as an admin) started
 		kg := id(`insert into study_groups(university,name,join_code,source) values ('Сейфуллин университеті','06-057-26-99','KATUDEL2','katu_official') returning id`)
 		exec(`insert into katu_tt_follow(user_id,group_id,notify) values ($1,$2,true)`, uid, kg)
+		exec(`insert into katu_tt_subgroup(user_id,group_id,subject_key,subgroup) values ($1,$2,'','A')`, uid, kg)
 		exec(`insert into katu_tt_runs(trigger,by_user,status) values ('admin',$1,'ok')`, uid)
 		return nil
 	})

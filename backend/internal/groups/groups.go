@@ -142,11 +142,11 @@ func scanGroup(row pgx.Row) (Group, error) {
 	return g, err
 }
 
-const entryCols = `id, group_id, weekday, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), subject, room, teacher, kind, parity`
+const entryCols = `id, group_id, weekday, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), subject, room, teacher, kind, parity, subgroup`
 
 func scanEntry(row pgx.Row) (Entry, error) {
 	var e Entry
-	err := row.Scan(&e.ID, &e.GroupID, &e.Weekday, &e.Starts, &e.Ends, &e.Subject, &e.Room, &e.Teacher, &e.Kind, &e.Parity)
+	err := row.Scan(&e.ID, &e.GroupID, &e.Weekday, &e.Starts, &e.Ends, &e.Subject, &e.Room, &e.Teacher, &e.Kind, &e.Parity, &e.Subgroup)
 	return e, err
 }
 
@@ -317,6 +317,17 @@ func LoadMine(ctx context.Context, tx pgx.Tx) (*Mine, error) {
 	}
 	if out.Entries, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Entry, error) { return scanEntry(r) }); err != nil {
 		return nil, err
+	}
+	if out.Official != nil {
+		// the student's subgroup (subgroup.go): the other subgroup's classes go, the chooser's data comes from all of them
+		c, err := LoadSubgroupChoice(ctx, tx, out.Official.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		if out.Official.Active { // no chooser over an empty timetable (the period is not today's)
+			out.Official.Subgroup = OfficialSubgroupInfo(out.Entries, out.Official.GroupID, c)
+		}
+		out.Entries = FilterSubgroup(out.Entries, out.Official.GroupID, c)
 	}
 	out.Entries = officialPrecedence(out.Entries, out.Official)
 	rows, err = tx.Query(ctx, `select `+overrideCols+` from group_timetable_overrides where group_id = any($1) and on_date >= $2::date - 1

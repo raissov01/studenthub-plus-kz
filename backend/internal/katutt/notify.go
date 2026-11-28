@@ -16,6 +16,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/groups"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/subgroup"
 )
 
 // Send delivers one alert (tests replace it).
@@ -55,7 +56,7 @@ func recipients(ctx context.Context, c change) ([]rcpt, error) {
 }
 
 func toEntry(l Lesson) groups.Entry {
-	return groups.Entry{Weekday: l.Weekday, Starts: l.Starts, Ends: l.Ends, Subject: l.Subject, Room: l.Room, Teacher: l.Teacher, Kind: l.Kind, Parity: l.Parity}
+	return groups.Entry{Weekday: l.Weekday, Starts: l.Starts, Ends: l.Ends, Subject: l.Subject, Room: l.Room, Teacher: l.Teacher, Kind: l.Kind, Parity: l.Parity, Subgroup: l.Subgroup}
 }
 
 func tr(lang, kk, ru string) string {
@@ -86,6 +87,44 @@ func changeText(lang string, c change) string {
 	return b.String()
 }
 
+// linesFor keeps the change lines that matter to one follower: a class of the other subgroup, by the follower's choice
+// (groups.LoadSubgroupChoice + Choice.Show, the same rule as the timetable), is dropped. Without a choice, or when
+// it cannot be read, every line stays.
+func linesFor(ctx context.Context, c change, uid int64) []diffLine {
+	var ch subgroup.Choice
+	err := db.WithUser(ctx, uid, func(tx pgx.Tx) error {
+		var e error
+		ch, e = groups.LoadSubgroupChoice(ctx, tx, c.groupID)
+		return e
+	})
+	if err != nil {
+		log.Printf("katutt: subgroup choice of %d: %v", uid, err)
+		return c.lines
+	}
+	if ch.All == "" && len(ch.Subjects) == 0 {
+		return c.lines
+	}
+	shows := func(l Lesson) bool { show, _ := ch.Show(l.Subject, l.Subgroup); return show }
+	var out []diffLine
+	for _, l := range c.lines {
+		switch l.op {
+		case "add":
+			if shows(l.after) {
+				out = append(out, l)
+			}
+		case "del":
+			if shows(l.before) {
+				out = append(out, l)
+			}
+		default:
+			if shows(l.before) || shows(l.after) {
+				out = append(out, l)
+			}
+		}
+	}
+	return out
+}
+
 // notifyChanges sends the alerts of a run's changes; it returns how many were handed to notify.
 func notifyChanges(ctx context.Context, changes []change) int {
 	n := 0
@@ -95,16 +134,17 @@ func notifyChanges(ctx context.Context, changes []change) int {
 			log.Printf("katutt: recipients of %s: %v", c.code, err)
 			continue
 		}
-		texts := map[string]string{}
 		for _, r := range list {
 			lang := "kk"
 			if r.lang == "ru" {
 				lang = "ru"
 			}
-			if _, ok := texts[lang]; !ok {
-				texts[lang] = changeText(lang, c)
+			// only the lines that concern the student's own subgroup (a Б-only change does not alert an А student)
+			rc := c
+			if rc.lines = linesFor(ctx, c, r.id); len(rc.lines) == 0 {
+				continue
 			}
-			if err := Send(ctx, r.id, texts[lang], notify.Opts{Key: fmt.Sprintf("katu:%d:v%d", c.groupID, c.version), Link: alertLink}); err != nil {
+			if err := Send(ctx, r.id, changeText(lang, rc), notify.Opts{Key: fmt.Sprintf("katu:%d:v%d", c.groupID, c.version), Link: alertLink}); err != nil {
 				log.Printf("katutt: alert %s to %d: %v", c.code, r.id, err)
 				continue
 			}
