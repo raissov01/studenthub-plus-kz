@@ -234,9 +234,10 @@ test('«Сессия калькуляторы»: steps hint → risky first → 
   await expect(page.locator('#scSteps')).toHaveCount(0);
   // where to act first: the not-admitted subject leads, the closed exam is last; each row says its status in words
   const rows = calc.locator('.sc-card');
+  // «недоп.» while weeks are still empty is not a verdict: the subject is open, the forecast decides
   await expect(rows.first()).toHaveAttribute('data-subject', /^Программирование/);
-  await expect(rows.first().locator('[data-status="not-admitted"]')).toContainText(t('Жіберілмейді · рұқсат 40', 'Не допущен · 40'));
-  await expect(rows.last().locator('[data-status="exam"]')).toBeVisible();
+  await expect(rows.first().locator('[data-status="open"]')).toContainText(t('Әзірше белгісіз', 'Пока неизвестно'));
+  await expect(rows.last().locator('[data-status="exam"]')).toContainText(t('Емтихан бағасы қойылды', 'Экзамен в журнале'));
   const card = calc.locator('.sc-card[data-subject^="Вероятность"]');
   // closed: the status only; Р1 is Platonus' own 80.67, Р2 from the one СРСП mark (45) → admission 63
   await expect(card.locator('[data-status="admitted"]')).toContainText(t('Жіберілді · рұқсат 63', 'Допущен · 63'));
@@ -254,8 +255,11 @@ test('«Сессия калькуляторы»: steps hint → risky first → 
   // tap 70: every empty week of both groups gets 70 → admission 65, a plain sentence and the exam list follow
   await card.locator('[data-chip-avg="70"]').click();
   await expect(card.locator('[data-chip-avg="70"]')).toHaveAttribute('aria-pressed', 'true');
+  await fits(page); // the open calculator with the question, chips, verdict, letter list and table: no sideways scroll at 360
+  // only the verdict sentence is a live region (not the letter list or the table)
+  await expect(card.locator('[aria-live]')).toHaveCount(1);
+  await expect(card.locator('.sc-verdict')).toHaveAttribute('aria-live', 'polite');
   await expect(avg).toHaveValue('70');
-  await expect(card.locator('.sc-result')).toHaveAttribute('aria-live', 'polite');
   await expect(card.locator('[data-verdict="admitted"]')).toContainText(t('Емтиханға жіберілесіз (рұқсат 65).', 'Вы допущены к экзамену (допуск 65).'));
   await expect(card.locator('[data-status="admitted"]')).toContainText(t('Жіберіледі · рұқсат 65', 'Допуск будет · 65'));
   await expect(card.locator('[data-letter="A"]')).toContainText(t('жетпейді', 'недостижимо'));
@@ -308,10 +312,20 @@ test('«Сессия калькуляторы»: steps hint → risky first → 
   await expect(page.locator('.sc-card[data-subject^="Философия"] [data-typed]')).toBeVisible();
   await page.locator('#scClearAll').click();
   await expect(page.locator('.sc-card[data-subject^="Философия"] [data-typed]')).toHaveCount(0);
-  // a closed term (the exam column filled): no question, just the verdict
-  await page.locator('.sc-card[data-subject^="Программирование"] .sc-head').click();
-  await expect(page.locator('.sc-card[data-subject^="Программирование"] .sc-q')).toHaveCount(0);
-  await expect(page.locator('.sc-card[data-subject^="Программирование"] [data-verdict="not-admitted"]')).toContainText('40');
+  // Platonus says «недоп.» but weeks are still empty: a note, and the question is asked as for any open subject
+  const py = page.locator('.sc-card[data-subject^="Программирование"]');
+  await py.locator('.sc-head').click();
+  await expect(py.locator('[data-hint="pending"]')).toContainText(t('бағалар әлі толық емес', 'оценки ещё не полные'));
+  await expect(py.locator('.sc-q')).toBeVisible();
+  await py.locator('[data-chip-avg="80"]').click();
+  await expect(py.locator('[data-verdict="admitted"]')).toBeVisible();
+  await page.locator('#scClearAll').click();
+  // the exam is in (PE): no question, the status says the mark is in the journal
+  const pe = page.locator('.sc-card[data-subject^="Физическая"]');
+  await pe.locator('.sc-head').click();
+  await expect(pe.locator('.sc-q')).toHaveCount(0);
+  await expect(pe.locator('[data-verdict="exam"]')).toContainText(t('Емтихан бағасы журналда', 'Экзамен в журнале'));
+  await fits(page);
   // leaving restores the normal gradebook
   await page.locator('#scExit').click();
   await expect(page.locator('#sessCalc')).toHaveCount(0);

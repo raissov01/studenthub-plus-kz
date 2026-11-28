@@ -15,7 +15,9 @@ import { MyDocs } from '@/components/views/docreq';
 import { CertificatesSection } from '@/components/views/cert-files';
 import { ADMISSION, CITIES, DOCS, GRADES, HOME_CITIES, LEVELS, SKILLS, SPECS } from '@/lib/data/static';
 import { GpaSimulator, GradeInput } from '@/components/views/gpa-sim';
-import { currentStanding, pointsOf, project } from '@/lib/gpa-sim';
+import { currentStanding, pointsOf, project, withTranscript } from '@/lib/gpa-sim';
+import { usePlatonusData } from '@/lib/platonus-data';
+import { transcriptForGpa } from '@/lib/platonus-view';
 import { certificates, profileFill, studentCode } from '@/lib/domain';
 import { LANG_NAMES, LANG_SHORT, LANGS } from '@/lib/i18n';
 import { getState, resetState, update } from '@/lib/store';
@@ -334,8 +336,11 @@ export function StudentCardHero() {
 }
 
 export function Gpa() {
-  const { S, tt } = useApp();
-  const st = currentStanding(S.gpaSim, S.profile);
+  const { S, tt, lang } = useApp();
+  // the same inputs as the simulator below: the Platonus transcript fills what the student left empty
+  const pl = usePlatonusData(lang);
+  const transcript = transcriptForGpa(pl.data?.data.transcript?.data);
+  const st = currentStanding(withTranscript(S.gpaSim, transcript), S.profile);
   const plan = S.gpaPlan;
   const pr = project(st, plan.map(x => ({ cr: x.cr, g: x.g })));
   const risk = plan.filter(x => (pointsOf(x.g) ?? 0) < 2.67);
@@ -378,7 +383,7 @@ export function Gpa() {
           `Назар аударыңыз: ${riskNames} — C немесе одан төмен баға. Әдетте мемлекеттік шәкіртақы «өте жақсы» және «жақсы» бағалармен (B− және жоғары) жабылған сессияға беріледі. Ережені университеттен нақтылаңыз.`,
           `Внимание: ${riskNames} — оценка C или ниже. Обычно госстипендия назначается за сессию, закрытую на «отлично» и «хорошо» (B− и выше). Уточните правила в университете.`)}</span></div>
       ) : null}
-      <GpaSimulator />
+      <GpaSimulator transcript={transcript} />
       <section className="section"><h2>{tt('Бағалау шкаласы', 'Шкала оценок')}</h2>
         <div className="group table-wrap"><table><thead><tr><th>{tt('Әріп', 'Буква')}</th><th className="r">{tt('Балл', 'Балл')}</th><th className="r">%</th></tr></thead>
           <tbody>{GRADES.map(g => <tr key={g[0]}><td><b>{g[0]}</b></td><td className="r">{g[1].toFixed(2)}</td><td className="r">{g[2]}</td></tr>)}</tbody></table></div>

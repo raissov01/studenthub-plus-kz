@@ -230,35 +230,73 @@ export function weeksLeft(s: Pick<GradeSubject, 'groups'>, typed: SubjectTyped =
   return ahead || weeks.size;
 }
 
-export type CalcStatusKind = 'admitted' | 'not-admitted' | 'risky' | 'open' | 'exam' | 'none';
+export type CalcStatusKind = 'admitted' | 'not-admitted' | 'no-show' | 'risky' | 'open' | 'exam' | 'none';
 export interface CalcStatus {
   kind: CalcStatusKind;
   /** the admission as Platonus would print it (rounded) once complete, else the current one (one decimal) */
   admission: number | null;
   weeksLeft: number;
-  /** the lowest average needed in the remaining weeks (minAvgForAdmission), null when out of reach / nothing left */
+  /** the lowest average needed in the remaining weeks (minAvgForAdmission), null when not found or nothing left */
   minAvg: number | null;
+  /** even 100 in every remaining week gives a «not admitted» verdict (an unknown verdict is not «unreachable») */
+  unreachable: boolean;
+  /** Platonus' own word in the exam column: «недоп.» (not admitted) or «н» (did not come to the exam) */
+  platonus: 'not-admitted' | 'no-show' | null;
 }
 
-/** a subject's status in words for the list: the exam is in → «exam»; complete → admitted or not; still open → «risky»
-    when the rating so far is under the minimum or admission is out of reach, else «open». A closed term (the exam column
-    filled, e.g. «недоп.») with nothing typed shows the admission Platonus printed */
-export function subjectStatus(s: Parameters<typeof predict>[0], typed: SubjectTyped = {}): CalcStatus {
+/** the exam column's own verdict: «недоп.» / «недопуск» → not admitted, «н» → did not come to the exam */
+export function examWord(raw: string | undefined | null): 'not-admitted' | 'no-show' | null {
+  const t = (raw ?? '').trim().toLowerCase();
+  if (t.startsWith('недоп')) return 'not-admitted';
+  if (t === 'н' || t === 'н.') return 'no-show';
+  return null;
+}
+
+/** «недоп.» while the term still has empty weeks is Platonus saying «marks not complete yet», not a verdict */
+export function pendingNotAdmitted(s: Pick<GradeSubject, 'groups' | 'finalControl'>): boolean {
+  return examWord(s.finalControl) === 'not-admitted' && emptySlots(s).length > 0;
+}
+
+/** the subject as the calculator reads it: a pending «недоп.» (above) and the admission printed with it are set aside, so
+    the term counts as still running and the student's own forecast decides; otherwise the subject as it is */
+export function forCalc<T extends Pick<GradeSubject, 'groups' | 'finalControl' | 'admission'>>(s: T): T {
+  return pendingNotAdmitted(s) ? { ...s, finalControl: '', admission: '' } : s;
+}
+
+/** «not admitted» for sure: filling every remaining week with 100 still gives admitted === false */
+export function admissionUnreachable(s: Parameters<typeof predict>[0]): boolean {
+  return emptySlots(s).length > 0 && predict(s, fillRemaining(s, 100)).admitted === false;
+}
+
+/** a subject's status in words for the list: Platonus' «н» and a final «недоп.» (no empty week left) in the exam column
+    win — a «недоп.» while weeks are still empty only means the marks are incomplete, so the forecast decides; the exam mark is in →
+    «exam»; complete → admitted or not; still open → «risky» when the rating so far is under the minimum or admission is
+    surely out of reach, else «open». A closed term (the exam column filled) with nothing typed shows the admission
+    Platonus printed */
+export function subjectStatus(raw: Parameters<typeof predict>[0], typed: SubjectTyped = {}): CalcStatus {
+  const pending = pendingNotAdmitted(raw);
+  const s = forCalc(raw);
   const p = predict(s, typed);
   const left = weeksLeft(s, typed);
   const minAvg = minAvgForAdmission(s);
-  // the term is closed (the exam column has a mark or «недоп.») and nothing is typed: Platonus' printed admission wins
+  const unreachable = admissionUnreachable(s);
   const printed = mark((s as { admission?: string }).admission);
+  const word = pending ? 'not-admitted' as const : examWord(s.finalControl);
+  const base = { weeksLeft: 0, minAvg, unreachable, platonus: word };
+  const shownAdm = printed != null ? roundPl(printed) : p.admission != null ? roundPl(p.admission) : null;
+  if (word === 'not-admitted' && !pending) return { ...base, kind: 'not-admitted', admission: shownAdm };
+  if (word === 'no-show') return { ...base, kind: 'no-show', admission: shownAdm };
+  // the term is closed (the exam column has a mark or other text) and nothing is typed: Platonus' printed admission wins
   if (s.finalControl.trim() && printed != null && !p.typedCount) {
-    if (p.exam != null) return { kind: 'exam', admission: roundPl(printed), weeksLeft: 0, minAvg };
-    return { kind: roundPl(printed) >= GRADING.minAdmission ? 'admitted' : 'not-admitted', admission: roundPl(printed), weeksLeft: 0, minAvg };
+    if (p.exam != null) return { ...base, kind: 'exam', admission: roundPl(printed) };
+    return { ...base, kind: roundPl(printed) >= GRADING.minAdmission ? 'admitted' : 'not-admitted', admission: roundPl(printed) };
   }
-  if (p.admission == null) return { kind: 'none', admission: null, weeksLeft: left, minAvg };
-  if (p.exam != null) return { kind: 'exam', admission: roundPl(p.admission), weeksLeft: 0, minAvg };
-  if (p.complete) return { kind: p.admitted ? 'admitted' : 'not-admitted', admission: roundPl(p.admission), weeksLeft: 0, minAvg };
-  const risky = roundPl(p.admission) < GRADING.minAdmission || (emptySlots(s).length > 0 && minAvg == null);
-  return { kind: risky ? 'risky' : 'open', admission: Math.round(p.admission * 10) / 10, weeksLeft: left, minAvg };
+  if (p.admission == null) return { ...base, kind: 'none', admission: null, weeksLeft: left };
+  if (p.exam != null) return { ...base, kind: 'exam', admission: roundPl(p.admission) };
+  if (p.complete) return { ...base, kind: p.admitted ? 'admitted' : 'not-admitted', admission: roundPl(p.admission) };
+  const risky = roundPl(p.admission) < GRADING.minAdmission || unreachable;
+  return { ...base, kind: risky ? 'risky' : 'open', admission: Math.round(p.admission * 10) / 10, weeksLeft: left };
 }
 
 /** list order: where the student must act first */
-export const STATUS_RANK: Record<CalcStatusKind, number> = { 'not-admitted': 0, risky: 1, open: 2, admitted: 3, exam: 4, none: 5 };
+export const STATUS_RANK: Record<CalcStatusKind, number> = { 'not-admitted': 0, 'no-show': 0, risky: 1, open: 2, admitted: 3, exam: 4, none: 5 };

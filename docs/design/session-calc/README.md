@@ -61,8 +61,9 @@ artefact, not a layout bug.
     «Сессия калькуляторы — рұқсатты есептеу» (what is рұқсат?); «Қалулар (н)»; the empty-gradebook message does not
     say what happens next.
 
-Not changed (out of scope, noted): the GPA calculator's «Ағымдағы GPA —» / «0 кредит» while the Platonus transcript
-has GPA 3.12 and 30 credits (data wiring, not wording); the expired / not-connected states already had a clear first
+Fixed after review: the GPA tab's «Ағымдағы GPA —» / «0 кредит» beside a transcript with 3.12 / 30 — the card read
+only the device inputs while the simulator below merged the transcript; both now use `withTranscript` (lib/gpa-sim.ts).
+Not changed: the expired / not-connected states already had a clear first
 action («Қайта кіру», «Platonus-ты қосу»).
 
 ## After: what changed (same ranking)
@@ -79,7 +80,11 @@ action («Қайта кіру», «Platonus-ты қосу»).
 3. **Risky first, status in words.** Calculator rows are sorted not-admitted → risky → open → admitted → exam → no marks
    (by the real marks, so rows do not jump while typing), with «Жіберілмейді · рұқсат 40», «Қауіпті · 39 · 5 апта
    қалды», «Әзірше белгісіз · 5 апта қалды», «Жіберілді · рұқсат 63», «Емтихан тапсырылды»; risky cards get a red
-   1px border. A closed term (exam column filled, e.g. «недоп.») with nothing typed shows Platonus' printed admission.
+   1px border. The exam column: a mark → «Емтихан бағасы қойылды» (also for F); «н» → «Емтиханға келмеген»;
+   «недоп.» while weeks are still empty only means the marks are incomplete (Platonus writes it during the term) — the
+   subject stays open/predicted with the note «Platonus қазір «недоп.» деп тұр — бағалар әлі толық емес»; «недоп.» with
+   no empty week left → «Platonus: емтиханға жіберілмеген». «Even 100 is not enough» is said only when 100 in every
+   remaining week really gives «not admitted» (a half with only «н.п.» gives no verdict, so it stays «open»).
 4. **Abbreviations explained once and on tap.** Under the legend: «ТК — ағымдағы бақылау…, РК — аралық бақылау…, Р1, Р2 —
    1- және 2-рейтинг…, Рұқсат — (Р1 + Р2) / 2 …». An (i) «бұл не?» button (tap, keyboard, no hover) next to Орташа
    рейтинг, 1-рейтинг (Р1), Рұқсат рейтингі, Қорытынды, and on every mark in the subject sheet. «ОСӨЖ» reads «ОСӨЖ

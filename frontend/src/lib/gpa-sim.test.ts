@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanGpaSim, clears, currentStanding, emptyGpaSim, fromTranscript, letterFor, pointsOf, project, retakeEffect, solveTarget, standingFromSubjects, toLetter, weighted } from './gpa-sim';
+import { cleanGpaSim, clears, currentStanding, emptyGpaSim, fromTranscript, letterFor, pointsOf, project, retakeEffect, solveTarget, standingFromSubjects, toLetter, weighted, withTranscript } from './gpa-sim';
 
 test('letters and scores map onto the app scale', () => {
   assert.equal(pointsOf('A'), 4);
@@ -110,4 +110,20 @@ test('cleanGpaSim drops malformed device data', () => {
   assert.equal(c.threshold, 3.5);
   assert.equal(c.retake, null);
   assert.equal(cleanGpaSim({ usePast: true }).usePast, false);
+});
+
+test('withTranscript: the «Ағымдағы GPA» card and the simulator read the same standing (Platonus 3.12 / 30 credits)', () => {
+  const profile = { gpa: null, credits: 0 };
+  // the bug: the card read the empty device inputs only and showed «—, 0 кредит» beside a transcript with 3.12 / 30
+  assert.deepEqual(currentStanding(emptyGpaSim(), profile), { gpa: null, credits: 0 });
+  assert.deepEqual(currentStanding(withTranscript(emptyGpaSim(), { gpa: 3.12, credits: 30 }), profile), { gpa: 3.12, credits: 30 });
+  // what the student typed wins; no transcript changes nothing
+  const typed = { ...emptyGpaSim(), gpa: 2.5 };
+  assert.deepEqual(currentStanding(withTranscript(typed, { gpa: 3.12, credits: 30 }), profile), { gpa: 2.5, credits: 30 });
+  assert.equal(withTranscript(typed, null), typed);
+  assert.equal(withTranscript(typed, { gpa: null, credits: 0 }), typed);
+  // the transcript's subjects are used while the student listed none
+  const subj = withTranscript(emptyGpaSim(), { gpa: 3, credits: 10, subjects: [{ n: 'A', cr: 5, l: 'A' }, { n: 'B', cr: 5, l: 'B' }] });
+  assert.equal(subj.usePast, true);
+  assert.deepEqual(currentStanding(subj, profile), { gpa: 3.5, credits: 10 });
 });

@@ -58,7 +58,11 @@ async function mock(page: Page, lang: string, state: State) {
   await page.route('**/api/subject-reviews**', r => r.fulfill({ json: { items: {}, reviews: [], mine: null } }));
 }
 
-const shot = (page: Page, name: string, w: number, full = true) => page.screenshot({ path: `${SHOTS}/${TAG}-${w}-${name}.png`, fullPage: full });
+/** the «skip to content» link shows up in a stitched full-page capture once focus lands on it: hidden for the shots only */
+const shot = async (page: Page, name: string, w: number, full = true) => {
+  await page.addStyleTag({ content: '.skip-link { display: none !important; }' });
+  await page.screenshot({ path: `${SHOTS}/${TAG}-${w}-${name}.png`, fullPage: full });
+};
 
 test('grades: every state a first-year student meets', async ({ page, lang }, info) => {
   test.skip(lang !== 'kk', 'Kazakh only');

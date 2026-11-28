@@ -220,13 +220,51 @@ test('subject status in words: admitted, not admitted, risky, open, exam in, not
   assert.equal(st(sub({ groups: [grp('C-1-P', done({ '1': '80', '8': '70' }))] })).kind, 'admitted');
   assert.equal(st(sub(REAL[0])).kind, 'exam');
   assert.equal(st(sub({})).kind, 'none');
-  // a closed term: Platonus printed admission 40 and «недоп.» — that wins over the marks while nothing is typed
-  const closed = sub({ groups: [grp('P-1-L', { '1': '90', '9': '95' })], admission: '40', finalControl: 'недоп.' });
-  assert.deepEqual([st(closed).kind, st(closed).admission], ['not-admitted', 40]);
+  // a closed term with an exam mark: Platonus' printed admission is shown while nothing is typed
+  const examIn = sub({ groups: [grp('P-1-L', done({ '1': '90', '9': '95' }))], admission: '81', finalControl: '35' });
+  assert.deepEqual([st(examIn).kind, st(examIn).admission], ['exam', 81]);
   // the student's own answer changes the status: 75 in the remaining weeks admits the risky subject
   const s = mid([40, 40, 40, 40, 40, 40, 40, 40, 40, 40]);
   assert.equal(subjectStatus(s, fillRemaining(s, 75)).kind, 'admitted');
   assert.equal(subjectStatus(s, fillRemaining(s, 30)).kind, 'not-admitted');
   const order = (['admitted', 'open', 'none', 'risky', 'exam', 'not-admitted'] as const).slice().sort((a, b) => STATUS_RANK[a] - STATUS_RANK[b]);
   assert.deepEqual(order, ['not-admitted', 'risky', 'open', 'admitted', 'exam', 'none']);
+});
+
+test('Platonus «недоп.»: with empty weeks it only means the marks are incomplete; with none left it is final', async () => {
+  const { examWord, forCalc, pendingNotAdmitted } = await import('./session-calc');
+  assert.equal(examWord(' недоп. '), 'not-admitted'); assert.equal(examWord('Недопуск'), 'not-admitted');
+  assert.equal(examWord('н'), 'no-show'); assert.equal(examWord('85'), null); assert.equal(examWord(''), null);
+  // «недоп.» + 62 printed, weeks 11–15 still empty: open, the forecast decides (62 is not a verdict)
+  const running = sub({ groups: [grp('N-1-P', Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(w => [String(w), '62'])))], admission: '62', finalControl: 'недоп.' });
+  assert.equal(pendingNotAdmitted(running), true);
+  assert.equal(forCalc(running).finalControl, '');
+  const r = subjectStatus(running);
+  assert.equal(r.kind, 'open'); assert.equal(r.platonus, 'not-admitted'); assert.equal(r.weeksLeft, 5);
+  assert.equal(subjectStatus(running, fillRemaining(forCalc(running), 70)).kind, 'admitted');
+  // the same «недоп.» + 62 with no empty week left: Platonus' verdict stands, the admission number is kept
+  const final = sub({ groups: [grp('N-1-P', done({ '1': '62', '8': '62' }))], admission: '62', finalControl: 'недоп.' });
+  assert.equal(pendingNotAdmitted(final), false);
+  const f = subjectStatus(final);
+  assert.deepEqual([f.kind, f.admission, f.platonus], ['not-admitted', 62, 'not-admitted']);
+  // «н» in the exam column: did not come to the exam, never «admitted»
+  const absent = sub({ groups: [grp('N-1-P', done({ '1': '80', '8': '80' }))], admission: '80', finalControl: 'н' });
+  assert.equal(subjectStatus(absent).kind, 'no-show');
+  assert.equal(STATUS_RANK['no-show'], STATUS_RANK['not-admitted']);
+});
+
+test('a half with only «н.п.» never closes: no «unreachable», the status stays open, not risky', async () => {
+  const { admissionUnreachable } = await import('./session-calc');
+  // weeks 1–5 at 90, 6–7 empty, 8–15 «н.п.»: the second half has no mark, so no verdict can come
+  const weeks: Record<string, string> = { '1': '90', '2': '90', '3': '90', '4': '90', '5': '90' };
+  for (let w = 8; w <= 15; w++) weeks[String(w)] = 'н.п.';
+  const s = sub({ groups: [grp('H-1-P', weeks)] });
+  assert.equal(minAvgForAdmission(s), null);
+  assert.equal(admissionUnreachable(s), false);
+  const st = subjectStatus(s);
+  assert.equal(st.kind, 'open'); assert.equal(st.unreachable, false);
+  // a really hopeless subject is still «unreachable»
+  const zero = mid([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(admissionUnreachable(zero), true);
+  assert.equal(subjectStatus(zero).kind, 'risky');
 });

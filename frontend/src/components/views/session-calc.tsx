@@ -14,7 +14,7 @@ import type { Gradebook, GradeGroup, GradeSubject } from '@/lib/platonus-view';
 import { fmtScore, GRADING, letter } from '@/lib/scores';
 import { HowButton, Tip } from '@/components/views/grades-help';
 import {
-  cleanTyped, clearSubject, emptySlots, emptyWeeks, fillRemaining, groupId, minAvgForAdmission, parseTyped, predict, roundPl, setTyped, slotKey, STATUS_RANK, storageKey,
+  cleanTyped, clearSubject, emptySlots, emptyWeeks, fillRemaining, forCalc, groupId, minAvgForAdmission, parseTyped, predict, roundPl, setTyped, slotKey, STATUS_RANK, storageKey,
   subjectStatus, uniformAvg, weeksLeft, type CalcStatus, type Prediction, type SubjectTyped, type TermTyped,
 } from '@/lib/session-calc';
 
@@ -93,7 +93,8 @@ function Status({ st, typed, tt }: { st: CalcStatus; typed: boolean; tt: TT }) {
   const a = st.admission == null ? '' : fmtScore(st.admission);
   switch (st.kind) {
     case 'none': return <span className="badge" data-status="none">{tt('Баға әлі жоқ', 'Оценок пока нет')}</span>;
-    case 'exam': return <span className="badge sc-ok" data-status="exam">{tt('Емтихан тапсырылды', 'Экзамен сдан')}</span>;
+    case 'exam': return <span className="badge" data-status="exam">{tt('Емтихан бағасы қойылды', 'Экзамен в журнале')}</span>;
+    case 'no-show': return <span className="badge sc-bad" data-status="no-show">{tt('Емтиханға келмеген', 'Не явился на экзамен')}</span>;
     case 'admitted': return <span className="badge sc-ok" data-status="admitted">{typed ? tt(`Жіберіледі · рұқсат ${a}`, `Допуск будет · ${a}`) : tt(`Жіберілді · рұқсат ${a}`, `Допущен · ${a}`)}</span>;
     case 'not-admitted': return <span className="badge sc-bad" data-status="not-admitted">{tt(`Жіберілмейді · рұқсат ${a}`, `Не допущен · ${a}`)}</span>;
     case 'risky': return <span className="badge sc-bad" data-status="risky">{tt(`Қауіпті · ${a}`, `Под угрозой · ${a}`)}{st.weeksLeft ? tt(` · ${st.weeksLeft} апта қалды`, ` · осталось ${st.weeksLeft} нед.`) : ''}</span>;
@@ -101,16 +102,19 @@ function Status({ st, typed, tt }: { st: CalcStatus; typed: boolean; tt: TT }) {
   }
 }
 
-/** the answer in one plain sentence (read out on every change) */
+/** the answer in one plain sentence; the only live region of a subject (the letter list and the table stay quiet) */
 function Verdict({ p, st, minAvg, left, tt }: { p: Prediction; st: CalcStatus; minAvg: number | null; left: number; tt: TT }) {
   const min = GRADING.minAdmission;
+  // «even 100 is not enough» only when 100 everywhere really gives «not admitted»; an unknown verdict says nothing
   const howMuch = left === 0 ? null
-    : minAvg == null ? tt(`Қалған сабақтардың бәрінен 100 алсаңыз да, рұқсат ${min}-ге жетпейді — оқытушымен не эдвайзермен сөйлесіңіз.`, `Даже со 100 на всех оставшихся занятиях допуск не дойдёт до ${min} — поговорите с преподавателем или эдвайзером.`)
-      : minAvg === 0 ? tt('Рұқсатқа жететін балды жинап қойдыңыз.', 'Баллов на допуск уже достаточно.')
+    : st.unreachable ? tt(`Қалған сабақтардың бәрінен 100 алсаңыз да, рұқсат ${min}-ге жетпейді — оқытушымен не эдвайзермен сөйлесіңіз.`, `Даже со 100 на всех оставшихся занятиях допуск не дойдёт до ${min} — поговорите с преподавателем или эдвайзером.`)
+      : minAvg == null ? null : minAvg === 0 ? tt('Рұқсатқа жететін балды жинап қойдыңыз.', 'Баллов на допуск уже достаточно.')
         : tt(`Жіберілу үшін қалған сабақтарда орта есеппен кемінде ${minAvg} алу керек.`, `Для допуска на оставшихся занятиях нужно в среднем не меньше ${minAvg}.`);
   let main: string, tone = '';
   if (st.kind === 'none') main = tt('Бұл пәнде әлі баға жоқ.', 'По этому предмету оценок пока нет.');
-  else if (st.kind === 'exam') main = p.final != null ? tt(`Емтихан тапсырылған: қорытынды ${roundPl(p.final)} (${letter(p.final)}).`, `Экзамен сдан: итог ${roundPl(p.final)} (${letter(p.final)}).`) : tt('Емтихан тапсырылған.', 'Экзамен сдан.');
+  else if (st.kind === 'exam') main = p.final != null ? tt(`Емтихан бағасы журналда: қорытынды ${roundPl(p.final)} (${letter(p.final)}).`, `Экзамен в журнале: итог ${roundPl(p.final)} (${letter(p.final)}).`) : tt('Емтихан бағасы журналда.', 'Экзамен в журнале.');
+  else if (st.kind === 'no-show') { tone = 'bad'; main = tt('Platonus: емтиханға келмеген («н»). Қайта тапсыру туралы эдвайзерден не деканаттан біліңіз.', 'Platonus: неявка на экзамен («н»). О пересдаче узнайте у эдвайзера или в деканате.'); }
+  else if (st.kind === 'not-admitted' && st.platonus === 'not-admitted') { tone = 'bad'; main = st.admission != null ? tt(`Platonus: емтиханға жіберілмеген (рұқсат ${st.admission}).`, `Platonus: не допущен к экзамену (допуск ${st.admission}).`) : tt('Platonus: емтиханға жіберілмеген.', 'Platonus: не допущен к экзамену.'); }
   else if (st.kind === 'admitted') { main = tt(`Емтиханға жіберілесіз (рұқсат ${st.admission}).`, `Вы допущены к экзамену (допуск ${st.admission}).`); tone = 'ok'; }
   else if (st.kind === 'not-admitted') {
     tone = 'bad';
@@ -120,7 +124,7 @@ function Verdict({ p, st, minAvg, left, tt }: { p: Prediction; st: CalcStatus; m
   } else main = tt(`Әзірше белгісіз: ${st.weeksLeft} апта қалды, қазіргі рейтинг ${fmtScore(st.admission!)}.`, `Пока неизвестно: осталось ${st.weeksLeft} нед., текущий рейтинг ${fmtScore(st.admission!)}.`);
   const extra = st.kind === 'open' || st.kind === 'risky' ? howMuch : null;
   return (
-    <p className={`sc-verdict${tone ? ` sc-v-${tone}` : ''}`} data-verdict={st.kind}>
+    <p className={`sc-verdict${tone ? ` sc-v-${tone}` : ''}`} data-verdict={st.kind} aria-live="polite">
       <b>{main}</b>{extra ? <> {extra}</> : null}
     </p>
   );
@@ -200,13 +204,16 @@ function SubjectCalc({ s, typed, open, toggle, onSet, onFill, onClear }: {
   s: GradeSubject; typed: SubjectTyped; open: boolean; toggle: () => void; onSet: (key: string, v: number | null) => void; onFill: (v: number | null) => void; onClear: () => void;
 }) {
   const { tt } = useApp();
-  const p = useMemo(() => predict(s, typed), [s, typed]);
+  // a «недоп.» while weeks are still empty is set aside (lib/session-calc.ts forCalc): the term counts as running
+  const c = useMemo(() => forCalc(s), [s]);
+  const pending = c !== s;
+  const p = useMemo(() => predict(c, typed), [c, typed]);
   const st = useMemo(() => subjectStatus(s, typed), [s, typed]);
-  const base = useMemo(() => ({ minAvg: minAvgForAdmission(s), left: weeksLeft(s), slots: emptySlots(s).length }), [s]);
+  const base = useMemo(() => ({ minAvg: minAvgForAdmission(c), left: weeksLeft(c), slots: emptySlots(c).length }), [c]);
   const groups = sortedGroups(s.groups.map((g, i) => ({ ...g, gid: groupId(g, i) })));
   const bodyId = `sc-b-${s.name.replace(/[^\p{L}\p{N}]+/gu, '-')}`;
-  // the exam column filled in (a mark or «недоп.»): the term is over, nothing left to plan
-  const closed = !!s.finalControl.trim();
+  // the exam column filled in (a mark, «н», a final «недоп.»): the term is over, nothing left to plan
+  const closed = !!c.finalControl.trim();
   const ask = base.slots > 0 && !closed;
   return (
     <article className="sc-card" data-subject={s.name} data-open={open || undefined} data-kind={st.kind}>
@@ -220,7 +227,8 @@ function SubjectCalc({ s, typed, open, toggle, onSet, onFill, onClear }: {
       {open ? (
         <div className="sc-body" id={bodyId}>
           {ask ? <AvgQuestion s={s} typed={typed} left={base.left} onFill={onFill} tt={tt} /> : null}
-          <section className="sc-result" aria-live="polite">
+          {pending ? <p className="tiny muted" data-hint="pending">{tt('Platonus қазір «недоп.» деп тұр — бағалар әлі толық емес.', 'В Platonus сейчас «недоп.» — оценки ещё не полные.')}</p> : null}
+          <section className="sc-result">
             <Verdict p={p} st={st} minAvg={base.minAvg} left={closed ? 0 : base.left} tt={tt} />
             <ExamNeed p={p} tt={tt} />
             <Numbers p={p} printed={closed && !p.typedCount ? st.admission : null} tt={tt} />
