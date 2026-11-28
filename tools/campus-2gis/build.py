@@ -80,8 +80,8 @@ BUILDINGS = [
          name={'kk': '«Жастар» студенттер клубы', 'ru': 'Студенческий клуб «Жастар»'}, address={'kk': 'Әлия Молдағұлова көшесі, 27Г', 'ru': 'улица Алии Молдагуловой, 27Г'},
          institutes=[], aliases=['Жастар', 'клуб', 'актовый зал', 'концерт']),
     dict(id='b15', kind='other', corp=None, gis=None, osm=313689961,
-         name={'kk': 'ҚазАТУ қоймасы, гараж', 'ru': 'Склад КазАТУ, гараж'}, address=None,
-         institutes=[], aliases=['қойма', 'склад', 'гараж']),
+         name={'kk': 'Қойма мен гараж', 'ru': 'Склад и гараж'}, address=None,
+         institutes=[], aliases=['қойма', 'склад', 'гараж', 'ҚазАТУ қоймасы', 'Склад КазАТУ']),
     dict(id='c6', kind='dorm', corp=None, gis='9570784863345531', osm=None,
          name={'kk': '№8 жатақхана', 'ru': 'Общежитие №8'}, address={'kk': 'Әлия Молдағұлова көшесі, 27Д', 'ru': 'улица Алии Молдагуловой, 27д'},
          institutes=[], aliases=['8 жатақхана', 'общага 8', 'общежитие 8', 'ЦОО', 'СҚКО', 'студенттерге қызмет көрсету орталығы',
@@ -207,7 +207,7 @@ def main():
 
     buildings, prov_b, mismatches, used = [], [], [], set()
     for b in BUILDINGS:
-        rows = [it for it in by_bld.get(b['gis'], []) if katu(it) or it['id'] == b['gis']] if b['gis'] else []
+        rows = [it for it in by_bld.get(b['gis'], []) if katu(it) or it['id'] == b['gis'] or 'building' in it['found_by']] if b['gis'] else []
         poly_row = next((it for it in rows if it.get('polygon')), None)
         ring, geo_src = None, None
         if poly_row:
@@ -242,7 +242,7 @@ def main():
             'src': {'geometry': geo_src, 'gis': b['gis'], 'osm': f'way/{b["osm"]}' if b['osm'] else None},
         }
         if not ring:
-            out['noPolygon'] = 'no building outline in 2GIS (and no OSM geometry in the cached answer)'
+            out['noPolygon'] = 'no outline in the collected data (point only)'
         buildings.append(out)
         prov_b.append({'id': b['id'], 'gis_building': b['gis'], 'gis_items': sorted(it['id'] for it in rows),
                        'source_urls': sorted({it['source_url'] for it in rows}), 'fetched_at': sorted({it['fetched_at'] for it in rows}),
@@ -287,7 +287,7 @@ def main():
     pois.sort(key=lambda p: (p['cat'], p['id']))
 
     skipped = [{'gis_item': it['id'], 'name': it['name'], 'address': it['address'], 'why': 'not KATU / outside the campus area'}
-               for it in items if it['id'] not in used and not any(p in POI_CAT for p in it['found_by'])]
+               for it in items if it['id'] not in used and not katu(it) and not any(p in POI_CAT for p in it['found_by'])]
     for it in items:  # KATU branches we chose not to map: say why
         if katu(it) and it['id'] not in used:
             skipped.append({'gis_item': it['id'], 'name': it['name'], 'address': it['address'],

@@ -1,6 +1,8 @@
 'use client';
-/* Campus map: illustrated plan with pins, entrances, nearby places, room search, GPS «Мен қайдамын?», pinch/wheel zoom. */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+/* Campus map (docs/CAMPUS_MAP.md): the real map (MapLibre, components/views/campus-gl.tsx, loaded only here) over our
+   own building data, search by every name a building has, building / place sheets with route links and «Қате бар»;
+   the illustrated plan with pins, entrances, GPS and pinch/wheel zoom stays as the offline fallback. */
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Chip, Icon, Note, Seg } from '@/components/ui';
 import { BUILDINGS, CITY_SITES, DIR_L, ENTR, GEO, KIND_L, NEAR_CATS, NEARBY, PINS } from '@/lib/data/campus';
@@ -8,6 +10,10 @@ import { CAMPUS_LL, distTxt, entrPx, geoToPx, inPlan, mapSearch, metresBetween, 
 import { IC } from '@/lib/icons';
 import { CommunityReport } from '@/components/views/ambassador';
 import { useFeature } from '@/components/views/common';
+import { BuildingInfo, PoiInfo } from '@/components/views/campus-sheet';
+import type { GLProps } from '@/components/views/campus-gl';
+import { api } from '@/lib/account';
+import { applyFixes, loadCampusMap, POI_CAT, searchMap, type CampusMapData, type MapBuilding, type MapFix, type MapHit } from '@/lib/campus-map';
 import type { Building, CitySite, NearPlace } from '@/lib/types';
 
 /* viewBox lives outside React so pinch/drag can move it every frame without re-rendering the plan */
@@ -180,15 +186,49 @@ function BCard({ b }: { b: Building }) {
   );
 }
 
+/** the ids the «Қаладағы басқа ғимараттар» cards already show: search lists them there, not twice */
+const CITY_IDS = new Set(CITY_SITES.map(s => s.id));
+
+function HitRow({ h, onPick }: { h: MapHit; onPick: (h: MapHit) => void }) {
+  const { tt, tp, L } = useApp();
+  if (h.type === 'building') {
+    const b = h.item;
+    const sub = [b.corp ? tt(`${b.corp} корпус`, `${b.corp} корпус`) : tp(KIND_L[b.kind]), b.address ? L(b.address) : ''].filter(Boolean).join(' · ');
+    return (
+      <button className="row map-hit" type="button" data-building={b.id} onClick={() => onPick(h)}>
+        <span className={`bnum bnum-${b.kind}`}><Icon n={b.kind === 'dorm' ? 'bed' : 'building'} s={18} /></span>
+        <span className="row-main"><span className="row-title">{L(b.name)}</span><span className="row-sub">{sub}</span></span>
+        <span className="chev"><Icon n="chev" s={18} /></span>
+      </button>
+    );
+  }
+  const p = h.item, c = POI_CAT[p.cat];
+  return (
+    <button className="row map-hit" type="button" data-poi={p.id} onClick={() => onPick(h)}>
+      <span className="bnum bnum-poi"><Icon n={c.icon} s={18} /></span>
+      <span className="row-main"><span className="row-title">{p.name}</span><span className="row-sub">{tt(c.l[0], c.l[1])} · {p.address}</span></span>
+      <span className="chev"><Icon n="chev" s={18} /></span>
+    </button>
+  );
+}
+
 export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   const app = useApp();
-  const { ui, I, tt, tp, L, setUi, go, toast } = app;
+  const { ui, I, tt, tp, L, lang, setUi, go, toast, openSheet } = app;
   const tabs = <Seg items={[['campus', tt('Кампус', 'Кампус')], ['near', tt('Жақын маңда', 'Рядом')]]} cur={tab} onPick={v => go('map:' + v, { replace: true })} />;
 
   const boxRef = useRef<HTMLDivElement>(null);
   const watch = useRef<number | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [geoState, setGeoState] = useState<'off' | 'wait' | 'on'>('off');
+  /* the real map: its data (+ corrections), the lazily loaded component, and which view shows */
+  const [data, setData] = useState<CampusMapData | null>(null);
+  const [GL, setGL] = useState<ComponentType<GLProps> | null>(null);
+  const [mode, setMode] = useState<'loading' | 'gl' | 'plan'>('loading');
+  /** why the real map gave up (shown as data-why on the plan's note, for support and the e2e) */
+  const [why, setWhy] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [focus, setFocus] = useState<{ id: string; at: [number, number] } | null>(null);
 
   const stopGeo = useCallback(() => {
     if (watch.current != null) { try { navigator.geolocation.clearWatch(watch.current); } catch { /* ignore */ } }
@@ -215,28 +255,77 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   // leaving the map stops GPS, as in the legacy router
   useEffect(() => () => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); }, []);
   useEffect(() => {
-    if (tab !== 'campus') return;
-    const box = boxRef.current;
-    if (!box) return;
-    const off = bindMapZoom(box);
-    if (ui.geoAuto) { setUi({ geoAuto: false }); startGeo(); }
-    return off;
-    // bind once per mount of the campus tab
+    if (tab !== 'campus' || !ui.geoAuto) return;
+    setUi({ geoAuto: false });
+    startGeo();
+    // once per arrival from «Бүгін» (geoAuto)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+  // the plan's pinch / wheel zoom, whenever the plan is on screen
+  useEffect(() => {
+    if (tab !== 'campus' || mode !== 'plan') return;
+    const box = boxRef.current;
+    return box ? bindMapZoom(box) : undefined;
+  }, [tab, mode]);
+  // the data file (its own chunk) and the moderators' corrections; without the data the plan is all there is
+  useEffect(() => {
+    if (tab !== 'campus') return;
+    let live = true;
+    Promise.all([loadCampusMap(), api<{ fixes: MapFix[] }>('/api/campus-map/fixes', { lang }).catch(() => null)])
+      .then(([d, f]) => { if (live) setData(applyFixes(d, f?.fixes)); })
+      .catch(() => { if (live) { setWhy('data'); setMode('plan'); } });
+    return () => { live = false; };
+    // corrections are read once per visit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+  // MapLibre and the map component: only on this page
+  useEffect(() => {
+    if (tab !== 'campus') return;
+    let live = true;
+    import('@/components/views/campus-gl').then(m => { if (live) setGL(() => m.default); }).catch(() => { if (live) { setWhy('chunk'); setMode('plan'); } });
+    return () => { live = false; };
+  }, [tab, attempt]);
 
-  if (tab === 'near') return <>{tabs}<Near /></>;
+  const q = ui.mapQ || '';
+  const r = mapSearch(q, I);
+  const kindQ = (['study', 'dorm', 'other'] as const).find(k => tp(KIND_L[k]) === q.trim());
+  const hits = useMemo<MapHit[] | null>(() => {
+    if (!data || !q.trim() || (r && r.room)) return null;
+    if (kindQ) return data.buildings.filter(b => b.kind === kindQ).map(b => ({ type: 'building' as const, item: b, score: 1 }));
+    return searchMap(data, q);
+  }, [data, q, r, kindQ]);
+  const shownHits = hits ? hits.filter(h => !CITY_IDS.has(h.item.id)) : null;
+  const mb = (id: string | null | undefined): MapBuilding | undefined => (id && data ? data.buildings.find(b => b.id === id) : undefined);
 
-  const r = mapSearch(ui.mapQ || '', I);
-  const hl = r && r.room ? (r.b ? [r.b.id] : []) : r ? r.list.map(b => b.id) : ui.mapSel ? [ui.mapSel] : [];
-  const target: Building | null | undefined = r && r.room && r.b ? r.b : r && !r.room && r.list.length === 1 ? r.list[0] : !r && ui.mapSel ? BUILDINGS.find(b => b.id === ui.mapSel) : null;
-
+  const pickHit = (h: MapHit) => {
+    if (h.type === 'building') {
+      setUi({ mapSel: h.item.id });
+      setFocus({ id: h.item.id, at: h.item.centroid });
+      openSheet(<BuildingInfo b={h.item} inSheet />);
+    } else {
+      setFocus({ id: h.item.id, at: h.item.at });
+      openSheet(<PoiInfo p={h.item} />);
+    }
+  };
   const pick = (id: string) => {
+    const b = mb(id);
+    if (b) { pickHit({ type: 'building', item: b, score: 0 }); return; }
     setUi({ mapSel: id, mapQ: '' });
     boxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
+  const onGLPick = (type: 'building' | 'poi', id: string) => {
+    if (!data) return;
+    if (type === 'building') { const b = mb(id); if (b) pickHit({ type, item: b, score: 0 }); }
+    else { const p = data.pois.find(x => x.id === id); if (p) pickHit({ type, item: p, score: 0 }); }
+  };
 
-  /* map layers */
+  if (tab === 'near') return <>{tabs}<Near /></>;
+
+  const hl = r && r.room ? (r.b ? [r.b.id] : []) : hits ? hits.map(h => h.item.id) : r ? r.list.map(b => b.id) : ui.mapSel ? [ui.mapSel] : [];
+  const target: Building | null | undefined = r && r.room && r.b ? r.b : r && !r.room && r.list.length === 1 ? r.list[0] : !r && ui.mapSel ? BUILDINGS.find(b => b.id === ui.mapSel) : null;
+  const glTarget = (hits && hits.length === 1 && hits[0].type === 'building' ? hits[0].item : undefined) ?? (r && r.room && r.b ? mb(r.b.id) : undefined) ?? (!q.trim() ? mb(ui.mapSel) : undefined);
+
+  /* the plan's layers (offline fallback) */
   const nearLayer = ui.mapNear ? NEARBY.filter(p => p.lat != null && p.lon != null).map((p, i) => {
     const [x, y] = geoToPx(p.lat!, p.lon!);
     if (!inPlan([x, y])) return null;
@@ -266,7 +355,7 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   const pins = BUILDINGS.map(b => {
     const [x, y] = PINS[b.id], on = hl.includes(b.id);
     return (
-      <g key={b.id} className={`pin pin-${b.kind}${on ? ' on' : ''}${hl.length && !on ? ' dim' : ''}`} role="button" tabIndex={0} aria-label={`${b.n}. ${L(b.name)}`}
+      <g key={b.id} className={`pin pin-${b.kind}${on ? ' on' : ''}${hl.length && !on ? ' dim' : ''}`} role="button" tabIndex={0} aria-label={`${b.n}. ${L(mb(b.id)?.name ?? b.name)}`}
         onClick={() => pick(b.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(b.id); } }}>
         {/* an invisible 44px (at phone scale) hit area around the 14px dot */}
         <circle className="pin-hit" cx={x} cy={y} r="96" />
@@ -286,12 +375,23 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
     );
   }
 
-  /* status line under the tools */
+  /* status line under the tools: real distances on the map, plan distances on the plan */
   let status: ReactNode = null;
+  const real = mode !== 'plan' && !!data;
   if (geoState === 'wait') status = tt('Орныңыз анықталып жатыр…', 'Определяем ваше место…');
   else if (me && !onCampus(me)) {
     const d = distTxt(metresBetween(me.lat, me.lon, 51.18692, 71.41178));
     status = <>{tt(`Сіз кампустан ${d} қашықтықтасыз.`, `Вы в ${d} от кампуса.`)} <a href={twoGis('Сейфуллин университет')} target="_blank" rel="noopener">{tt('2GIS-те бағыт', 'Маршрут в 2GIS')}</a></>;
+  } else if (me && real && glTarget) {
+    const at = glTarget.entrances[0]?.at ?? glTarget.centroid, m = metresBetween(me.lat, me.lon, at[1], at[0]), name = L(glTarget.name);
+    const door = glTarget.entrances.length ? tt(' кіреберісіне', ' (до входа)') : '';
+    const walk = tt(`~${walkMin(m)} мин жаяу`, `~${walkMin(m)} мин пешком`);
+    status = m < 25 ? tt(`Сіз ${name} жанындасыз.`, `Вы рядом: ${name}.`) : tt(`${name}${door} дейін ${distTxt(m)}, ${walk}.`, `До: ${name}${door} — ${distTxt(m)}, ${walk}.`);
+  } else if (me && real && data) {
+    let best = data.buildings[0], bd = 1e9;
+    data.buildings.forEach(b => { const d = metresBetween(me.lat, me.lon, b.centroid[1], b.centroid[0]); if (d < bd) { bd = d; best = b; } });
+    const name = L(best.name);
+    status = tt(`Ең жақын нысан: ${name}, ${distTxt(bd)}. Баратын корпусты таңдаңыз.`, `Ближе всего: ${name}, ${distTxt(bd)}. Выберите, куда идти.`);
   } else if (me && target) {
     const tp2 = entrPx(target.id) || PINS[target.id], m = Math.hypot(tp2[0] - me.x, tp2[1] - me.y) / GEO.pxPerM;
     const door = ENTR[target.id] ? tt(' кіреберісіне', ' (до входа)') : '';
@@ -304,7 +404,7 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
     status = tt(`Ең жақын нысан: ${best.n}. ${L(best.name)}, ${distTxt(bd / GEO.pxPerM)}. Баратын корпусты таңдаңыз.`, `Ближе всего: ${best.n}. ${L(best.name)}, ${distTxt(bd / GEO.pxPerM)}. Выберите, куда идти.`);
   }
 
-  /* results under the plan */
+  /* results under the map */
   let results: ReactNode;
   if (r && r.room) {
     results = r.b ? (
@@ -318,6 +418,13 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
         </ol>
       </div>
     ) : <div className="empty">{tt(`${r.corp}-корпустың нөмірі картаға әлі енгізілмеген. Әзірге белгілісі: 4-корпус (техникалық факультеттің жаңа корпусы).`, `Номер ${r.corp}-го корпуса ещё не внесён. Пока известен 4-й корпус (новый корпус технического факультета).`)}</div>;
+  } else if (shownHits) {
+    results = shownHits.length || r?.sites.length ? (
+      <>
+        {shownHits.length ? <div className="group" id="mapHits">{shownHits.map(h => <HitRow key={h.item.id} h={h} onPick={pickHit} />)}</div> : null}
+        <CitySites list={r ? r.sites : []} me={me} />
+      </>
+    ) : <div className="empty">{tt('Ештеңе табылмады.', 'Ничего не найдено.')}</div>;
   } else if (r) {
     results = r.list.length || r.sites.length ? (
       <>
@@ -326,33 +433,23 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
       </>
     ) : <div className="empty">{tt('Ештеңе табылмады.', 'Ничего не найдено.')}</div>;
   } else {
-    const sel = BUILDINGS.find(b => b.id === ui.mapSel);
+    const selB = mb(ui.mapSel), sel = BUILDINGS.find(b => b.id === ui.mapSel);
     results = (
       <>
-        {sel ? <BCard b={sel} /> : null}
-        <section className="section"><h2>{tt('Барлық нысандар', 'Все здания')}</h2><div className="group">{BUILDINGS.map(b => (
-          <button key={b.id} className="row" type="button" onClick={() => pick(b.id)}><span className={`bnum bnum-${b.kind}`}>{b.n}</span><span className="row-main"><span className="row-title">{L(b.name)}</span><span className="row-sub">{L(b.has)}</span></span></button>
-        ))}</div></section>
+        {selB ? <BuildingInfo b={selB} /> : sel ? <BCard b={sel} /> : null}
+        <section className="section"><h2>{tt('Барлық нысандар', 'Все здания')}</h2><div className="group">{data
+          ? data.buildings.filter(b => !CITY_IDS.has(b.id)).map(b => <HitRow key={b.id} h={{ type: 'building', item: b, score: 0 }} onPick={pickHit} />)
+          : BUILDINGS.map(b => (
+            <button key={b.id} className="row" type="button" onClick={() => pick(b.id)}><span className={`bnum bnum-${b.kind}`}>{b.n}</span><span className="row-main"><span className="row-title">{L(b.name)}</span><span className="row-sub">{L(b.has)}</span></span></button>
+          ))}</div></section>
         <CitySites list={CITY_SITES} me={me} />
       </>
     );
   }
 
   const zoomBy = (f: number) => { const box = boxRef.current; if (!box) return; const b = box.getBoundingClientRect(); zoomMapAt(box, b.left + b.width / 2, b.top + b.height / 2, f); };
-  return (
+  const plan = (
     <>
-      {tabs}
-      <div className="search"><Icon n="search" s={18} /><input className="input" id="mapQ" type="search" aria-label={tt('Картадан іздеу', 'Поиск по карте')} placeholder={tt('Аудитория (4-214), нысан не мекенжай', 'Аудитория (4-214), здание или адрес')} value={ui.mapQ} onChange={e => setUi({ mapQ: e.target.value, mapSel: null })} autoComplete="off" /></div>
-      <div className="chips">{([['study', tt('Оқу корпустары', 'Учебные корпуса')], ['dorm', tt('Жатақханалар', 'Общежития')], ['other', tt('Басқа', 'Другое')]] as const).map(([k, l]) => (
-        <button key={k} className={`chip legend lg-${k}`} type="button" onClick={() => setUi({ mapQ: tp(KIND_L[k]), mapSel: null })}><i></i>{l}</button>
-      ))}</div>
-      <div className="map-tools">
-        <button className="btn secondary" type="button" id="geoBtn" aria-pressed={geoState !== 'off'} onClick={() => (geoState !== 'off' ? stopGeo() : startGeo())}>
-          <Icon n="pin" s={18} /> {geoState !== 'off' ? tt('Орнымды жасыру', 'Скрыть моё место') : tt('Мен қайдамын?', 'Где я?')}
-        </button>
-        <button className="chip" type="button" aria-pressed={!!ui.mapNear} onClick={() => setUi({ mapNear: !ui.mapNear })}>{tt(`Жақын орындар (${nearOnMapCount()})`, `Места рядом (${nearOnMapCount()})`)}</button>
-      </div>
-      <p className="geo-status" id="geoStatus" hidden={!status}>{status}</p>
       <div className="plan-wrap">
         <div className={`plan-box${vb ? ' zoomed' : ''}`} id="planBox" ref={boxRef}>
           <svg className="plan" viewBox={vbStr()} role="group" aria-label={tt('Кампус картасы', 'Карта кампуса')}>
@@ -373,9 +470,42 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
         </div>
       </div>
       <p className="tiny muted">{tt('Екі саусақпен үлкейтіп, жылжытуға болады.', 'Карту можно приближать двумя пальцами и двигать.')}</p>
+    </>
+  );
+  const offlineNote = (
+    <div className="card card-row map-fallback" role="status" data-why={why}>
+      <span className="small row-main">{tt('Нақты карта жүктелмеді (интернет не карта сервері). Төменде кампустың сызбасы.', 'Настоящая карта не загрузилась (интернет или сервер карт). Ниже — схема кампуса.')}</span>
+      <button className="btn ghost" type="button" onClick={() => { setGL(null); setMode('loading'); setAttempt(a => a + 1); }}>{tt('Қайталау', 'Повторить')}</button>
+    </div>
+  );
+
+  return (
+    <>
+      {tabs}
+      <div className="search"><Icon n="search" s={18} /><input className="input" id="mapQ" type="search" aria-label={tt('Картадан іздеу', 'Поиск по карте')} placeholder={tt('Корпус, техфак, асхана не аудитория (4-214)', 'Корпус, техфак, столовая или аудитория (4-214)')} value={ui.mapQ} onChange={e => setUi({ mapQ: e.target.value, mapSel: null })} autoComplete="off" /></div>
+      <div className="chips">{([['study', tt('Оқу корпустары', 'Учебные корпуса')], ['dorm', tt('Жатақханалар', 'Общежития')], ['other', tt('Басқа', 'Другое')]] as const).map(([k, l]) => (
+        <button key={k} className={`chip legend lg-${k}`} type="button" onClick={() => setUi({ mapQ: tp(KIND_L[k]), mapSel: null })}><i></i>{l}</button>
+      ))}</div>
+      <div className="map-tools">
+        <button className="btn secondary" type="button" id="geoBtn" aria-pressed={geoState !== 'off'} onClick={() => (geoState !== 'off' ? stopGeo() : startGeo())}>
+          <Icon n="pin" s={18} /> {geoState !== 'off' ? tt('Орнымды жасыру', 'Скрыть моё место') : tt('Мен қайдамын?', 'Где я?')}
+        </button>
+        <button className="chip" type="button" aria-pressed={!!ui.mapNear} onClick={() => setUi({ mapNear: !ui.mapNear })}>{mode !== 'plan' && data
+          ? tt(`Пайдалы орындар (${data.pois.length})`, `Полезные места (${data.pois.length})`)
+          : tt(`Жақын орындар (${nearOnMapCount()})`, `Места рядом (${nearOnMapCount()})`)}</button>
+      </div>
+      <p className="geo-status" id="geoStatus" hidden={!status}>{status}</p>
+      {mode === 'plan' ? <>{offlineNote}{plan}</> : (
+        <div className="gl-wrap" data-mode={mode}>
+          {GL && data ? <GL data={data} hl={hl} focus={glTarget ? { id: glTarget.id, at: glTarget.centroid } : focus} showPois={!!ui.mapNear}
+            me={me ? { lat: me.lat, lon: me.lon, acc: me.acc } : null} onPick={onGLPick} onFail={w => { setWhy(w.slice(0, 120)); setMode('plan'); }} onReady={() => setMode('gl')} />
+            : <div className="gl-box gl-loading" aria-busy="true"><span className="small muted">{tt('Карта жүктеліп жатыр…', 'Карта загружается…')}</span></div>}
+        </div>
+      )}
       <div id="mapRes" className="section">{results}</div>
-      <Note>{tt('Сызба университеттің жоспары бойынша шамамен салынған, атаулары мен мекенжайлары 2GIS бойынша. Аудитория нөмірінің бірінші саны — корпус, екіншісі — қабат.', 'Схема нарисована по плану университета приблизительно, названия и адреса — по 2GIS. Первая цифра аудитории — корпус, вторая — этаж.')}</Note>
-      <a className="btn ghost" href="https://www.google.com/maps/search/?api=1&query=Seifullin+University+Astana" target="_blank" rel="noopener"><Icon n="ext" s={18} /> {tt('Google картасынан ашу', 'Открыть в Google Картах')}</a>
+      <Note>{mode === 'plan'
+        ? tt('Сызба университеттің жоспары бойынша шамамен салынған, атаулары мен мекенжайлары 2GIS бойынша. Аудитория нөмірінің бірінші саны — корпус, екіншісі — қабат.', 'Схема нарисована по плану университета приблизительно, названия и адреса — по 2GIS. Первая цифра аудитории — корпус, вторая — этаж.')
+        : tt('Ғимарат контурлары, қабаттар мен жұмыс уақыты 2GIS бойынша, карта негізі — OpenStreetMap. Қате көрсеңіз, ғимаратты ашып «Қате бар» басыңыз.', 'Контуры зданий, этажи и часы работы — по 2GIS, основа карты — OpenStreetMap. Заметили ошибку — откройте здание и нажмите «Есть ошибка».')}</Note>
     </>
   );
 }

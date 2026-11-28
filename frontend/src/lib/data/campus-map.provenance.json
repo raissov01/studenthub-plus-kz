@@ -1,5 +1,5 @@
 {
- "built_at": "2026-11-27T14:19:52+00:00",
+ "built_at": "2026-11-28T07:08:17+00:00",
  "rights": "2GIS facts used with the written permission of 2GIS's director to the SIVA owner (all KZ cities, organisations, data). Facts only: geometry, addresses, floors, hours, categories; no photos, reviews, ratings or 2GIS branding. OSM data © OpenStreetMap contributors, ODbL 1.0.",
  "collector": "tools/campus-2gis/collect.py (≥3 s between requests, cached, browser User-Agent without personal data)",
  "pages": [
@@ -160,6 +160,7 @@
    "id": "b2",
    "gis_building": "9570784863337263",
    "gis_items": [
+    "70000001019461041",
     "70000001020061753",
     "70000001021532584",
     "70000001021533503",
@@ -167,11 +168,13 @@
    ],
    "source_urls": [
     "https://2gis.kz/astana/branches/70000001018097288",
-    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2",
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/3"
    ],
    "fetched_at": [
     "2026-11-27T14:12:25+00:00",
-    "2026-11-27T14:12:41+00:00"
+    "2026-11-27T14:12:41+00:00",
+    "2026-11-27T14:12:47+00:00"
    ],
    "geometry": "2gis",
    "osm": "way/30014352"
@@ -674,21 +677,9 @@
  ],
  "skipped": [
   {
-   "gis_item": "70000001019461041",
-   "name": "Научно-исследовательская платформа сельскохозяйственной биотехнологии, НИИ биотехнологии",
-   "address": "улица Ыбырая Алтынсарина, 2",
-   "why": "not KATU / outside the campus area"
-  },
-  {
    "gis_item": "70000001025997610",
    "name": "Satbayev University, Дом молодых ученых",
    "address": "улица Байтурсынова, 147Б",
-   "why": "not KATU / outside the campus area"
-  },
-  {
-   "gis_item": "70000001026954261",
-   "name": "Казахский агротехнический исследовательский университет им. С. Сейфуллина, общежитие №6",
-   "address": "улица Армандастар, 2/2",
    "why": "not KATU / outside the campus area"
   },
   {
@@ -707,12 +698,6 @@
    "gis_item": "70000001116526660",
    "name": "Общежитие для рабочих и семейных пар",
    "address": "переулок Жетисай, 25Б",
-   "why": "not KATU / outside the campus area"
-  },
-  {
-   "gis_item": "70000001117820876",
-   "name": "Казахский агротехнический исследовательский университет им. С. Сейфуллина, факультет архитектуры института земельных ресурсов и архитектуры",
-   "address": "проспект Абая, 15",
    "why": "not KATU / outside the campus area"
   },
   {

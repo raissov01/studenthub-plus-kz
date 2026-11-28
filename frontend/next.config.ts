@@ -18,6 +18,11 @@ const siteWs = `wss://${siteUrl.host}`;
 // connect-src: the API and the quiz WebSocket are same-origin ('self' + wss://<site>; some browsers do not let
 // 'self' cover wss:). In `next dev` the quiz socket goes to the Go dev server directly.
 const devWs = process.env.NODE_ENV === "development" ? " ws://localhost:8080" : "";
+// the campus map (docs/CAMPUS_MAP.md): MapLibre's worker fetches the vector tiles and glyphs. OpenFreeMap by default;
+// a self-hosted TileJSON (NEXT_PUBLIC_MAP_TILEJSON, e.g. `pmtiles serve`) and its glyphs (NEXT_PUBLIC_MAP_GLYPHS) add
+// their own origins (lib/map-style.ts reads the same variables)
+const mapOrigins = [...new Set(["https://tiles.openfreemap.org", ...[process.env.NEXT_PUBLIC_MAP_TILEJSON, process.env.NEXT_PUBLIC_MAP_GLYPHS]
+  .filter((u): u is string => !!u && /^https:\/\//.test(u)).map(u => new URL(u.replace(/[{}]/g, "")).origin)])].join(" ");
 const csp = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -29,7 +34,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.desmos.com",
   "font-src 'self' https://fonts.gstatic.com https://www.desmos.com",
   "img-src 'self' data: blob: https://telegram.org https://oauth.telegram.org https://www.desmos.com",
-  `connect-src 'self' ${siteWs}${devWs} https://fonts.googleapis.com https://fonts.gstatic.com https://www.desmos.com`,
+  `connect-src 'self' ${siteWs}${devWs} https://fonts.googleapis.com https://fonts.gstatic.com https://www.desmos.com ${mapOrigins}`,
   // blob: = the in-app certificate viewer (a PDF the student picked or downloaded with the session, typed application/pdf)
   "frame-src https://telegram.org https://oauth.telegram.org blob:",
   "worker-src 'self' blob:",

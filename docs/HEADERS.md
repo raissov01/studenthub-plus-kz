@@ -5,7 +5,8 @@
 
 - `Content-Security-Policy`: өз origin-іміз (API мен quiz WebSocket-і де сол origin-де: `connect-src 'self'
   wss://<NEXT_PUBLIC_SITE_URL хосты>`), Telegram скрипттері/iframe-дары, қолданылып жатқан Google Fonts.
-  Суреттерге `self`, `data:` және `blob:`; worker-ге `self`/`blob:` рұқсат.
+  Суреттерге `self`, `data:` және `blob:`; worker-ге `self`/`blob:` рұқсат. Кампус картасының тайлдары мен глифтері:
+  `connect-src https://tiles.openfreemap.org` (+ `NEXT_PUBLIC_MAP_TILEJSON` / `NEXT_PUBLIC_MAP_GLYPHS` origin-і, docs/CAMPUS_MAP.md).
   `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`.
 - `Referrer-Policy: strict-origin-when-cross-origin` және `X-Content-Type-Options: nosniff`.
 - `Permissions-Policy`: картаға `geolocation=(self)`, QR/фотоға `camera=(self)`,
