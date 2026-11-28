@@ -14,9 +14,9 @@ import (
 
 // Limits of one archive (the real ones: 2–8 workbooks, 0.1–1 MB each).
 const (
-	maxZipBytes   = 40 << 20
-	maxFileBytes  = 25 << 20
-	maxTotalBytes = 150 << 20
+	maxZipBytes   = 20 << 20
+	maxFileBytes  = 5 << 20
+	maxTotalBytes = 40 << 20
 	maxFiles      = 60
 )
 

@@ -405,6 +405,37 @@ func TestImportIdempotentAndChanges(t *testing.T) {
 	}
 }
 
+// a period sheet's day: the archive is parsed again although its link, date and bytes are the same
+func TestRecheckForcesParse(t *testing.T) {
+	testdb.Need(t)
+	s := newSite(t)
+	s.set(archive(t), "03.11.2026")
+	im := s.importer()
+	if _, err := im.Run(ctx, "cli", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	url := s.srv.URL + "/files/ibdt.zip"
+	st, _ := im.Run(ctx, "timer", nil, false)
+	if st.Skipped != 1 {
+		t.Fatalf("unchanged: %+v", st)
+	}
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update katu_tt_sources set recheck_on = $2 where url = $1`, url, fixNow.Format("2006-01-02"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = im.Run(ctx, "timer", nil, false)
+	if st.Downloaded != 1 || st.Skipped != 0 || st.Groups != 4 || st.Changed != 0 {
+		t.Fatalf("recheck day: %+v", st)
+	}
+	var recheck *time.Time
+	_ = db.QueryRow(ctx, `select recheck_on from katu_tt_sources where url = $1`, url).Scan(&recheck)
+	if recheck != nil {
+		t.Fatalf("no period sheets ahead, recheck %v", recheck)
+	}
+}
+
 // a broken archive, a missing file: the run reports problems and the earlier data stays
 func TestImportFailuresAreReported(t *testing.T) {
 	testdb.Need(t)

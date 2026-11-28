@@ -88,9 +88,9 @@ select g.d,
 	(select count(distinct a.user_id) from user_active_days a join st on st.id = a.user_id where a.day between g.d and g.d + 6 and a.day <= win.today),
 	(select count(distinct a.user_id) from user_planning_days a join st on st.id = a.user_id where a.day between g.d and g.d + 6 and a.day <= win.today),
 	(select count(*) from st where st.joined between g.d and g.d + 6),
-	(select count(*) from study_groups sg where sg.university = $1 and sg.created_at <= $2
+	(select count(*) from study_groups sg where sg.university = $1 and sg.source = 'manual' and sg.created_at <= $2
 		and (sg.created_at at time zone 'Asia/Almaty')::date between g.d and g.d + 6),
-	(select count(*) from group_broadcasts b join study_groups sg on sg.id = b.group_id where sg.university = $1 and b.created_at <= $2
+	(select count(*) from group_broadcasts b join study_groups sg on sg.id = b.group_id where sg.university = $1 and sg.source = 'manual' and b.created_at <= $2
 		and (b.created_at at time zone 'Asia/Almaty')::date between g.d and g.d + 6),
 	(select count(*) from applications ap join st on st.id = ap.user_id where ap.created_at <= $2
 		and (ap.created_at at time zone 'Asia/Almaty')::date between g.d and g.d + 6)
@@ -179,7 +179,7 @@ select 'c', course, count(*), count(*) filter (where act), count(*) filter (wher
 func groups(ctx context.Context, tx pgx.Tx, univ string, now time.Time, weeks int, d *Dashboard) error {
 	var students, total, created, timetable, ann, members, verified int
 	err := tx.QueryRow(ctx, head+`,
-gs as (select id, created_at from study_groups where university = $1 and created_at <= $2)
+gs as (select id, created_at from study_groups where university = $1 and source = 'manual' and created_at <= $2)
 select (select count(*) from st),
 	(select count(*) from gs),
 	(select count(*) from gs where gs.created_at >= win.from_ts),

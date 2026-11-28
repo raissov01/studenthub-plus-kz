@@ -15,6 +15,8 @@ type ArchiveResult struct {
 	Problems []Problem `json:"problems"`
 	Stats    Stats     `json:"stats"`
 	Skipped  []string  `json:"skipped,omitempty"`
+	// the next day on which Choose would pick another period sheet for some group (nil: none ahead)
+	Recheck *time.Time `json:"recheck,omitempty"`
 }
 
 // ParseArchive unpacks and parses every workbook of an archive. A file or a sheet that cannot be read becomes a
@@ -43,6 +45,7 @@ func ParseArchive(institute string, data []byte, now time.Time) (ArchiveResult, 
 		}
 	}
 	var dup []Problem
+	res.Recheck = NextSwitch(all, now)
 	res.Groups, dup = Choose(all, now)
 	for _, p := range dup {
 		p.Institute = institute
@@ -123,6 +126,34 @@ func Choose(all []GroupTT, now time.Time) ([]GroupTT, []Problem) {
 		out = append(out, vs[0])
 	}
 	return out, problems
+}
+
+// NextSwitch is the first day after today on which a group with several period sheets may get another one: a
+// period's start, or the day after its end. Single-sheet groups need no re-import (their period is checked when
+// the timetable is read).
+func NextSwitch(all []GroupTT, now time.Time) *time.Time {
+	l := now.In(Almaty)
+	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
+	n := map[string]int{}
+	all = splitLanguages(all)
+	for _, g := range all {
+		n[g.Code]++
+	}
+	var best *time.Time
+	consider := func(t time.Time) {
+		if t.After(day) && (best == nil || t.Before(*best)) {
+			x := t
+			best = &x
+		}
+	}
+	for _, g := range all {
+		if n[g.Code] < 2 || g.From == nil {
+			continue
+		}
+		consider(*g.From)
+		consider(g.To.AddDate(0, 0, 1))
+	}
+	return best
 }
 
 // splitLanguages: one code used by a Kazakh and a Russian group in the same period («02-076-24-29 СОПР Казахская

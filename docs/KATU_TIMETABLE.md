@@ -39,8 +39,13 @@ PEM (the failed run says «certificate signed by unknown authority»). With curl
 
 1. Read the page, record every ZIP link (`katu_tt_sources`: kind, institute, date, status, error).
 2. A lesson archive is downloaded only when its link is new or its date changed (or `force`); an archive whose bytes
-   hash the same as last time is not parsed again. Limits: page 4 MB, ZIP 40 MB, a workbook 25 MB, 150 MB unpacked,
-   60 workbooks.
+   hash the same as last time is not parsed again — except on `katu_tt_sources.recheck_on`, the next day on which
+   another period sheet of some group takes over («19.10 по 04.12» → «07.12 по 11.12»): then it is parsed again, so
+   the rollover happens without anyone touching the page. Limits: page 4 MB, ZIP 20 MB, a workbook 5 MB, 40 MB
+   unpacked, 60 workbooks; a lying ZIP header is read only up to the limit. Before grate reads a workbook its
+   dimensions are scanned (`xlcheck.go`: .xlsx `<dimension>` / `<row r>` / `<c r>` streamed, .xls DIMENSIONS and every
+   cell record): beyond 5000 rows × 256 columns it is refused, because grate allocates rows × columns up front and a
+   10 KB file with one cell at ZZ200000 would otherwise end the API process with an out-of-memory.
 3. Parse every sheet (below). A file, a sheet or a block that cannot be read is a **problem** in the run report,
    never a crash (a parser panic ends the run as «failed» with the reason).
 4. Upsert per institute in one transaction. Each group = a `study_groups` row with `source = 'katu_official'`
@@ -118,10 +123,18 @@ reasons are in English (technical).
 reader (merged weekday cells), `page.html` a trimmed copy of the real page. No `.xls` fixture is committed (no BIFF
 writer here); the `.xls` path was checked against all 412 real sheets (cell counts equal to xlrd's).
 
-## Owner decisions
+## Other readers of the group tables
+
+- The dean dashboard (`internal/deandash`) counts only `source = 'manual'` groups.
+- «Пәндерге пікір» (`internal/subjectreviews/platonus.go`) also reads teacher names from official classes to refuse
+  them in tips: intended (they are the same public names).
+
+## Owner decisions (2026-11-28)
+
+Decided: teacher names are shown (public on the official site); exam timetables come later as a separate model;
+code-less blocks are skipped and listed in the admin report; 40-character room notes are fine; SRSP → practice.
+
+Open:
 
 - The humanities (IHPS) lesson link and every exam link point to `portal.kazatu.kz`, which does not resolve: ask
   the university to fix them; the import retries daily.
-- Exam timetables: not imported (would need their own model: dates, rooms, not weekly classes).
-- Teacher names are shown (they are on the public sheets). Hide them? (one line in `readLessons`.)
-- Notes in the room column («Дуальное обучение на 3,4,7,8 неделе …») are cut to 40 characters.

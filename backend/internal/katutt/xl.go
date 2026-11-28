@@ -27,10 +27,12 @@ const (
 	mergedDownEnd  = "⤓"
 )
 
-// limits of one sheet: a timetable is ~100 rows × ~50 columns
+// limits of one sheet (checked before reading, xlcheck.go): a timetable is ~100 rows × ~50 columns of data, but the
+// real .xls files declare formatted ranges up to ~1900 rows and 253 columns. 5000 × 256 cells (the BIFF8 column
+// maximum) stay around 30 MB in grate's grid.
 const (
-	maxRows = 2000
-	maxCols = 200
+	maxRows = 5000
+	maxCols = 256
 )
 
 type rawRows interface{ Raw() []commonxl.Cell }
@@ -57,6 +59,10 @@ func ReadWorkbook(name string, data []byte) (sheets []Sheet, err error) {
 		return nil, err
 	}
 	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	// before grate allocates rows × columns: refuse a workbook that reaches beyond the limits (xlcheck.go)
+	if err := checkSize(ext, f.Name(), data); err != nil {
 		return nil, err
 	}
 	wb, err := grate.Open(f.Name())

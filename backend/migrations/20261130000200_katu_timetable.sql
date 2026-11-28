@@ -64,6 +64,9 @@ create table katu_tt_sources (
   status       text not null default 'new' check (status in ('new', 'ok', 'unchanged', 'skipped', 'failed', 'gone')),
   error        text check (length(error) <= 500),
   stats        jsonb not null default '{}',
+  -- a later period sheet of some group takes over on this day («07.12 по 11.12» after «19.10 по 04.12»): the archive
+  -- is parsed again then even when its link, date and bytes are unchanged
+  recheck_on   date,
   seen_at      timestamptz not null default now()
 );
 

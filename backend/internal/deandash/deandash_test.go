@@ -483,6 +483,8 @@ func TestWeekBoundariesAlmaty(t *testing.T) {
 			at = mon
 		}
 		exec(t, `insert into study_groups (university, name, join_code, created_at) values ($1, $2, $3, $4)`, u, fmt.Sprintf("Г-%d", i), joinCode(), at)
+		// an imported official timetable group (FEATURE_KATU_TIMETABLE) of the same university and week: never counted
+		exec(t, `insert into study_groups (university, name, join_code, created_at, source) values ($1, $2, $3, $4, 'katu_official')`, u, fmt.Sprintf("06-057-26-%02d", i), joinCode(), at)
 	}
 	// students who joined the week before, active on the boundary days
 	ids := students(t, u, 6, stu{faculty: "agro", created: time.Date(2026, 10, 27, 10, 0, 0, 0, almaty)})

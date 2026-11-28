@@ -171,6 +171,7 @@ func (im *Importer) Run(ctx context.Context, trigger string, by *int64, force bo
 func isUnique(err error) bool { return err != nil && strings.Contains(err.Error(), "23505") }
 
 func (im *Importer) finish(ctx context.Context, runID int64, status string, st RunStats, problems []Problem) {
+	ctx = context.WithoutCancel(ctx) // a run past its timeout must still close its row
 	if problems == nil {
 		problems = []Problem{}
 	}
@@ -213,16 +214,17 @@ func (im *Importer) recordLinks(ctx context.Context, links []Link) error {
 }
 
 type source struct {
-	status string
-	sha    *string
-	date   *time.Time
+	status  string
+	sha     *string
+	date    *time.Time
+	recheck *time.Time
 }
 
 // importLink downloads (when needed), parses and applies one institute's archive.
 func loadSources(ctx context.Context) (map[string]source, error) {
 	out := map[string]source{}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select url, status, sha256, label_date from katu_tt_sources`)
+		rows, err := tx.Query(ctx, `select url, status, sha256, label_date, recheck_on from katu_tt_sources`)
 		if err != nil {
 			return err
 		}
@@ -230,7 +232,7 @@ func loadSources(ctx context.Context) (map[string]source, error) {
 		for rows.Next() {
 			var u string
 			var s source
-			if err := rows.Scan(&u, &s.status, &s.sha, &s.date); err != nil {
+			if err := rows.Scan(&u, &s.status, &s.sha, &s.date, &s.recheck); err != nil {
 				return err
 			}
 			out[u] = s
@@ -242,6 +244,12 @@ func loadSources(ctx context.Context) (map[string]source, error) {
 
 func (im *Importer) importLink(ctx context.Context, l Link, prev source, force bool, st *RunStats) ([]change, []Problem, error) {
 	sameDate := (prev.date == nil && l.Date == nil) || (prev.date != nil && l.Date != nil && prev.date.Equal(*l.Date))
+	// a period sheet takes over today: parse again although nothing changed on the page
+	nl := im.Now().In(Almaty)
+	today := time.Date(nl.Year(), nl.Month(), nl.Day(), 0, 0, 0, 0, time.UTC)
+	if prev.recheck != nil && !today.Before(*prev.recheck) {
+		force = true
+	}
 	// «downloads only when the link or the date changed»: the link is the key; the date is the label next to it
 	if !force && sameDate && prev.sha != nil && (prev.status == "ok" || prev.status == "unchanged" || prev.status == "skipped") {
 		st.Skipped++
@@ -292,10 +300,17 @@ func (im *Importer) importLink(ctx context.Context, l Link, prev source, force b
 	st.Stale += local.Stale
 	stats := map[string]any{"files": res.Files, "sheets": res.Sheets, "groups": len(res.Groups), "problems": len(res.Problems) + len(aps)}
 	im.setSource(ctx, l.URL, "ok", &sha, "", stats)
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update katu_tt_sources set recheck_on = $2 where url = $1`, l.URL, dateOrNil(res.Recheck))
+		return err
+	}); err != nil {
+		log.Printf("katutt: recheck %s: %v", l.URL, err)
+	}
 	return changes, append(res.Problems, aps...), nil
 }
 
 func (im *Importer) setSource(ctx context.Context, url, status string, sha *string, errText string, stats map[string]any) {
+	ctx = context.WithoutCancel(ctx)
 	var sj any
 	if stats != nil {
 		b, _ := json.Marshal(stats)

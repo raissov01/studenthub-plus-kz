@@ -33,13 +33,13 @@ type rcpt struct {
 }
 
 // recipients of one changed group: an explicit follow, or «my Platonus group» (group_id null) when the student's
-// study_group is this group's code exactly.
+// study_group, whitespace removed like groups.PlatonusCode, is this group's code exactly.
 func recipients(ctx context.Context, c change) ([]rcpt, error) {
 	var list []rcpt
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select f.user_id, u.lang from katu_tt_follow f join users u on u.id = f.user_id
 			where f.notify and not f.hidden and u.deleted_at is null
-			  and (f.group_id = $1 or (f.group_id is null and $2 = $3 and upper(btrim(coalesce(u.study_group, ''))) = $3))
+			  and (f.group_id = $1 or (f.group_id is null and $2 = $3 and upper(regexp_replace(coalesce(u.study_group, ''), '\s', '', 'g')) = $3))
 			order by f.user_id`, c.groupID, c.code, c.baseCode)
 		if err != nil {
 			return err

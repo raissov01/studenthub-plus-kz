@@ -49,23 +49,34 @@ func allowedHost(h string) bool {
 	return false
 }
 
-// NewClient is the HTTP client of the importer (see the TLS note above).
+// NewClient is the HTTP client of the importer (see the TLS note above): the system roots, the bundled intermediate.
 func NewClient() *http.Client {
+	return newClient(nil, intermediatePEM)
+}
+
+// newClient verifies against roots (nil: the system pool) with the served chain plus the PEM intermediates.
+func newClient(roots *x509.CertPool, intermediates []byte) *http.Client {
 	inter := x509.NewCertPool()
-	inter.AppendCertsFromPEM(intermediatePEM)
+	inter.AppendCertsFromPEM(intermediates)
 	verify := func(cs tls.ConnectionState) error {
 		if len(cs.PeerCertificates) == 0 {
 			return errors.New("no server certificate")
+		}
+		if cs.ServerName == "" {
+			return errors.New("no server name to verify") // an empty DNSName would skip the host check
 		}
 		pool := inter.Clone()
 		for _, c := range cs.PeerCertificates[1:] {
 			pool.AddCert(c)
 		}
-		roots, err := x509.SystemCertPool()
-		if err != nil {
-			return err
+		rp := roots
+		if rp == nil {
+			var err error
+			if rp, err = x509.SystemCertPool(); err != nil {
+				return err
+			}
 		}
-		_, err = cs.PeerCertificates[0].Verify(x509.VerifyOptions{DNSName: cs.ServerName, Roots: roots, Intermediates: pool})
+		_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{DNSName: cs.ServerName, Roots: rp, Intermediates: pool})
 		return err
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
