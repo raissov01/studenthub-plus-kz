@@ -26,8 +26,8 @@ test('grades: RK → admission rating, «what do I need», exam → final and le
   await expect(page.getByText(t('Өз есебіңіз, ресми журнал емес', 'Ваш личный учёт, не официальный журнал'), { exact: true })).toBeVisible();
 
   // 1. RK1 78, RK2 85 → R 81.5
-  await page.getByLabel(t('Р1 (1-рейтинг)', 'Р1 (рейтинг 1)')).fill('78');
-  await page.getByLabel(t('Р2 (2-рейтинг)', 'Р2 (рейтинг 2)')).fill('85');
+  await page.getByLabel(t('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)')).fill('78');
+  await page.getByLabel(t('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)')).fill('85');
   await expect(page.locator('#gradeR')).toHaveText('81.5');
   // 2. A is out of reach, the next reachable letter is offered
   const need = page.locator('#gradeNeedTable');
@@ -50,11 +50,11 @@ test('grades: RK → admission rating, «what do I need», exam → final and le
   await fits(page);
 
   // 3. R 45 → not admitted, 5 points short
-  await page.getByLabel(t('Р1 (1-рейтинг)', 'Р1 (рейтинг 1)')).fill('40');
-  await page.getByLabel(t('Р2 (2-рейтинг)', 'Р2 (рейтинг 2)')).fill('50');
+  await page.getByLabel(t('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)')).fill('40');
+  await page.getByLabel(t('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)')).fill('50');
   await expect(page.locator('#gradeState')).toContainText(t('5 балл жетпейді', 'не хватает 5 балла'));
-  await page.getByLabel(t('Р1 (1-рейтинг)', 'Р1 (рейтинг 1)')).fill('78');
-  await page.getByLabel(t('Р2 (2-рейтинг)', 'Р2 (рейтинг 2)')).fill('85');
+  await page.getByLabel(t('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)')).fill('78');
+  await page.getByLabel(t('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)')).fill('85');
   await expect(page.locator('#gradeF')).toHaveText('82.9 · B');
 
   // 5. GPA «fill from grades» sets the letter of this subject only

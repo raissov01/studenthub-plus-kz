@@ -17,6 +17,7 @@ import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useS
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
 import { SessionCalc } from '@/components/views/session-calc';
+import { HowButton, Tip, termText } from '@/components/views/grades-help';
 import { ReviewLine, SubjectReviewsBlock, useReviewSummary } from '@/components/views/subject-reviews';
 import { codeFor } from '@/lib/subject-reviews';
 import type { Summary } from '@/lib/subject-reviews';
@@ -45,7 +46,7 @@ function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
 function groupLabel(code: string, tt: TT): string {
   const { kind, suffix } = groupKind(code);
   const names: Record<Exclude<GroupKind, 'other'>, string> = {
-    lecture: tt('Дәріс', 'Лекция'), practice: tt('Практикалық', 'Практика'), lab: tt('Зертханалық', 'Лабораторная'), srsp: tt('ОСӨЖ', 'СРСП'),
+    lecture: tt('Дәріс', 'Лекция'), practice: tt('Практикалық', 'Практика'), lab: tt('Зертханалық', 'Лабораторная'), srsp: tt('ОСӨЖ (оқытушымен өзіндік жұмыс)', 'СРСП (работа с преподавателем)'),
   };
   return kind === 'other' ? suffix || tt('Топ', 'Группа') : names[kind];
 }
@@ -76,7 +77,7 @@ function GroupStrips({ s, detail }: { s: GradeSubject; detail?: boolean }) {
                 {detail && g.code ? <span className="muted"> · {g.code}</span> : null}
                 {detail && g.tk1 && mark(g.tk1) != null ? <span className="muted"> · ТК1 {g.tk1}</span> : null}
                 {detail && g.tk2 && mark(g.tk2) ? <span className="muted"> · ТК2 {g.tk2}</span> : null}
-                {detail ? <span className="gb-grp-abs" data-abs={abs}> · {tt(`Қалу (н): ${abs}`, `Пропусков (н): ${abs}`)}</span> : null}
+                {detail ? <span className="gb-grp-abs" data-abs={abs}> · {tt(`қатыспаған (н): ${abs}`, `Пропусков (н): ${abs}`)}</span> : null}
               </p>
             ) : null}
             <ol className="gb-row15" aria-label={label ? tt(`${label}: апталық бағалар`, `${label}: оценки по неделям`) : tt('Апталық бағалар', 'Оценки по неделям')}>
@@ -117,6 +118,29 @@ function Chips({ s, all }: { s: GradeSubject; all?: boolean }) {
   return <ul className="gb-chips">{rows.map(c => <li key={c.k} className={`gb-chip${c.bad ? ' gb-chip-bad' : ''}`} data-chip={c.k}><b>{c.label}</b> <span className="num">{c.v}</span></li>)}</ul>;
 }
 
+/** the detail sheet's marks with their plain names (the abbreviation in brackets) and a «бұл не?» on each kind */
+function PlainMarks({ s }: { s: GradeSubject }) {
+  const { tt } = useApp();
+  const rows = chipsOf(s, tt, true);
+  if (!rows.length) return <p className="tiny muted">{tt('Баға әлі қойылмаған', 'Оценок пока нет')}</p>;
+  const names: Record<string, [string, 'tk' | 'rk' | 'r' | 'adm' | 'exam' | 'final' | null]> = {
+    tk1: [tt('Ағымдағы бақылау 1 (ТК1)', 'Текущий контроль 1 (ТК1)'), 'tk'], rk1: [tt('Аралық бақылау 1 (РК1)', 'Рубежный контроль 1 (РК1)'), 'rk'], r1: [tt('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)'), 'r'],
+    tk2: [tt('Ағымдағы бақылау 2 (ТК2)', 'Текущий контроль 2 (ТК2)'), null], rk2: [tt('Аралық бақылау 2 (РК2)', 'Рубежный контроль 2 (РК2)'), null], r2: [tt('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)'), null],
+    adm: [termText('adm', tt).name, 'adm'], exam: [termText('exam', tt).name, 'exam'], fin: [termText('final', tt).name, 'final'],
+  };
+  return (
+    <dl className="gb-det-list" id="gbMarks">
+      {rows.map(c => {
+        const [name, tip] = names[c.k] ?? [c.label, null];
+        return [
+          <dt key={c.k + 't'} data-mark={c.k}>{name}{tip ? <> <Tip k={tip} /></> : null}</dt>,
+          <dd key={c.k + 'd'} className={`num${c.bad ? ' bad' : ''}`} data-chip={c.k}>{c.v}</dd>,
+        ];
+      })}
+    </dl>
+  );
+}
+
 /* ---------- phone: a card per subject ---------- */
 function SubjectCard({ s, open, reviews }: { s: GradeSubject; open: () => void; reviews?: Summary['items'][string] }) {
   const { tt } = useApp();
@@ -134,7 +158,7 @@ function SubjectCard({ s, open, reviews }: { s: GradeSubject; open: () => void; 
       </button>
       <GroupStrips s={s} />
       <Chips s={s} />
-      {abs ? <p className="tiny muted gb-abs-note">{tt(`Қалу: ${abs}`, `Пропусков: ${abs}`)}</p> : null}
+      {abs ? <p className="tiny muted gb-abs-note">{tt(`Қатыспаған сабақ: ${abs}`, `Пропусков: ${abs}`)}</p> : null}
       <ReviewLine s={reviews} />
     </article>
   );
@@ -238,8 +262,8 @@ function DetailSheet({ s }: { s: GradeSubject }) {
         <ResultBadge r={r} tt={tt} />
         <div className="tiny muted gb-det-who">{s.groups.length ? sortedGroups(s.groups).map((g, i) => <span key={i}>{[groupLabel(g.code, tt), g.teacher].filter(Boolean).join(' · ')}</span>) : null}</div>
       </div>
-      <Chips s={s} all />
-      <p className="small" id="gbAbsCount">{tt(`Қалулар (н): ${abs}`, `Пропуски (н): ${abs}`)}</p>
+      <PlainMarks s={s} />
+      <p className="small" id="gbAbsCount">{tt(`Қатыспаған сабақ (н): ${abs}`, `Пропуски (н): ${abs}`)}</p>
       <section className="gb-det-group" aria-label={tt('Топтар бойынша апталық бағалар', 'Оценки по неделям по группам')}>
         <GroupStrips s={s} detail />
       </section>
@@ -256,12 +280,13 @@ function DetailSheet({ s }: { s: GradeSubject }) {
       ) : adm != null && adm < GRADING.minAdmission && !examIn ? (
         <p className="small" role="status">{tt(`Рұқсат рейтингі ${fmtScore(adm)}: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission} керек.`, `Рейтинг допуска ${fmtScore(adm)}: для допуска к экзамену нужно не меньше ${GRADING.minAdmission}.`)}</p>
       ) : null}
+      <HowButton id="gbHowDet" />
       <SubjectReviewsBlock code={codeFor(names, s.name) || undefined} name={s.name} />
     </>
   );
 }
 
-function Tile({ id, label, value, sub }: { id: string; label: string; value: ReactNode; sub?: string }) {
+function Tile({ id, label, value, sub }: { id: string; label: ReactNode; value: ReactNode; sub?: string }) {
   return (
     <div className="gb-tile" data-tile={id}>
       <span className="eyebrow">{label}</span>
@@ -282,6 +307,19 @@ function Legend() {
       <li><span className="gb-c gb-np" aria-hidden="true">н.п</span>{tt('н.п. — бұл аптаға баға қарастырылмаған', 'н.п. — оценка не предусмотрена')}</li>
       <li><span className="gb-c gb-abs" aria-hidden="true">н</span>{tt('н — қатыспады', 'н — отсутствие')}</li>
       <li><span className="gb-c gb-empty" aria-hidden="true" />{tt('әлі жоқ', 'ещё нет')}</li>
+    </ul>
+  );
+}
+
+/** the abbreviations on the cards, once, in plain words */
+function Abbr() {
+  const { tt } = useApp();
+  return (
+    <ul className="gb-abbr tiny" id="gbAbbr" aria-label={tt('Қысқартулар', 'Сокращения')}>
+      <li><b>ТК</b> — {tt('ағымдағы бақылау: апталық бағалардың орташасы', 'текущий контроль: среднее недельных оценок')}</li>
+      <li><b>РК</b> — {tt('аралық бақылау: жартыжылдықтың бақылау бағасы', 'рубежный контроль: контрольная оценка половины семестра')}</li>
+      <li><b>Р1, Р2</b> — {tt('1- және 2-рейтинг: 1–7 және 8–15 апталардың бағасы', 'рейтинги 1 и 2: оценка недель 1–7 и 8–15')}</li>
+      <li><b>{tt('Рұқсат', 'Допуск')}</b> — {tt(`(Р1 + Р2) / 2: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission}`, `(Р1 + Р2) / 2: для допуска к экзамену не меньше ${GRADING.minAdmission}`)}</li>
     </ul>
   );
 }
@@ -311,15 +349,16 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
         </p>
       )}
       <div className="gb-tiles">
-        <Tile id="avg" label={tt('Орташа рейтинг', 'Средний рейтинг')} value={avg == null ? '—' : shown(avg)} />
+        <Tile id="avg" label={<>{tt('Орташа рейтинг', 'Средний рейтинг')} <Tip k="avg" /></>} value={avg == null ? '—' : shown(avg)} />
         <Tile id="count" label={tt('Пәндер', 'Предметы')} value={subjects.length} />
-        <Tile id="abs" label={tt('Қалулар (н)', 'Пропуски (н)')} value={abs} />
-        {rk ? <Tile id="rk" label={tt('Келесі РК', 'Следующий РК')} value={rk.number ? `РК${rk.number}` : 'РК'} sub={rk.start === rk.end ? dm(rk.start) : `${dm(rk.start)}–${dm(rk.end)}`} /> : null}
+        <Tile id="abs" label={tt('Қатыспаған сабақ (н)', 'Пропуски (н)')} value={abs} />
+        {rk ? <Tile id="rk" label={tt('Келесі аралық бақылау', 'Следующий рубежный контроль')} value={rk.number ? `РК${rk.number}` : 'РК'} sub={rk.start === rk.end ? dm(rk.start) : `${dm(rk.start)}–${dm(rk.end)}`} /> : null}
       </div>
       {subjects.length > 0 && !calc ? (
-        <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>{tt('Сессия калькуляторы', 'Калькулятор сессии')}<span className="tiny muted">{tt('рұқсатты есептеу', 'расчёт допуска')}</span></button>
+        <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>{tt('Сессия калькуляторы', 'Калькулятор сессии')}<span className="tiny muted">{tt('Емтиханға жіберілесіз бе, емтиханнан қанша керек — тексеру', 'Допустят ли к экзамену и сколько на нём нужно — проверить')}</span></button>
       ) : null}
-      {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : <Legend />}
+      {calc ? null : <HowButton />}
+      {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : <><Legend /><Abbr /></>}
       {calc ? null : subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
         : wide ? <Table subjects={subjects} open={open} />
           : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} reviews={reviews[codeFor(names, s.name)]} />)}</div>}

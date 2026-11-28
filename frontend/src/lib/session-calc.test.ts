@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/session-calc.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTyped, clearSubject, emptyWeeks, groupId, groupMarks, groupWeights, halfOf, parseTyped, predict, roundPl, setTyped, slotKey, storageKey } from './session-calc';
+import { cleanTyped, clearSubject, emptySlots, emptyWeeks, fillRemaining, groupId, groupMarks, groupWeights, halfOf, minAvgForAdmission, parseTyped, predict, roundPl, setTyped, slotKey, STATUS_RANK, storageKey, subjectStatus, uniformAvg, weeksLeft } from './session-calc';
 import { mark } from './gradebook';
 import type { GradeSubject } from './platonus-view';
 
@@ -164,4 +164,69 @@ test('the term is still running: Р2 started but empty weeks left → no «admit
   // a finished past term with Platonus' printed admission is complete even if a cell stayed empty
   const past = predict(sub({ groups: [grp('F-1-P', { '1': '90', '8': '90' })], admission: '90' }));
   assert.equal(past.complete, true); assert.equal(past.admitted, true);
+});
+
+/* ---------- the main path: one average for the remaining weeks ---------- */
+// a term in its 10th week: one practice group graded in weeks 1–10, weeks 11–15 empty
+const mid = (marks: number[]) => sub({ groups: [grp('M-1-P', Object.fromEntries(marks.map((m, i) => [String(i + 1), String(m)])))] });
+
+test('fill remaining weeks: every empty cell of every group gets the average, graded cells untouched; null clears', () => {
+  const s = sub({ groups: [grp('A-1-L', { '1': '80', '2': 'н', '3': 'н.п.' }), grp('A-2-P', done({ '1': '70', '9': '' }))] });
+  const slots = emptySlots(s);
+  assert.equal(slots.length, 12 + 1);
+  assert.ok(!slots.includes('A-1-L#0|1') && !slots.includes('A-1-L#0|3'));
+  const t = fillRemaining(s, 70);
+  assert.deepEqual(Object.keys(t).sort(), [...slots].sort());
+  assert.ok(Object.values(t).every(v => v === 70));
+  assert.deepEqual(fillRemaining(s, null), {});
+  assert.equal(fillRemaining(s, 150)['A-2-P#1|9'], 100, 'clamped to 0–100');
+  // filling every remaining week closes the term: a verdict appears
+  assert.equal(predict(s).admitted, null);
+  const p = predict(s, t);
+  assert.equal(p.open, 0); assert.equal(p.complete, true); assert.equal(p.admitted, true);
+  assert.equal(uniformAvg(s, t), 70);
+  assert.equal(uniformAvg(s, {}), null);
+  assert.equal(uniformAvg(s, { ...t, 'A-2-P#1|9': 90 }), 'mixed');
+  assert.equal(uniformAvg(s, { 'A-2-P#1|9': 90 }), 'mixed', 'only some weeks filled');
+  assert.equal(weeksLeft(s), 12);
+  assert.equal(weeksLeft(s, t), 0);
+  // a gap before the last graded week is not «ahead»: weeks 11–15 are
+  const gap = sub({ groups: [grp('G-1-P', { '1': '80', '10': '70' }), grp('G-2-L', { '3': '90' })] });
+  assert.equal(weeksLeft(gap), 5);
+});
+
+test('minimum average for admission: the lowest whole average that is admitted, the one below is not', () => {
+  // weeks 1–7 at 40, 8–10 at 40, weeks 11–15 empty: Р1 = 40, Р2 = (3·40 + 5·x) / 8 → (40 + Р2) / 2 ≥ 49.5 → Р2 ≥ 59 → x ≥ 70.4 → 71
+  const s = mid([40, 40, 40, 40, 40, 40, 40, 40, 40, 40]);
+  const x = minAvgForAdmission(s);
+  assert.equal(x, 71);
+  assert.equal(predict(s, fillRemaining(s, x)).admitted, true);
+  assert.equal(predict(s, fillRemaining(s, x! - 1)).admitted, false);
+  // already safe: 0 is enough; hopeless: null
+  assert.equal(minAvgForAdmission(mid([90, 90, 90, 90, 90, 90, 90, 90, 90, 90])), 0);
+  assert.equal(minAvgForAdmission(mid([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])), null);
+  // nothing left to fill
+  assert.equal(minAvgForAdmission(sub({ groups: [grp('C-1-P', done({ '1': '40', '8': '30' }))] })), null);
+});
+
+test('subject status in words: admitted, not admitted, risky, open, exam in, nothing; risky first', () => {
+  const st = (s: GradeSubject) => subjectStatus(s);
+  const open = st(mid([80, 80, 80, 80, 80, 80, 80, 80, 80, 80]));
+  assert.equal(open.kind, 'open'); assert.equal(open.weeksLeft, 5); assert.equal(open.admission, 80); assert.equal(open.minAvg, 0);
+  const risky = st(mid([40, 40, 40, 40, 40, 40, 40, 40, 40, 40]));
+  assert.equal(risky.kind, 'risky'); assert.equal(risky.admission, 40); assert.equal(risky.minAvg, 71);
+  assert.equal(st(mid([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).kind, 'risky');
+  assert.equal(st(sub({ groups: [grp('C-1-P', done({ '1': '40', '8': '30' }))] })).kind, 'not-admitted');
+  assert.equal(st(sub({ groups: [grp('C-1-P', done({ '1': '80', '8': '70' }))] })).kind, 'admitted');
+  assert.equal(st(sub(REAL[0])).kind, 'exam');
+  assert.equal(st(sub({})).kind, 'none');
+  // a closed term: Platonus printed admission 40 and «недоп.» — that wins over the marks while nothing is typed
+  const closed = sub({ groups: [grp('P-1-L', { '1': '90', '9': '95' })], admission: '40', finalControl: 'недоп.' });
+  assert.deepEqual([st(closed).kind, st(closed).admission], ['not-admitted', 40]);
+  // the student's own answer changes the status: 75 in the remaining weeks admits the risky subject
+  const s = mid([40, 40, 40, 40, 40, 40, 40, 40, 40, 40]);
+  assert.equal(subjectStatus(s, fillRemaining(s, 75)).kind, 'admitted');
+  assert.equal(subjectStatus(s, fillRemaining(s, 30)).kind, 'not-admitted');
+  const order = (['admitted', 'open', 'none', 'risky', 'exam', 'not-admitted'] as const).slice().sort((a, b) => STATUS_RANK[a] - STATUS_RANK[b]);
+  assert.deepEqual(order, ['not-admitted', 'risky', 'open', 'admitted', 'exam', 'none']);
 });

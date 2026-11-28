@@ -227,7 +227,7 @@ test('Бағалар: the gradebook adds its subjects with РК1/РК2 and keeps
   await expect(list).toContainText('Математика');
   await expect(list).toContainText('Физика');
   await expect(list.locator('.badge', { hasText: 'Platonus' }).first()).toBeVisible();
-  await expect(list).toContainText('R 81.5');
+  await expect(list).toContainText(lang === 'ru' ? 'допуск 81.5' : 'рұқсат 81.5');
   await list.getByRole('button', { name: /Математика/ }).click();
   await expect(page.locator('#gRk1')).toHaveValue('78');
   await expect(page.locator('#gRk2')).toHaveValue('85');
@@ -275,7 +275,7 @@ test('Бағалар empty states: gradebook empty, connect offer with the same 
   await signedIn(page, lang, 'active', 'Сейфуллин университеті', GB([]));
   await onboard(page, lang);
   await page.goto('/grades');
-  await expect(page.locator('#gradeEmptyPlt')).toHaveText(label(lang, 'Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет'));
+  await expect(page.locator('#gradeEmptyPlt')).toContainText(label(lang, 'Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет'));
   await expect(page.locator('body')).not.toContainText(/сабақ кестесінен алынады|берутся из расписания/);
 });
 

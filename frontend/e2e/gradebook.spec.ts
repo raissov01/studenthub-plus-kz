@@ -215,75 +215,128 @@ test('term picker: another year / term loads from Platonus, the current term com
   await fits(page);
 });
 
-test('«Сессия калькуляторы»: open → type into an empty week → admission and the exam table follow → reload keeps it → clear → leave', async ({ page, lang }) => {
+test('«Сессия калькуляторы»: steps hint → risky first → chip 70 fills the remaining weeks → verdict and exam list → per-week mode → reload keeps it → clear → leave', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await mock(page, lang);
   const sent: string[] = [];
   page.on('request', r => { if (r.method() !== 'GET' && r.url().includes('/api/')) sent.push(`${r.method()} ${r.url()}`); });
   await onboard(page, lang);
   await page.goto('/grades');
+  await expect(page.locator('#scOpen')).toContainText(t('Емтиханға жіберілесіз бе', 'Допустят ли к экзамену'));
   await page.locator('#scOpen').click();
   const calc = page.locator('#sessCalc');
   await expect(calc).toBeVisible();
   await expect(page.locator('.gb-card')).toHaveCount(0); // the normal view steps aside
   await expect(calc).toContainText(t('болжам', 'прогноз'));
+  // the three-step hint the first time, dismissed once per device
+  await expect(page.locator('#scSteps li')).toHaveCount(3);
+  await page.locator('#scStepsOk').click();
+  await expect(page.locator('#scSteps')).toHaveCount(0);
+  // where to act first: the not-admitted subject leads, the closed exam is last; each row says its status in words
+  const rows = calc.locator('.sc-card');
+  await expect(rows.first()).toHaveAttribute('data-subject', /^Программирование/);
+  await expect(rows.first().locator('[data-status="not-admitted"]')).toContainText(t('Жіберілмейді · рұқсат 40', 'Не допущен · 40'));
+  await expect(rows.last().locator('[data-status="exam"]')).toBeVisible();
   const card = calc.locator('.sc-card[data-subject^="Вероятность"]');
   // closed: the status only; Р1 is Platonus' own 80.67, Р2 from the one СРСП mark (45) → admission 63
-  await expect(card.locator('[data-status="admitted"]')).toContainText('63');
+  await expect(card.locator('[data-status="admitted"]')).toContainText(t('Жіберілді · рұқсат 63', 'Допущен · 63'));
   await card.locator('.sc-head').click();
   await expect(card.locator('.sc-head')).toHaveAttribute('aria-expanded', 'true');
-  const lec = card.locator('[data-group="lecture"]');
-  // real marks are read-only: no field for a graded, absent or «н.п.» week
-  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|5"]')).toHaveCount(0);
-  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|4"]')).toHaveCount(0);
-  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('data-kind', 'num');
-  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95')); // read out, not only seen
-  // «н.п.» (weeks 1–3) is read-only too: shown as «н.п», no field; only truly empty weeks get one
-  for (const w of [1, 2, 3]) {
-    await expect(lec.locator(`[data-slot="VSKN 112152-17-L#0|${w}"]`)).toHaveCount(0);
-    await expect(lec.locator(`[data-week="${w}"]`)).toHaveText('н.п');
-  }
-  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|8"] input')).toBeVisible();
+  // one question, one input (numeric keyboard) and the quick chips; the weeks are folded away
+  await expect(card.locator('.sc-q-h')).toHaveText(t('Қалған сабақтарда орта есеппен қанша балл аласыз?', 'Сколько баллов в среднем получите на оставшихся занятиях?'));
+  const avg = card.locator('[data-avg-input]');
+  await expect(avg).toHaveAttribute('inputmode', 'numeric');
+  await expect(card.locator('[data-chip-avg]')).toHaveCount(5);
+  await expect(card.locator('.sc-adv')).not.toHaveAttribute('open', '');
+  await expect(card.locator('[data-slot="VSKN 112152-17-L#0|9"] input')).toBeHidden();
   await expect(card.locator('[data-row="r1"]')).toContainText('80.7');
   sent.length = 0; // from here on the typed marks must stay on the device
-  const wk9 = lec.locator('[data-slot="VSKN 112152-17-L#0|9"] input');
-  await expect(wk9).toHaveAttribute('inputmode', 'decimal');
-  await wk9.fill('100');
-  // lecture 100 + СРСП 45 → Р2 69.75 → admission (80.67 + 69.75) / 2 = 75.2 → 75; B+ needs 99.7, A is out of reach
-  await expect(card.locator('[data-row="r2"]')).toContainText('69.8');
-  await expect(card.locator('[data-status="admitted"]')).toContainText('75');
-  await expect(card.locator('[data-letter="B+"]')).toContainText('99.7');
+  // tap 70: every empty week of both groups gets 70 → admission 65, a plain sentence and the exam list follow
+  await card.locator('[data-chip-avg="70"]').click();
+  await expect(card.locator('[data-chip-avg="70"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(avg).toHaveValue('70');
+  await expect(card.locator('.sc-result')).toHaveAttribute('aria-live', 'polite');
+  await expect(card.locator('[data-verdict="admitted"]')).toContainText(t('Емтиханға жіберілесіз (рұқсат 65).', 'Вы допущены к экзамену (допуск 65).'));
+  await expect(card.locator('[data-status="admitted"]')).toContainText(t('Жіберіледі · рұқсат 65', 'Допуск будет · 65'));
   await expect(card.locator('[data-letter="A"]')).toContainText(t('жетпейді', 'недостижимо'));
-  await expect(lec.locator('[data-week="9"]')).toHaveAttribute('data-kind', 'typed');
-  // an invalid value («150», «8a») is flagged and takes the old 100 out of the calculation; a valid one brings it back
-  for (const bad of ['150', '8a']) {
-    await wk9.fill(bad);
-    await expect(wk9).toHaveAttribute('aria-invalid', 'true');
-    await expect(card.locator('[data-status="admitted"]')).toContainText('63');
-  }
+  await expect(card.locator('[data-letter="A"]')).toHaveClass(/sc-need-no/);
+  await expect(card.locator('[data-reach]')).toContainText(t('Ең жақын қолжетімді баға', 'Ближайшая достижимая оценка'));
+  const stored = JSON.parse((await page.evaluate(() => localStorage.getItem('siva.sesscalc.v1:902:2026:1')))!);
+  const marks = Object.values(stored[BOOK.subjects[0].name]) as number[];
+  expect(marks.length).toBe(8 + 13); // lecture weeks 8–15, СРСП every week but 4 (н) and 8 (45)
+  expect(marks.every(m => m === 70)).toBe(true);
+  // typed by hand: an invalid value is flagged and changes nothing
+  await avg.fill('150');
+  await expect(avg).toHaveAttribute('aria-invalid', 'true');
+  await expect(card.locator('[data-verdict="admitted"]')).toContainText('65');
+  await avg.fill('30');
+  await expect(card.locator('[data-verdict="not-admitted"]')).toContainText(t('Жіберілмейсіз: рұқсат', 'Не допущены: допуск'));
+  await expect(card.locator('[data-verdict="not-admitted"]')).toContainText(t('орта есеппен кемінде', 'в среднем не меньше'));
+  await card.locator('[data-chip-avg="70"]').click();
+  // the advanced mode still works: one week by hand → the weeks are «mixed», the number follows
+  await card.locator('.sc-adv > summary').click();
+  const lec = card.locator('[data-group="lecture"]');
+  await expect(lec.locator('[data-slot="VSKN 112152-17-L#0|5"]')).toHaveCount(0); // a real mark is read-only
+  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
+  const wk9 = lec.locator('[data-slot="VSKN 112152-17-L#0|9"] input');
+  await expect(wk9).toHaveValue('70');
   await wk9.fill('100');
-  await expect(wk9).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(card.locator('[data-status="admitted"]')).toContainText('75');
-  // kept on this device only, per account + year + term; nothing was sent
-  const stored = await page.evaluate(() => localStorage.getItem('siva.sesscalc.v1:902:2026:1'));
-  expect(JSON.parse(stored!)).toEqual({ [BOOK.subjects[0].name]: { 'VSKN 112152-17-L#0|9': 100 } });
+  await expect(card.locator('[data-hint="mixed"]')).toBeVisible();
+  await expect(card.locator('[data-chip-avg="70"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(lec.locator('[data-week="9"]')).toHaveAttribute('data-kind', 'typed');
+  for (const bad of ['150', '8a']) { await wk9.fill(bad); await expect(wk9).toHaveAttribute('aria-invalid', 'true'); }
+  await wk9.fill('70');
+  await expect(card.locator('[data-chip-avg="70"]')).toHaveAttribute('aria-pressed', 'true');
+  // «бұл не?» on the admission rating
+  await card.locator('[data-row="adm"] .tip-btn').click();
+  await expect(card.locator('[data-row="adm"] .tip-text')).toContainText('(Р1 + Р2) / 2');
   expect(sent).toEqual([]);
   await fits(page);
+  // kept per account + year + term; the hint stays dismissed
   await page.reload();
   await page.locator('#scOpen').click();
-  await expect(page.locator('.sc-card[data-subject^="Вероятность"] [data-status="admitted"]')).toContainText('75');
-  // «Барлығын тазалау» / per subject «Пәнді тазалау»
+  await expect(page.locator('#scSteps')).toHaveCount(0);
+  await expect(page.locator('.sc-card[data-subject^="Вероятность"] [data-status="admitted"]')).toContainText('65');
+  // clear the subject, then «clear all»
   await page.locator('.sc-card[data-subject^="Вероятность"] .sc-head').click();
   await page.locator('.sc-card[data-subject^="Вероятность"] .sc-clear').click();
   await expect(page.locator('.sc-card[data-subject^="Вероятность"] [data-status="admitted"]')).toContainText('63');
   await expect(page.locator('#scClearAll')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('siva.sesscalc.v1:902:2026:1'))).toBeNull();
   await page.locator('.sc-card[data-subject^="Философия"] .sc-head').click();
-  await page.locator('.sc-card[data-subject^="Философия"] [data-slot="PHIL-201-L#0|7"] input').fill('90');
+  await page.locator('.sc-card[data-subject^="Философия"] [data-chip-avg="90"]').click();
+  await expect(page.locator('.sc-card[data-subject^="Философия"] [data-typed]')).toBeVisible();
   await page.locator('#scClearAll').click();
   await expect(page.locator('.sc-card[data-subject^="Философия"] [data-typed]')).toHaveCount(0);
+  // a closed term (the exam column filled): no question, just the verdict
+  await page.locator('.sc-card[data-subject^="Программирование"] .sc-head').click();
+  await expect(page.locator('.sc-card[data-subject^="Программирование"] .sc-q')).toHaveCount(0);
+  await expect(page.locator('.sc-card[data-subject^="Программирование"] [data-verdict="not-admitted"]')).toContainText('40');
   // leaving restores the normal gradebook
   await page.locator('#scExit').click();
   await expect(page.locator('#sessCalc')).toHaveCount(0);
   await expect(page.locator('.gb-card')).toHaveCount(4);
+});
+
+test('«Бағалар қалай есептеледі?»: the explainer sheet, plain names and «бұл не?» in the subject sheet', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mock(page, lang);
+  await onboard(page, lang);
+  await page.goto('/grades');
+  await expect(page.locator('#gbAbbr')).toContainText(t('ағымдағы бақылау', 'текущий контроль'));
+  await page.locator('#gbHow').click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('#gbHowSheet')).toBeVisible();
+  await expect(sheet).toContainText('(Р1 + Р2) / 2');
+  await expect(sheet.locator('.how-calc')).toContainText('= 75');
+  await expect(sheet.locator('.how-letters li')).toHaveCount(11);
+  await fits(page);
+  await page.keyboard.press('Escape');
+  await page.locator('.gb-card[data-subject^="Философия"]').click();
+  const det = page.getByRole('dialog');
+  await expect(det.locator('#gbMarks')).toContainText(t('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)'));
+  await det.locator('[data-mark="r1"] .tip-btn').click();
+  await expect(det.locator('[data-mark="r1"] .tip-btn')).toHaveAttribute('aria-expanded', 'true');
+  await expect(det.locator('[data-mark="r1"] .tip-text')).toContainText(t('1–7 апта', 'недели 1–7'));
+  await fits(page);
 });

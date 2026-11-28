@@ -184,3 +184,81 @@ export function cleanTyped(raw: unknown): TermTyped {
   }
   return out;
 }
+
+/* ---------- the main path: «what will you average in the remaining classes?» ---------- */
+
+/** every empty week cell of a subject as a slot key, in Platonus' group order */
+export function emptySlots(s: Pick<GradeSubject, 'groups'>): string[] {
+  return s.groups.flatMap((g, i) => emptyWeeks(g).map(w => slotKey(groupId(g, i), w)));
+}
+
+/** the typed marks that put one average into every remaining (empty) week of a subject; null clears them all.
+    It replaces the subject's typed marks: the single question overrides any per-week edit */
+export function fillRemaining(s: Pick<GradeSubject, 'groups'>, avg: number | null): SubjectTyped {
+  if (avg == null) return {};
+  const v = Math.round(Math.min(100, Math.max(0, avg)) * 10) / 10;
+  return Object.fromEntries(emptySlots(s).map(k => [k, v]));
+}
+
+/** the one value every remaining week shares (the answer to the question), null when none is typed,
+    'mixed' when the weeks were edited one by one (or only some are filled) */
+export function uniformAvg(s: Pick<GradeSubject, 'groups'>, typed: SubjectTyped): number | null | 'mixed' {
+  const slots = emptySlots(s);
+  const vals = slots.map(k => typed[k]).filter((v): v is number => typeof v === 'number');
+  if (!vals.length) return null;
+  return vals.length === slots.length && vals.every(v => v === vals[0]) ? vals[0] : 'mixed';
+}
+
+/** the lowest whole average (0–100) in every remaining week that gets the student admitted; null when even 100 is not
+    enough or nothing is left to fill. Admission only grows with the average, so the first hit is the minimum */
+export function minAvgForAdmission(s: Parameters<typeof predict>[0]): number | null {
+  if (!emptySlots(s).length) return null;
+  for (let x = 0; x <= 100; x++) if (predict(s, fillRemaining(s, x)).admitted === true) return x;
+  return null;
+}
+
+/** how many weeks are still ahead («5 апта қалды»): the weeks after the last one with a real mark («н» counts) that
+    still have an empty, untyped cell in some group; a term with gaps only before that week counts its gap weeks */
+export function weeksLeft(s: Pick<GradeSubject, 'groups'>, typed: SubjectTyped = {}): number {
+  const weeks = new Set<number>();
+  let last = 0;
+  s.groups.forEach((g, i) => {
+    for (let w = 1; w <= WEEKS; w++) { const k = cellOf(w, g.weeks[String(w)]).kind; if ((k === 'num' || k === 'abs') && w > last) last = w; }
+    emptyWeeks(g).forEach(w => { if (typeof typed[slotKey(groupId(g, i), w)] !== 'number') weeks.add(w); });
+  });
+  const ahead = [...weeks].filter(w => w > last).length;
+  return ahead || weeks.size;
+}
+
+export type CalcStatusKind = 'admitted' | 'not-admitted' | 'risky' | 'open' | 'exam' | 'none';
+export interface CalcStatus {
+  kind: CalcStatusKind;
+  /** the admission as Platonus would print it (rounded) once complete, else the current one (one decimal) */
+  admission: number | null;
+  weeksLeft: number;
+  /** the lowest average needed in the remaining weeks (minAvgForAdmission), null when out of reach / nothing left */
+  minAvg: number | null;
+}
+
+/** a subject's status in words for the list: the exam is in → «exam»; complete → admitted or not; still open → «risky»
+    when the rating so far is under the minimum or admission is out of reach, else «open». A closed term (the exam column
+    filled, e.g. «недоп.») with nothing typed shows the admission Platonus printed */
+export function subjectStatus(s: Parameters<typeof predict>[0], typed: SubjectTyped = {}): CalcStatus {
+  const p = predict(s, typed);
+  const left = weeksLeft(s, typed);
+  const minAvg = minAvgForAdmission(s);
+  // the term is closed (the exam column has a mark or «недоп.») and nothing is typed: Platonus' printed admission wins
+  const printed = mark((s as { admission?: string }).admission);
+  if (s.finalControl.trim() && printed != null && !p.typedCount) {
+    if (p.exam != null) return { kind: 'exam', admission: roundPl(printed), weeksLeft: 0, minAvg };
+    return { kind: roundPl(printed) >= GRADING.minAdmission ? 'admitted' : 'not-admitted', admission: roundPl(printed), weeksLeft: 0, minAvg };
+  }
+  if (p.admission == null) return { kind: 'none', admission: null, weeksLeft: left, minAvg };
+  if (p.exam != null) return { kind: 'exam', admission: roundPl(p.admission), weeksLeft: 0, minAvg };
+  if (p.complete) return { kind: p.admitted ? 'admitted' : 'not-admitted', admission: roundPl(p.admission), weeksLeft: 0, minAvg };
+  const risky = roundPl(p.admission) < GRADING.minAdmission || (emptySlots(s).length > 0 && minAvg == null);
+  return { kind: risky ? 'risky' : 'open', admission: Math.round(p.admission * 10) / 10, weeksLeft: left, minAvg };
+}
+
+/** list order: where the student must act first */
+export const STATUS_RANK: Record<CalcStatusKind, number> = { 'not-admitted': 0, risky: 1, open: 2, admitted: 3, exam: 4, none: 5 };

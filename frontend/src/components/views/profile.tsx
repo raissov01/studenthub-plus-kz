@@ -40,6 +40,7 @@ function studyOf(inst: string, prog: string, p: ProfileT) {
 }
 import { useFeature } from '@/components/views/common';
 import { FillGpaButton } from '@/components/views/grades';
+import { termText } from '@/components/views/grades-help';
 
 /* ---------- profile form (edit page and onboarding) ---------- */
 /** KATU institute, then the programme of that institute grouped by level (data/katu.ts). The two selects are read by id
@@ -352,6 +353,7 @@ export function Gpa() {
           <div style={{ textAlign: 'right' }}><span className="eyebrow">{tt('Сессиядан кейін', 'После сессии')}</span><div className="big-num" style={{ color: 'var(--sky)' }}>{pr.newGpa == null || st.gpa == null ? '—' : pr.newGpa.toFixed(2)}</div></div>
         </div>
         <span className="tiny muted num">{st.credits} {tt('кредит жиналды', 'кредитов набрано')} · {tt('4.0 шкаласы', 'шкала 4.0')}</span>
+        <p className="tiny muted" id="gpaWhat">{termText('gpa', tt).text} {tt('Мұнда сессиядан кейін GPA қалай өзгеретінін алдын ала көресіз.', 'Здесь можно заранее увидеть, как GPA изменится после сессии.')}</p>
       </div>
       <section className="section">
         <SectionHead title={tt('Осы сессиядағы пәндер', 'Дисциплины этой сессии')} more={<button className="link-btn" type="button" onClick={() => update(s => { s.gpaPlan.push({ n: '', cr: 5, g: 'B' }); })}>+ {tt('Пән қосу', 'Добавить')}</button>} />
