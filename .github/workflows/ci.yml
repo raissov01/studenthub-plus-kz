@@ -104,3 +104,47 @@ jobs:
           name: playwright-report-${{ matrix.shard }}
           path: frontend/playwright-report
           retention-days: 7
+
+  exam:
+    name: Playwright exam simulator (real API)
+    runs-on: ubuntu-latest
+    # the exam config builds and starts the Go e2e server itself (FEATURE_EXAMSIM is on for that test server only)
+    # on a throwaway database of this Postgres, plus `next dev`
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: dev
+          POSTGRES_DB: studenthub
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config=playwright.exam.config.ts --workers=2
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-exam
+          path: |
+            frontend/playwright-report/exam
+            frontend/test-results/exam
+          retention-days: 7
