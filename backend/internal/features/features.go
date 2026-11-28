@@ -83,6 +83,9 @@ func Routes(mux httpx.Router) {
 			"marketSeason": MarketSeason(time.Now()),
 			// {"enabled":false} unless FEATURE_WEBPUSH and the VAPID keys are set
 			"webPush": webpush.PublicConfig(),
+			// the campus map's satellite layer (docs/CAMPUS_MAP.md): null unless MAP_SATELLITE_TILES is set; the URL may
+			// carry a browser key the provider restricts to our domain (never a secret key)
+			"mapSatellite": MapSatellite(),
 		})
 	})
 }
@@ -93,4 +96,26 @@ func platonusList() []auth.PlatonusUniversity {
 		return []auth.PlatonusUniversity{}
 	}
 	return auth.PlatonusUniversities()
+}
+
+// SatelliteConfig is the campus map's satellite raster source.
+type SatelliteConfig struct {
+	Tiles       string `json:"tiles"`
+	Attribution string `json:"attribution"`
+	MaxZoom     int    `json:"maxzoom"`
+}
+
+// MapSatellite reads MAP_SATELLITE_TILES (an https URL template with {z}, {x}, {y}), MAP_SATELLITE_ATTRIBUTION
+// (required: the provider's credit) and MAP_SATELLITE_MAXZOOM (default 19, 1–22); nil when not set or invalid.
+func MapSatellite() *SatelliteConfig {
+	t := strings.TrimSpace(config.Str("MAP_SATELLITE_TILES", ""))
+	a := strings.TrimSpace(config.Str("MAP_SATELLITE_ATTRIBUTION", ""))
+	if !strings.HasPrefix(t, "https://") || a == "" || !strings.Contains(t, "{z}") || !strings.Contains(t, "{x}") || !strings.Contains(t, "{y}") {
+		return nil
+	}
+	z := config.Int("MAP_SATELLITE_MAXZOOM", 19)
+	if z < 1 || z > 22 {
+		z = 19
+	}
+	return &SatelliteConfig{Tiles: t, Attribution: a, MaxZoom: z}
 }

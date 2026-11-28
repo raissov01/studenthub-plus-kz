@@ -116,3 +116,25 @@ func TestConfigSampleShops(t *testing.T) {
 		t.Fatal("SHOW_SAMPLE_SHOPS=true ignored")
 	}
 }
+
+func TestMapSatellite(t *testing.T) {
+	t.Setenv("MAP_SATELLITE_TILES", "")
+	if features.MapSatellite() != nil {
+		t.Fatal("satellite without config")
+	}
+	t.Setenv("MAP_SATELLITE_TILES", "https://tiles.example.com/{z}/{y}/{x}?token=browser")
+	t.Setenv("MAP_SATELLITE_ATTRIBUTION", "")
+	if features.MapSatellite() != nil {
+		t.Fatal("satellite without attribution")
+	}
+	t.Setenv("MAP_SATELLITE_ATTRIBUTION", "Esri, Maxar, Earthstar Geographics")
+	t.Setenv("MAP_SATELLITE_MAXZOOM", "99")
+	s := features.MapSatellite()
+	if s == nil || s.MaxZoom != 19 || s.Attribution == "" {
+		t.Fatalf("satellite: %+v", s)
+	}
+	t.Setenv("MAP_SATELLITE_TILES", "http://insecure.example/{z}/{x}/{y}")
+	if features.MapSatellite() != nil {
+		t.Fatal("http accepted")
+	}
+}

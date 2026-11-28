@@ -97,6 +97,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | ANY | `/api/` | anonymous (404 only) | no | no (fallback) | — |
 | DELETE | `/api/admin/cafes/{id}/kaspi` | admin | yes | yes | cafe |
 | DELETE | `/api/admin/cafes/{id}/staff/{userId}` | admin | yes | yes | cafe |
+| DELETE | `/api/admin/campus-map/fixes/{target}` | moderator scope; deletes every correction of one target (back to the static data); audit_log | yes | yes (target shape) | — |
 | DELETE | `/api/admin/clubs/{id}/admins/{userId}` | admin | yes | yes | clubs |
 | DELETE | `/api/admin/content/{id}` | admin, moderator (admin_grants) | yes | yes | — |
 | DELETE | `/api/admin/market/bans/{userId}` | admin, moderator (admin_grants) | yes | yes | market |
@@ -144,6 +145,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/cafe/orders` | admin | no | yes | cafe |
 | GET | `/api/admin/cafe/orders/{id}` | admin | no | yes | cafe |
 | GET | `/api/admin/cafes` | admin | no | no (no input) | cafe |
+| GET | `/api/admin/campus-map/fixes` | moderator scope; approved corrections, merged per target | no | no (no input) | — |
 | GET | `/api/admin/clubs` | admin | no | no (no input) | clubs |
 | GET | `/api/admin/content` | admin, moderator (admin_grants) | no | yes | — |
 | GET | `/api/admin/content/{id}` | admin, moderator (admin_grants) | no | yes | — |
@@ -194,6 +196,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cafe/staff/orders` | signed-in (café staff; own café only, RLS) | no | yes | cafe |
 | GET | `/api/cafes` | anonymous | no | yes | cafe |
 | GET | `/api/cafes/{id}/menu` | anonymous | no | yes | cafe |
+| GET | `/api/campus-map/fixes` | anonymous (approved corrections only: no reporter, no report text) | no | no (no input) | — |
 | GET | `/api/campus/me` | anonymous (own state only) | no | no (no input) | campus |
 | GET | `/api/campus/posts` | signed-in (own university; moderators any); anonymous authors: moderators only | no | yes | campus |
 | GET | `/api/campus/posts/{id}` | signed-in (own university, else 404; moderators any); anonymous authors: moderators only | no | yes | campus |
@@ -473,6 +476,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/cafe/staff/orders/{id}/picked-up` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/ready` | signed-in (staff of the order's café) | yes | yes | cafe |
 | POST | `/api/cafe/staff/orders/{id}/refunded` | signed-in (manager of the order's café, admin) | yes | yes | cafe |
+| POST | `/api/campus-map/reports` | signed-in (consented, not an employer); building/place id by shape, reason from a fixed list, text ≤ 300; queued for moderation (kind campus_map_fix) | yes (+ CAMPUS_MAP_REPORTS_PER_DAY per student per Almaty day) | yes | — |
 | POST | `/api/campus/posts` | signed-in (verified student, own university) | yes | yes | campus |
 | POST | `/api/campus/posts/{id}/answers` | signed-in (verified student, own university) | yes | yes | campus |
 | POST | `/api/campus/posts/{id}/best` | signed-in (verified student, the asker) | yes | yes | campus |

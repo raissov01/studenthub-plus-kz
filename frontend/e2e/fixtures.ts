@@ -48,6 +48,8 @@ export const test = base.extend<{ lang: E2ELang }>({
         else if (path === '/api/me/doc-checklists') json = { items: [] };
         // «Сабақ туралы еске салу» (lib/lessonremind.ts): the defaults; a PUT (the device timetable copy) is accepted
         else if (path === '/api/me/lesson-reminders') json = { enabled: true, minutes: 15, choices: [10, 15, 30], ownCount: 0, ownSyncedAt: null };
+        // the campus map's moderators' corrections (lib/campus-map.ts applyFixes); none unless a spec says so
+        else if (path === '/api/campus-map/fixes') json = { fixes: [] };
         else {
           failures.push(`Unmocked API request: ${route.request().method()} ${path}`);
           await route.fulfill({ status: 501, json: { error: { code: 'unmocked' } } });
@@ -59,6 +61,8 @@ export const test = base.extend<{ lang: E2ELang }>({
     // External services are isolated in the deterministic suite. A separate test loads the real widget source.
     await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
     await page.route('https://telegram.org/js/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    // the campus map's base tiles: blocked, so /map shows its offline plan deterministically; map.spec.ts mocks them
+    await page.route('https://tiles.openfreemap.org/**', route => route.abort('blockedbyclient'));
     await run(page);
     if (!page.isClosed()) {
       const violations = await page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations ?? []).catch(() => []);

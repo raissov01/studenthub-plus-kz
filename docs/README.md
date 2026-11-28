@@ -100,6 +100,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | «Кітаптан сұра»: тек кітаптан жауап, бет дәйексөзі, конспект / карточка / тест, өз PDF (FEATURE_NOTEBOOK), сақтау таңдауы, пилот құны | [NOTEBOOK.md](./NOTEBOOK.md) |
 | Карточкаларды аралықпен қайталау: FSRS (`ts-fsrs`), «Қайталау қарқыны», SM-2-ден көшу, сақтау пішімі | [FLASHCARDS.md](./FLASHCARDS.md) |
 | «Пәндерге пікір»: пән туралы аноним бағалар мен модерацияланған кеңестер, Platonus арқылы рұқсат, 5 пікірден бастап (FEATURE_SUBJECT_REVIEWS) | [SUBJECT_REVIEWS.md](./SUBJECT_REVIEWS.md) |
+| Кампус картасы: 2GIS/OSM деректері, MapLibre, OpenFreeMap → өз PMTiles, маршрут сілтемелері, «Қате бар» модерациясы, иесі растауы керек тізім | [CAMPUS_MAP.md](./CAMPUS_MAP.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
 | API модульдері | [api/](./api/) |
 | Промпттар / ТЗ, паритет | [prompts/](./prompts/), [PARITY.md](./PARITY.md) |

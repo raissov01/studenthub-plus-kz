@@ -335,6 +335,9 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		// lesson reminders: the setting with the device timetable copy and one reminded class
 		exec(`insert into lesson_remind_prefs(user_id,minutes,own_entries) values ($1,30,'[{"wd":0,"t":"08:00","end":"08:50","name":"Fixture","room":""}]')`, uid)
 		exec(`insert into lesson_remind_sends(user_id,on_date,starts,subject) values ($1,current_date,'08:00','Fixture')`, uid)
+		// «Қате бар» on the campus map: an own report whose approved correction stays (unlinked)
+		cr := id(`insert into campus_map_reports(user_id,target,target_name,reason) values ($1,'b1','Бас корпус','name') returning id`, uid)
+		exec(`insert into campus_map_fixes(target,patch,report_id) values ('b1','{"note":"fixture"}',$1)`, cr)
 		return nil
 	})
 	if err != nil {

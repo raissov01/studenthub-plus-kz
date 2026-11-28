@@ -830,6 +830,37 @@ h3 { font-size: var(--fs-lg); }
 .pin .pin-halo { fill: rgba(255, 255, 255, .55); stroke: #141A33; stroke-width: 4; }
 .pin:focus-visible circle { stroke: #141A33; stroke-width: 9; }
 
+/* the real campus map (components/views/campus-gl.tsx): flat white / grey, 1px lines, light in both themes like the plan */
+.gl-wrap { position: relative; }
+.map-style-sw { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.map-base-sw { display: flex; gap: 8px; margin-left: auto; }
+.gl-box { height: min(58vh, 520px); min-height: 320px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #F7F7F5; }
+.gl-loading { display: grid; place-items: center; }
+.gl-label { min-height: 24px; font: 600 12px/1.2 var(--font-body); color: #1D1930; background: #FFFFFF; border: 1px solid #C9C6D3; border-radius: 6px;
+  padding: 3px 7px; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.gl-label.gl-study { border-color: var(--map-study); } .gl-label.gl-dorm { border-color: var(--map-dorm); } .gl-label.gl-other { border-color: var(--map-other); }
+.gl-label.on { background: #1D1930; color: #FFFFFF; border-color: #1D1930; z-index: 2; }
+.gl-label:focus-visible, .gl-poi:focus-visible { outline: 2px solid #1D1930; outline-offset: 2px; }
+.gl-label .s { display: none; }
+.gl-far .gl-label { min-width: 26px; text-align: center; padding: 3px 6px; border-radius: 999px; }
+.gl-far .gl-label .s { display: inline; } .gl-far .gl-label .f { display: none; }
+.gl-poi { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer;
+  background: #FFFFFF; color: #1D1930; border: 1px solid #8F8AA3; }
+.gl-poi::after { content: ""; position: absolute; inset: -6px; }
+.gl-me { width: 16px; height: 16px; border-radius: 50%; background: var(--map-study); border: 3px solid #FFFFFF; outline: 1px solid var(--map-study); }
+.gl-box .maplibregl-ctrl-attrib { font-size: 11px; }
+.gl-box .maplibregl-ctrl-group button.gl-3d { font: 700 12px/1 var(--font-body); color: #1D1930; width: 29px; height: 29px; opacity: 1; }
+.gl-box .maplibregl-ctrl-group button.gl-3d[aria-pressed="true"] { background: #1D1930; color: #FFFFFF; }
+.map-fallback { align-items: center; }
+.map-info .map-name { font: 700 var(--fs-xl)/1.25 var(--font-display); margin: 0; }
+.map-info.in-sheet { border: 0; padding: 0; }
+.map-info .map-inst ul, .map-offices ul { margin: 4px 0 0; padding-left: 18px; }
+.route-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.route-btns .btn, .map-report { min-height: 44px; }
+.bnum-poi { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+.radio-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+fieldset.field { border: 0; padding: 0; margin: 0; }
+
 /* map tools, zoom, my position, nearby markers */
 .map-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .map-tools .btn { min-height: 44px; padding: 8px 14px; }

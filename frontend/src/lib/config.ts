@@ -27,6 +27,8 @@ export interface Config {
   /** sample («Демо») cafés and print shops are listed (SHOW_SAMPLE_SHOPS on the server, a demo build only); otherwise
       real students see «coming soon» until a real partner joins (lib/shops.ts) */
   sampleShops: boolean;
+  /** the campus map's satellite raster (MAP_SATELLITE_* on the server, docs/CAMPUS_MAP.md); null hides «Спутник» */
+  mapSatellite: { tiles: string; attribution: string; maxzoom: number } | null;
   features: {
     events: boolean;
     ambassador: boolean;
@@ -111,6 +113,7 @@ export const CONFIG: Config = {
   platonusUniversities: [],
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
+  mapSatellite: null,
   features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false },
 };
 
@@ -126,6 +129,15 @@ let snapshot: Config = CONFIG;
 
 const str = (v: unknown, fb: string) => (typeof v === 'string' ? v : fb);
 const markReady = () => { if (!ready) { ready = true; listeners.forEach(l => l()); } };
+/** an https tile template with {z}/{x}/{y} and a credit, else null */
+export function mapSatellite(v: unknown): Config['mapSatellite'] {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const tiles = str(o.tiles, ''), attribution = str(o.attribution, '').trim();
+  if (!/^https:\/\//.test(tiles) || !['{z}', '{x}', '{y}'].every(k => tiles.includes(k)) || !attribution) return null;
+  const z = typeof o.maxzoom === 'number' && o.maxzoom >= 1 && o.maxzoom <= 22 ? Math.round(o.maxzoom) : 19;
+  return { tiles, attribution, maxzoom: z };
+}
 function platonusUniversities(v: unknown): Config['platonusUniversities'] {
   if (!Array.isArray(v)) return [];
   const out: Config['platonusUniversities'] = [];
@@ -187,6 +199,7 @@ export async function loadConfig(): Promise<void> {
       platonusUniversities: platonusUniversities(j.platonusUniversities),
       webPush: webPush(j.webPush),
       sampleShops: j.sampleShops === true,
+      mapSatellite: mapSatellite(j.mapSatellite),
       features,
     });
     snapshot = { ...CONFIG, features: { ...features } };

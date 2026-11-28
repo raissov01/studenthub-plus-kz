@@ -32,6 +32,7 @@ export function kindLabel(k: string, tt: (kk: string, ru: string) => string): st
     club_leader: ['Клуб жетекшісі', 'Руководитель клуба'], club_post: ['Клуб жаңалығы', 'Новость клуба'],
     feed_item: ['Мүмкіндіктер ағыны (ЖИ)', 'Лента возможностей (ИИ)'],
     subject_review_tip: ['Пәнге кеңес', 'Совет о предмете'],
+    campus_map_fix: ['Картадағы қате', 'Ошибка на карте'],
   };
   return m[k] ? tt(m[k][0], m[k][1]) : k;
 }
@@ -66,6 +67,7 @@ function Queue() {
           <button className="btn secondary" type="button" onClick={() => go('admin:feeds')}>{tt('Жаппай жариялауға өту', 'Перейти к массовой публикации')}</button>
         </div>
       ) : null}
+      {kind === 'campus_map_fix' ? <MapFixesList /> : null}
       <ErrorLine err={q.err} />
       {!q.data ? <Loading /> : q.data.items.length ? (
         <div className="list">{q.data.items.map(it => <QueueCard key={it.id} it={it} onDone={q.reload} />)}</div>
@@ -148,6 +150,10 @@ function QueueCard({ it, onDone }: { it: QueueItem; onDone: () => void }) {
             <button className="btn ghost" type="button" onClick={() => openSheet(<QueueEditSheet id={it.id} kind={it.kind === 'place' ? 'place' : 'opportunity'} payload={it.payload} onDone={onDone} />)}>
               <Icon n="edit" s={18} /> {tt('Түзету', 'Исправить')}</button>
           ) : null}
+          {it.kind === 'campus_map_fix' ? (
+            <button className="btn ghost" type="button" onClick={() => openSheet(<MapFixSheet id={it.id} payload={it.payload} onDone={onDone} />)}>
+              <Icon n="edit" s={18} /> {tt('Түзету', 'Исправить')}</button>
+          ) : null}
           {it.kind === 'feed_item' ? (
             <button className="btn ghost" type="button" onClick={() => openSheet(<FeedEditSheet id={it.id} payload={it.payload} onDone={onDone} />)}>
               <Icon n="edit" s={18} /> {tt('Түзету', 'Исправить')}</button>
@@ -157,6 +163,70 @@ function QueueCard({ it, onDone }: { it: QueueItem; onDone: () => void }) {
         </div>
       ) : <span className="small muted">{it.status === 'approved' ? tt('Бекітілді', 'Одобрено') : tt('Қайтарылды', 'Отклонено')} · {ymd(it.reviewed_at)}{it.reason ? ' · ' + it.reason : ''}</span>}
     </div>
+  );
+}
+
+/* ---------- campus map: the corrections in force, each one can be undone (a wrong «жоқ» hides the object) ---------- */
+function MapFixesList() {
+  const { tt, lang, toast } = useApp();
+  const r = useLoad<{ fixes: { target: string; patch: Record<string, unknown>; at: string }[] }>('/api/admin/campus-map/fixes');
+  const [busy, setBusy] = useState('');
+  if (!r.data || !r.data.fixes.length) return null;
+  return (
+    <section className="section" id="mapFixes"><h2>{tt('Картадағы қолданыстағы түзетулер', 'Действующие исправления на карте')}</h2>
+      <div className="list">{r.data.fixes.map(f => (
+        <div key={f.target} className="card card-row" data-target={f.target}>
+          <span className="small row-main"><b>{f.target}</b> · {JSON.stringify(f.patch)} · {ymd(f.at)}</span>
+          <button className="btn ghost" type="button" disabled={busy === f.target} onClick={async () => {
+            setBusy(f.target);
+            try { await api(`/api/admin/campus-map/fixes/${encodeURIComponent(f.target)}`, { method: 'DELETE', lang }); toast(tt('Түзету алынды', 'Исправление отменено')); r.reload(); }
+            catch (e) { toast(errText(e)); } finally { setBusy(''); }
+          }}>{tt('Болдырмау', 'Отменить')}</button>
+        </div>
+      ))}</div>
+    </section>
+  );
+}
+
+/* ---------- campus map: the correction a moderator writes before approving «Қате бар» (docs/CAMPUS_MAP.md) ---------- */
+function MapFixSheet({ id, payload, onDone }: { id: number; payload: Record<string, unknown>; onDone: () => void }) {
+  const { tt, lang, toast, closeSheet } = useApp();
+  const s = (k: string) => (typeof payload[k] === 'string' || typeof payload[k] === 'number' ? String(payload[k]) : '');
+  const [f, setF] = useState({ fix_name_kk: s('fix_name_kk'), fix_name_ru: s('fix_name_ru'), fix_hours: s('fix_hours'), fix_lat: s('fix_lat'), fix_lon: s('fix_lon'), fix_note: s('fix_note') });
+  const [gone, setGone] = useState(payload.fix_gone === true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const field = (k: keyof typeof f, label: string, mode?: 'decimal') => (
+    <div className="field"><label htmlFor={'mf_' + k}>{label}</label>
+      <input className="input" id={'mf_' + k} inputMode={mode} value={f[k]} maxLength={k === 'fix_hours' || k === 'fix_note' ? 300 : 160} onChange={e => setF({ ...f, [k]: e.target.value })} /></div>
+  );
+  return (
+    <form className="form" noValidate onSubmit={async e => {
+      e.preventDefault();
+      if (busy) return;
+      setBusy(true); setErr('');
+      try {
+        await api(`/api/admin/queue/${id}`, { method: 'PATCH', body: { payload: { ...f, fix_gone: gone } }, lang });
+        closeSheet(); toast(tt('Түзетілді. Енді бекітуге болады', 'Исправлено. Теперь можно одобрить')); onDone();
+      } catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
+    }}>
+      <h2>{tt('Картадағы түзету', 'Исправление на карте')}</h2>
+      <p className="small">{s('name')} · {s('target')}</p>
+      <p className="tiny muted">{tt('Тек өзгеретінін толтырыңыз. Бекіткен соң барлық картада көрінеді, студентке «түзетілді» хабары кетеді. OpenStreetMap-та да қате болса, оны өз аккаунтыңызбен қолмен түзетіңіз.',
+        'Заполните только то, что меняется. После одобрения видно на всех картах, студенту уйдёт «исправлено». Если ошибка и в OpenStreetMap — исправьте её там вручную своим аккаунтом.')}</p>
+      {field('fix_name_kk', tt('Дұрыс атауы (қазақша)', 'Правильное название (каз.)'))}
+      {field('fix_name_ru', tt('Дұрыс атауы (орысша)', 'Правильное название (рус.)'))}
+      {field('fix_hours', tt('Жұмыс уақыты (мәтін)', 'Часы работы (текстом)'))}
+      {field('fix_lat', tt('Ендік (lat), мысалы 51.18700', 'Широта (lat), например 51.18700'), 'decimal')}
+      {field('fix_lon', tt('Бойлық (lon), мысалы 71.40970', 'Долгота (lon), например 71.40970'), 'decimal')}
+      {field('fix_note', tt('Ескертпе картада', 'Примечание на карте'))}
+      <label className="radio-row"><input type="checkbox" checked={gone} onChange={e => setGone(e.target.checked)} /> {tt('Жоқ: картадан алып тастау', 'Нет: убрать с карты')}</label>
+      <ErrorLine err={err} />
+      <div className="btn-row">
+        <button className="btn ghost" type="button" onClick={closeSheet}>{tt('Бас тарту', 'Отмена')}</button>
+        <button className="btn" type="submit" disabled={busy}>{tt('Сақтау', 'Сохранить')}</button>
+      </div>
+    </form>
   );
 }
 

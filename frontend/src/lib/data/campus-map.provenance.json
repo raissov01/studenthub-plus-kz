@@ -1,0 +1,757 @@
+{
+ "built_at": "2026-11-28T09:11:24+00:00",
+ "rights": "2GIS facts used with the written permission of 2GIS's director to the SIVA owner (all KZ cities, organisations, data). Facts only: geometry, addresses, floors, hours, categories; no photos, reviews, ratings or 2GIS branding. OSM data © OpenStreetMap contributors, ODbL 1.0.",
+ "collector": "tools/campus-2gis/collect.py (≥3 s between requests, cached, browser User-Agent without personal data)",
+ "pages": [
+  {
+   "key": "branches-1",
+   "url": "https://2gis.kz/astana/branches/70000001018097288",
+   "purpose": "building",
+   "fetched_at": "2026-11-27T14:12:25+00:00",
+   "profiles": 12,
+   "kept": 12
+  },
+  {
+   "key": "branches-2",
+   "url": "https://2gis.kz/astana/branches/70000001018097288/page/2",
+   "purpose": "building",
+   "error": "HTTP Error 404: Not Found"
+  },
+  {
+   "key": "search-katu-1",
+   "url": "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9",
+   "purpose": "building",
+   "fetched_at": "2026-11-27T13:58:00+00:00",
+   "profiles": 12,
+   "kept": 3
+  },
+  {
+   "key": "search-katu-2",
+   "url": "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2",
+   "purpose": "building",
+   "fetched_at": "2026-11-27T14:12:41+00:00",
+   "profiles": 12,
+   "kept": 9
+  },
+  {
+   "key": "search-katu-3",
+   "url": "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/3",
+   "purpose": "building",
+   "fetched_at": "2026-11-27T14:12:47+00:00",
+   "profiles": 4,
+   "kept": 4
+  },
+  {
+   "key": "search-dorm-1",
+   "url": "https://2gis.kz/astana/search/%D0%BE%D0%B1%D1%89%D0%B5%D0%B6%D0%B8%D1%82%D0%B8%D0%B5%20%D0%9A%D0%B0%D0%B7%D0%90%D0%A2%D0%A3",
+   "purpose": "building",
+   "fetched_at": "2026-11-27T14:12:52+00:00",
+   "profiles": 12,
+   "kept": 4
+  },
+  {
+   "key": "search-dorm-2",
+   "url": "https://2gis.kz/astana/search/%D0%BE%D0%B1%D1%89%D0%B5%D0%B6%D0%B8%D1%82%D0%B8%D0%B5%20%D0%9A%D0%B0%D0%B7%D0%90%D0%A2%D0%A3/page/2",
+   "purpose": "building",
+   "fetched_at": "2026-11-27T14:13:02+00:00",
+   "profiles": 12,
+   "kept": 3
+  },
+  {
+   "key": "poi-canteen",
+   "url": "https://2gis.kz/astana/search/%D1%81%D1%82%D0%BE%D0%BB%D0%BE%D0%B2%D0%B0%D1%8F?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:canteen",
+   "fetched_at": "2026-11-27T14:13:08+00:00",
+   "profiles": 12,
+   "kept": 3
+  },
+  {
+   "key": "poi-cafe",
+   "url": "https://2gis.kz/astana/search/%D0%BA%D0%B0%D1%84%D0%B5?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:cafe",
+   "fetched_at": "2026-11-27T14:13:14+00:00",
+   "profiles": 12,
+   "kept": 0
+  },
+  {
+   "key": "poi-library",
+   "url": "https://2gis.kz/astana/search/%D0%B1%D0%B8%D0%B1%D0%BB%D0%B8%D0%BE%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:library",
+   "fetched_at": "2026-11-27T14:13:19+00:00",
+   "profiles": 12,
+   "kept": 0
+  },
+  {
+   "key": "poi-medical",
+   "url": "https://2gis.kz/astana/search/%D0%BC%D0%B5%D0%B4%D0%BF%D1%83%D0%BD%D0%BA%D1%82?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:medical",
+   "fetched_at": "2026-11-27T14:13:25+00:00",
+   "profiles": 9,
+   "kept": 0
+  },
+  {
+   "key": "poi-atm",
+   "url": "https://2gis.kz/astana/search/%D0%B1%D0%B0%D0%BD%D0%BA%D0%BE%D0%BC%D0%B0%D1%82?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:atm",
+   "fetched_at": "2026-11-27T14:13:36+00:00",
+   "profiles": 12,
+   "kept": 5
+  },
+  {
+   "key": "poi-print",
+   "url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:print",
+   "fetched_at": "2026-11-27T14:13:42+00:00",
+   "profiles": 12,
+   "kept": 10
+  },
+  {
+   "key": "poi-shop",
+   "url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:shop",
+   "fetched_at": "2026-11-27T14:13:48+00:00",
+   "profiles": 12,
+   "kept": 8
+  },
+  {
+   "key": "poi-gym",
+   "url": "https://2gis.kz/astana/search/%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B7%D0%B0%D0%BB?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:gym",
+   "fetched_at": "2026-11-27T14:13:55+00:00",
+   "profiles": 12,
+   "kept": 2
+  },
+  {
+   "key": "poi-pharmacy",
+   "url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "purpose": "poi:pharmacy",
+   "fetched_at": "2026-11-27T14:14:06+00:00",
+   "profiles": 12,
+   "kept": 7
+  },
+  {
+   "key": "pe-potanin",
+   "url": "https://2gis.kz/astana/search/%D0%A1%D0%B0%D1%80%D1%8B%D0%B0%D1%80%D0%BA%D0%B0%20%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B8%D0%B2%D0%BD%D1%8B%D0%B9%20%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81%20%D0%9F%D0%BE%D1%82%D0%B0%D0%BD%D0%B8%D0%BD%D0%B0%2016%2F1",
+   "purpose": "pe",
+   "fetched_at": "2026-11-28T09:11:07+00:00",
+   "profiles": 1,
+   "kept": 1
+  }
+ ],
+ "osm": {
+  "file": "osm-research.json",
+  "osm_base": "2026-11-27T13:52:02Z",
+  "fetched_at": null
+ },
+ "buildings": [
+  {
+   "id": "b1",
+   "gis_building": "9570784863337153",
+   "gis_items": [
+    "70000001018097289",
+    "70000001021532685",
+    "70000001021533739",
+    "70000001021534314"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288",
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00",
+    "2026-11-27T14:12:41+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/1087197699"
+  },
+  {
+   "id": "b2",
+   "gis_building": "9570784863337263",
+   "gis_items": [
+    "70000001019461041",
+    "70000001020061753",
+    "70000001021532584",
+    "70000001021533503",
+    "70000001034612002"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288",
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2",
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/3"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00",
+    "2026-11-27T14:12:41+00:00",
+    "2026-11-27T14:12:47+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/30014352"
+  },
+  {
+   "id": "b3",
+   "gis_building": "9570784863337401",
+   "gis_items": [
+    "70000001027307595"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/313688540"
+  },
+  {
+   "id": "b4",
+   "gis_building": "9570784863337307",
+   "gis_items": [
+    "70000001021534389",
+    "70000001035759951"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/318843397"
+  },
+  {
+   "id": "b5",
+   "gis_building": "9570784863345408",
+   "gis_items": [
+    "70000001021532990"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/313425961"
+  },
+  {
+   "id": "b6",
+   "gis_building": "9570784863338923",
+   "gis_items": [
+    "9570784863338923"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/3"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:47+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/313689004"
+  },
+  {
+   "id": "b7",
+   "gis_building": "9570784863337001",
+   "gis_items": [
+    "70000001021533125"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/30014361"
+  },
+  {
+   "id": "b8",
+   "gis_building": "9570784863336375",
+   "gis_items": [
+    "70000001021533316"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/30014337"
+  },
+  {
+   "id": "b9",
+   "gis_building": "9570784863345497",
+   "gis_items": [
+    "70000001027307591"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:41+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/30014342"
+  },
+  {
+   "id": "b10",
+   "gis_building": "9570784863345495",
+   "gis_items": [
+    "70000001027307592"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:41+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/30014339"
+  },
+  {
+   "id": "b11",
+   "gis_building": "9570784863345483",
+   "gis_items": [
+    "70000001027307590"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:41+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/313689494"
+  },
+  {
+   "id": "b12",
+   "gis_building": "9570784863345458",
+   "gis_items": [
+    "70000001027307594"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9"
+   ],
+   "fetched_at": [
+    "2026-11-27T13:58:00+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/30014388"
+  },
+  {
+   "id": "b13",
+   "gis_building": "9570784863345519",
+   "gis_items": [
+    "70000001027304238"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/3"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:47+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": "way/313689650"
+  },
+  {
+   "id": "b14",
+   "gis_building": null,
+   "gis_items": [],
+   "source_urls": [],
+   "fetched_at": [],
+   "geometry": "osm",
+   "osm": "way/30014327"
+  },
+  {
+   "id": "b15",
+   "gis_building": null,
+   "gis_items": [],
+   "source_urls": [],
+   "fetched_at": [],
+   "geometry": "osm",
+   "osm": "way/313689961"
+  },
+  {
+   "id": "c6",
+   "gis_building": "9570784863345531",
+   "gis_items": [
+    "70000001021533959",
+    "70000001030051431",
+    "70000001042392635"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9",
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2",
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/3"
+   ],
+   "fetched_at": [
+    "2026-11-27T13:58:00+00:00",
+    "2026-11-27T14:12:41+00:00",
+    "2026-11-27T14:12:47+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": null
+  },
+  {
+   "id": "c2",
+   "gis_building": "9570784863361069",
+   "gis_items": [
+    "70000001026676284"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/branches/70000001018097288"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:25+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": null
+  },
+  {
+   "id": "c3",
+   "gis_building": "9570784863360608",
+   "gis_items": [
+    "70000001026954261"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:41+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": null
+  },
+  {
+   "id": "c4",
+   "gis_building": "9570784863343614",
+   "gis_items": [
+    "70000001027307593"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9"
+   ],
+   "fetched_at": [
+    "2026-11-27T13:58:00+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": null
+  }
+ ],
+ "pois": [
+  {
+   "id": "g70000001018065121",
+   "gis_item": "70000001018065121",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001018103726",
+   "gis_item": "70000001018103726",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001018105194",
+   "gis_item": "70000001018105194",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001018133822",
+   "gis_item": "70000001018133822",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001018444544",
+   "gis_item": "70000001018444544",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001019430775",
+   "gis_item": "70000001019430775",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001019435227",
+   "gis_item": "70000001019435227",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001019440508",
+   "gis_item": "70000001019440508",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001019462062",
+   "gis_item": "70000001019462062",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001019475827",
+   "gis_item": "70000001019475827",
+   "source_url": "https://2gis.kz/astana/search/%D1%81%D1%82%D0%BE%D0%BB%D0%BE%D0%B2%D0%B0%D1%8F?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:08+00:00"
+  },
+  {
+   "id": "g70000001019497992",
+   "gis_item": "70000001019497992",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001019780290",
+   "gis_item": "70000001019780290",
+   "source_url": "https://2gis.kz/astana/search/%D0%B1%D0%B0%D0%BD%D0%BA%D0%BE%D0%BC%D0%B0%D1%82?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:36+00:00"
+  },
+  {
+   "id": "g70000001021158006",
+   "gis_item": "70000001021158006",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001023664255",
+   "gis_item": "70000001023664255",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001027307534",
+   "gis_item": "70000001027307534",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001031465386",
+   "gis_item": "70000001031465386",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001031505032",
+   "gis_item": "70000001031505032",
+   "source_url": "https://2gis.kz/astana/search/%D0%A1%D0%B0%D1%80%D1%8B%D0%B0%D1%80%D0%BA%D0%B0%20%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B8%D0%B2%D0%BD%D1%8B%D0%B9%20%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81%20%D0%9F%D0%BE%D1%82%D0%B0%D0%BD%D0%B8%D0%BD%D0%B0%2016%2F1",
+   "fetched_at": "2026-11-28T09:11:07+00:00"
+  },
+  {
+   "id": "g70000001032403774",
+   "gis_item": "70000001032403774",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001033843717",
+   "gis_item": "70000001033843717",
+   "source_url": "https://2gis.kz/astana/search/%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B7%D0%B0%D0%BB?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:55+00:00"
+  },
+  {
+   "id": "g70000001038044648",
+   "gis_item": "70000001038044648",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001046690131",
+   "gis_item": "70000001046690131",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001060694985",
+   "gis_item": "70000001060694985",
+   "source_url": "https://2gis.kz/astana/search/%D0%B1%D0%B0%D0%BD%D0%BA%D0%BE%D0%BC%D0%B0%D1%82?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:36+00:00"
+  },
+  {
+   "id": "g70000001063907601",
+   "gis_item": "70000001063907601",
+   "source_url": "https://2gis.kz/astana/search/%D0%B1%D0%B0%D0%BD%D0%BA%D0%BE%D0%BC%D0%B0%D1%82?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:36+00:00"
+  },
+  {
+   "id": "g70000001064342505",
+   "gis_item": "70000001064342505",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001079859217",
+   "gis_item": "70000001079859217",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001088180273",
+   "gis_item": "70000001088180273",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001091623263",
+   "gis_item": "70000001091623263",
+   "source_url": "https://2gis.kz/astana/search/%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:14:06+00:00"
+  },
+  {
+   "id": "g70000001092731018",
+   "gis_item": "70000001092731018",
+   "source_url": "https://2gis.kz/astana/search/%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B7%D0%B0%D0%BB?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:55+00:00"
+  },
+  {
+   "id": "g70000001104980356",
+   "gis_item": "70000001104980356",
+   "source_url": "https://2gis.kz/astana/search/%D1%81%D1%82%D0%BE%D0%BB%D0%BE%D0%B2%D0%B0%D1%8F?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:08+00:00"
+  },
+  {
+   "id": "g70000001112405305",
+   "gis_item": "70000001112405305",
+   "source_url": "https://2gis.kz/astana/search/%D0%B1%D0%B0%D0%BD%D0%BA%D0%BE%D0%BC%D0%B0%D1%82?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:36+00:00"
+  },
+  {
+   "id": "g70000001112683172",
+   "gis_item": "70000001112683172",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001114201009",
+   "gis_item": "70000001114201009",
+   "source_url": "https://2gis.kz/astana/search/%D0%BF%D1%80%D0%BE%D0%B4%D1%83%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:48+00:00"
+  },
+  {
+   "id": "g70000001115185304",
+   "gis_item": "70000001115185304",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001118459641",
+   "gis_item": "70000001118459641",
+   "source_url": "https://2gis.kz/astana/search/%D1%81%D1%82%D0%BE%D0%BB%D0%BE%D0%B2%D0%B0%D1%8F?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:08+00:00"
+  },
+  {
+   "id": "g70000001118509657",
+   "gis_item": "70000001118509657",
+   "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001119846404",
+   "gis_item": "70000001119846404",
+   "source_url": "https://2gis.kz/astana/search/%D0%B1%D0%B0%D0%BD%D0%BA%D0%BE%D0%BC%D0%B0%D1%82?m=71.41178%2C51.18692%2F17",
+   "fetched_at": "2026-11-27T14:13:36+00:00"
+  }
+ ],
+ "osm_mismatches": [
+  {
+   "id": "b1",
+   "what": "floors",
+   "osm": "5",
+   "2gis": 4
+  },
+  {
+   "id": "b2",
+   "what": "floors",
+   "osm": "12",
+   "2gis": 8
+  },
+  {
+   "id": "b4",
+   "what": "floors missing in OSM",
+   "2gis": 4
+  },
+  {
+   "id": "b5",
+   "what": "floors",
+   "osm": "4",
+   "2gis": 5
+  },
+  {
+   "id": "b6",
+   "what": "floors missing in OSM",
+   "2gis": 2
+  },
+  {
+   "id": "b7",
+   "what": "floors",
+   "osm": "5",
+   "2gis": 3
+  },
+  {
+   "id": "b11",
+   "what": "dormitory number",
+   "osm": "№9 жатақхана",
+   "ours": "Общежитие №2А"
+  },
+  {
+   "id": "b13",
+   "what": "name",
+   "osm": "с",
+   "ours": "Общежитие №2Б"
+  }
+ ],
+ "skipped": [
+  {
+   "gis_item": "70000001025997610",
+   "name": "Satbayev University, Дом молодых ученых",
+   "address": "улица Байтурсынова, 147Б",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "70000001039212598",
+   "name": "Satbayev University, общежитие №6",
+   "address": "улица Ладыгина, 34",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "70000001110895686",
+   "name": "Satbayev University, общежитие №7",
+   "address": "улица Торекулова, 70",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "70000001116526660",
+   "name": "Общежитие для рабочих и семейных пар",
+   "address": "переулок Жетисай, 25Б",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "9429940000977634",
+   "name": "ALT University",
+   "address": "улица Мауленова, 110",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "9429940001030828",
+   "name": "Satbayev University, общежитие №1",
+   "address": "улица Габдуллина, 1",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "9429940001030832",
+   "name": "Satbayev University, общежитие №4",
+   "address": "улица Габдуллина, 5",
+   "why": "not KATU / outside the campus area"
+  },
+  {
+   "gis_item": "70000001117820876",
+   "name": "Казахский агротехнический исследовательский университет им. С. Сейфуллина, факультет архитектуры института земельных ресурсов и архитектуры",
+   "address": "проспект Абая, 15",
+   "why": "KATU branch not mapped: conflicts with official sources (docs/kazatu-astana-buildings.md), owner to confirm"
+  }
+ ]
+}
