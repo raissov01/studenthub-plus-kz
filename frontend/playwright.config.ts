@@ -8,7 +8,9 @@ if (realApi && !apiOrigin) throw new Error('E2E_REAL_API=1 requires API_ORIGIN')
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: realApi ? 'real-api.spec.ts' : /^(?!.*real-api).*\.spec\.ts$/,  fullyParallel: true, workers: 2,
+  // e2e/exam/ needs the real Go API + Postgres: it runs on its own config (playwright.exam.config.ts), never on the mocked server
+  testMatch: realApi ? 'real-api.spec.ts' : /^(?!.*(real-api|[\\/]e2e[\\/]exam[\\/])).*\.spec\.ts$/,
+  fullyParallel: true, workers: 2,
   timeout: 60_000, expect: { timeout: 10_000 },
   forbidOnly: !!process.env.CI, retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],

@@ -145,5 +145,6 @@ test('jobs: the «evening» filter appears when a vacancy has it', async ({ page
   await page.getByRole('button', { name: new RegExp(t('Сүзгілер', 'Фильтры')) }).click();
   await page.getByRole('dialog').getByRole('button', { name: t('Кешке, сабақтан кейін', 'Вечером, после пар') }).click();
   await page.getByRole('dialog').getByRole('button', { name: t('Көрсету', 'Показать') }).click();
-  await expect(page.locator('#sList .row-title')).toHaveText([t('Кешкі кассир', 'Вечерний кассир')]);
+  // the section's own link row («Сұхбатқа дайындық», #sectionLinks) sits inside #sList too; it is not a vacancy
+  await expect(page.locator('#sList .row-title:not(#sectionLinks *)')).toHaveText([t('Кешкі кассир', 'Вечерний кассир')]);
 });
