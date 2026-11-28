@@ -4,7 +4,8 @@
      notes    {id, subject, template, title, blocks[], date, classT, created, updated}   (lib/notes.ts Note)
      images   {id, blob: WebP, created}                                                  (a note's image block points here)
      subjects {id, name, custom, exam, hidden?}                                          (lib/subjects.ts SubjectMeta)
-     srs      {key: '<deckId>:<hash>', reps, interval, ease, due, lapses, last}          (lib/srs.ts SrState)
+     srs      {key: '<deckId>:<hash>', v: 2, stability, difficulty, phase, reps, interval, due, lapses, last}  (lib/srs.ts SrState,
+              FSRS; rows of the old SM-2 shape are migrated on load and written back, device-only: no account sync)
    Write-ahead: every edit of a note is first written synchronously to localStorage "studenthub.notes.wal"
    (text only, small), then to IndexedDB after a short debounce; the WAL entry is dropped once IndexedDB has it.
    On start, a WAL entry newer than the IndexedDB copy wins and is written through — so closing the tab mid-edit,
@@ -12,7 +13,7 @@
    Everything loads into memory once; screens read it with useStudy(). */
 import { useEffect, useSyncExternalStore } from 'react';
 import { cleanNote, type Note } from '@/lib/notes';
-import { cleanState, type SrState } from '@/lib/srs';
+import { cleanState, isLegacyState, type SrState } from '@/lib/srs';
 import { cleanMeta, type SubjectMeta } from '@/lib/subjects';
 
 const DB_NAME = 'studenthub-study';
@@ -105,7 +106,14 @@ export function loadStudy(): Promise<void> {
       const [n, s, r] = await Promise.all([getAll<unknown>('notes'), getAll<unknown>('subjects'), getAll<{ key?: unknown }>('srs')]);
       notes = n.map(cleanNote).filter((x): x is Note => !!x);
       subjects = cleanMeta(s);
-      for (const x of r) { const st = cleanState(x); if (st && typeof x.key === 'string') srs[x.key] = st; }
+      const upgraded: { key: string; st: SrState }[] = [];
+      for (const x of r) {
+        const st = cleanState(x);
+        if (!st || typeof x.key !== 'string') continue;
+        srs[x.key] = st;
+        if (isLegacyState(x)) upgraded.push({ key: x.key, st }); // SM-2 row -> FSRS (lib/srs.ts), written back below
+      }
+      if (upgraded.length) void tx('srs', 'readwrite', s => { for (const u of upgraded) s.put({ key: u.key, ...u.st }); }).catch(() => {});
     } catch {
       durable = false;
     }
