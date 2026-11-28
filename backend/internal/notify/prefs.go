@@ -25,6 +25,7 @@ const (
 	CatCommunity  Category = "community"  // community updates and bot replies
 	CatModeration Category = "moderation" // decisions about submissions and reports
 	CatGroups     Category = "groups"     // study group: class changes and starosta announcements (internal/groups)
+	CatGrades     Category = "grades"     // «Жаңа баға»: a new mark in the Platonus gradebook (internal/platonus/live)
 	// CatCafe: café pre-order updates (internal/cafe). Transactional and never switchable: only Order sends it,
 	// for an order the student placed (accepted, ready) or to the café's own staff (a new order).
 	CatCafe Category = "cafe"
@@ -37,7 +38,7 @@ const (
 func (c Category) transactional() bool { return c == CatCafe || c == CatPrint }
 
 // Categories lists every switchable category in display order.
-var Categories = []Category{CatDeadlines, CatDigest, CatEvents, CatMentors, CatMarket, CatJobs, CatCommunity, CatModeration, CatGroups}
+var Categories = []Category{CatDeadlines, CatDigest, CatEvents, CatMentors, CatMarket, CatJobs, CatCommunity, CatModeration, CatGroups, CatGrades}
 
 func (c Category) valid() bool {
 	if c.transactional() {
@@ -142,15 +143,15 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-const prefsColumns = `deadlines, digest, events, mentors, market, jobs, community, moderation, groups, quiet_enabled,
+const prefsColumns = `deadlines, digest, events, mentors, market, jobs, community, moderation, groups, grades, quiet_enabled,
 	to_char(quiet_start, 'HH24:MI'), to_char(quiet_end, 'HH24:MI'), daily_cap`
 
 func scanPrefs(row pgx.Row) (Prefs, error) {
 	p := Defaults()
-	var on [9]bool
+	var on [10]bool
 	var qs, qe string
 	var cap int16
-	err := row.Scan(&on[0], &on[1], &on[2], &on[3], &on[4], &on[5], &on[6], &on[7], &on[8], &p.QuietEnabled, &qs, &qe, &cap)
+	err := row.Scan(&on[0], &on[1], &on[2], &on[3], &on[4], &on[5], &on[6], &on[7], &on[8], &on[9], &p.QuietEnabled, &qs, &qe, &cap)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Defaults(), nil
 	}
@@ -175,14 +176,14 @@ func LoadPrefs(ctx context.Context, q Querier, userID int64) (Prefs, error) {
 // SavePrefs writes the full preference row.
 func SavePrefs(ctx context.Context, q Querier, userID int64, p Prefs) error {
 	_, err := q.Exec(ctx, `insert into notify_prefs (user_id, deadlines, digest, events, mentors, market, jobs, community, moderation,
-			groups, quiet_enabled, quiet_start, quiet_end, daily_cap, updated_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::time, $13::time, $14, now())
+			groups, grades, quiet_enabled, quiet_start, quiet_end, daily_cap, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::time, $14::time, $15, now())
 		on conflict (user_id) do update set deadlines = excluded.deadlines, digest = excluded.digest,
-			events = excluded.events, mentors = excluded.mentors, market = excluded.market, jobs = excluded.jobs, community = excluded.community, moderation = excluded.moderation, groups = excluded.groups,
+			events = excluded.events, mentors = excluded.mentors, market = excluded.market, jobs = excluded.jobs, community = excluded.community, moderation = excluded.moderation, groups = excluded.groups, grades = excluded.grades,
 			quiet_enabled = excluded.quiet_enabled, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end,
 			daily_cap = excluded.daily_cap, updated_at = now()`,
 		userID, p.Allows(CatDeadlines), p.Allows(CatDigest), p.Allows(CatEvents), p.Allows(CatMentors),
-		p.Allows(CatMarket), p.Allows(CatJobs), p.Allows(CatCommunity), p.Allows(CatModeration), p.Allows(CatGroups), p.QuietEnabled, Clock(p.QuietStart), Clock(p.QuietEnd), p.DailyCap)
+		p.Allows(CatMarket), p.Allows(CatJobs), p.Allows(CatCommunity), p.Allows(CatModeration), p.Allows(CatGroups), p.Allows(CatGrades), p.QuietEnabled, Clock(p.QuietStart), Clock(p.QuietEnd), p.DailyCap)
 	return err
 }
 

@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import { isOnline } from '@/lib/pwa';
 import { clearTickets } from '@/lib/tickets';
-import { clearReadCache, failKind, isTransient, READ_TIMEOUT_MS, readCacheable, readCached, savedAccount, writeCached, type FailKind, type KV } from '@/lib/offline';
+import { clearReadCache, dropCached, failKind, isTransient, READ_TIMEOUT_MS, readCacheable, readCached, savedAccount, writeCached, type FailKind, type KV } from '@/lib/offline';
 import { reportFail, reportOk } from '@/lib/netstate';
 import { offlineReadsOn } from '@/lib/config';
 import { apiLang, tr } from '@/lib/i18n';
@@ -433,6 +433,9 @@ export async function platonusSignIn(body: { university: string; login: string; 
 /** forgets the stored session; with another sign-in method the Platonus link goes too, so the user is reloaded */
 export async function disconnectPlatonus(lang: Lang): Promise<PlatonusStatus> {
   const r = await api<PlatonusStatus>('/api/me/platonus', { method: 'DELETE', lang });
+  // the saved grades belong to the link that is gone (lib/offline.ts)
+  const ls = storage();
+  if (ls) dropCached(ls, '/api/me/platonus/data');
   await loadMe(true);
   return r;
 }

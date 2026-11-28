@@ -7,6 +7,7 @@ import { useApp } from '@/components/app';
 import { ErrorLine, errText } from '@/components/views/common';
 import { useConfig } from '@/lib/config';
 import { currentSubscription, disablePush, enablePush, isIOS, permission, PushError, pushSupport, testPush } from '@/lib/push';
+import { requestLessonSync } from '@/lib/lessonremind';
 
 type State = 'loading' | 'on' | 'off';
 
@@ -41,6 +42,7 @@ function PushToggle_({ publicKey }: { publicKey: string }) {
       if (on) {
         await enablePush(publicKey, lang);
         setState('on');
+        requestLessonSync(); // the device timetable can now be reminded about
         toast(tt('Браузер хабарламалары қосылды', 'Уведомления в браузере включены'));
       } else {
         await disablePush(lang);

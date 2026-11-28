@@ -1,12 +1,13 @@
 /* Platonus data + certificates: the browser side of /api/me/platonus/{data,sync,certificates,regions}
    (backend internal/platonus/live, docs/PLATONUS.md). Types and shaping: lib/platonus-view.ts. */
 import { useEffect, useState } from 'react';
-import { api, apiDownload, ApiError, useAccount } from '@/lib/account';
+import { api, apiDownload, apiRead, ApiError, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { certBody, type PltServices, type CertApplication, type CertDraft, type CertState, type Gradebook, type PlatonusData } from '@/lib/platonus-view';
 import type { Lang } from '@/lib/types';
 
-export const getPlatonusData = (lang: Lang, signal?: AbortSignal) => api<PlatonusData>('/api/me/platonus/data', { lang, cache: 'no-store', signal });
+/** the last snapshot; offline (or with the server down) the copy this account saved last time (lib/offline.ts) */
+export const getPlatonusData = (lang: Lang, signal?: AbortSignal) => apiRead<PlatonusData>('/api/me/platonus/data', { lang, signal }).then(r => r.data);
 /** a manual refresh: 202 {running}; 429 rate_limited (once per manualEvery seconds), 409 platonus_expired */
 export const syncPlatonus = (lang: Lang) => api<{ running: boolean }>('/api/me/platonus/sync', { method: 'POST', body: {}, lang });
 

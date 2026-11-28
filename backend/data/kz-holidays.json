@@ -1,0 +1,8 @@
+{
+  "_about": "Days off in Kazakhstan that the code cannot compute: movable religious holidays (Kurban ait, 1st day: Labour Code art. 84, a day off, never moved when it falls on a weekend) and one-off government transfers (a resolution moving a day off). Fixed public holidays and their move to the next working day when they fall on a weekend are in the code (backend/internal/lessonremind/holidays.go). Lesson reminders are not sent on these dates. Edit and redeploy the api (no code change); add each year before it starts, with a link.",
+  "days_off": [
+    { "date": "2026-05-27", "name": "Құрбан айт (1-күн)", "source": "https://egov.kz/cms/ru/articles/holidays-calend ; https://informburo.kz/novosti/perenosy-vyxodnyx-i-kurban-ait-v-mae-kalendar-prazdnicnyx-dnei-v-kazaxstane-na-2026-god" },
+    { "date": "2027-05-16", "name": "Құрбан айт (1-күн, жексенбі: ауыспайды)", "source": "ҚМДБ күнтізбесі бойынша; https://www.lada.kz/kazakhstan-news/160388-kazakhstantsy-ostanutsia-bez-dopolnitelnogo-vykhodnogo-na-kurban-ait-v-2027-godu.html — ресми мәтінмен (egov.kz) тексеру керек" }
+  ],
+  "_transfers": "2026 and 2027: no government transfer resolution was found (2026-11-28); the weekend moves (e.g. 2027-01-04 for 2 January) follow from the law and are computed. Add {date, name, source} to days_off if a resolution appears."
+}

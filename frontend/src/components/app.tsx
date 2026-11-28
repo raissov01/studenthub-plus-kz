@@ -12,6 +12,7 @@ import { parseView, pathOf, ROOTS } from '@/lib/routes';
 import { setUi, update, useAppState, useUi, type UiState } from '@/lib/store';
 import { useTaskReminderSync } from '@/lib/taskremind';
 import { useOppReminderSync } from '@/lib/oppremind';
+import { useLessonTimetableSync } from '@/lib/lessonremind';
 import { useChecklistSync } from '@/features/doccheck/sync';
 import { useHomeworkSync } from '@/lib/homeworkstore';
 import { contentIsStale, refreshContent as fetchContent, refreshQuietly, useContentFeed } from '@/lib/content-client';
@@ -74,6 +75,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const content = useMemo(() => ({ ...feed, opportunities: openOpps(feed.opportunities), jobs: jobsForViewer(feed.jobs, signedIn, isAdult) }), [feed, signedIn, isAdult]);
   // «Дедлайнды еске сал»: the server keeps a copy of the opportunities the student asked to be reminded about
   useOppReminderSync(useAppState().remind, content.opportunities);
+  // «Сабаққа 15 минут қалды»: the server also needs the timetable kept on this device (lib/lessonremind.ts)
+  useLessonTimetableSync(useAppState().timetable);
   // «Құжаттарды дайындау»: a signed-in student's checklists are also kept on the server
   useChecklistSync(useAppState().docChecks);
 

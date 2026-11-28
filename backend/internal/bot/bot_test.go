@@ -902,7 +902,7 @@ func TestSettingsTogglesPersist(t *testing.T) {
 	for _, b := range flat(keyboard(*settings)) {
 		data = append(data, b["callback_data"].(string))
 	}
-	eq(t, strings.Join(data, ","), "set:deadlines,set:digest,set:events,set:mentors,set:market,set:jobs,set:community,set:moderation,set:groups,set:quiet")
+	eq(t, strings.Join(data, ","), "set:deadlines,set:digest,set:events,set:mentors,set:market,set:jobs,set:community,set:moderation,set:groups,set:grades,set:quiet")
 
 	h.reset()
 	h.press(800, "set:deadlines", nil)

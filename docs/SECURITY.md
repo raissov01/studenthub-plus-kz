@@ -222,6 +222,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cron/fairs` | cron (CRON_SECRET) | no | yes | fairs |
 | GET | `/api/cron/feedback` | cron (CRON_SECRET) | no | yes | feedback |
 | GET | `/api/cron/katu-timetable` | cron (CRON_SECRET) | no | no (no input) | katu_timetable |
+| GET | `/api/cron/lessons` | cron (CRON_SECRET) | no | no (no input) | webpush |
 | GET | `/api/cron/market` | cron (CRON_SECRET) | no | yes | market |
 | GET | `/api/cron/mentors` | cron (CRON_SECRET) | no | yes | mentors |
 | GET | `/api/cron/notify` | cron (CRON_SECRET) | no | yes | — |
@@ -280,6 +281,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/doc-requests` | signed-in (own rows, RLS) | no | no (no input) | docreq |
 | GET | `/api/me/export` | signed-in | no | no (no input) | — |
 | GET | `/api/me/inbox` | signed-in (own rows only, RLS) | no | yes | — |
+| GET | `/api/me/lesson-reminders` | signed-in (own row, RLS) | no | no (no input) | webpush |
 | GET | `/api/me/notifications` | signed-in | no | no (no input) | — |
 | GET | `/api/me/opp-reminders` | signed-in (own rows, RLS) | no | no (no input) | — |
 | GET | `/api/me/platonus` | signed-in (own link only; never the ciphertext or tokens) | yes | no (no input) | platonus |
@@ -649,6 +651,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/katu-timetable/follow` | signed-in (consented; own katu_tt_follow row, RLS); the group must be an official one; alerts stay off unless sent | yes | yes | katu_timetable |
 | PUT | `/api/katu-timetable/subgroup` | signed-in (consented; own katu_tt_subgroup rows, RLS, at most 60); the group must be an official one; the subgroup is A, B, C, 1-4 or empty | yes | yes | katu_timetable |
 | PUT | `/api/me/doc-checklists/{key}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
+| PUT | `/api/me/lesson-reminders` | signed-in (own row, RLS) | yes | yes (10/15/30 minutes; ≤ 120 device classes: weekday, HH:MM, subject ≤ 120, room ≤ 40) | webpush |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |

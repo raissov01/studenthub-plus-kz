@@ -44,6 +44,10 @@ export const test = base.extend<{ lang: E2ELang }>({
         else if (path === '/api/print/shops') json = { shops: [] };
         // «Бүгін» shows the newest official announcement (views/today.tsx); none unless a spec says so
         else if (path === '/api/announcements') json = { announcements: [] };
+        // signed-in students' document checklists (features/doccheck/sync.ts): none unless a spec says so
+        else if (path === '/api/me/doc-checklists') json = { items: [] };
+        // «Сабақ туралы еске салу» (lib/lessonremind.ts): the defaults; a PUT (the device timetable copy) is accepted
+        else if (path === '/api/me/lesson-reminders') json = { enabled: true, minutes: 15, choices: [10, 15, 30], ownCount: 0, ownSyncedAt: null };
         else {
           failures.push(`Unmocked API request: ${route.request().method()} ${path}`);
           await route.fulfill({ status: 501, json: { error: { code: 'unmocked' } } });

@@ -83,7 +83,7 @@ test('eight core paths: onboarding → search → opportunity → roadmap → AI
     await context.setOffline(true);
     const response = await page.reload();
     expect(response?.fromServiceWorker()).toBe(true);
-    await expect(page.getByText(t('Интернет жоқ — сақталған деректер көрсетілуде', 'Нет интернета — показаны сохранённые данные'))).toBeVisible();
+    await expect(page.locator('.offline-bar[data-net="offline"]')).toContainText('Офлайн');
     await fits(page);
     await context.setOffline(false);
     await expect(page.locator('.offline-bar')).toHaveCount(0);

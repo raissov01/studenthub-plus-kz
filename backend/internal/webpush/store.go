@@ -91,6 +91,18 @@ type Result struct {
 // SendAll sends payload to every subscription and records the outcome per row: last_ok on
 // success, deletion on 404/410 (or after MaxFailures failures), failures+1 otherwise.
 func (s *Sender) SendAll(ctx context.Context, q Querier, subs []Subscription, payload []byte, urgency string) Result {
+	return s.sendAll(ctx, q, subs, payload, urgency, true)
+}
+
+// SendTimed is SendAll for a message that is only useful for a few minutes and that the caller retries itself a
+// bounded number of times (a lesson reminder): a transient failure (429, 5xx, network) does not count towards
+// MaxFailures, so an outage of the push service during retries cannot delete working subscriptions. 404/410 still
+// delete the row and other 4xx still count.
+func (s *Sender) SendTimed(ctx context.Context, q Querier, subs []Subscription, payload []byte, urgency string) Result {
+	return s.sendAll(ctx, q, subs, payload, urgency, false)
+}
+
+func (s *Sender) sendAll(ctx context.Context, q Querier, subs []Subscription, payload []byte, urgency string, countRetry bool) Result {
 	var res Result
 	now := time.Now()
 	for _, sub := range subs {
@@ -107,6 +119,9 @@ func (s *Sender) SendAll(ctx context.Context, q Querier, subs []Subscription, pa
 			res.Failed++
 			if out == Retry {
 				res.Retryable = true
+				if !countRetry {
+					break
+				}
 			}
 			if _, dbErr = q.Exec(ctx, `update push_subscriptions set failures = failures + 1 where id = $1`, sub.ID); dbErr == nil {
 				_, dbErr = q.Exec(ctx, `delete from push_subscriptions where id = $1 and failures >= $2`, sub.ID, MaxFailures)
