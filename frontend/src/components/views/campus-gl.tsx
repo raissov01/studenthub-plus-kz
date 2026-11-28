@@ -112,7 +112,8 @@ export default function CampusGL({ data, hl, focus, showPois, theme, satellite, 
     b3.type = 'button'; b3.className = 'gl-3d'; b3.textContent = '3D'; b3.id = 'map3d';
     b3.setAttribute('aria-label', tt('Көлемді көрініс (3D)', 'Объёмный вид (3D)'));
     ctl.append(b3);
-    m.addControl({ onAdd: () => ctl, onRemove: () => ctl.remove() }, 'top-right');
+    // no volumes on the satellite: no «3D» there (two-finger tilt still works)
+    if (!satellite) m.addControl({ onAdd: () => ctl, onRemove: () => ctl.remove() }, 'top-right');
     btn3d.current = b3;
     const sync = () => {
       const on = m.getPitch() > 5;
@@ -137,7 +138,9 @@ export default function CampusGL({ data, hl, focus, showPois, theme, satellite, 
       if (!baseOk && src !== 'sat' && (src === 'base' || fetchFail)) fail(String(err?.message || 'error'));
     });
     m.on('sourcedata', e => {
-      if (e.sourceId === 'base' && e.isSourceLoaded && !failed && !baseOk) {
+      // a real tile of the base map, not just its TileJSON ('metadata'): a 5xx / 429 / CSP-blocked tile set must still
+      // fall back to the plan
+      if (e.sourceId === 'base' && e.sourceDataType !== 'metadata' && e.tile && !failed && !baseOk) {
         baseOk = true;
         window.clearTimeout(timer);
         cb.current.onReady();
@@ -256,6 +259,7 @@ export default function CampusGL({ data, hl, focus, showPois, theme, satellite, 
     if (!meMarker.current) {
       const dot = document.createElement('div');
       dot.className = 'gl-me';
+      dot.setAttribute('role', 'img');
       dot.setAttribute('aria-label', tt('Сіз осындасыз', 'Вы здесь'));
       meMarker.current = new Marker({ element: dot }).setLngLat([me.lon, me.lat]).addTo(m);
       m.flyTo({ center: [me.lon, me.lat], zoom: Math.max(m.getZoom(), 16), duration: dur(600) });

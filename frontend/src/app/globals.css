@@ -836,7 +836,7 @@ h3 { font-size: var(--fs-lg); }
 .map-base-sw { display: flex; gap: 8px; margin-left: auto; }
 .gl-box { height: min(58vh, 520px); min-height: 320px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #F7F7F5; }
 .gl-loading { display: grid; place-items: center; }
-.gl-label { font: 600 12px/1.2 var(--font-body); color: #1D1930; background: #FFFFFF; border: 1px solid #C9C6D3; border-radius: 6px;
+.gl-label { min-height: 24px; font: 600 12px/1.2 var(--font-body); color: #1D1930; background: #FFFFFF; border: 1px solid #C9C6D3; border-radius: 6px;
   padding: 3px 7px; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .gl-label.gl-study { border-color: var(--map-study); } .gl-label.gl-dorm { border-color: var(--map-dorm); } .gl-label.gl-other { border-color: var(--map-other); }
 .gl-label.on { background: #1D1930; color: #FFFFFF; border-color: #1D1930; z-index: 2; }

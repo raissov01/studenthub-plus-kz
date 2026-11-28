@@ -372,3 +372,35 @@ func TestRLSExportAndDeletion(t *testing.T) {
 		t.Fatal("the correction was lost or still linked")
 	}
 }
+
+func TestUndoCorrection(t *testing.T) {
+	exec(t, `delete from campus_map_fixes`)
+	admin := user(t, "admin", true)
+	st := user(t, "student", true)
+	w := must(t, do(t, "POST", "/api/campus-map/reports", st, map[string]any{"target": "g70000001118459641", "name": "Столовая", "reason": "gone", "text": ""}), 201)
+	var created struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	path := "/api/admin/queue/" + strconv.FormatInt(subOf(t, created.ID), 10)
+	must(t, do(t, "PATCH", path, admin, map[string]any{"payload": map[string]any{"fix_gone": true}}), 200)
+	must(t, do(t, "POST", path+"/approve", admin, map[string]any{}), 200)
+	if f := fixesNow(t); len(f) != 1 || f[0].Patch["gone"] != true {
+		t.Fatalf("gone not applied: %+v", f)
+	}
+	// a student can neither list nor undo
+	must(t, do(t, "GET", "/api/admin/campus-map/fixes", st, nil), 403)
+	must(t, do(t, "DELETE", "/api/admin/campus-map/fixes/g70000001118459641", st, nil), 403)
+	if !strings.Contains(must(t, do(t, "GET", "/api/admin/campus-map/fixes", admin, nil), 200).Body.String(), "g70000001118459641") {
+		t.Fatal("admin list misses the correction")
+	}
+	must(t, do(t, "DELETE", "/api/admin/campus-map/fixes/bad;id", admin, nil), 400)
+	must(t, do(t, "DELETE", "/api/admin/campus-map/fixes/g70000001118459641", admin, nil), 200)
+	if len(fixesNow(t)) != 0 {
+		t.Fatal("undo left the correction")
+	}
+	must(t, do(t, "DELETE", "/api/admin/campus-map/fixes/g70000001118459641", admin, nil), 404)
+	if n := scalar[int](t, `select count(*) from audit_log where action = 'campus_map_fix_undo' and actor_id = $1`, admin); n != 1 {
+		t.Fatalf("audit rows %d", n)
+	}
+}

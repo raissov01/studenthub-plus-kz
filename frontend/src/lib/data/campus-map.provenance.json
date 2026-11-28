@@ -1,5 +1,5 @@
 {
- "built_at": "2026-11-28T07:08:17+00:00",
+ "built_at": "2026-11-28T09:11:24+00:00",
  "rights": "2GIS facts used with the written permission of 2GIS's director to the SIVA owner (all KZ cities, organisations, data). Facts only: geometry, addresses, floors, hours, categories; no photos, reviews, ratings or 2GIS branding. OSM data © OpenStreetMap contributors, ODbL 1.0.",
  "collector": "tools/campus-2gis/collect.py (≥3 s between requests, cached, browser User-Agent without personal data)",
  "pages": [
@@ -128,6 +128,14 @@
    "fetched_at": "2026-11-27T14:14:06+00:00",
    "profiles": 12,
    "kept": 7
+  },
+  {
+   "key": "pe-potanin",
+   "url": "https://2gis.kz/astana/search/%D0%A1%D0%B0%D1%80%D1%8B%D0%B0%D1%80%D0%BA%D0%B0%20%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B8%D0%B2%D0%BD%D1%8B%D0%B9%20%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81%20%D0%9F%D0%BE%D1%82%D0%B0%D0%BD%D0%B8%D0%BD%D0%B0%2016%2F1",
+   "purpose": "pe",
+   "fetched_at": "2026-11-28T09:11:07+00:00",
+   "profiles": 1,
+   "kept": 1
   }
  ],
  "osm": {
@@ -400,6 +408,21 @@
    "osm": null
   },
   {
+   "id": "c3",
+   "gis_building": "9570784863360608",
+   "gis_items": [
+    "70000001026954261"
+   ],
+   "source_urls": [
+    "https://2gis.kz/astana/search/%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D0%BA%D0%B8%D0%B9%20%D0%B0%D0%B3%D1%80%D0%BE%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9/page/2"
+   ],
+   "fetched_at": [
+    "2026-11-27T14:12:41+00:00"
+   ],
+   "geometry": "2gis",
+   "osm": null
+  },
+  {
    "id": "c4",
    "gis_building": "9570784863343614",
    "gis_items": [
@@ -511,6 +534,12 @@
    "gis_item": "70000001031465386",
    "source_url": "https://2gis.kz/astana/search/%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5%20%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8?m=71.41178%2C51.18692%2F17",
    "fetched_at": "2026-11-27T14:13:42+00:00"
+  },
+  {
+   "id": "g70000001031505032",
+   "gis_item": "70000001031505032",
+   "source_url": "https://2gis.kz/astana/search/%D0%A1%D0%B0%D1%80%D1%8B%D0%B0%D1%80%D0%BA%D0%B0%20%D1%81%D0%BF%D0%BE%D1%80%D1%82%D0%B8%D0%B2%D0%BD%D1%8B%D0%B9%20%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81%20%D0%9F%D0%BE%D1%82%D0%B0%D0%BD%D0%B8%D0%BD%D0%B0%2016%2F1",
+   "fetched_at": "2026-11-28T09:11:07+00:00"
   },
   {
    "id": "g70000001032403774",
@@ -717,12 +746,6 @@
    "name": "Satbayev University, общежитие №4",
    "address": "улица Габдуллина, 5",
    "why": "not KATU / outside the campus area"
-  },
-  {
-   "gis_item": "70000001026954261",
-   "name": "Казахский агротехнический исследовательский университет им. С. Сейфуллина, общежитие №6",
-   "address": "улица Армандастар, 2/2",
-   "why": "KATU branch not mapped: conflicts with official sources (docs/kazatu-astana-buildings.md), owner to confirm"
   },
   {
    "gis_item": "70000001117820876",

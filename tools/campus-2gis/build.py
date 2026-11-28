@@ -90,13 +90,26 @@ BUILDINGS = [
          name={'kk': 'Ветеринария корпусы (Учхоз, 2Д)', 'ru': 'Ветеринарный корпус (Учхоз, 2Д)'},
          address={'kk': 'Интернациональный кенті, Армандастар көшесі, 2Д', 'ru': 'пос. Интернациональный, улица Армандастар, 2д'},
          institutes=['vet'], aliases=['учхоз', 'Армандастар', 'мал шаруашылығы', 'животноводство']),
+    dict(id='c3', kind='dorm', corp=None, gis='9570784863360608', osm=None,
+         name={'kk': '№6 жатақхана', 'ru': 'Общежитие №6'}, address={'kk': 'Интернациональный кенті, Армандастар көшесі, 2/2', 'ru': 'пос. Интернациональный, улица Армандастар, 2/2'},
+         institutes=[], aliases=['6 жатақхана', 'общага 6', 'общежитие 6', 'Армандастар 2/2']),
     dict(id='c4', kind='dorm', corp=None, gis='9570784863343614', osm=None,
          name={'kk': '№1А жатақхана', 'ru': 'Общежитие №1А'}, address={'kk': 'Сарыарқа даңғылы, 38', 'ru': 'проспект Сарыарка, 38'},
          institutes=[], aliases=['1А жатақхана', 'общага 1А', 'общежитие 1А', 'Сарыарка 38']),
 ]
 
 # search purpose -> our POI category (icons: lib/icons)
-POI_CAT = {'poi:canteen': 'canteen', 'poi:cafe': 'canteen', 'poi:library': 'library', 'poi:medical': 'medical', 'poi:atm': 'atm',
+# corp numbers tied to a building by 2GIS address comments («1 корпус», «2 корпус», «5 корпус», «6 корпус»); 4 = 62Б
+# comes from the app's old data only, not confirmed
+CORP_CONFIRMED = {1, 2, 5, 6}
+
+# places with our own names (owner's decision): the «Сарыарқа» sports complex where PE classes are held
+POI_NAMES = {
+    '70000001031505032': {'ru': 'Спорткомплекс «Сарыарка» — занятия по физкультуре', 'kk': 'Сарыарқа спорт кешені — дене шынықтыру сабақтары',
+                          'aliases': ['Спорт зал Потанина 16/1', 'Потанина 16/1', 'Потанин 16/1', 'дене шынықтыру', 'физкультура', 'Сарыарка']},
+}
+
+POI_CAT = {'pe': 'gym', 'poi:canteen': 'canteen', 'poi:cafe': 'canteen', 'poi:library': 'library', 'poi:medical': 'medical', 'poi:atm': 'atm',
            'poi:print': 'print', 'poi:shop': 'shop', 'poi:gym': 'gym', 'poi:pharmacy': 'pharmacy'}
 DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -237,9 +250,11 @@ def main():
         out = {
             'id': b['id'], 'kind': b['kind'], 'name': b['name'], 'aliases': b['aliases'], 'institutes': b['institutes'],
             'institutesConfirmed': False, 'corp': b['corp'], 'address': b['address'], 'floors': floors,
+            'corpConfirmed': bool(b['corp']) and b['corp'] in CORP_CONFIRMED,
             'centroid': centroid, 'polygon': ring, 'entrances': ent,
             'offices': sorted(offices, key=lambda o: o['gis']),
-            'src': {'geometry': geo_src, 'gis': b['gis'], 'osm': f'way/{b["osm"]}' if b['osm'] else None},
+            # geometry = where the outline is from (null without one); point = where the centroid is from
+            'src': {'geometry': geo_src if ring else None, 'point': geo_src, 'gis': b['gis'], 'osm': f'way/{b["osm"]}' if b['osm'] else None},
         }
         if not ring:
             out['noPolygon'] = 'no outline in the collected data (point only)'
@@ -282,6 +297,9 @@ def main():
         p = {'id': 'g' + it['id'], 'cat': cats[0], 'name': it['name'], 'address': it['address'], 'where': it.get('address_comment') or '',
              'at': pt(it['point']), 'hours': hours(it.get('schedule')), 'building': gis_to_b.get(it.get('building_id')),
              'src': {'gis': it['id']}}
+        own = POI_NAMES.get(it['id'])
+        if own:
+            p['name'], p['nameKk'], p['aliases'] = own['ru'], own['kk'], own['aliases']
         pois.append(p)
         prov_p.append({'id': p['id'], 'gis_item': it['id'], 'source_url': it['source_url'], 'fetched_at': it['fetched_at']})
     pois.sort(key=lambda p: (p['cat'], p['id']))

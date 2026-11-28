@@ -37,7 +37,7 @@ export function BuildingInfo({ b, inSheet }: { b: MapBuilding; inSheet?: boolean
   const { tt, tp, L, lang, openSheet } = useApp();
   const name = L(b.name), inst = instituteNames(b, lang);
   const H = inSheet ? 'h2' : 'h3';
-  const num = b.corp ? tt(`${b.corp} корпус`, `${b.corp} корпус`) : '';
+  const num = b.corp ? tt(`${b.corp} корпус`, `${b.corp} корпус`) + (b.corpConfirmed ? '' : tt(' (расталмаған)', ' (не подтверждено)')) : '';
   return (
     <article className={`card map-info${inSheet ? ' in-sheet' : ''}`} data-building={b.id} aria-label={name}>
       <div className="card-row" style={{ alignItems: 'center' }}>

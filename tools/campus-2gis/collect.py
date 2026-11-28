@@ -55,6 +55,8 @@ def page_urls():
                        ('atm', 'банкомат'), ('print', 'копировальные услуги'), ('shop', 'продуктовый магазин'),
                        ('gym', 'спортзал'), ('pharmacy', 'аптека')):
         out.append((f'poi-{key}', f'https://2gis.kz/astana/search/{q(query)}{m}', 'poi:' + key))
+    # PE classes: «Спорт зал Потанина 16/1» (the «Сарыарқа» sports complex), kept whatever the distance
+    out.append(('pe-potanin', f'https://2gis.kz/astana/search/{q("Сарыарка спортивный комплекс Потанина 16/1", safe="")}', 'pe'))
     return out
 
 
@@ -181,6 +183,8 @@ def main():
             if not d.get('id'):
                 continue
             f = fact(d)
+            if purpose == 'pe' and 'Потанина, 16/1' not in (f['address'] or ''):
+                continue
             if purpose.startswith('poi:'):
                 pt = f['point']
                 if not pt or metres(CAMPUS, (pt['lat'], pt['lon'])) > NEAR_M:

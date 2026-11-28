@@ -71,6 +71,64 @@ func init() {
 func Routes(mux httpx.Router) {
 	mux.Handle("POST /api/campus-map/reports", auth.Write(auth.Need(report)))
 	mux.HandleFunc("GET /api/campus-map/fixes", fixes)
+	// undoing a correction (a wrong «жоқ» hides the object, so no new report could be filed on it): list them and
+	// delete every correction of one target, back to the static data
+	mux.Handle("GET /api/admin/campus-map/fixes", auth.NeedScope(adminFixes, auth.ScopeModerator))
+	mux.Handle("DELETE /api/admin/campus-map/fixes/{target}", auth.Write(auth.NeedScope(undoFixes, auth.ScopeModerator)))
+}
+
+// adminFixes: every target with corrections, merged (as the map gets them), newest first.
+func adminFixes(w http.ResponseWriter, r *http.Request, _ *auth.User) {
+	ctx := r.Context()
+	var list []Fix
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		list, err = Fixes(ctx, tx)
+		return err
+	})
+	if err != nil {
+		log.Printf("campusmap: admin fixes: %v", err)
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+		return
+	}
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"fixes": list})
+}
+
+// undoFixes: DELETE /api/admin/campus-map/fixes/{target} — the target shows its static data again; audited.
+func undoFixes(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	ctx := r.Context()
+	target := r.PathValue("target")
+	if !ValidTarget(target) {
+		fail(w, r, "bad_target", http.StatusBadRequest)
+		return
+	}
+	var n int64
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from campus_map_fixes where target = $1`, target)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		if n == 0 {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `insert into audit_log (actor_id, action, meta) values ($1, 'campus_map_fix_undo', jsonb_build_object('target', $2::text, 'rows', $3::bigint))`,
+			u.ID, target, n)
+		return err
+	})
+	if err != nil {
+		log.Printf("campusmap: undo: %v", err)
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+		return
+	}
+	if n == 0 {
+		httpx.Error(w, r, http.StatusNotFound, "not_found", httpx.MsgNotFound)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"deleted": n})
 }
 
 /* ---------- messages ---------- */

@@ -191,10 +191,13 @@ test('satellite: hidden without config; with it, «Спутник» shows the ra
   await expect(page.locator('.gl-wrap[data-mode="gl"]')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.map-base-sw')).toHaveCount(0);
 
+  // the CSP allows a satellite origin only when the build names it (NEXT_PUBLIC_MAP_SATELLITE_ORIGIN); the e2e build names
+  // none, so the mocked tiles come from our own host (https of 'self')
+  const host = new URL(page.url()).host;
   await page.route('**/api/config', r => r.fulfill({ json: { ...config, mapSatellite: {
-    tiles: 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg?access_token=pk.test', attribution: '© Mapbox © Maxar', maxzoom: 19 } } }));
+    tiles: `https://${host}/sat-e2e/{z}/{x}/{y}.png`, attribution: '© Mapbox © Maxar', maxzoom: 19 } } }));
   let tiles = 0;
-  await page.route('https://api.mapbox.com/**', r => { tiles++; return r.fulfill({ status: 200, contentType: 'image/png', body: PNG }); });
+  await page.route(`https://${host}/sat-e2e/**`, r => { tiles++; return r.fulfill({ status: 200, contentType: 'image/png', body: PNG }); });
   await page.reload();
   const sat = page.locator('.map-base-sw [data-base="satellite"]');
   await expect(sat).toHaveText(t('Спутник', 'Спутник'));
@@ -206,9 +209,57 @@ test('satellite: hidden without config; with it, «Спутник» shows the ra
   await expect.poll(() => tiles).toBeGreaterThan(0);
   // our buildings stay on top, as outlines with labels
   await expect(page.locator('.gl-label[data-building="b1"]')).toBeVisible();
+  await expect(page.locator('#map3d')).toHaveCount(0); // no volumes on the satellite
   // remembered
   await page.reload();
   await expect(page.locator('#campusMap')).toHaveAttribute('data-base', 'satellite', { timeout: 20_000 });
   await page.locator('.map-base-sw [data-base="scheme"]').click();
   await expect(page.locator('#campusMap')).toHaveAttribute('data-base', 'scheme', { timeout: 20_000 });
+});
+
+test.describe('without the service worker (its cache would answer before page.route)', () => {
+test.use({ serviceWorkers: 'block' });
+test('«Қайталау» after the data failed to load (offline) loads it again', async ({ page, lang }) => {
+  await onboard(page, lang);
+  let blocked = 0;
+  // the data file is its own chunk: fail it once, as a dropped connection would
+  await page.route('**/_next/static/chunks/*.js', async route => {
+    const res = await route.fetch();
+    const body = await res.text();
+    if (!blocked && body.includes('centroid') && body.includes('noPolygon')) { blocked++; return route.abort('internetdisconnected'); }
+    return route.fulfill({ response: res, body });
+  });
+  await page.goto('/map');
+  await expect(page.locator('.map-fallback')).toHaveAttribute('data-why', 'data');
+  expect(blocked).toBe(1);
+  await page.locator('.map-fallback').getByRole('button', { name: label(lang, 'Қайталау', 'Повторить') }).click();
+  // the data is back (search works); the tiles are still blocked by the fixture, so the plan stays, not «loading» forever
+  await page.locator('#mapQ').fill('техфак');
+  await expect(page.locator('#mapHits [data-building="b5"]')).toBeVisible();
+  await expect(page.locator('.map-fallback')).toBeVisible();
+  await expect(page.locator('.gl-loading')).toHaveCount(0);
+});
+});
+
+test('TileJSON answers but every tile fails: the plan, not a blank map', async ({ page, lang }) => {
+  await onboard(page, lang);
+  await page.route('https://tiles.openfreemap.org/**', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/planet') return route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14, vector_layers: [] } });
+    return route.fulfill({ status: 503, body: 'busy' });
+  });
+  await page.goto('/map');
+  await expect(page.locator('.map-fallback')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#planBox')).toBeVisible();
+});
+
+test('the PE sports hall (Потанин 16/1) is found by the timetable\'s words', async ({ page, lang }) => {
+  await onboard(page, lang);
+  await page.goto('/map');
+  await page.locator('#mapQ').fill('Спорт зал Потанина 16/1');
+  const row = page.locator('#mapHits .map-hit').first();
+  await expect(row).toHaveAttribute('data-poi', 'g70000001031505032');
+  await row.click();
+  await expect(page.locator('article.map-info.in-sheet[data-poi="g70000001031505032"]')).toContainText(
+    lang === 'kk' ? 'Сарыарқа спорт кешені — дене шынықтыру сабақтары' : 'Спорткомплекс «Сарыарка» — занятия по физкультуре');
 });

@@ -21,13 +21,16 @@ export interface MapBuilding {
   institutes: string[]; institutesConfirmed: boolean;
   /** teaching building number used in room codes (1 = Бас корпус); null when unknown */
   corp: number | null;
+  /** the corp number is tied to this building by 2GIS («1 корпус»…); false = our guess (4 = 62Б), shown «расталмаған» */
+  corpConfirmed: boolean;
   address: { kk: string; ru: string } | null;
   floors: number | null;
   centroid: LngLat; polygon: LngLat[] | null;
   entrances: { at: LngLat; from?: LngLat }[];
   /** 2GIS branches inside (Russian, as 2GIS has them): «отдел кадров», «1303 кабинет; 3 этаж» */
   offices: { ru: string; where: string; gis: string }[];
-  src: { geometry: '2gis' | 'osm' | null; gis: string | null; osm: string | null };
+  /** geometry: where the outline is from (null without one); point: where the centroid is from */
+  src: { geometry: '2gis' | 'osm' | null; point: '2gis' | 'osm' | null; gis: string | null; osm: string | null };
   noPolygon?: string;
   /** from a moderator's correction */
   note?: string; hoursText?: string;
@@ -35,6 +38,8 @@ export interface MapBuilding {
 export interface MapPoi {
   id: string; cat: PoiCat; name: string; address: string; where: string; at: LngLat;
   hours: Hours | null; building: string | null; src: { gis: string };
+  /** what students also call it («Спорт зал Потанина 16/1» in the timetable) */
+  aliases?: string[];
   /** from a moderator's correction */
   nameKk?: string; note?: string; hoursText?: string;
 }
@@ -74,7 +79,8 @@ export function applyFixes(d: CampusMapData, fixes: MapFix[] | null | undefined)
     if (!p) return [b];
     if (p.gone === true) return [];
     const n = { ...b, name: { kk: str(p.name?.kk) ?? b.name.kk, ru: str(p.name?.ru) ?? b.name.ru } };
-    if (okAt(p.at)) n.centroid = p.at;
+    // a corrected point is the route target too: the old entrances no longer apply
+    if (okAt(p.at)) { n.centroid = p.at; n.entrances = []; }
     if (str(p.note)) n.note = str(p.note);
     if (str(p.hours)) n.hoursText = str(p.hours);
     return [n];
@@ -143,7 +149,7 @@ export function searchMap(d: CampusMapData, q: string): MapHit[] {
   }
   for (const p of d.pois) {
     const cat = POI_CAT[p.cat].l;
-    const score = [p.name, p.nameKk ?? ''].some(f => fieldMatches(f, q)) ? 70 : cat.some(f => fieldMatches(f, q)) ? 40 : fieldMatches(p.address, q) ? 20 : 0;
+    const score = [p.name, p.nameKk ?? '', ...(p.aliases ?? [])].some(f => fieldMatches(f, q)) ? 70 : cat.some(f => fieldMatches(f, q)) ? 40 : fieldMatches(p.address, q) ? 20 : 0;
     if (score) hits.push({ type: 'poi', item: p, score });
   }
   return hits.sort((a, b) => b.score - a.score);
@@ -206,24 +212,24 @@ export function openNow(h: Hours | null | undefined, now: Date): boolean | null 
   return (h[d] ?? []).some(([a, b]) => { const s = mins(a), e = mins(b); return e > s ? m >= s && m < e : m >= s || m < e; });
 }
 
-/* ---------- room numbers (UNCONFIRMED rule; not wired to the timetable yet) ---------- */
+/* ---------- room numbers (rule confirmed by the owner 2026-11-28; not wired to the timetable yet) ---------- */
 
 /** teaching building number -> building id. 1, 2, 5, 6: 2GIS address comments («1 корпус; 1414 кабинет; 4 этаж»,
-    «5 корпус», «6 корпус»); 4: the old campus data (62Б). 3, 7, 8 are not known on campus (7 may be 62А, 8 the Учхоз). */
+    «5 корпус», «6 корпус»); 4 = 62Б only from the old campus data (not confirmed). 3, 7, 8 are not in 2GIS: unmapped. */
 export const CORP_BUILDING: Record<number, string> = { 1: 'b1', 2: 'b2', 4: 'b5', 5: 'b7', 6: 'b8' };
+export const CORP_CONFIRMED = new Set([1, 2, 5, 6]);
 
-export interface RoomPlace { code: string; corp: number; floor: number; building: string | null; confirmed: false }
-/** UNCONFIRMED RULE — the owner must confirm it with the university before anything relies on it:
-    a 4-digit room code NFRR (or N-FRR) is building N, floor F, room RR («1414» = 1 корпус, 4 қабат; «2-109» = 2 корпус,
-    1 қабат). It fits every 2GIS comment we have (1414/4, 1217/2, 1303/3, 2109/1, 2515/5, 2601/6). 3-digit codes
-    («207» in 62Б, «109» in 27Д) carry no building number and return null. A hook for the official timetable import:
-    nothing calls it yet. */
+export interface RoomPlace { code: string; corp: number; floor: number; building: string | null; buildingConfirmed: boolean }
+/** The room code rule (confirmed by the owner): a 4-digit NFRR (or N-FRR) is building N, floor F, room RR — «2405» =
+    2 корпус, 4 қабат; «1414» = 1 корпус, 4 қабат. It also fits every 2GIS comment (1414/4, 1217/2, 1303/3, 2109/1,
+    2515/5, 2601/6). Which building a number is: CORP_BUILDING; `buildingConfirmed` false for a guessed one (4). 3-digit
+    codes («207» in 62Б) carry no building number: null. A hook for the official timetable import: nothing calls it yet. */
 export function roomToBuilding(code: string): RoomPlace | null {
   const m = String(code ?? '').trim().match(/^(\d)\s*[-–]?\s*(\d)(\d{2})$/);
   if (!m) return null;
   const corp = +m[1], floor = +m[2];
   if (corp === 0 || floor === 0) return null;
-  return { code: `${m[1]}${m[2]}${m[3]}`, corp, floor, building: CORP_BUILDING[corp] ?? null, confirmed: false };
+  return { code: `${m[1]}${m[2]}${m[3]}`, corp, floor, building: CORP_BUILDING[corp] ?? null, buildingConfirmed: CORP_CONFIRMED.has(corp) };
 }
 
 /** the bearing that puts a building's main entrance towards the viewer: the camera looks the way one walks in */

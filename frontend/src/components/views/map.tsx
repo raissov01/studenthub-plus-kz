@@ -20,6 +20,8 @@ type Kit = typeof import('@/components/views/campus-kit');
 type MapTheme = 'siva' | 'evening';
 const STYLE_KEY = 'studenthub.mapStyle';
 const SAT_KEY = 'studenthub.mapSatellite';
+/** how long the moderators' corrections may hold the map */
+const FIXES_WAIT_MS = 4000;
 import type { Building, CitySite, NearPlace } from '@/lib/types';
 
 /* viewBox lives outside React so pinch/drag can move it every frame without re-rendering the plan */
@@ -263,13 +265,17 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
     if (tab !== 'campus') return;
     let live = true;
     import('@/components/views/campus-kit')
-      .then(k => Promise.all([k, k.loadCampusMap(), api<{ fixes: MapFix[] }>('/api/campus-map/fixes', { lang }).catch(() => null)]))
+      // the corrections must not hold the map: after FIXES_WAIT_MS the static data shows without them
+      .then(k => Promise.all([k, k.loadCampusMap(), Promise.race([
+        api<{ fixes: MapFix[] }>('/api/campus-map/fixes', { lang }).catch(() => null),
+        new Promise<null>(res => window.setTimeout(() => res(null), FIXES_WAIT_MS)),
+      ])]))
       .then(([k, d, f]) => { if (live) { setKit(k); setData(k.applyFixes(d, f?.fixes)); } })
       .catch(() => { if (live) { setWhy('data'); setMode('plan'); } });
     return () => { live = false; };
-    // corrections are read once per visit
+    // read once per visit and again on «Қайталау» (attempt), e.g. after the data chunk failed offline
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, attempt]);
   // MapLibre and the map component: only on this page
   useEffect(() => {
     if (tab !== 'campus') return;

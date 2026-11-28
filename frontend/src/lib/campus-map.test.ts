@@ -157,13 +157,14 @@ test('hours: grouped days in each language, open now in Astana time', () => {
 
 /* ---------- the room rule (unconfirmed) ---------- */
 
-test('roomToBuilding: NFRR = building N, floor F — marked unconfirmed', () => {
-  assert.deepEqual(roomToBuilding('1414'), { code: '1414', corp: 1, floor: 4, building: 'b1', confirmed: false });
-  assert.deepEqual(roomToBuilding('2-109'), { code: '2109', corp: 2, floor: 1, building: 'b2', confirmed: false });
-  assert.equal(roomToBuilding('4214')?.building, 'b5');
+test('roomToBuilding: NFRR = building N, floor F (rule confirmed); the building of a number confirmed only from 2GIS', () => {
+  assert.deepEqual(roomToBuilding('2405'), { code: '2405', corp: 2, floor: 4, building: 'b2', buildingConfirmed: true });
+  assert.deepEqual(roomToBuilding('1414'), { code: '1414', corp: 1, floor: 4, building: 'b1', buildingConfirmed: true });
+  assert.deepEqual(roomToBuilding('2-109'), { code: '2109', corp: 2, floor: 1, building: 'b2', buildingConfirmed: true });
+  assert.deepEqual(roomToBuilding('4214'), { code: '4214', corp: 4, floor: 2, building: 'b5', buildingConfirmed: false }, '4 = 62Б is our guess');
   assert.equal(roomToBuilding('5301')?.building, 'b7');
   assert.equal(roomToBuilding('6110')?.building, 'b8');
-  assert.equal(roomToBuilding('3201')?.building, null, 'building 3 is not known');
+  for (const c of ['3201', '7101', '8210']) assert.deepEqual([roomToBuilding(c)?.building, roomToBuilding(c)?.buildingConfirmed], [null, false], c);
   assert.equal(roomToBuilding('207'), null, '3 digits carry no building');
   for (const bad of ['', 'abc', '12345', '0101', '1012', 'ауд. 1414']) assert.equal(roomToBuilding(bad), null, bad);
   // the rule fits every 2GIS comment that has both a room and a floor
@@ -171,6 +172,22 @@ test('roomToBuilding: NFRR = building N, floor F — marked unconfirmed', () => 
     const m = o.where.match(/(\d{4})\D[^;]*кабинет; (\d) этаж/);
     if (m && b.corp) assert.deepEqual([roomToBuilding(m[1])?.corp, roomToBuilding(m[1])?.floor], [b.corp, +m[2]], o.where);
   }
+  // the data agrees: corpConfirmed only for 1, 2, 5, 6
+  for (const b of data.buildings) assert.equal(b.corpConfirmed, !!b.corp && [1, 2, 5, 6].includes(b.corp), b.id);
+});
+
+test('owner decisions: №6 (Армандастар 2/2) and №8 (27Д) on the map; PE at Потанин 16/1 is a place, not a building', () => {
+  const c3 = data.buildings.find(b => b.id === 'c3')!;
+  assert.match(c3.address!.ru, /2\/2/);
+  assert.equal(c3.name.kk, '№6 жатақхана');
+  assert.match(data.buildings.find(b => b.id === 'c6')!.address!.ru, /27д/);
+  assert.ok(!data.buildings.some(b => /Потанин/.test(b.address?.ru ?? '')));
+  const pe = searchMap(data, 'Спорт зал Потанина 16/1')[0];
+  assert.equal(pe?.type, 'poi');
+  assert.match((pe!.item as { nameKk?: string }).nameKk!, /Сарыарқа спорт кешені — дене шынықтыру сабақтары/);
+  assert.equal(searchMap(data, 'дене шынықтыру')[0]?.item.id, pe!.item.id);
+  // outlines and provenance agree: no outline means no outline source
+  for (const b of data.buildings) assert.equal(b.src.geometry === null, b.polygon === null, b.id);
 });
 
 /* ---------- corrections ---------- */
@@ -191,6 +208,10 @@ test('applyFixes: name, point, hours, note; «gone» hides; bad points ignored',
   assert.equal(d.pois.find(p => p.id === pid)!.hoursText, 'Дс–Жм 08:00–20:00');
   assert.equal(d.pois.find(p => p.id === pid)!.name, 'Жаңа ат');
   assert.ok(!d.buildings.some(b => b.id === 'b15'));
+  // a corrected point is the route target: the old entrances go
+  const moved = applyFixes(data, [{ target: 'b2', patch: { at: [71.4101, 51.1881] } }]).buildings.find(b => b.id === 'b2')!;
+  assert.deepEqual(moved.centroid, [71.4101, 51.1881]);
+  assert.deepEqual(moved.entrances, []);
   assert.equal(data.buildings.find(b => b.id === 'b8')!.name.kk, 'Сәулет корпусы', 'the static data is not mutated');
   assert.equal(applyFixes(data, []), data);
   assert.equal(applyFixes(data, null), data);

@@ -67,6 +67,7 @@ function Queue() {
           <button className="btn secondary" type="button" onClick={() => go('admin:feeds')}>{tt('Жаппай жариялауға өту', 'Перейти к массовой публикации')}</button>
         </div>
       ) : null}
+      {kind === 'campus_map_fix' ? <MapFixesList /> : null}
       <ErrorLine err={q.err} />
       {!q.data ? <Loading /> : q.data.items.length ? (
         <div className="list">{q.data.items.map(it => <QueueCard key={it.id} it={it} onDone={q.reload} />)}</div>
@@ -162,6 +163,28 @@ function QueueCard({ it, onDone }: { it: QueueItem; onDone: () => void }) {
         </div>
       ) : <span className="small muted">{it.status === 'approved' ? tt('Бекітілді', 'Одобрено') : tt('Қайтарылды', 'Отклонено')} · {ymd(it.reviewed_at)}{it.reason ? ' · ' + it.reason : ''}</span>}
     </div>
+  );
+}
+
+/* ---------- campus map: the corrections in force, each one can be undone (a wrong «жоқ» hides the object) ---------- */
+function MapFixesList() {
+  const { tt, lang, toast } = useApp();
+  const r = useLoad<{ fixes: { target: string; patch: Record<string, unknown>; at: string }[] }>('/api/admin/campus-map/fixes');
+  const [busy, setBusy] = useState('');
+  if (!r.data || !r.data.fixes.length) return null;
+  return (
+    <section className="section" id="mapFixes"><h2>{tt('Картадағы қолданыстағы түзетулер', 'Действующие исправления на карте')}</h2>
+      <div className="list">{r.data.fixes.map(f => (
+        <div key={f.target} className="card card-row" data-target={f.target}>
+          <span className="small row-main"><b>{f.target}</b> · {JSON.stringify(f.patch)} · {ymd(f.at)}</span>
+          <button className="btn ghost" type="button" disabled={busy === f.target} onClick={async () => {
+            setBusy(f.target);
+            try { await api(`/api/admin/campus-map/fixes/${encodeURIComponent(f.target)}`, { method: 'DELETE', lang }); toast(tt('Түзету алынды', 'Исправление отменено')); r.reload(); }
+            catch (e) { toast(errText(e)); } finally { setBusy(''); }
+          }}>{tt('Болдырмау', 'Отменить')}</button>
+        </div>
+      ))}</div>
+    </section>
   );
 }
 

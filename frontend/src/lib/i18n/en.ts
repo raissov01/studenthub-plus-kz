@@ -5818,4 +5818,9 @@ export const EN: Record<string, string> = {
   "Карта негізі": "Map base",
   "Схема": "Map",
   "Спутник": "Satellite",
+  "Картадағы қолданыстағы түзетулер": "Corrections in force on the map",
+  "Түзету алынды": "Correction undone",
+  " (расталмаған)": " (not confirmed)",
+  "Интернациональный кенті, Армандастар к., 2/2": "Internatsionalny settlement, Armandastar St., 2/2",
+  "Әлия Молдағұлова к., 27Д": "27D Aliya Moldagulova St.",
 };

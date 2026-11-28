@@ -97,6 +97,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | ANY | `/api/` | anonymous (404 only) | no | no (fallback) | — |
 | DELETE | `/api/admin/cafes/{id}/kaspi` | admin | yes | yes | cafe |
 | DELETE | `/api/admin/cafes/{id}/staff/{userId}` | admin | yes | yes | cafe |
+| DELETE | `/api/admin/campus-map/fixes/{target}` | moderator scope; deletes every correction of one target (back to the static data); audit_log | yes | yes (target shape) | — |
 | DELETE | `/api/admin/clubs/{id}/admins/{userId}` | admin | yes | yes | clubs |
 | DELETE | `/api/admin/content/{id}` | admin, moderator (admin_grants) | yes | yes | — |
 | DELETE | `/api/admin/market/bans/{userId}` | admin, moderator (admin_grants) | yes | yes | market |
@@ -143,6 +144,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/cafe/orders` | admin | no | yes | cafe |
 | GET | `/api/admin/cafe/orders/{id}` | admin | no | yes | cafe |
 | GET | `/api/admin/cafes` | admin | no | no (no input) | cafe |
+| GET | `/api/admin/campus-map/fixes` | moderator scope; approved corrections, merged per target | no | no (no input) | — |
 | GET | `/api/admin/clubs` | admin | no | no (no input) | clubs |
 | GET | `/api/admin/content` | admin, moderator (admin_grants) | no | yes | — |
 | GET | `/api/admin/content/{id}` | admin, moderator (admin_grants) | no | yes | — |
