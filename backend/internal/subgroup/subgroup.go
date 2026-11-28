@@ -157,7 +157,7 @@ func Split(cell string) []Part {
 			prev = end
 			continue
 		}
-		parts = append(parts, Part{Name: name, Raw: strings.TrimSpace(s[prev:end])})
+		parts = append(parts, Part{Name: name, Raw: reSeps.ReplaceAllString(s[prev:end], "")})
 		subs = append(subs, []string{sub})
 		prev = end
 	}

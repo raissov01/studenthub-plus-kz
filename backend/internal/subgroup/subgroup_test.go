@@ -114,3 +114,12 @@ func TestChoiceShow(t *testing.T) {
 		t.Error("no default: undecided")
 	}
 }
+
+func TestSplitRawHasNoLeadingSeparator(t *testing.T) {
+	for _, in := range []string{"Python (А)/ Программалау технологиясы (Б)", "Python (А), Программалау технологиясы (Б)"} {
+		ps := Split(in)
+		if len(ps) != 2 || ps[0].Raw != "Python (А)" || ps[1].Raw != "Программалау технологиясы (Б)" {
+			t.Errorf("%q -> %+v", in, ps)
+		}
+	}
+}

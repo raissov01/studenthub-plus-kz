@@ -833,7 +833,7 @@ func splitPer(cell string, n int, spaces bool) []string {
 	if n < 2 || cell == "" {
 		return out
 	}
-	try := func(ps []string) bool {
+	try := func(ps []string, digits bool) bool {
 		var keep []string
 		for _, p := range ps {
 			if p = strings.Trim(strings.TrimSpace(p), ",; "); p != "" {
@@ -843,10 +843,17 @@ func splitPer(cell string, n int, spaces bool) []string {
 		if len(keep) != n {
 			return false
 		}
+		if digits { // rooms split by spaces only when every part is a room number («3106 б» is one room)
+			for _, p := range keep {
+				if !strings.ContainsAny(p, "0123456789") {
+					return false
+				}
+			}
+		}
 		copy(out, keep)
 		return true
 	}
-	if try(strings.Split(cell, " / ")) || try(strings.Split(cell, ",")) || (spaces && try(strings.Fields(cell))) {
+	if try(strings.Split(cell, " / "), false) || try(strings.Split(cell, ","), false) || (spaces && try(strings.Fields(cell), true)) {
 		return out
 	}
 	if spaces {
@@ -860,7 +867,7 @@ func splitPer(cell string, n int, spaces bool) []string {
 		last = m[4]
 	}
 	ps = append(ps, cell[last:])
-	try(ps)
+	try(ps, false)
 	return out
 }
 

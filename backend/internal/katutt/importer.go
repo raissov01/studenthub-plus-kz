@@ -24,6 +24,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/subgroup"
 )
 
 // University is the university name of the official groups (the frontend's SEIFULLIN).
@@ -496,9 +497,38 @@ func applyGroup(ctx context.Context, tx pgx.Tx, l Link, g GroupTT, lessons []Les
 	var lines []diffLine
 	want := map[string]bool{}
 	for _, ls := range lessons {
+		want[lessonKey(ls)] = true
+	}
+	// Before subgroups a cell with a marker («Python (А)», or both subgroups' subjects) was one class keyed weekday|start.
+	// Its rows are moved to the new keys in place, with no diff line: nothing changed for the student, so the first
+	// import after this change must not alert anyone.
+	legacySubject := map[string]string{} // old key -> the old row's subject key, while its split parts are still arriving
+	for _, ls := range lessons {
 		k := lessonKey(ls)
-		want[k] = true
 		old, ok := have[k]
+		if !ok && ls.Subgroup != "" {
+			lk := fmt.Sprintf("%d|%s", ls.Weekday, ls.Starts)
+			raw := subgroup.SubjectKey(ls.Raw)
+			if leg, lok := have[lk]; lok && !want[lk] && leg.l.Subgroup == "" && raw != "" && strings.Contains(subgroup.SubjectKey(leg.l.Subject), raw) {
+				if _, err := tx.Exec(ctx, `update group_timetable_entries set source_key = $2, ends = $3, subject = $4, room = $5, teacher = $6, kind = $7,
+					parity = $8, source_version = $9, source_ref = $10, subgroup = $11, subject_raw = $12, updated_at = now() where id = $1`,
+					leg.id, k, ls.Ends, ls.Subject, ls.Room, ls.Teacher, ls.Kind, ls.Parity, version, ref, ls.Subgroup, ls.Raw); err != nil {
+					return nil, false, err
+				}
+				legacySubject[lk] = subgroup.SubjectKey(leg.l.Subject)
+				delete(have, lk)
+				continue
+			}
+			if ls2, seen := legacySubject[lk]; seen && strings.Contains(ls2, raw) && raw != "" {
+				// the other half of a split cell whose old row was moved above: it was part of the old text
+				if _, err := tx.Exec(ctx, `insert into group_timetable_entries (group_id, weekday, starts, ends, subject, room, teacher, kind, parity,
+					source, source_key, source_version, source_ref, subgroup, subject_raw) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'katu_official', $10, $11, $12, $13, $14)`,
+					gid, ls.Weekday, ls.Starts, ls.Ends, ls.Subject, ls.Room, ls.Teacher, ls.Kind, ls.Parity, k, version, ref, ls.Subgroup, ls.Raw); err != nil {
+					return nil, false, err
+				}
+				continue
+			}
+		}
 		switch {
 		case !ok:
 			if _, err := tx.Exec(ctx, `insert into group_timetable_entries (group_id, weekday, starts, ends, subject, room, teacher, kind, parity,

@@ -316,3 +316,117 @@ func TestSubgroupChoiceEndToEnd(t *testing.T) {
 		t.Fatal("rows outlived the account")
 	}
 }
+
+func importAs(t *testing.T, code string, mutate func(*GroupTT)) (int64, *change) {
+	t.Helper()
+	gs, _, _ := ParseSheet(subgroupSheet(), ParseOptions{File: "2 курс.xls", AcadStart: AcadStart(fixNow)})
+	g := gs[0]
+	g.Code = code
+	if mutate != nil {
+		mutate(&g)
+	}
+	var ch *change
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var e error
+		ch, _, e = applyGroup(ctx, tx, Link{URL: "https://kazatu.edu.kz/x.zip", Institute: "Тест институты"}, g, uniqueLessons(g.Lessons))
+		return e
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return groupID(t, code), ch
+}
+
+func sqlExec(t *testing.T, q string, args ...any) {
+	t.Helper()
+	if err := db.Tx(ctx, func(tx pgx.Tx) error { _, e := tx.Exec(ctx, q, args...); return e }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rows imported before subgroups (one class per cell, weekday|start) move to the new keys in place: no diff, no alert
+func TestLegacyRowsMigrateSilently(t *testing.T) {
+	testdb.Need(t)
+	gid, _ := importAs(t, "06-057-25-03", nil)
+	u := newUser(t, "student", "")
+	followAs(t, u, gid, true)
+	// put the group back into the old shape
+	sqlExec(t, `update group_timetable_entries set source_key = '1|10:00', subject = 'Python тілінде программалау (А)', subgroup = '', subject_raw = ''
+		where group_id = $1 and source_key = '1|10:00|A'`, gid)
+	sqlExec(t, `delete from group_timetable_entries where group_id = $1 and source_key in ('2|14:00|A', '2|14:00|B')`, gid)
+	sqlExec(t, `insert into group_timetable_entries (group_id, weekday, starts, ends, subject, room, teacher, kind, source, source_key, source_version)
+		values ($1, 2, '14:00', '15:50', 'Python тілінде программалау (А) Программалау технологиясы (Б)', '2508 2515', 'Оқытушы 2.Т. Оқытушы 4.Т.', 'lab', 'katu_official', '2|14:00', 1)`, gid)
+	sqlExec(t, `update katu_tt_groups set content_hash = 'old-shape' where group_id = $1`, gid)
+	before := entryIDs(t, gid)
+	takeSent()
+
+	_, ch := importAs(t, "06-057-25-03", nil)
+	if ch != nil {
+		t.Fatalf("a re-import of unchanged classes reported a change: %+v", ch.lines)
+	}
+	if n := notifyChanges(ctx, nil); n != 0 || len(takeSent()) != 0 {
+		t.Fatal("an alert was sent")
+	}
+	after := entryIDs(t, gid)
+	if after["1|10:00|A"] != before["1|10:00"] || after["2|14:00|A"] != before["2|14:00"] || after["2|14:00|B"] == 0 {
+		t.Fatalf("rows were not moved in place: before %v after %v", before, after)
+	}
+	if _, old := after["1|10:00"]; old {
+		t.Fatal("the legacy key is still there")
+	}
+	var n int
+	_ = db.QueryRow(ctx, `select count(*) from group_timetable_entries where group_id = $1 and (subgroup = '') and subject like '%(%'`, gid).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d rows still carry a marker in the subject", n)
+	}
+	// and a genuine change afterwards is still a change
+	_, ch = importAs(t, "06-057-25-03", func(g *GroupTT) {
+		for i := range g.Lessons {
+			if g.Lessons[i].Weekday == 3 {
+				g.Lessons[i].Room = "9999"
+			}
+		}
+	})
+	if ch == nil || len(ch.lines) != 1 {
+		t.Fatalf("a changed room: %+v", ch)
+	}
+}
+
+// a change in one subgroup's class alerts that subgroup's students (and those who have not chosen), not the other's
+func TestAlertsFollowTheSubgroup(t *testing.T) {
+	testdb.Need(t)
+	gid, _ := importAs(t, "06-057-25-04", nil)
+	ua, ub, uc := newUser(t, "student", ""), newUser(t, "student", ""), newUser(t, "student", "")
+	for _, u := range []int64{ua, ub, uc} {
+		followAs(t, u, gid, true)
+	}
+	sqlExec(t, `insert into katu_tt_subgroup (user_id, group_id, subgroup) values ($1, $3, 'A'), ($2, $3, 'B')`, ua, ub, gid)
+	takeSent()
+	_, ch := importAs(t, "06-057-25-04", func(g *GroupTT) { // Thursday's Python is the (Б) class
+		for i := range g.Lessons {
+			if g.Lessons[i].Weekday == 3 {
+				g.Lessons[i].Room = "9999"
+			}
+		}
+	})
+	if ch == nil {
+		t.Fatal("no change")
+	}
+	notifyChanges(ctx, []change{*ch})
+	got := map[int64]bool{}
+	for _, s := range takeSent() {
+		got[s.uid] = true
+	}
+	if got[ua] || !got[ub] || !got[uc] || len(got) != 2 {
+		t.Fatalf("alerted %v (А %d, Б %d, no choice %d)", got, ua, ub, uc)
+	}
+}
+
+func TestSplitPerRoomsNeedDigits(t *testing.T) {
+	if got := splitPer("3106 б", 2, true); !reflect.DeepEqual(got, []string{"3106 б", "3106 б"}) {
+		t.Fatalf("%q", got)
+	}
+	if got := splitPer("2508 2515", 2, true); !reflect.DeepEqual(got, []string{"2508", "2515"}) {
+		t.Fatalf("%q", got)
+	}
+}

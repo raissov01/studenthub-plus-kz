@@ -324,7 +324,9 @@ func LoadMine(ctx context.Context, tx pgx.Tx) (*Mine, error) {
 		if err != nil {
 			return nil, err
 		}
-		out.Official.Subgroup = OfficialSubgroupInfo(out.Entries, out.Official.GroupID, c)
+		if out.Official.Active { // no chooser over an empty timetable (the period is not today's)
+			out.Official.Subgroup = OfficialSubgroupInfo(out.Entries, out.Official.GroupID, c)
+		}
 		out.Entries = FilterSubgroup(out.Entries, out.Official.GroupID, c)
 	}
 	out.Entries = officialPrecedence(out.Entries, out.Official)

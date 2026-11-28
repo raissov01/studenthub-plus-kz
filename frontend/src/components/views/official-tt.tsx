@@ -40,6 +40,7 @@ function SubgroupChooser({ o, info }: { o: Official; info: SubgroupInfo }) {
   const { tt, lang, toast } = useApp();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [open, setOpen] = useState(() => Object.keys(info.choice.subjects).length > 0); // the initial state only: clearing the last override must not fold it
   const set = async (subject: string, subgroup: string) => {
     if (busy) return;
     setBusy(true); setErr('');
@@ -50,7 +51,6 @@ function SubgroupChooser({ o, info }: { o: Official; info: SubgroupInfo }) {
     } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   };
   const all = info.choice.all;
-  const overrides = Object.keys(info.choice.subjects).length;
   return (
     <div className="card form" id="subgroupChooser" role="group" aria-labelledby="subgroupQ">
       <span className="row-title" id="subgroupQ">{tt('Сіз қай кіші топтасыз?', 'В какой вы подгруппе?')}</span>
@@ -62,7 +62,7 @@ function SubgroupChooser({ o, info }: { o: Official; info: SubgroupInfo }) {
         <button type="button" className="chip" id="subgroup-none" aria-pressed={!all} disabled={busy} onClick={() => void set('', '')}>{tt('Білмеймін', 'Не знаю')}</button>
       </div>
       {!all ? <p className="note" id="subgroupHint">{tt(`Таңдалмаған: екі топтың сабағы да көрінеді, «${info.options.map(subgroupLabel).join('/')}» белгісімен. Топты таңдасаңыз, артық сабақтар жасырылады.`, `Не выбрано: показываем занятия обеих подгрупп с пометкой «${info.options.map(subgroupLabel).join('/')}». Выберите подгруппу — лишнее скроется.`)}</p> : null}
-      <details id="subgroupSubjects" open={overrides > 0 || undefined}>
+      <details id="subgroupSubjects" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
         <summary className="small">{tt('Пәндер бойынша таңдау', 'Выбор по предметам')}</summary>
         <ul className="group">
           {info.subjects.map(sj => {
