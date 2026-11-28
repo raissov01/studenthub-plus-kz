@@ -1,6 +1,8 @@
 # OS / editors
 .DS_Store
 *.pem
+# public CA intermediate embedded by the KATU timetable importer (docs/KATU_TIMETABLE.md)
+!backend/internal/katutt/gogetssl-rsa-dv-ssl-ca-2.pem
 
 # env files and secrets (never committed): frontend/.env*, backend/.env*, docker/.env*, .secrets/
 .env*

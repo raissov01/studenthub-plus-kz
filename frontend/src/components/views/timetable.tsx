@@ -10,6 +10,7 @@ import { useDesktop } from '@/lib/desktop';
 import { ConfirmSheet, Empty, Icon, SectionHead } from '@/components/ui';
 import { ScheduleIcsButton } from '@/components/views/home';
 import { GroupCard } from '@/components/views/group';
+import { OfficialCard } from '@/components/views/official-tt';
 import { KIND_MAX, makeEntry, NAME_MAX, ROOM_MAX, sortTimetable, weekdayOf } from '@/lib/timetable';
 import type { TimetableEntry } from '@/lib/types';
 
@@ -56,12 +57,12 @@ export function TimetableScreen() {
         </div>
       ) : null}
       <ScheduleIcsButton />
-      <p className="tiny muted">{tt('Кесте тек осы құрылғыда сақталады. Университеттің ресми кестесі қосылса, ол автоматты түрде шығады.', 'Расписание хранится только на этом устройстве. Когда подключат официальное расписание университета, оно появится автоматически.')}</p>
+      <p className="tiny muted">{tt('Кесте тек осы құрылғыда сақталады. Университеттің ресми кестесі жоғарыда бөлек көрінеді.', 'Расписание хранится только на этом устройстве. Официальное расписание университета показано выше отдельно.')}</p>
     </>
   );
   // a laptop: the week as day cards; adding or editing a class stays open on the right
-  if (desktop) return <DeskDetail label={tt('Сабақ қосу', 'Добавить пару')} main={<><GroupCard />{week}</>} rail={<>{form}{tail}</>} />;
-  return <><GroupCard />{week}{form}{tail}</>;
+  if (desktop) return <DeskDetail label={tt('Сабақ қосу', 'Добавить пару')} main={<><OfficialCard /><GroupCard />{week}</>} rail={<>{form}{tail}</>} />;
+  return <><OfficialCard /><GroupCard />{week}{form}{tail}</>;
 }
 
 function TimetableForm({ edit, onDone }: { edit: TimetableEntry | null; onDone: () => void }) {

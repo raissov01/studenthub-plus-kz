@@ -1,0 +1,140 @@
+# Official KATU timetables (FEATURE_KATU_TIMETABLE)
+
+Off by default (`FEATURE_KATU_TIMETABLE=true` turns it on; while off every route answers like an unknown one and
+`GET /api/groups/mine` carries no official group). Owner-approved: the university's public lesson timetables are
+imported automatically. Code: `backend/internal/katutt` (importer, parser), `backend/internal/groups/official.go`
+(the student's side), migration `20261130000200_katu_timetable.sql`, frontend `components/views/official-tt.tsx`,
+`components/views/admin-katu.tsx`, `lib/groups.ts`. It reuses the group timetable (docs/groups.md): no parallel model,
+so it also needs FEATURE_GROUPS (on by default).
+
+## Source
+
+`https://kazatu.edu.kz/ru/pages/obucenie/bakalavriat`, sections «Расписание занятий (бакалавриат)» (one ZIP per
+institute, «(обновлено DD.MM.YYYY)» next to it), «Расписание экзаменов …» and «Очное ДО …». Each ZIP holds one Excel
+workbook per course (`.xls` BIFF8 and `.xlsx`; entry names in DOS code page 866). Exam and distance archives are
+listed in the report but **not imported** (different layout: dates, not weekdays).
+
+State on 2026-11-27: 7 lesson links; 6 download (kazatu.edu.kz), the humanities one points to
+`portal.kazatu.kz`, which does not exist in DNS (NXDOMAIN at the authoritative hoster.kz servers), so it fails every
+day until the university fixes the link; all exam links are on that host too.
+
+### TLS
+
+kazatu.edu.kz sends only its leaf certificate (`*.kazatu.edu.kz`, issued by «GoGetSSL RSA DV SSL CA 2») without the
+intermediate, so standard clients fail with «unable to get local issuer certificate». Verification is **not** turned
+off: the importer's own client (`katutt.NewClient`) verifies the chain itself — system roots, the served certificates
+plus the bundled intermediate `backend/internal/katutt/gogetssl-rsa-dv-ssl-ca-2.pem` (the CA's own copy from
+`http://crt.sectigo.com/GoGetSSLRSADVSSLCA2.crt`, valid to 2035-08-19, chains to «Sectigo Public Server
+Authentication Root R46», SHA-256 `B5:28:67:96:…:BE:FE:07`) — and checks the host name. Only https URLs on
+`kazatu.edu.kz` / `kazatu.kz` are fetched, redirects included. If the university renews with another CA, replace the
+PEM (the failed run says «certificate signed by unknown authority»). With curl: `curl --cacert <(cat
+/etc/ssl/certs/ca-certificates.crt gogetssl-rsa-dv-ssl-ca-2.pem) …`.
+
+## Import
+
+`GET /api/cron/katu-timetable` (CRON_SECRET; `docker/systemd/studenthub-katu-timetable.timer`, daily 05:20 Almaty),
+«Қазір импорттау» on `/admin/timetable` (`POST /api/admin/katu-timetable/import {force}`), or
+`go run ./cmd/katu-tt -import [-force]` against DATABASE_URL. One run at a time (a process mutex and a unique
+«running» row; a run that died is closed after 30 minutes).
+
+1. Read the page, record every ZIP link (`katu_tt_sources`: kind, institute, date, status, error).
+2. A lesson archive is downloaded only when its link is new or its date changed (or `force`); an archive whose bytes
+   hash the same as last time is not parsed again — except on `katu_tt_sources.recheck_on`, the next day on which
+   another period sheet of some group takes over («19.10 по 04.12» → «07.12 по 11.12»): then it is parsed again, so
+   the rollover happens without anyone touching the page. Limits: page 4 MB, ZIP 20 MB, a workbook 5 MB, 40 MB
+   unpacked, 60 workbooks; a lying ZIP header is read only up to the limit. Before grate reads a workbook its
+   dimensions are scanned (`xlcheck.go`: .xlsx `<dimension>` / `<row r>` / `<c r>` streamed, .xls DIMENSIONS and every
+   cell record): beyond 5000 rows × 256 columns it is refused, because grate allocates rows × columns up front and a
+   10 KB file with one cell at ZZ200000 would otherwise end the API process with an out-of-memory.
+3. Parse every sheet (below). A file, a sheet or a block that cannot be read is a **problem** in the run report,
+   never a crash (a parser panic ends the run as «failed» with the reason).
+4. Upsert per institute in one transaction. Each group = a `study_groups` row with `source = 'katu_official'`
+   (+ `katu_tt_groups`: code, institute, course, programme, language, period, source file / sheet, content hash,
+   version). A class's key is weekday|start (`group_timetable_entries.source_key`): same classes = no write; a changed
+   room or subject = an update in place (one-day changes stay); `version + 1` only when something changed. Groups
+   missing from the institute's new archive are marked `stale` and kept as they were.
+5. After the commit, alerts (below). The last 60 runs are kept.
+
+### Parser
+
+Layouts differ between institutes and between sheets of one file, so nothing relies on fixed positions:
+
+- a table is found from its data: a column of time ranges («8:00 - 8:50», «08.00-08.50») with weekday names right
+  before it (Kazakh, Russian, typos «Дуйсенбі», «Жүма»); tables side by side are several groups, tables one under
+  another are split at the next header;
+- columns are named from the header row (subject, kind, teacher, room; Kazakh or Russian labels, two «Аудитория»
+  columns — the filled one wins); without a header, the usual order;
+- the «Идентификаторлық код» column (Zoom logins **and passwords**) and «Лауазымы» (job title) are never read;
+  anything that looks like a login / password / Zoom id is dropped from every stored field, and a job title that
+  slipped into the room column is dropped;
+- the group code («06-057-26-01 қазақ тобы», «03-073 -26- 17», «03-074-24--21») is read above the header within the
+  table's columns; a subgroup letter («01-077-23-01 а», «… (Б)» on the code or programme line) becomes part of the
+  code; one code used by a Kazakh and a Russian group of the same period becomes «CODE kk» / «CODE ru»;
+- one row is one academic hour; consecutive hours of the same class merge (8:00–9:50);
+- kinds: «-L», «Л», «Лекция» → lecture; «-Lab», «ЛЗ», «Лаб» → lab; «-P», «Р», «СПЗ», «СЗ», «-S», «PS», «Студ.»,
+  «СРСП» → practice (the group timetable has three kinds);
+- periods: some groups have several sheets («28.09 по 09.10», «12.10 по 11.12», «1 недель» / «7 недель» with dates
+  only in the title). The period comes from the code cell, then the sheet name, then the title row (only when both
+  dates fall in the current academic year: many titles are copied from old years). The importer keeps the variant
+  that covers today, else the next one, else the latest past one. A period that is not today's shows the card
+  («кесте DD.MM дейін болатын») but no classes;
+- week parity: no sheet marks numerator / denominator weeks, so every class is `every`.
+
+`go run ./cmd/katu-tt [-json] archive.zip …` parses archives on disk and prints counts and problems.
+
+Real data on 2026-11-27 (6 archives): **27 workbooks, 412 sheets, 797 groups, 11 308 classes**; 6 problems:
+three blocks of «ПО 23-15» (IIPT 4th year) and one block of «1 ЭКОЛ каз 1» (ISiLH) have no group code at all (the
+template's code cell is empty) and are skipped; one group (05-183-25-29, energy) has two classes starting at the same
+hour (one kept); the humanities archive cannot be downloaded (DNS). 27 groups (IIPT 4th year, energy 4th year «1/7
+недель») have only past periods: their card says so and no classes show.
+
+## The student's side
+
+- **Which group**: `katu_tt_follow` (own row, RLS): `group_id` (picked), `null` = «my Platonus group», `hidden`.
+  Without a row, `users.study_group` (Platonus `groupName`, «06-057-26-01») picks the official group with exactly
+  that code. When the code names several official groups (subgroups / language variants), nothing is guessed:
+  `official_match` makes the picker offer them first. Otherwise the picker: institute → course → group
+  (`GET /api/katu-timetable/catalog`, `PUT /api/katu-timetable/follow {mode: auto|group|hidden, group_id?, notify?}`).
+  The picker shows only to students of «Сейфуллин университеті» (or with a matching Platonus group).
+- **Where**: `GET /api/groups/mine` lists the official group in `groups` with role `official` (no join code, no
+  members, never a membership: a trigger refuses it) and its classes in `entries`, plus `official {…}`. So «Бүгін»
+  (next class, «Ресми кесте · жаңартылды DD.MM» and «Дереккөз: kazatu.edu.kz»), the calendar class layer, the bot's
+  /today and «Сабақ кестесі» (the official card with the week) need no code of their own.
+- **Precedence** (nothing a student or starosta wrote is overwritten): a class of the student's own (starosta's) group
+  hides an overlapping official class on the same weekday (server, `officialPrecedence`); an own device entry hides
+  an overlapping official class (client, `classesForDate`). The importer never touches `source = 'manual'` rows, and
+  restrictive RLS policies stop app_user from writing official groups, their classes or one-day changes of them.
+- **Alerts**: after a re-import that changed a group, only students who follow it (picked, or «my Platonus group»
+  with exactly that code) **and** turned «Кесте өзгерсе, хабарла» on (`notify`, off by default — the opt-in rule;
+  no badges) get one message through notify (category «groups»: its switch, quiet hours, the daily budget, the
+  inbox), key `katu:<group>:v<version>`, link `/timetable`, with up to four changed lines.
+- Account export: `katuTimetableFollow`; account deletion cascades the row.
+
+## Admin
+
+`/admin/timetable` (admin, switch on): counts, «Қазір импорттау» (+ «re-read unchanged files»), the last runs,
+every page link with its state / error, the latest run's problems (institute / file / sheet / reason). Problem
+reasons are in English (technical).
+
+## Fixtures
+
+`backend/internal/katutt/testdata/*.json`: anonymised real sheets, one or two per institute layout (teacher names →
+«Оқытушы N.Т.», Zoom ids / passwords → zeros, signatures dropped; `testdata/make/README.md`), `ibdt.xlsx` for the
+reader (merged weekday cells), `page.html` a trimmed copy of the real page. No `.xls` fixture is committed (no BIFF
+writer here); the `.xls` path was checked against all 412 real sheets (cell counts equal to xlrd's).
+
+## Other readers of the group tables
+
+- The dean dashboard (`internal/deandash`) counts only `source = 'manual'` groups.
+- «Пәндерге пікір» (`internal/subjectreviews/platonus.go`) also reads teacher names from official classes to refuse
+  them in tips: intended (they are the same public names).
+
+## Owner decisions (2026-11-28)
+
+Decided: teacher names are shown (public on the official site); exam timetables come later as a separate model;
+code-less blocks are skipped and listed in the admin report; 40-character room notes are fine; SRSP → practice.
+
+Open:
+
+- The humanities (IHPS) lesson link and every exam link point to `portal.kazatu.kz`, which does not resolve: ask
+  the university to fix them; the import retries daily.

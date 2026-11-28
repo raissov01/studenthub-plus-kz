@@ -10,6 +10,7 @@ import { SignInSheet } from '@/components/views/account';
 import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
 import { hasAccount } from '@/components/views/common';
 import { kindLabel } from '@/components/views/group';
+import { OfficialSource, officialStamp } from '@/components/views/official-tt';
 import { usePins, useRecent } from '@/components/pins';
 import { useNavCtx } from '@/components/views/hub';
 import { Tile, TileGrid, usePinToggle } from '@/components/views/tiles';
@@ -159,12 +160,15 @@ export function TodayBlock() {
     const where = classWhere(next, I);
     classRow = (
       <TodayRow id="nextClass" icon="timetable" title={`${next.t} · ${next.name}`}
-        sub={[left > 0 ? tt('Келесі сабақ', 'Следующая пара') + ', ' + when : tt('Қазір жүріп жатыр', 'Идёт сейчас'), where].filter(Boolean).join(' · ')}
+        sub={[left > 0 ? tt('Келесі сабақ', 'Следующая пара') + ', ' + when : tt('Қазір жүріп жатыр', 'Идёт сейчас'), where,
+          next.official && groups?.official ? officialStamp(groups.official, tt) : ''].filter(Boolean).join(' · ')}
         onClick={() => { if (next.room) { setUi({ mapQ: next.room, mapSel: null, geoAuto: true }); go('map:campus'); } else go('timetable'); }} />
     );
   } else if (hasTT) {
     classRow = <TodayRow id="nextClass" icon="timetable" title={tt('Бүгін басқа сабақ жоқ', 'Сегодня больше нет пар')} sub={tt('Аптаның кестесі күнтізбеде', 'Расписание недели — в календаре')} onClick={() => go('calendar')} />;
   }
+  // the next class is from the official KATU timetable: say so, with the date of the university's file and the source
+  const official = next?.official && groups?.official ? groups.official : null;
   const changes = today.filter(c => c.changed);
   const empty = !classRow && !changes.length && !items.length && !marks.length;
   return (
@@ -182,6 +186,7 @@ export function TodayBlock() {
         {marks.map(s => <TodayRow key={'mk' + s.name} cls="today-mark" icon="chart" title={s.name} sub={tt(`Жаңа баға: ${s.mark}`, `Новая оценка: ${s.mark}`)} onClick={() => go('grades?t=platonus')} />)}
         {empty ? <TodayRow id="todayEmpty" icon="check" title={tt('Бүгін бос', 'Сегодня свободно')} sub={tt('Platonus-ты қос немесе дедлайнды еске сал', 'Подключи Platonus или включи напоминание о дедлайне')} /> : null}
       </div>
+      {official ? <p className="tiny muted today-source" id="todaySource"><OfficialSource o={official} /></p> : null}
     </section>
   );
 }

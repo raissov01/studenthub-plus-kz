@@ -11,8 +11,21 @@ export const PARITIES: Parity[] = ['every', 'num', 'den'];
 
 export interface Group {
   id: number; university: string; name: string; join_code: string; semester_start: string | null;
-  role: 'member' | 'starosta'; members: number;
+  /** 'official': the followed official KATU timetable (FEATURE_KATU_TIMETABLE) — not a membership, read-only */
+  role: 'member' | 'starosta' | 'official'; members: number;
 }
+/** the followed official KATU timetable group (backend/internal/groups/official.go) */
+export interface Official {
+  group_id: number; code: string; base_code: string; institute: string; course: number | null; programme: string; lang: '' | 'kk' | 'ru' | 'en';
+  valid_from: string | null; valid_to: string | null;
+  /** the classes last changed (YYYY-MM-DD) */
+  updated_at: string; checked_at: string; source_url: string;
+  stale: boolean; active: boolean;
+  /** from the Platonus group (not picked) */
+  auto: boolean; notify: boolean;
+}
+/** one official group of the picker (GET /api/katu-timetable/catalog) */
+export interface CatalogGroup { group_id: number; code: string; institute: string; course: number | null; programme: string; lang: string; stale: boolean }
 export interface GroupEntry {
   id: number; group_id: number; wd: number; t: string; end: string; subject: string; room: string; teacher: string;
   kind: Kind; parity: Parity;
@@ -31,7 +44,12 @@ export interface PollIn { question: string; options: string[]; closes_on: string
 export interface VerifyRequest { id: number; user_id: number; name: string | null; note: string | null; created_at: string }
 export interface VerifyQueue { can_verify: boolean; used: number; limit: number; requests: VerifyRequest[] }
 export interface Member { user_id: number; name: string | null; username: string | null; role: 'member' | 'starosta'; joined_at: string }
-export interface Mine { groups: Group[]; entries: GroupEntry[]; overrides: GroupOverride[]; broadcasts: Broadcast[]; today: string }
+export interface Mine {
+  groups: Group[]; entries: GroupEntry[]; overrides: GroupOverride[]; broadcasts: Broadcast[]; today: string;
+  official?: Official | null;
+  /** the Platonus group code when it names several official groups (subgroups): the picker offers them */
+  official_match?: string;
+}
 export interface GroupDetail { group: Group; entries: GroupEntry[]; overrides: GroupOverride[]; broadcasts: Broadcast[]; members?: Member[] }
 /** what the starosta sends for one class */
 export type EntryIn = Omit<GroupEntry, 'id' | 'group_id'>;
@@ -64,7 +82,7 @@ export function occurs(e: Pick<GroupEntry, 'wd' | 'parity'>, ymd: string, semest
   return weekParity(semesterStart, ymd) === e.parity;
 }
 
-export interface Occurrence extends GroupEntry { date: string; cancelled: boolean; changed: boolean; note: string; group: string }
+export interface Occurrence extends GroupEntry { date: string; cancelled: boolean; changed: boolean; note: string; group: string; official: boolean }
 
 /** one date's group classes: parity applied, then the override of that date (its room / time replace the entry's;
     a cancelled class stays in the list, marked) */
@@ -76,7 +94,7 @@ export function groupDay(m: Mine, ymd: string): Occurrence[] {
     const g = groups.get(e.group_id);
     if (!g || !occurs(e, ymd, g.semester_start)) continue;
     const o = ov.get(e.id);
-    const oc: Occurrence = { ...e, date: ymd, cancelled: false, changed: false, note: '', group: g.name };
+    const oc: Occurrence = { ...e, date: ymd, cancelled: false, changed: false, note: '', group: g.name, official: g.role === 'official' };
     if (o) {
       oc.changed = true;
       oc.cancelled = o.cancelled;
@@ -90,17 +108,21 @@ export function groupDay(m: Mine, ymd: string): Occurrence[] {
 }
 
 /** a class the screens show: the group's and the student's own, merged */
-export interface DayClass extends ClassItem { key: string; cancelled?: boolean; changed?: boolean; group?: string; teacher?: string; note?: string; parity?: Parity }
+export interface DayClass extends ClassItem { key: string; cancelled?: boolean; changed?: boolean; group?: string; teacher?: string; note?: string; parity?: Parity; official?: boolean }
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
 /** the classes of one date: group classes plus the student's own device entries for that weekday; an own entry at the same
-    start time with the same subject as a group class is the same class and is shown once (the group's, it has the changes) */
+    start time with the same subject as a group class is the same class and is shown once (the group's, it has the changes).
+    An official class (the KATU timetable) gives way to an own entry that overlaps it: what the student typed wins (the
+    server already lets a starosta's class win over an overlapping official one). */
 export function classesForDate(own: TimetableEntry[], m: Mine | null, ymd: string, kindLabel: (k: Kind) => string = k => k): DayClass[] {
-  const group = m ? groupDay(m, ymd) : [];
+  const wdOwn = own.filter(e => e.wd === weekdayYmd(ymd) && HM.test(e.t));
+  const ownEnd = (e: TimetableEntry) => (HM.test(e.end) && e.end > e.t ? e.end : addMin(e.t, 80));
+  const group = (m ? groupDay(m, ymd) : []).filter(o => !o.official || !wdOwn.some(e => e.t < o.end && o.t < ownEnd(e)));
   const out: DayClass[] = group.map(o => ({
     key: `g${o.id}`, t: o.t, end: o.end, name: o.subject, room: o.room, kind: kindLabel(o.kind), cancelled: o.cancelled, changed: o.changed,
-    group: o.group, teacher: o.teacher, note: o.note, parity: o.parity,
+    group: o.group, teacher: o.teacher, note: o.note, parity: o.parity, official: o.official,
   }));
   const taken = new Set(group.map(o => o.t + '|' + norm(o.subject)));
   const wd = weekdayYmd(ymd);
@@ -232,8 +254,55 @@ export function cleanMine(raw: unknown): Mine {
     overrides: arr<GroupOverride>(x.overrides, o => typeof o.entry_id === 'number' && typeof o.date === 'string' && YMD.test(o.date)),
     broadcasts: arr<Broadcast>(x.broadcasts, b => typeof b.id === 'number' && typeof b.body === 'string'),
     today: typeof x.today === 'string' ? x.today : '',
+    official: cleanOfficial(x.official),
+    official_match: typeof x.official_match === 'string' ? x.official_match : '',
   };
 }
+
+function cleanOfficial(v: unknown): Official | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Official;
+  return typeof o.group_id === 'number' && typeof o.code === 'string' && typeof o.source_url === 'string' ? o : null;
+}
+
+/* ---------- the official KATU timetable ---------- */
+
+/** «2026-11-20» -> «20.11» */
+export const ddmm = (ymd: string | null | undefined) => (ymd && YMD.test(ymd) ? `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}` : '');
+
+/** the official group's own classes of the week (period and precedence already applied by the server), by weekday */
+export function officialWeek(m: Mine | null): GroupEntry[] {
+  if (!m || !m.official) return [];
+  const gid = m.official.group_id;
+  return m.entries.filter(e => e.group_id === gid).sort((a, b) => a.wd - b.wd || a.t.localeCompare(b.t));
+}
+
+/** «06-057-26-01 а» -> «06-057-26-01 · а тобы»; «02-076-24-29 kk» -> the base code and the language */
+export function officialName(code: string, langLabel: (l: string) => string = l => l): string {
+  const [base, suf] = code.split(' ');
+  if (!suf) return base;
+  return `${base} · ${/^(kk|ru|en)$/.test(suf) ? langLabel(suf) : suf}`;
+}
+
+/** the picker's tree: institute -> course -> groups (sorted; unknown course last) */
+export function catalogTree(list: CatalogGroup[]): { institute: string; courses: { course: number | null; groups: CatalogGroup[] }[] }[] {
+  const by = new Map<string, Map<string, CatalogGroup[]>>();
+  for (const g of list) {
+    if (!g || typeof g.group_id !== 'number' || typeof g.code !== 'string' || typeof g.institute !== 'string') continue;
+    const inst = by.get(g.institute) ?? new Map<string, CatalogGroup[]>();
+    by.set(g.institute, inst);
+    const k = g.course == null ? '' : String(g.course);
+    inst.set(k, [...(inst.get(k) ?? []), g]);
+  }
+  return [...by.entries()].sort(([a], [b]) => a.localeCompare(b, 'ru')).map(([institute, cs]) => ({
+    institute,
+    courses: [...cs.entries()].sort(([a], [b]) => (a === '' ? 99 : Number(a)) - (b === '' ? 99 : Number(b)))
+      .map(([c, groups]) => ({ course: c === '' ? null : Number(c), groups: [...groups].sort((x, y) => x.code.localeCompare(y.code)) })),
+  }));
+}
+
+/** the catalogue rows that match a Platonus code (its subgroups and language variants) */
+export const catalogMatches = (list: CatalogGroup[], base: string) => (base ? list.filter(g => g.code === base || g.code.startsWith(base + ' ')) : []);
 
 /* ---------- polls in announcements ---------- */
 

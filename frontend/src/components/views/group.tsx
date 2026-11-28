@@ -33,12 +33,13 @@ export function GroupCard() {
   const acc = useAccount();
   const mine = useMyGroups();
   if (!on || !hasAccount(acc)) return null;
-  if (mine?.groups.length) {
+  const own = (mine?.groups ?? []).filter(g => g.role !== 'official'); // the official timetable has its own card (official-tt.tsx)
+  if (own.length) {
     return (
       <section className="section" id="ttGroups">
         <SectionHead title={tt('Топ кестесі', 'Расписание группы')} />
         <div className="group">
-          {mine.groups.map(g => <Row key={g.id} go={'group:' + g.id} icon="users" title={g.name}
+          {own.map(g => <Row key={g.id} go={'group:' + g.id} icon="users" title={g.name}
             sub={g.role === 'starosta' ? tt('Сіз старостасыз — кестені осында өзгертесіз', 'Вы староста — расписание меняется здесь') : tt('Топ сабақтары басты бетте және күнтізбеде', 'Пары группы — на главной и в календаре')} />)}
         </div>
       </section>
@@ -101,10 +102,10 @@ function GroupHome() {
   };
   return (
     <>
-      {mine?.groups.length ? (
+      {mine?.groups.some(g => g.role !== 'official') ? (
         <section className="section" id="myGroups">
           <SectionHead title={tt('Менің топтарым', 'Мои группы')} />
-          <div className="group">{mine.groups.map(g => <Row key={g.id} go={'group:' + g.id} icon="users" title={g.name}
+          <div className="group">{mine.groups.filter(g => g.role !== 'official').map(g => <Row key={g.id} go={'group:' + g.id} icon="users" title={g.name}
             sub={`${g.university} · ${g.role === 'starosta' ? tt('сіз старостасыз', 'вы староста') : tt(`${g.members} қатысушы`, `${g.members} участников`)}`} />)}</div>
         </section>
       ) : null}

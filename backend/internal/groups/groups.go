@@ -278,6 +278,11 @@ type Mine struct {
 	Overrides  []Override  `json:"overrides"`
 	Broadcasts []Broadcast `json:"broadcasts"`
 	Today      string      `json:"today"`
+	// the official KATU timetable (FEATURE_KATU_TIMETABLE, official.go): the followed official group, also listed in
+	// Groups with role "official"; nil when none applies
+	Official *Official `json:"official,omitempty"`
+	// the student's Platonus group code when it names more than one official group (subgroups): the picker offers them
+	OfficialMatch string `json:"official_match,omitempty"`
 }
 
 // LoadMine reads Mine as the student (RLS limits every query to their groups).
@@ -290,6 +295,12 @@ func LoadMine(ctx context.Context, tx pgx.Tx) (*Mine, error) {
 		return nil, err
 	}
 	if out.Groups, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) { return scanGroup(r) }); err != nil {
+		return nil, err
+	}
+	if out.Groups == nil {
+		out.Groups = []Group{}
+	}
+	if err := loadOfficial(ctx, tx, out, t); err != nil {
 		return nil, err
 	}
 	if len(out.Groups) == 0 {
@@ -307,6 +318,7 @@ func LoadMine(ctx context.Context, tx pgx.Tx) (*Mine, error) {
 	if out.Entries, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Entry, error) { return scanEntry(r) }); err != nil {
 		return nil, err
 	}
+	out.Entries = officialPrecedence(out.Entries, out.Official)
 	rows, err = tx.Query(ctx, `select `+overrideCols+` from group_timetable_overrides where group_id = any($1) and on_date >= $2::date - 1
 		order by on_date, entry_id limit 500`, ids, t)
 	if err != nil {
@@ -526,7 +538,7 @@ func Join(ctx context.Context, userID int64, code string) (Group, error) {
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('groups:user:' || $1::text, 0))`, userID); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `select id from study_groups where join_code = $1 for update`, code).Scan(&gid)
+		err := tx.QueryRow(ctx, `select id from study_groups where join_code = $1 and source = 'manual' for update`, code).Scan(&gid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrBadCode
 		}
