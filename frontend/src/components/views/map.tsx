@@ -10,10 +10,16 @@ import { CAMPUS_LL, distTxt, entrPx, geoToPx, inPlan, mapSearch, metresBetween, 
 import { IC } from '@/lib/icons';
 import { CommunityReport } from '@/components/views/ambassador';
 import { useFeature } from '@/components/views/common';
-import { BuildingInfo, PoiInfo } from '@/components/views/campus-sheet';
 import type { GLProps } from '@/components/views/campus-gl';
 import { api } from '@/lib/account';
-import { applyFixes, loadCampusMap, POI_CAT, searchMap, type CampusMapData, type MapBuilding, type MapFix, type MapHit } from '@/lib/campus-map';
+import { useConfig } from '@/lib/config';
+import type { CampusMapData, MapBuilding, MapFix, MapHit } from '@/lib/campus-map';
+/** the real map's UI and logic (sheets, search, corrections): one lazy chunk with the data, so the app's other
+    pages do not carry it */
+type Kit = typeof import('@/components/views/campus-kit');
+type MapTheme = 'siva' | 'evening';
+const STYLE_KEY = 'studenthub.mapStyle';
+const SAT_KEY = 'studenthub.mapSatellite';
 import type { Building, CitySite, NearPlace } from '@/lib/types';
 
 /* viewBox lives outside React so pinch/drag can move it every frame without re-rendering the plan */
@@ -189,29 +195,6 @@ function BCard({ b }: { b: Building }) {
 /** the ids the «Қаладағы басқа ғимараттар» cards already show: search lists them there, not twice */
 const CITY_IDS = new Set(CITY_SITES.map(s => s.id));
 
-function HitRow({ h, onPick }: { h: MapHit; onPick: (h: MapHit) => void }) {
-  const { tt, tp, L } = useApp();
-  if (h.type === 'building') {
-    const b = h.item;
-    const sub = [b.corp ? tt(`${b.corp} корпус`, `${b.corp} корпус`) : tp(KIND_L[b.kind]), b.address ? L(b.address) : ''].filter(Boolean).join(' · ');
-    return (
-      <button className="row map-hit" type="button" data-building={b.id} onClick={() => onPick(h)}>
-        <span className={`bnum bnum-${b.kind}`}><Icon n={b.kind === 'dorm' ? 'bed' : 'building'} s={18} /></span>
-        <span className="row-main"><span className="row-title">{L(b.name)}</span><span className="row-sub">{sub}</span></span>
-        <span className="chev"><Icon n="chev" s={18} /></span>
-      </button>
-    );
-  }
-  const p = h.item, c = POI_CAT[p.cat];
-  return (
-    <button className="row map-hit" type="button" data-poi={p.id} onClick={() => onPick(h)}>
-      <span className="bnum bnum-poi"><Icon n={c.icon} s={18} /></span>
-      <span className="row-main"><span className="row-title">{p.name}</span><span className="row-sub">{tt(c.l[0], c.l[1])} · {p.address}</span></span>
-      <span className="chev"><Icon n="chev" s={18} /></span>
-    </button>
-  );
-}
-
 export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   const app = useApp();
   const { ui, I, tt, tp, L, lang, setUi, go, toast, openSheet } = app;
@@ -223,11 +206,19 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   const [geoState, setGeoState] = useState<'off' | 'wait' | 'on'>('off');
   /* the real map: its data (+ corrections), the lazily loaded component, and which view shows */
   const [data, setData] = useState<CampusMapData | null>(null);
+  const [kit, setKit] = useState<Kit | null>(null);
   const [GL, setGL] = useState<ComponentType<GLProps> | null>(null);
   const [mode, setMode] = useState<'loading' | 'gl' | 'plan'>('loading');
   /** why the real map gave up (shown as data-why on the plan's note, for support and the e2e) */
   const [why, setWhy] = useState('');
   const [attempt, setAttempt] = useState(0);
+  /* the map's colour style, kept on the device */
+  const [theme, setTheme] = useState<MapTheme>(() => { try { return window.localStorage.getItem(STYLE_KEY) === 'evening' ? 'evening' : 'siva'; } catch { return 'siva'; } });
+  const cfg = useConfig();
+  const [satOn, setSatOn] = useState(() => { try { return window.localStorage.getItem(SAT_KEY) === '1'; } catch { return false; } });
+  const pickBase = (sat: boolean) => { setSatOn(sat); try { window.localStorage.setItem(SAT_KEY, sat ? '1' : '0'); } catch { /* private mode */ } };
+  const satellite = satOn && cfg.mapSatellite ? cfg.mapSatellite : null;
+  const pickTheme = (t: MapTheme) => { setTheme(t); try { window.localStorage.setItem(STYLE_KEY, t); } catch { /* private mode */ } };
   const [focus, setFocus] = useState<{ id: string; at: [number, number] } | null>(null);
 
   const stopGeo = useCallback(() => {
@@ -271,8 +262,9 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   useEffect(() => {
     if (tab !== 'campus') return;
     let live = true;
-    Promise.all([loadCampusMap(), api<{ fixes: MapFix[] }>('/api/campus-map/fixes', { lang }).catch(() => null)])
-      .then(([d, f]) => { if (live) setData(applyFixes(d, f?.fixes)); })
+    import('@/components/views/campus-kit')
+      .then(k => Promise.all([k, k.loadCampusMap(), api<{ fixes: MapFix[] }>('/api/campus-map/fixes', { lang }).catch(() => null)]))
+      .then(([k, d, f]) => { if (live) { setKit(k); setData(k.applyFixes(d, f?.fixes)); } })
       .catch(() => { if (live) { setWhy('data'); setMode('plan'); } });
     return () => { live = false; };
     // corrections are read once per visit
@@ -290,14 +282,16 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   const r = mapSearch(q, I);
   const kindQ = (['study', 'dorm', 'other'] as const).find(k => tp(KIND_L[k]) === q.trim());
   const hits = useMemo<MapHit[] | null>(() => {
-    if (!data || !q.trim() || (r && r.room)) return null;
+    if (!data || !kit || !q.trim() || (r && r.room)) return null;
     if (kindQ) return data.buildings.filter(b => b.kind === kindQ).map(b => ({ type: 'building' as const, item: b, score: 1 }));
-    return searchMap(data, q);
-  }, [data, q, r, kindQ]);
+    return kit.searchMap(data, q);
+  }, [data, kit, q, r, kindQ]);
   const shownHits = hits ? hits.filter(h => !CITY_IDS.has(h.item.id)) : null;
   const mb = (id: string | null | undefined): MapBuilding | undefined => (id && data ? data.buildings.find(b => b.id === id) : undefined);
 
   const pickHit = (h: MapHit) => {
+    if (!kit) return;
+    const { BuildingInfo, PoiInfo } = kit;
     if (h.type === 'building') {
       setUi({ mapSel: h.item.id });
       setFocus({ id: h.item.id, at: h.item.centroid });
@@ -421,7 +415,7 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   } else if (shownHits) {
     results = shownHits.length || r?.sites.length ? (
       <>
-        {shownHits.length ? <div className="group" id="mapHits">{shownHits.map(h => <HitRow key={h.item.id} h={h} onPick={pickHit} />)}</div> : null}
+        {shownHits.length ? <div className="group" id="mapHits">{kit ? shownHits.map(h => <kit.HitRow key={h.item.id} h={h} onPick={pickHit} />) : null}</div> : null}
         <CitySites list={r ? r.sites : []} me={me} />
       </>
     ) : <div className="empty">{tt('Ештеңе табылмады.', 'Ничего не найдено.')}</div>;
@@ -436,9 +430,9 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
     const selB = mb(ui.mapSel), sel = BUILDINGS.find(b => b.id === ui.mapSel);
     results = (
       <>
-        {selB ? <BuildingInfo b={selB} /> : sel ? <BCard b={sel} /> : null}
-        <section className="section"><h2>{tt('Барлық нысандар', 'Все здания')}</h2><div className="group">{data
-          ? data.buildings.filter(b => !CITY_IDS.has(b.id)).map(b => <HitRow key={b.id} h={{ type: 'building', item: b, score: 0 }} onPick={pickHit} />)
+        {selB && kit ? <kit.BuildingInfo b={selB} /> : sel ? <BCard b={sel} /> : null}
+        <section className="section"><h2>{tt('Барлық нысандар', 'Все здания')}</h2><div className="group">{data && kit
+          ? data.buildings.filter(b => !CITY_IDS.has(b.id)).map(b => <kit.HitRow key={b.id} h={{ type: 'building', item: b, score: 0 }} onPick={pickHit} />)
           : BUILDINGS.map(b => (
             <button key={b.id} className="row" type="button" onClick={() => pick(b.id)}><span className={`bnum bnum-${b.kind}`}>{b.n}</span><span className="row-main"><span className="row-title">{L(b.name)}</span><span className="row-sub">{L(b.has)}</span></span></button>
           ))}</div></section>
@@ -497,7 +491,18 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
       <p className="geo-status" id="geoStatus" hidden={!status}>{status}</p>
       {mode === 'plan' ? <>{offlineNote}{plan}</> : (
         <div className="gl-wrap" data-mode={mode}>
-          {GL && data ? <GL data={data} hl={hl} focus={glTarget ? { id: glTarget.id, at: glTarget.centroid } : focus} showPois={!!ui.mapNear}
+          <div className="map-style-sw" role="group" aria-label={tt('Карта стилі', 'Стиль карты')}>
+            {([['siva', 'SIVA'], ['evening', tt('Кешкі қала', 'Вечерний город')]] as const).map(([k, l]) => (
+              <button key={k} type="button" className="chip" data-style={k} aria-pressed={theme === k} onClick={() => pickTheme(k)}>{l}</button>
+            ))}
+            {cfg.mapSatellite ? (
+              <span className="map-base-sw" role="group" aria-label={tt('Карта негізі', 'Основа карты')}>
+                <button type="button" className="chip" data-base="scheme" aria-pressed={!satellite} onClick={() => pickBase(false)}>{tt('Схема', 'Схема')}</button>
+                <button type="button" className="chip" data-base="satellite" aria-pressed={!!satellite} onClick={() => pickBase(true)}>{tt('Спутник', 'Спутник')}</button>
+              </span>
+            ) : null}
+          </div>
+          {GL && data ? <GL key={theme + (satellite ? ':sat' : '')} theme={theme} satellite={satellite} data={data} hl={hl} focus={glTarget ? { id: glTarget.id, at: glTarget.centroid } : focus} showPois={!!ui.mapNear}
             me={me ? { lat: me.lat, lon: me.lon, acc: me.acc } : null} onPick={onGLPick} onFail={w => { setWhy(w.slice(0, 120)); setMode('plan'); }} onReady={() => setMode('gl')} />
             : <div className="gl-box gl-loading" aria-busy="true"><span className="small muted">{tt('Карта жүктеліп жатыр…', 'Карта загружается…')}</span></div>}
         </div>

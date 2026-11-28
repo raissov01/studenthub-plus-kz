@@ -16,6 +16,7 @@
 | Карта стилі, тайл көзі | `frontend/src/lib/map-style.ts` |
 | MapLibre компоненті (тек карта бетінде, бөлек chunk) | `frontend/src/components/views/campus-gl.tsx` |
 | Ғимарат / орын парағы, «Қате бар» | `frontend/src/components/views/campus-sheet.tsx` |
+| Карта бетінің жалқау бөлігі (парақтар, іздеу, түзетулер — дерекпен бірге бір chunk) | `frontend/src/components/views/campus-kit.tsx` |
 | Бет, іздеу, офлайн сызба | `frontend/src/components/views/map.tsx` |
 | «Қате бар» API, модерация, түзету қабаты | `backend/internal/campusmap`, миграция `20261130000100_campus_map_fixes.sql` |
 | e2e | `frontend/e2e/campus-map.spec.ts` (+ бұрынғы `map.spec.ts`, `security.spec.ts`) |
@@ -69,6 +70,49 @@ python3 -I tools/campus-2gis/build.py              # campus-map.json + provenanc
 - Ғимарат жазулары — HTML маркерлер біздің шрифтпен (қазақ әріптері тайл серверінің глифіне тәуелді емес).
 - CSP `connect-src`: `https://tiles.openfreemap.org` (+ өз сервердің origin-і, төменде).
 - Тайл сервері не кітапхана істемесе (қате, 12 с ішінде негіз жүктелмесе, офлайн, WebGL жоқ) — сызба мен «Қайталау».
+
+### 3D және стильдер
+
+- 2GIS сияқты: карта жоғарыдан ашылады (pitch 0, солтүстік жоғары). Ғимараттар көлемді (fill-extrusion, биіктігі
+  қабат × 3,3 м, қабаты белгісіз болса 2 қабат), көлем еңкейткенде көрінеді: екі саусақпен не «3D» түймесімен (pitch 50°,
+  Бас корпустың кіреберіс жағы көрерменге қарай — `facingBearing`). Компас солтүстік пен pitch 0-ге қайтарады. Соңғы
+  таңдау құрылғыда (`studenthub.map3d`, try/catch).
+- Көлем тек zoom ≥ 15-те (әлсіз телефондар). Қала ғимараттары тайлда `render_height` болса ашық сұр көлеммен.
+- Таңдалған ғимарат — акцент түсте. `prefers-reduced-motion` болса камера анимациясы жоқ (duration 0).
+- Екі түс стилі (`lib/map-style.ts` `PALETTES`, ауыстырғыш карта үстінде, `studenthub.mapStyle`): «SIVA» (ақ/сұр) және
+  «Кешкі қала» (кешкі күн палитрасы: маржан жер, құм саябақ, көгілдір су, қызғылт/қызғылт сары негізгі көшелер, күлгін
+  ұсақ көшелер мен қабырғалар, кампус — маджента, жазулар қою көк). Тек түстер: сыртқы ойынның логотипі, шрифті, белгішесі
+  алынбаған; flat (тұтас түс, 1px, градиент/жарқыл жоқ). Жазу контрасты ≥ 4,5:1 тестпен тексеріледі; парақтар картадан
+  тыс тұтас фонда. Екі стиль де қолданбаның қараңғы тақырыбында өзгермейді (карта бұрынғы сызба сияқты ашық).
+- Скриншоттар (390 px, e2e жасайды): `docs/design/campus-map/{siva,evening}-{2d,3d}-390.png`.
+
+### Спутник («Схема / Спутник»)
+
+Ауыстырғыш тек сервер `MAP_SATELLITE_*` берсе көрінеді (`GET /api/config` → `mapSatellite`, әйтпесе `null`). Спутникте
+провайдердің растр тайлы, үстінде біздің контурлар (жіңішке акцент сызық, бояусыз) мен жазулар; көлем жоқ. Таңдау
+құрылғыда (`studenthub.mapSatellite`). Тайлдар тек желіден: service worker басқа origin-ді кэштемейді. Google / Yandex /
+2GIS суреттері қолданылмайды.
+
+| env (backend) | Мәні |
+| --- | --- |
+| `MAP_SATELLITE_TILES` | https URL үлгісі, `{z}`, `{x}`, `{y}` міндетті; ішінде тек браузерге арналған, доменге шектелген кілт болуы мүмкін (құпия кілт емес) |
+| `MAP_SATELLITE_ATTRIBUTION` | провайдердің міндетті атрибуциясы (бос болса спутник өшік) |
+| `MAP_SATELLITE_MAXZOOM` | әдепкі 19 (1–22) |
+
+CSP `connect-src`-те екі провайдер бар (`https://ibasemaps-api.arcgis.com`, `https://api.mapbox.com`); басқа провайдер
+болса оның origin-ін frontend build-та `NEXT_PUBLIC_MAP_SATELLITE_ORIGIN`-ге жазыңыз.
+
+**1-нұсқа: Esri World Imagery (ArcGIS Location Platform).** developers.arcgis.com-да тегін аккаунт, API key жасап, оған тек
+«Basemaps» құқығын және referrer шектеуін (`https://studenthub.studywithraissov.com/*`) беріңіз. Тегін деңгейде айына
+белгілі мөлшерде basemap тайлы тегін (лимитті аккаунт бетінен тексеріңіз).
+`MAP_SATELLITE_TILES=https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=<KEY>`
+(назар: Esri ретi `{z}/{y}/{x}`), `MAP_SATELLITE_ATTRIBUTION=Esri, Maxar, Earthstar Geographics, and the GIS User Community`.
+
+**2-нұсқа: Mapbox Satellite.** mapbox.com-да public token (`pk.…`), URL restrictions-ке тек біздің домен; тегін деңгейде
+айына белгілі мөлшерде растр тайл. `MAP_SATELLITE_TILES=https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=<pk>`,
+`MAP_SATELLITE_ATTRIBUTION=© Mapbox © Maxar`, `MAP_SATELLITE_MAXZOOM=19`. Mapbox шарты бойынша логотип/атрибуция көрініп тұруы керек.
+
+Екі жағдайда да баға мен лимитті тіркелу кезінде растаңыз (бұл құжатта тексерілмеген).
 
 ### Кейін: өз PMTiles (әзірге орнатылмаған)
 
