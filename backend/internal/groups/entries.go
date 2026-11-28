@@ -603,7 +603,7 @@ func changed(a, b Entry) bool {
 
 // entryLine: «Сәрсенбі 10:00–11:20 Математика (практика), ауд. 305».
 func entryLine(lang string, e Entry) string {
-	s := capitalize(weekdayName(lang, e.Weekday)) + " " + e.Starts + "–" + e.Ends + " " + e.Subject
+	s := capitalize(weekdayName(lang, e.Weekday)) + " " + e.Starts + "–" + e.Ends + " " + e.Title()
 	if k := kindName(lang, e.Kind); k != "" {
 		s += " (" + k + ")"
 	}

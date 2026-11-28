@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/subgroup"
 )
 
 // Sheet is one worksheet as text: Rows[r][c], merged cells already resolved (see xl.go).
@@ -42,6 +44,10 @@ type Lesson struct {
 	Teacher string `json:"teacher"`
 	Room    string `json:"room"`
 	Parity  string `json:"parity"` // every (no sheet marks numerator / denominator weeks so far)
+	// Subgroup: the marker at the end of the subject («Python … (А)»), normalised A / B / C / 1…4; "" = every subgroup
+	// attends. Subject is then the name without the marker, Raw the cell text it was read from (internal/subgroup).
+	Subgroup string `json:"subgroup,omitempty"`
+	Raw      string `json:"raw,omitempty"`
 }
 
 // GroupTT is one group's timetable as one sheet block gives it.
@@ -69,6 +75,7 @@ type Problem struct {
 const (
 	maxSubject = 120
 	maxRoom    = 40
+	maxRaw     = 300
 	maxTeacher = 80
 )
 
@@ -775,19 +782,86 @@ func readLessons(rows [][]string, b block, sg segment) ([]Lesson, int) {
 			}
 			k = "lecture"
 		}
-		l := Lesson{Weekday: day, Starts: st, Ends: en, Subject: clip(subj, maxSubject), Kind: k,
-			Teacher: clip(teacher, maxTeacher), Room: clip(room, maxRoom), Parity: "every"}
-		if n := len(out); n > 0 {
-			p := &out[n-1]
-			gap := minutes(l.Starts) - minutes(p.Ends)
-			if p.Weekday == l.Weekday && p.Subject == l.Subject && p.Kind == l.Kind && p.Teacher == l.Teacher && p.Room == l.Room && gap >= 0 && gap <= 20 {
-				p.Ends = l.Ends
-				continue
+		parts := subgroup.Split(subj)
+		teachers, rooms := splitPer(teacher, len(parts), false), splitPer(room, len(parts), true)
+		for i, p := range parts {
+			l := Lesson{Weekday: day, Starts: st, Ends: en, Subject: clip(p.Name, maxSubject), Kind: k,
+				Teacher: clip(teachers[i], maxTeacher), Room: clip(rooms[i], maxRoom), Parity: "every", Subgroup: p.Sub}
+			if p.Raw != p.Name {
+				l.Raw = clip(p.Raw, maxRaw)
 			}
+			out = mergeLesson(out, l)
 		}
-		out = append(out, l)
 	}
 	return out, unknown
+}
+
+// mergeLesson appends l, or extends the earlier class of the same subgroup that it continues (consecutive hours of
+// one class are one entry). A cell with two subgroups' classes yields two lessons per hour, so the look-back skips
+// the other subgroup's lesson of the same day.
+func mergeLesson(out []Lesson, l Lesson) []Lesson {
+	for j := len(out) - 1; j >= 0 && j >= len(out)-4; j-- {
+		p := &out[j]
+		if p.Weekday != l.Weekday {
+			break
+		}
+		if p.Subgroup != l.Subgroup {
+			continue
+		}
+		gap := minutes(l.Starts) - minutes(p.Ends)
+		if p.Subject == l.Subject && p.Kind == l.Kind && p.Teacher == l.Teacher && p.Room == l.Room && gap >= 0 && gap <= 20 {
+			p.Ends = l.Ends
+			return out
+		}
+		break
+	}
+	return append(out, l)
+}
+
+// reTeacherCut: a teacher list without a separator («Құрметқан.Т. Абдулхай.Н.Х,») breaks where a name ends in an
+// initial or a dot and the next word starts with a capital followed by a lower-case letter.
+var reTeacherCut = regexp.MustCompile(`([.,]|\s[А-ЯӘІҢҒҮҰҚӨҺA-Z]|\.[А-ЯӘІҢҒҮҰҚӨҺA-Z])\s+([А-ЯӘІҢҒҮҰҚӨҺA-Z][а-яәіңғүұқөһa-z])`)
+
+// splitPer splits a teacher / room cell into n pieces for the n subjects of one cell (their order is the subjects'
+// order): by « / », by commas, by spaces for rooms; when it does not give exactly n pieces, every subject gets the
+// whole cell (nothing is guessed).
+func splitPer(cell string, n int, spaces bool) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = cell
+	}
+	if n < 2 || cell == "" {
+		return out
+	}
+	try := func(ps []string) bool {
+		var keep []string
+		for _, p := range ps {
+			if p = strings.Trim(strings.TrimSpace(p), ",; "); p != "" {
+				keep = append(keep, p)
+			}
+		}
+		if len(keep) != n {
+			return false
+		}
+		copy(out, keep)
+		return true
+	}
+	if try(strings.Split(cell, " / ")) || try(strings.Split(cell, ",")) || (spaces && try(strings.Fields(cell))) {
+		return out
+	}
+	if spaces {
+		return out
+	}
+	// «Фамилия.И.О Фамилия И.»: cut at the name boundaries
+	var ps []string
+	last := 0
+	for _, m := range reTeacherCut.FindAllStringSubmatchIndex(cell, -1) {
+		ps = append(ps, cell[last:m[3]])
+		last = m[4]
+	}
+	ps = append(ps, cell[last:])
+	try(ps)
+	return out
 }
 
 // Stats counts what a parse saw.

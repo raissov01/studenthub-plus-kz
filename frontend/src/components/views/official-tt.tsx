@@ -11,7 +11,7 @@ import { ErrorLine, errText, hasAccount, useFeature, useLoad } from '@/component
 import { kindLabel } from '@/components/views/group';
 import { api, useAccount } from '@/lib/account';
 import { SEIFULLIN } from '@/lib/universities';
-import { catalogMatches, catalogTree, ddmm, officialName, officialWeek, type CatalogGroup, type Official } from '@/lib/groups';
+import { catalogMatches, catalogTree, ddmm, entryTitle, officialName, officialWeek, pickedSubgroup, subgroupLabel, type CatalogGroup, type Official, type SubgroupInfo } from '@/lib/groups';
 import { reloadGroups, useMyGroups } from '@/lib/groupstore';
 import type { Lang } from '@/lib/types';
 
@@ -32,6 +32,58 @@ export function OfficialSource({ o }: { o: Pick<Official, 'source_url'> }) {
 async function setFollow(body: { mode: 'auto' | 'group' | 'hidden'; group_id?: number; notify?: boolean }, lang: Lang) {
   await api('/api/katu-timetable/follow', { method: 'PUT', body, lang });
   await reloadGroups();
+}
+
+/** «Сіз қай кіші топтасыз?»: the student's subgroup for the whole group (А / Б / білмеймін) and, folded away, one subject
+    at a time (a subject whose markers differ from the rest). The server filters «Бүгін», the calendar and the week. */
+function SubgroupChooser({ o, info }: { o: Official; info: SubgroupInfo }) {
+  const { tt, lang, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const set = async (subject: string, subgroup: string) => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    try {
+      await api('/api/katu-timetable/subgroup', { method: 'PUT', body: { group_id: o.group_id, subject, subgroup }, lang });
+      await reloadGroups();
+      toast(subgroup ? tt(`Кіші топ: ${subgroupLabel(subgroup)}`, `Подгруппа: ${subgroupLabel(subgroup)}`) : tt('Екі топтың сабағы да көрінеді', 'Показываем занятия обеих подгрупп'));
+    } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  };
+  const all = info.choice.all;
+  const overrides = Object.keys(info.choice.subjects).length;
+  return (
+    <div className="card form" id="subgroupChooser" role="group" aria-labelledby="subgroupQ">
+      <span className="row-title" id="subgroupQ">{tt('Сіз қай кіші топтасыз?', 'В какой вы подгруппе?')}</span>
+      <span className="row-sub">{tt('Зертханалық сабақтар А және Б топқа бөлінген: таңдағаныңыздың сабағы ғана көрінеді.', 'Лабораторные занятия делятся на подгруппы А и Б: останутся только занятия вашей.')}</span>
+      <div className="chips wrap">
+        {info.options.map(sub => (
+          <button key={sub} type="button" className="chip" id={`subgroup-${sub}`} aria-pressed={all === sub} disabled={busy} onClick={() => void set('', sub)}>{subgroupLabel(sub)}</button>
+        ))}
+        <button type="button" className="chip" id="subgroup-none" aria-pressed={!all} disabled={busy} onClick={() => void set('', '')}>{tt('Білмеймін', 'Не знаю')}</button>
+      </div>
+      {!all ? <p className="note" id="subgroupHint">{tt(`Таңдалмаған: екі топтың сабағы да көрінеді, «${info.options.map(subgroupLabel).join('/')}» белгісімен. Топты таңдасаңыз, артық сабақтар жасырылады.`, `Не выбрано: показываем занятия обеих подгрупп с пометкой «${info.options.map(subgroupLabel).join('/')}». Выберите подгруппу — лишнее скроется.`)}</p> : null}
+      <details id="subgroupSubjects" open={overrides > 0 || undefined}>
+        <summary className="small">{tt('Пәндер бойынша таңдау', 'Выбор по предметам')}</summary>
+        <ul className="group">
+          {info.subjects.map(sj => {
+            const own = info.choice.subjects[sj.key] ?? '';
+            const eff = pickedSubgroup(info, sj.key);
+            return (
+              <li key={sj.key} className="row" data-subject={sj.key}>
+                <span className="row-main"><span className="row-title">{sj.name}</span>
+                  <span className="row-sub">{own ? tt('Осы пән үшін бөлек таңдау', 'Отдельный выбор для предмета') : eff ? tt('Жалпы таңдау бойынша', 'По общему выбору') : tt('Таңдалмаған', 'Не выбрано')}</span></span>
+                <span className="chips">
+                  {sj.subs.map(sub => <button key={sub} type="button" className="chip" aria-pressed={own === sub} disabled={busy} aria-label={`${sj.name}: ${subgroupLabel(sub)}`} onClick={() => void set(sj.key, sub)}>{subgroupLabel(sub)}</button>)}
+                  <button type="button" className="chip" aria-pressed={!own} disabled={busy} aria-label={`${sj.name}: ${tt('жалпы таңдау', 'общий выбор')}`} onClick={() => void set(sj.key, '')}>{tt('Жалпы', 'Общий')}</button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+      <ErrorLine err={err} />
+    </div>
+  );
 }
 
 export function OfficialCard() {
@@ -104,6 +156,7 @@ function OfficialCardIn() {
         </div>
         <ErrorLine err={err} />
       </div>
+      {o.subgroup ? <SubgroupChooser o={o} info={o.subgroup} /> : null}
       {week.length ? (
         <div id="officialWeek">
           {[0, 1, 2, 3, 4, 5, 6].filter(d => week.some(e => e.wd === d)).map(d => (
@@ -113,7 +166,7 @@ function OfficialCardIn() {
                 {week.filter(e => e.wd === d).map(e => (
                   <li key={e.id} className="row tt-row">
                     <span className="up-when"><b className="num">{e.t}</b><span className="num">{e.end}</span></span>
-                    <span className="row-main"><span className="row-title">{e.subject}</span>
+                    <span className="row-main"><span className="row-title">{entryTitle(e)}</span>
                       <span className="row-sub">{[kindLabel(e.kind, tt), e.room ? tt('аудитория', 'аудитория') + ' ' + e.room : '', e.teacher].filter(Boolean).join(', ')}</span></span>
                   </li>
                 ))}

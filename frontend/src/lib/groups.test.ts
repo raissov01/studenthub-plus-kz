@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  catalogMatches, catalogTree, classesForDate, cleanMine, ddmm, officialName, officialWeek, type CatalogGroup, type Official, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, pollInput, pollShare, parseDay, parsePaste, parseTimes, repeatOn,
+  catalogMatches, catalogTree, classesForDate, cleanMine, cleanSubgroup, ddmm, entryTitle, officialName, pickedSubgroup, subgroupLabel, officialWeek, type CatalogGroup, type Official, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, pollInput, pollShare, parseDay, parsePaste, parseTimes, repeatOn,
   weekParity, weekdayYmd, type GroupEntry, type Mine,
 } from './groups';
 
@@ -162,4 +162,36 @@ test('official helpers: dates, names, the picker tree and Platonus matches', () 
   assert.deepEqual(tree[1].courses[0].groups.map(g => g.code), ['06-057-26-01', '06-057-26-02']);
   assert.deepEqual(catalogMatches(list, '01-077-23-01').map(g => g.group_id), [4, 5]);
   assert.deepEqual(catalogMatches(list, ''), []);
+});
+
+/* ---------- subgroups (backend/internal/groups/subgroup.go filters; the client tags and offers the chooser) ---------- */
+
+test('subgroup labels and titles: A/B are written in Cyrillic as on the sheets, a plain class has no tag', () => {
+  assert.deepEqual(['A', 'B', 'C', '1', '2'].map(subgroupLabel), ['А', 'Б', 'В', '1', '2']);
+  assert.equal(entryTitle({ subject: 'Python тілінде программалау' }), 'Python тілінде программалау');
+  assert.equal(entryTitle({ subject: 'Python тілінде программалау', subgroup: 'A' }), 'Python тілінде программалау (А)');
+});
+
+test('a class that stays without a choice reaches «Бүгін» tagged; one the choice kept is plain', () => {
+  const off = { ...OFF, group_id: 9 };
+  const entry = (id: number, subject: string, subgroup?: string): GroupEntry => ({ ...E(id, 4, '08:00', subject), group_id: 9, ...(subgroup ? { subgroup } : {}) });
+  const m: Mine = { ...withOfficial(), entries: [entry(1, 'Python', 'A'), entry(2, 'Python', 'B'), entry(3, 'Физика')], official: off };
+  assert.deepEqual(classesForDate([], m, '2026-11-13').map(c => c.name), ['Python (А)', 'Python (Б)', 'Физика']);
+  const chosen: Mine = { ...m, entries: [entry(1, 'Python'), entry(3, 'Физика')] };
+  assert.deepEqual(classesForDate([], chosen, '2026-11-13').map(c => c.name), ['Python', 'Физика']);
+});
+
+test('cleanSubgroup: a cached answer from before the field existed, or a broken one, never breaks the screen', () => {
+  assert.equal(cleanSubgroup(undefined), null);
+  assert.equal(cleanSubgroup({ options: [] }), null);
+  assert.equal(cleanSubgroup('x'), null);
+  const info = cleanSubgroup({ options: ['A', 'B', 3], subjects: [{ key: 'py', name: 'Python', subs: ['A', 'B'] }, { key: 1 }, null], choice: { all: 'A', subjects: { py: 'B', bad: 7, empty: '' } } });
+  assert.deepEqual(info, { options: ['A', 'B'], subjects: [{ key: 'py', name: 'Python', subs: ['A', 'B'] }], choice: { all: 'A', subjects: { py: 'B' } } });
+  assert.equal(pickedSubgroup(info!, 'py'), 'B');
+  assert.equal(pickedSubgroup(info!, 'other'), 'A');
+  assert.equal(pickedSubgroup(info!), 'A');
+  assert.equal(pickedSubgroup(cleanSubgroup({ options: ['A'] })!, 'py'), '');
+  const m = cleanMine({ groups: [], entries: [], overrides: [], broadcasts: [], today: '', official: { ...OFF, group_id: 9, subgroup: { options: ['A', 'B'], subjects: [], choice: { all: '', subjects: {} } } } });
+  assert.deepEqual(m.official?.subgroup?.options, ['A', 'B']);
+  assert.equal(cleanMine({ groups: [], entries: [], overrides: [], broadcasts: [], today: '', official: { ...OFF, group_id: 9 } }).official?.subgroup, null);
 });

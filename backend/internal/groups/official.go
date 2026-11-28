@@ -46,6 +46,8 @@ type Official struct {
 	Active    bool    `json:"active"` // today within the period (or no period)
 	Auto      bool    `json:"auto"`   // from the Platonus group, not chosen
 	Notify    bool    `json:"notify"` // change alerts on
+	// Subgroup: set when the group has subgroup classes (A / B …): the subjects, the student's choice (subgroup.go)
+	Subgroup *SubgroupInfo `json:"subgroup,omitempty"`
 }
 
 var rePlatonusCode = regexp.MustCompile(`^\d{2}-\d{3}-\d{2}-\d{2}$`)

@@ -45,6 +45,7 @@ function mock(lang: Lang, studyGroup: string | null) {
     if (p === '/api/config') return route.fulfill({ json: { ...config, features: { ...config.features, groups: true, katu_timetable: true } } });
     if (p === '/api/me') return route.fulfill({ json: { user: { ...user, studyGroup }, needsConsent: false, inboxUnread: 0 } });
     if (p === '/api/groups/mine') return route.fulfill({ json: mine() });
+    if (p.startsWith('/api/me/doc-checklists')) return route.fulfill({ json: { items: [] } });
     if (p === '/api/katu-timetable/catalog') return route.fulfill({ json: { groups: [G1, G2, G3], updated_at: '2026-11-20T10:00:00Z', source: 'https://kazatu.edu.kz/ru/pages/obucenie/bakalavriat' } });
     if (p === '/api/katu-timetable/follow' && m === 'PUT') {
       const b = req.postDataJSON();
@@ -114,5 +115,125 @@ test('official timetable: without a Platonus group the student picks institute �
   await expect(page.locator('#officialPicker')).toBeVisible();
   expect(m.s.follow).toEqual({ mode: 'hidden' });
   await expect(page.getByText(t('Ресми сабақ кестесі', 'Официальное расписание')).first()).toBeVisible();
+  await fits(page);
+});
+
+/* Subgroups (А / Б): the group's lab classes are split on the sheets; the student picks one on the timetable. The mock
+   filters like backend/internal/groups.FilterSubgroup (covered for real by backend/internal/katutt tests). */
+function subgroupMock(lang: Lang) {
+  const user = { id: 702, name: 'Айдана Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'Сейфуллин университеті', faculty: 'IT' };
+  const s = { all: '', subjects: {} as Record<string, string>, puts: [] as Record<string, unknown>[] };
+  // the week's days relative to today, so «Бүгін» only ever sees the two classes meant for it (the real data: Python (А) on Tuesday, (Б) on Thursday)
+  const day = (n: number) => (todayWd() + n) % 7;
+  const PY = 'python тілінде программалау', CPP = 'c / c ++ машиналық - бағытталған бағдарламалау';
+  const base = { group_id: 905, room: '2406', teacher: 'Оқытушы 2.Т.', kind: 'lab', parity: 'every' };
+  const all = [
+    { ...base, id: 1, wd: day(1), t: '10:00', end: '11:50', subject: 'Python тілінде программалау', subgroup: 'A' },      // «Tuesday»
+    { ...base, id: 2, wd: day(2), t: '10:00', end: '11:50', subject: 'Python тілінде программалау', subgroup: 'B' },      // «Thursday»
+    { ...base, id: 3, wd: day(3), t: '11:00', end: '13:50', subject: 'C / C ++ машиналық - бағытталған бағдарламалау', subgroup: 'A' },
+    { ...base, id: 4, wd: day(4), t: '13:00', end: '15:50', subject: 'C / C ++ машиналық - бағытталған бағдарламалау', subgroup: 'B' },
+    { ...base, id: 5, wd: day(5), t: '08:00', end: '08:50', subject: 'Ақпараттық технологиялардың математикалық негіздері', kind: 'lecture' },
+    // «Бүгін»: both subgroups have a class later today
+    { ...base, id: 6, wd: todayWd(), t: '23:00', end: '23:20', subject: 'Операциялық жүйелер', subgroup: 'A' },
+    { ...base, id: 7, wd: todayWd(), t: '23:30', end: '23:50', subject: 'Программалау технологиясы', subgroup: 'B' },
+  ];
+  const subjects = [
+    { key: PY, name: 'Python тілінде программалау', subs: ['A', 'B'] }, { key: CPP, name: 'C / C ++ машиналық - бағытталған бағдарламалау', subs: ['A', 'B'] },
+    { key: 'операциялық жүйелер', name: 'Операциялық жүйелер', subs: ['A'] }, { key: 'программалау технологиясы', name: 'Программалау технологиясы', subs: ['B'] },
+  ];
+  const mine = () => {
+    const today = ymd(new Date());
+    const entries = all.flatMap(e => {
+      if (!('subgroup' in e)) return [e];
+      const mineSub = s.subjects[e.subject.toLowerCase().replace(/\s+/g, ' ')] || s.all;
+      if (!mineSub) return [e];                       // not chosen: both, tagged
+      if (mineSub !== e.subgroup) return [];
+      const { subgroup: _drop, ...plain } = e; void _drop;
+      return [plain];
+    });
+    return {
+      groups: [{ id: 905, university: 'Институт бизнеса', name: '06-057-25-02', join_code: '', semester_start: null, role: 'official', members: 0 }],
+      entries, overrides: [], broadcasts: [], today,
+      official: {
+        group_id: 905, code: '06-057-25-02', base_code: '06-057-25-02', institute: 'Институт бизнеса', course: 2, programme: 'В057', lang: 'kk',
+        valid_from: '2026-09-01', valid_to: '2026-12-12', updated_at: '2026-11-20', checked_at: today,
+        source_url: 'https://kazatu.edu.kz/x.zip', stale: false, active: true, auto: true, notify: false,
+        subgroup: { options: ['A', 'B'], subjects, choice: { all: s.all, subjects: s.subjects } },
+      },
+    };
+  };
+  const handle = async (route: Route) => {
+    const req = route.request();
+    const p = new URL(req.url()).pathname;
+    if (p === '/api/config') return route.fulfill({ json: { ...config, features: { ...config.features, groups: true, katu_timetable: true } } });
+    if (p === '/api/me') return route.fulfill({ json: { user: { ...user, studyGroup: '06-057-25-02' }, needsConsent: false, inboxUnread: 0 } });
+    if (p === '/api/groups/mine') return route.fulfill({ json: mine() });
+    if (p.startsWith('/api/me/doc-checklists')) return route.fulfill({ json: { items: [] } });
+    if (p === '/api/katu-timetable/subgroup' && req.method() === 'PUT') {
+      const b = req.postDataJSON() as { subject: string; subgroup: string };
+      s.puts.push(b);
+      if (b.subject) { if (b.subgroup) s.subjects[b.subject] = b.subgroup; else delete s.subjects[b.subject]; } else s.all = b.subgroup;
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fallback();
+  };
+  return { s, handle };
+}
+
+test('subgroups: choosing А keeps only the (А) classes on the week and «Бүгін»; «білмеймін» shows both again, tagged', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const m = subgroupMock(lang);
+  await page.route('**/api/**', m.handle);
+  await onboard(page, lang);
+
+  await page.goto('/timetable');
+  // not chosen: both Tuesday's (А) and Thursday's (Б) show, tagged, with the hint
+  const week = page.locator('#officialWeek');
+  await expect(page.locator('#subgroupChooser')).toContainText(t('Сіз қай кіші топтасыз?', 'В какой вы подгруппе?'));
+  await expect(page.locator('#subgroup-none')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#subgroupHint')).toBeVisible();
+  await expect(week.locator('.tt-row', { hasText: 'Python тілінде программалау (А)' })).toHaveCount(1);
+  await expect(week.locator('.tt-row', { hasText: 'Python тілінде программалау (Б)' })).toHaveCount(1);
+  await fits(page);
+
+  // А: Tuesday stays, Thursday goes; no tags; the hint goes
+  await page.locator('#subgroup-A').click();
+  await expect(page.locator('#subgroup-A')).toHaveAttribute('aria-pressed', 'true');
+  expect(m.s.puts.at(-1)).toEqual({ group_id: 905, subject: '', subgroup: 'A' });
+  await expect(week.locator('.tt-row', { hasText: 'Python тілінде программалау' })).toHaveCount(1);
+  await expect(week.getByText('(А)')).toHaveCount(0);
+  await expect(week.getByText('(Б)')).toHaveCount(0);
+  await expect(page.locator('#subgroupHint')).toHaveCount(0);
+  await expect(week.locator('.tt-row', { hasText: 'Ақпараттық технологиялардың' })).toHaveCount(1); // a class without a subgroup stays
+
+  // «Бүгін»: the (А) class is next, the (Б) one is not offered
+  await page.goto('/');
+  await expect(page.locator('#nextClass')).toContainText('Операциялық жүйелер');
+  await expect(page.locator('#nextClass')).not.toContainText('(А)');
+
+  // back to «білмеймін»: both again, tagged
+  await page.goto('/timetable');
+  await page.locator('#subgroup-none').click();
+  expect(m.s.puts.at(-1)).toEqual({ group_id: 905, subject: '', subgroup: '' });
+  await expect(week.locator('.tt-row', { hasText: 'Python тілінде программалау (Б)' })).toHaveCount(1);
+  await expect(page.locator('#subgroupHint')).toBeVisible();
+  await page.goto('/');
+  await expect(page.locator('#nextClass')).toContainText('Операциялық жүйелер (А)');
+});
+
+test('subgroups: one subject can differ from the default (Б overall, Python as А)', async ({ page, lang }) => {
+  const m = subgroupMock(lang);
+  await page.route('**/api/**', m.handle);
+  await onboard(page, lang);
+  await page.goto('/timetable');
+  await page.locator('#subgroup-B').click();
+  const week = page.locator('#officialWeek');
+  await expect(week.locator('.tt-row', { hasText: 'C / C ++' })).toHaveCount(1);   // Friday (Б)
+  await page.locator('#subgroupSubjects summary').click();
+  await page.getByRole('button', { name: /^Python тілінде программалау: А$/ }).click();
+  expect(m.s.puts.at(-1)).toEqual({ group_id: 905, subject: 'python тілінде программалау', subgroup: 'A' });
+  // Python is now the (А) one; C / C ++ stays the (Б) one
+  await expect(week.locator('.tt-row', { hasText: 'Python тілінде программалау' })).toHaveCount(1);
+  await expect(week.locator('.tt-row', { hasText: 'C / C ++' })).toHaveCount(1);
   await fits(page);
 });

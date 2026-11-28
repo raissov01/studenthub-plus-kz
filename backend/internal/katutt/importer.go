@@ -330,7 +330,14 @@ func (im *Importer) setSource(ctx context.Context, url, status string, sha *stri
 }
 
 // lessonKey is a class's key within its group.
-func lessonKey(l Lesson) string { return fmt.Sprintf("%d|%s", l.Weekday, l.Starts) }
+// lessonKey: weekday|start; a class of one subgroup adds its letter («2|11:00|A»), because two subgroups of a group
+// can have different classes at the same hour. Classes without a marker keep the key they always had.
+func lessonKey(l Lesson) string {
+	if l.Subgroup != "" {
+		return fmt.Sprintf("%d|%s|%s", l.Weekday, l.Starts, l.Subgroup)
+	}
+	return fmt.Sprintf("%d|%s", l.Weekday, l.Starts)
+}
 
 func lessonsHash(ls []Lesson) string {
 	b, _ := json.Marshal(ls)
@@ -462,7 +469,7 @@ func applyGroup(ctx context.Context, tx pgx.Tx, l Link, g GroupTT, lessons []Les
 		}
 	}
 	// the rows as they are
-	rows, err := tx.Query(ctx, `select id, source_key, weekday, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), subject, room, teacher, kind, parity
+	rows, err := tx.Query(ctx, `select id, source_key, weekday, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), subject, room, teacher, kind, parity, subgroup, subject_raw
 		from group_timetable_entries where group_id = $1 and source = 'katu_official'`, gid)
 	if err != nil {
 		return nil, false, err
@@ -475,7 +482,7 @@ func applyGroup(ctx context.Context, tx pgx.Tx, l Link, g GroupTT, lessons []Les
 	for rows.Next() {
 		var r row
 		var key string
-		if err := rows.Scan(&r.id, &key, &r.l.Weekday, &r.l.Starts, &r.l.Ends, &r.l.Subject, &r.l.Room, &r.l.Teacher, &r.l.Kind, &r.l.Parity); err != nil {
+		if err := rows.Scan(&r.id, &key, &r.l.Weekday, &r.l.Starts, &r.l.Ends, &r.l.Subject, &r.l.Room, &r.l.Teacher, &r.l.Kind, &r.l.Parity, &r.l.Subgroup, &r.l.Raw); err != nil {
 			rows.Close()
 			return nil, false, err
 		}
@@ -495,15 +502,15 @@ func applyGroup(ctx context.Context, tx pgx.Tx, l Link, g GroupTT, lessons []Les
 		switch {
 		case !ok:
 			if _, err := tx.Exec(ctx, `insert into group_timetable_entries (group_id, weekday, starts, ends, subject, room, teacher, kind, parity,
-				source, source_key, source_version, source_ref) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'katu_official', $10, $11, $12)`,
-				gid, ls.Weekday, ls.Starts, ls.Ends, ls.Subject, ls.Room, ls.Teacher, ls.Kind, ls.Parity, k, version, ref); err != nil {
+				source, source_key, source_version, source_ref, subgroup, subject_raw) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'katu_official', $10, $11, $12, $13, $14)`,
+				gid, ls.Weekday, ls.Starts, ls.Ends, ls.Subject, ls.Room, ls.Teacher, ls.Kind, ls.Parity, k, version, ref, ls.Subgroup, ls.Raw); err != nil {
 				return nil, false, err
 			}
 			lines = append(lines, diffLine{op: "add", after: ls})
 		case old.l != ls:
 			if _, err := tx.Exec(ctx, `update group_timetable_entries set ends = $2, subject = $3, room = $4, teacher = $5, kind = $6, parity = $7,
-				source_version = $8, source_ref = $9, updated_at = now() where id = $1`,
-				old.id, ls.Ends, ls.Subject, ls.Room, ls.Teacher, ls.Kind, ls.Parity, version, ref); err != nil {
+				source_version = $8, source_ref = $9, subgroup = $10, subject_raw = $11, updated_at = now() where id = $1`,
+				old.id, ls.Ends, ls.Subject, ls.Room, ls.Teacher, ls.Kind, ls.Parity, version, ref, ls.Subgroup, ls.Raw); err != nil {
 				return nil, false, err
 			}
 			lines = append(lines, diffLine{op: "edit", before: old.l, after: ls})

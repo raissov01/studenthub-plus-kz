@@ -78,6 +78,18 @@ Layouts differ between institutes and between sheets of one file, so nothing rel
   dates fall in the current academic year: many titles are copied from old years). The importer keeps the variant
   that covers today, else the next one, else the latest past one. A period that is not today's shows the card
   («кесте DD.MM дейін болатын») but no classes;
+- subgroups: a lab subject is split on the sheets and a student attends one half («Python тілінде программалау (А)»
+  on Tuesday, «… (Б)» on Thursday). The marker at the end of the subject is stripped and stored normalised in
+  `group_timetable_entries.subgroup` (`A`/`B`/`C`, or `1`…`4`), the clean name in `subject`, the cell text in
+  `subject_raw`; code in `backend/internal/subgroup` (`Split`). Read: «(А)», «(б)», «( А)», Latin «(A)»/«(B)»,
+  Cyrillic В and Latin/Cyrillic С = the third; «(1)», «(I)»/«(II)», «1-топ», «1 п/гр», «2 подгруппа», «А тобы» are
+  understood too (not present in the 2026-11 files). A bare trailing letter is **not** a marker («Plan B», a teacher
+  «Адалбек А»). One cell can hold both subgroups' subjects of the same hours («Python (А) Программалау технологиясы
+  (Б)», 109 lessons in the real files): it becomes one class per subgroup (teachers and rooms are split in the same
+  order when they split into exactly as many pieces, else each gets the whole cell). A subject with both markers
+  («… (б) ,(а)») is for everyone. A class of a subgroup has the key `weekday|start|A`; classes without one keep
+  `weekday|start`. A re-import after this change rewrites the classes that had a marker (new subject text, one
+  «changed» alert for opted-in followers).
 - week parity: no sheet marks numerator / denominator weeks, so every class is `every`.
 
 `go run ./cmd/katu-tt [-json] archive.zip …` parses archives on disk and prints counts and problems.
@@ -96,6 +108,18 @@ hour (one kept); the humanities archive cannot be downloaded (DNS). 27 groups (I
   `official_match` makes the picker offer them first. Otherwise the picker: institute → course → group
   (`GET /api/katu-timetable/catalog`, `PUT /api/katu-timetable/follow {mode: auto|group|hidden, group_id?, notify?}`).
   The picker shows only to students of «Сейфуллин университеті» (or with a matching Platonus group).
+- **Subgroup (А / Б)**: `PUT /api/katu-timetable/subgroup {group_id, subject?, subgroup}` — `subgroup` A/B/C/1…4
+  (Cyrillic letters accepted) or `""` = «білмеймін» (the row goes). `subject` `""` = for every subject; otherwise a
+  subject key from `official.subgroup.subjects[].key` (an override for one subject). Rows: `katu_tt_subgroup`
+  (own rows, RLS, ≤ 60 per student; export `katuTimetableSubgroup`; deleted with the account). Without a choice both
+  subgroups' classes show, tagged «(А)»/«(Б)»; with one only that subgroup's (and every class without a marker) stay.
+  The chooser («Сіз қай кіші топтасыз?» + «Пәндер бойынша таңдау») is on «Сабақ кестесі» when
+  `official.subgroup` is present (the group has subgroup classes).
+  **One shared filter**: `groups.FilterSubgroup` (+ `groups.LoadSubgroupChoice`) in `internal/groups/subgroup.go`,
+  called by `groups.LoadMine`, so the timetable, «Бүгін», the calendar, the bot's /today and any server-side reader of
+  the student's timetable (lesson reminders) get the filtered classes; a reader that queries
+  `group_timetable_entries` itself must call the same two functions. A class that stays because nothing was chosen
+  keeps `Entry.Subgroup` (render with `Entry.Title()`); a class the choice kept has it cleared.
 - **Where**: `GET /api/groups/mine` lists the official group in `groups` with role `official` (no join code, no
   members, never a membership: a trigger refuses it) and its classes in `entries`, plus `official {…}`. So «Бүгін»
   (next class, «Ресми кесте · жаңартылды DD.MM» and «Дереккөз: kazatu.edu.kz»), the calendar class layer, the bot's

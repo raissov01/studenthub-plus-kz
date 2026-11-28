@@ -55,7 +55,7 @@ func recipients(ctx context.Context, c change) ([]rcpt, error) {
 }
 
 func toEntry(l Lesson) groups.Entry {
-	return groups.Entry{Weekday: l.Weekday, Starts: l.Starts, Ends: l.Ends, Subject: l.Subject, Room: l.Room, Teacher: l.Teacher, Kind: l.Kind, Parity: l.Parity}
+	return groups.Entry{Weekday: l.Weekday, Starts: l.Starts, Ends: l.Ends, Subject: l.Subject, Room: l.Room, Teacher: l.Teacher, Kind: l.Kind, Parity: l.Parity, Subgroup: l.Subgroup}
 }
 
 func tr(lang, kk, ru string) string {

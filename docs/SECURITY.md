@@ -647,6 +647,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
 | PUT | `/api/groups/{id}/entries/{entryId}/overrides/{date}` | group starosta (RLS; today … +200 days; members notified) | yes | yes | groups |
 | PUT | `/api/katu-timetable/follow` | signed-in (consented; own katu_tt_follow row, RLS); the group must be an official one; alerts stay off unless sent | yes | yes | katu_timetable |
+| PUT | `/api/katu-timetable/subgroup` | signed-in (consented; own katu_tt_subgroup rows, RLS, at most 60); the group must be an official one; the subgroup is A, B, C, 1-4 or empty | yes | yes | katu_timetable |
 | PUT | `/api/me/doc-checklists/{key}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |

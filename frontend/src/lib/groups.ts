@@ -23,12 +23,24 @@ export interface Official {
   stale: boolean; active: boolean;
   /** from the Platonus group (not picked) */
   auto: boolean; notify: boolean;
+  /** the group has subgroup classes (А / Б …): the chooser's data and the student's pick (backend/internal/groups/subgroup.go) */
+  subgroup?: SubgroupInfo | null;
+}
+export interface SubgroupSubject { key: string; name: string; subs: string[] }
+export interface SubgroupInfo {
+  /** the group's subgroups in order: 'A', 'B' … (or '1', '2') */
+  options: string[];
+  subjects: SubgroupSubject[];
+  /** all: for every subject, '' = «білмеймін»; subjects: overrides by subject key */
+  choice: { all: string; subjects: Record<string, string> };
 }
 /** one official group of the picker (GET /api/katu-timetable/catalog) */
 export interface CatalogGroup { group_id: number; code: string; institute: string; course: number | null; programme: string; lang: string; stale: boolean }
 export interface GroupEntry {
   id: number; group_id: number; wd: number; t: string; end: string; subject: string; room: string; teacher: string;
   kind: Kind; parity: Parity;
+  /** an official class for one subgroup that still shows because the student has not chosen (tag it «А»); absent otherwise */
+  subgroup?: string;
 }
 export interface GroupOverride {
   entry_id: number; group_id: number; date: string; cancelled: boolean; room: string | null; t: string | null; end: string | null; note: string | null;
@@ -110,6 +122,13 @@ export function groupDay(m: Mine, ymd: string): Occurrence[] {
 /** a class the screens show: the group's and the student's own, merged */
 export interface DayClass extends ClassItem { key: string; cancelled?: boolean; changed?: boolean; group?: string; teacher?: string; note?: string; parity?: Parity; official?: boolean }
 
+/** a subgroup as the sheets write it: 'A' -> «А», 'B' -> «Б», 'C' -> «В», digits as they are */
+export const subgroupLabel = (sub: string) => (sub === 'A' ? 'А' : sub === 'B' ? 'Б' : sub === 'C' ? 'В' : sub);
+/** the class name with its subgroup tag: «Python тілінде программалау (А)»; a class without one is just its subject */
+export const entryTitle = (e: { subject: string; subgroup?: string }) => (e.subgroup ? `${e.subject} (${subgroupLabel(e.subgroup)})` : e.subject);
+/** the option the student picked (a subject override first), '' = «білмеймін» */
+export const pickedSubgroup = (info: SubgroupInfo, subjectKey = '') => (subjectKey && info.choice.subjects[subjectKey]) || info.choice.all;
+
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
 /** the classes of one date: group classes plus the student's own device entries for that weekday; an own entry at the same
@@ -121,7 +140,7 @@ export function classesForDate(own: TimetableEntry[], m: Mine | null, ymd: strin
   const ownEnd = (e: TimetableEntry) => (HM.test(e.end) && e.end > e.t ? e.end : addMin(e.t, 80));
   const group = (m ? groupDay(m, ymd) : []).filter(o => !o.official || !wdOwn.some(e => e.t < o.end && o.t < ownEnd(e)));
   const out: DayClass[] = group.map(o => ({
-    key: `g${o.id}`, t: o.t, end: o.end, name: o.subject, room: o.room, kind: kindLabel(o.kind), cancelled: o.cancelled, changed: o.changed,
+    key: `g${o.id}`, t: o.t, end: o.end, name: entryTitle(o), room: o.room, kind: kindLabel(o.kind), cancelled: o.cancelled, changed: o.changed,
     group: o.group, teacher: o.teacher, note: o.note, parity: o.parity, official: o.official,
   }));
   const taken = new Set(group.map(o => o.t + '|' + norm(o.subject)));
@@ -262,7 +281,23 @@ export function cleanMine(raw: unknown): Mine {
 function cleanOfficial(v: unknown): Official | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Official;
-  return typeof o.group_id === 'number' && typeof o.code === 'string' && typeof o.source_url === 'string' ? o : null;
+  if (!(typeof o.group_id === 'number' && typeof o.code === 'string' && typeof o.source_url === 'string')) return null;
+  return { ...o, subgroup: cleanSubgroup(o.subgroup) };
+}
+
+/** whatever came (or was cached before this field existed) -> a usable SubgroupInfo, or null */
+export function cleanSubgroup(v: unknown): SubgroupInfo | null {
+  if (!v || typeof v !== 'object') return null;
+  const x = v as Partial<SubgroupInfo>;
+  const str = (a: unknown): a is string => typeof a === 'string';
+  const options = Array.isArray(x.options) ? x.options.filter(str) : [];
+  if (!options.length) return null;
+  const subjects = (Array.isArray(x.subjects) ? x.subjects : []).filter((s): s is SubgroupSubject =>
+    !!s && typeof s === 'object' && str(s.key) && str(s.name) && Array.isArray(s.subs)).map(s => ({ ...s, subs: s.subs.filter(str) }));
+  const c = x.choice && typeof x.choice === 'object' ? x.choice : { all: '', subjects: {} };
+  const picked: Record<string, string> = {};
+  for (const [k, val] of Object.entries(c.subjects && typeof c.subjects === 'object' ? c.subjects : {})) if (str(val) && val) picked[k] = val;
+  return { options, subjects, choice: { all: str(c.all) ? c.all : '', subjects: picked } };
 }
 
 /* ---------- the official KATU timetable ---------- */

@@ -17,12 +17,17 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/subgroup"
 )
 
 func init() {
 	me.RegisterExport("katuTimetableFollow", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return me.Rows(ctx, tx, `select f.group_id, k.code, f.hidden, f.notify, f.updated_at from katu_tt_follow f
 			left join katu_tt_groups k on k.group_id = f.group_id where f.user_id = app_user_id()`)
+	})
+	me.RegisterExport("katuTimetableSubgroup", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select s.group_id, k.code, s.subject_key, s.subgroup, s.updated_at from katu_tt_subgroup s
+			left join katu_tt_groups k on k.group_id = s.group_id where s.user_id = app_user_id() order by s.group_id, s.subject_key`)
 	})
 }
 
@@ -31,6 +36,7 @@ func Routes(mux httpx.Router) {
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, features.RequireFunc(Feature, fn)) }
 	h("GET /api/katu-timetable/catalog", auth.Need(catalog))
 	h("PUT /api/katu-timetable/follow", auth.Write(auth.Need(follow)))
+	h("PUT /api/katu-timetable/subgroup", auth.Write(auth.Need(setSubgroup)))
 	h("GET /api/admin/katu-timetable", auth.NeedRole(report, "admin"))
 	h("POST /api/admin/katu-timetable/import", auth.Write(auth.NeedRole(importNow, "admin")))
 	h("GET /api/cron/katu-timetable", cron)
@@ -40,6 +46,8 @@ var msgs = map[string]httpx.Msg{
 	"consent_required": {KK: "Алдымен деректерді өңдеуге келісім беріңіз.", RU: "Сначала дайте согласие на обработку данных."},
 	"bad_follow":       {KK: "Топ таңдалмады: тізімнен топты таңдаңыз.", RU: "Группа не выбрана: выберите группу из списка."},
 	"no_group":         {KK: "Мұндай топтың ресми кестесі жоқ.", RU: "Официального расписания такой группы нет."},
+	"bad_subgroup":     {KK: "Кіші топ танылмады: А, Б немесе «білмеймін» таңдаңыз.", RU: "Подгруппа не распознана: выберите А, Б или «не знаю»."},
+	"too_many":         {KK: "Пән бойынша таңдаулар тым көп.", RU: "Слишком много выборов по предметам."},
 	"busy":             {KK: "Импорт қазір жүріп жатыр. Бір-екі минуттан кейін есепті жаңартыңыз.", RU: "Импорт уже идёт. Обновите отчёт через пару минут."},
 }
 
@@ -151,7 +159,73 @@ func follow(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-var errNoGroup = errors.New("no such official group")
+type subgroupIn struct {
+	GroupID  int64  `json:"group_id"`
+	Subject  string `json:"subject"`  // "" = every subject; else a subject key from groups/mine (official.subgroup.subjects[].key)
+	Subgroup string `json:"subgroup"` // A, B, C, 1…4 (Cyrillic letters accepted); "" = «білмеймін» / back to the default
+}
+
+// maxSubgroupRows caps one student's rows (a default plus overrides: far more than any group has subjects).
+const maxSubgroupRows = 60
+
+// setSubgroup: PUT /api/katu-timetable/subgroup — the student's subgroup for one official group, for every subject
+// (subject "") or one subject; own rows only (RLS). An empty subgroup removes the row.
+func setSubgroup(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	if u.NeedsConsent() {
+		fail(w, r, "consent_required", http.StatusForbidden)
+		return
+	}
+	var in subgroupIn
+	if err := httpx.Decode(r, &in, 1<<10); err != nil || in.GroupID <= 0 {
+		fail(w, r, "bad_subgroup", http.StatusBadRequest)
+		return
+	}
+	sub := subgroup.Norm(in.Subgroup)
+	key := subgroup.SubjectKey(in.Subject)
+	if (in.Subgroup != "" && sub == "") || len([]rune(key)) > 120 {
+		fail(w, r, "bad_subgroup", http.StatusBadRequest)
+		return
+	}
+	err := db.WithUser(r.Context(), u.ID, func(tx pgx.Tx) error {
+		var ok bool
+		if err := tx.QueryRow(r.Context(), `select exists (select 1 from katu_tt_groups where group_id = $1)`, in.GroupID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return errNoGroup
+		}
+		if sub == "" {
+			_, err := tx.Exec(r.Context(), `delete from katu_tt_subgroup where user_id = app_user_id() and group_id = $1 and subject_key = $2`, in.GroupID, key)
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(r.Context(), `select count(*) from katu_tt_subgroup where user_id = app_user_id()
+			and not (group_id = $1 and subject_key = $2)`, in.GroupID, key).Scan(&n); err != nil {
+			return err
+		}
+		if n >= maxSubgroupRows {
+			return errTooMany
+		}
+		_, err := tx.Exec(r.Context(), `insert into katu_tt_subgroup (user_id, group_id, subject_key, subgroup) values (app_user_id(), $1, $2, $3)
+			on conflict (user_id, group_id, subject_key) do update set subgroup = excluded.subgroup, updated_at = now()`, in.GroupID, key, sub)
+		return err
+	})
+	switch {
+	case errors.Is(err, errNoGroup):
+		fail(w, r, "no_group", http.StatusNotFound)
+	case errors.Is(err, errTooMany):
+		fail(w, r, "too_many", http.StatusUnprocessableEntity)
+	case err != nil:
+		internal(w, r, "subgroup", err)
+	default:
+		httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
+}
+
+var (
+	errNoGroup = errors.New("no such official group")
+	errTooMany = errors.New("too many subgroup rows")
+)
 
 // report: GET /api/admin/katu-timetable — the last runs, every link of the page with its state, the latest run's
 // problems and the group counts.
