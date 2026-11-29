@@ -76,3 +76,9 @@ export function askLink(botNumber: string, prefill = ASK_PREFILL): string {
   const d = digitsOf(botNumber);
   return d ? `https://wa.me/${d}?text=${encodeURIComponent(prefill)}` : '';
 }
+
+/** the number to link to: public config `botNumber` first, then the build env, then the signed-in status; '' when none is valid */
+export function resolveBotNumber(...sources: (string | undefined | null)[]): string {
+  for (const n of sources) if (n && digitsOf(n)) return n;
+  return '';
+}

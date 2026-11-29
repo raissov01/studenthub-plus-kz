@@ -29,6 +29,8 @@ export interface Config {
   sampleShops: boolean;
   /** the campus map's satellite raster (MAP_SATELLITE_* on the server, docs/CAMPUS_MAP.md); null hides «Спутник» */
   mapSatellite: { tiles: string; attribution: string; maxzoom: number } | null;
+  /** the WhatsApp bot's number, digits only (WA_BOT_NUMBER); the server sends it only while FEATURE_WHATSAPP is on, else '' */
+  botNumber?: string;
   features: {
     events: boolean;
     ambassador: boolean;
@@ -109,6 +111,7 @@ export interface Config {
 export const CONFIG: Config = {
   reportUrl: 'https://t.me/raissov01',
   botUsername: '',
+  botNumber: '',
   marketSeason: null,
   emailAuth: false,
   googleLogin: false,
@@ -195,6 +198,7 @@ export async function loadConfig(): Promise<void> {
     Object.assign(CONFIG, {
       reportUrl: str(j.reportUrl, '') || CONFIG.reportUrl,
       botUsername: str(j.botUsername, CONFIG.botUsername).replace(/^@/, ''),
+      botNumber: str(j.botNumber, '').replace(/\D/g, ''),
       marketSeason: season(j.marketSeason),
       emailAuth: j.emailAuth === true,
       googleLogin: j.googleLogin === true,

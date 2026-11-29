@@ -1,20 +1,22 @@
 'use client';
 /* «WhatsApp-та сұра»: click-to-chat with SIVA (wa.me, the message starts with «Сива, ») and a QR of the same link for
-   posters and sharing. Shown only when FEATURE_WHATSAPP is on and the bot's number is known: NEXT_PUBLIC_WA_BOT_NUMBER,
-   or botNumber of GET /api/me/whatsapp for a signed-in student (never hardcoded). */
+   posters and sharing. Shown only when FEATURE_WHATSAPP is on and the bot's number is known, looked up in this order: public
+   /api/config botNumber (top level), NEXT_PUBLIC_WA_BOT_NUMBER, botNumber of GET /api/me/whatsapp for a signed-in student. */
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { Qr } from '@/components/ui';
 import { hasAccount, useFeature, useLoad } from '@/components/views/common';
 import { useAccount } from '@/lib/account';
-import { askLink, envBotNumber, parseStatus } from '@/lib/wa';
+import { useConfig } from '@/lib/config';
+import { askLink, envBotNumber, parseStatus, resolveBotNumber } from '@/lib/wa';
 
 export function WhatsAppAsk() {
   const on = useFeature('whatsapp');
   const acc = useAccount();
+  const cfg = useConfig();
   if (!on) return null;
-  const env = envBotNumber();
-  if (askLink(env)) return <AskCard number={env} />;
+  const pub = resolveBotNumber(cfg.botNumber, envBotNumber());
+  if (pub) return <AskCard number={pub} />;
   return hasAccount(acc) ? <AskFromApi /> : null;
 }
 

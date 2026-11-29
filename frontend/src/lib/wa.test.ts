@@ -1,7 +1,7 @@
 /* WhatsApp link helpers (lib/wa.ts). Run: npx tsx --test src/lib/wa.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { digitsOf, formatCountdown, maskPhone, parseCode, parseStatus, secondsLeft, spellCode, waLink, askLink, ASK_PREFILL } from './wa';
+import { digitsOf, formatCountdown, maskPhone, parseCode, parseStatus, secondsLeft, spellCode, waLink, askLink, ASK_PREFILL, resolveBotNumber } from './wa';
 
 test('countdown never goes below zero and rounds up', () => {
   assert.equal(secondsLeft(10_500, 10_000), 1);
@@ -53,4 +53,12 @@ test('ask-SIVA link: digits only, prefill «Сива, » encoded, nothing withou
 test('ask-SIVA component strings have English entries', async () => {
   const { EN } = await import('./i18n/en');
   for (const k of ['WhatsApp-та сұра', 'QR жасыру', 'SIVA-дан WhatsApp-та сұра', 'Сканерле → Сивамен WhatsApp-та сөйлес']) assert.ok(EN[k], k);
+});
+
+test('bot number order: public config first, then env, then the signed-in status', () => {
+  assert.equal(resolveBotNumber('77001234567', '77009999999', '77008888888'), '77001234567');
+  assert.equal(resolveBotNumber('', '77009999999', '77008888888'), '77009999999');
+  assert.equal(resolveBotNumber(undefined, '', '77008888888'), '77008888888');
+  assert.equal(resolveBotNumber('12', ''), '');
+  assert.equal(askLink(resolveBotNumber('77001234567', '77009999999')), 'https://wa.me/77001234567?text=%D0%A1%D0%B8%D0%B2%D0%B0%2C%20');
 });
