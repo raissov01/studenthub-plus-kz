@@ -63,7 +63,8 @@ func publicTools() []tool {
 // ToolRequest configures one assistant answer with tools.
 type ToolRequest struct {
 	Lang      string
-	System    string
+	System    string // the large STATIC prefix (cacheable): fixed instruction + policy + mode rules
+	Context   string // per-request variable context (sitehelp, tone/memes): a second system message AFTER System
 	Question  string
 	UseTools  bool                       // offer the public tools at all
 	Allow     func(toolName string) bool // per-call gate (rate limits); nil = always allow
@@ -96,6 +97,9 @@ func AnswerWithTools(ctx context.Context, r ToolRequest) (string, error) {
 		byName[t.name] = t
 	}
 	messages := []map[string]any{{"role": "system", "content": r.System}}
+	if strings.TrimSpace(r.Context) != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": r.Context})
+	}
 	if len(r.History) > 0 {
 		for _, m := range r.History {
 			if c, ok := m.Content.(string); ok && (m.Role == "user" || m.Role == "assistant") {

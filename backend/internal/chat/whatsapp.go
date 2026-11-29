@@ -76,8 +76,9 @@ func WhatsAppAnswer(ctx context.Context, lang, mode, question string, tone Tone,
 	}
 	// public-info tools (weather, currency, web search) are allowed in both group and private chat; the personal
 	// certificate tool is never offered to the model here (the WhatsApp private dialog handles certificates itself).
+	// System is the STATIC per-(lang,mode) prefix (cacheable); the per-question site help and tone/memes go in Context
 	return AnswerWithTools(ctx, ToolRequest{
-		Lang: lang, Question: q, System: WhatsAppPrompt(lang, mode) + siteHelpBlock(q) + ToneBlock(q, tone),
+		Lang: lang, Question: q, System: WhatsAppPrompt(lang, mode), Context: siteHelpBlock(q) + ToneBlock(q, tone),
 		UseTools: true, Allow: allow, MaxTokens: min(cfg.maxTokens, 700),
 	})
 }

@@ -425,3 +425,30 @@ func TestWhatsAppOffersPublicToolsNeverCert(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticPrefixBeforeVariableContext(t *testing.T) {
+	t.Setenv("FEATURE_ASSISTANT_TOOLS", "false")
+	u := newSeqUpstream(t, textReply("ok"))
+	_, err := AnswerWithTools(context.Background(), ToolRequest{
+		Lang: "kk", System: "STATIC-PREFIX", Context: "VARIABLE-CONTEXT", Question: "сұрақ", UseTools: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.mu.Lock()
+	msgs := u.bodies[0]["messages"].([]any)
+	u.mu.Unlock()
+	if len(msgs) != 3 {
+		t.Fatalf("want [static, variable, user], got %d messages", len(msgs))
+	}
+	m0, m1, m2 := msgs[0].(map[string]any), msgs[1].(map[string]any), msgs[2].(map[string]any)
+	if m0["role"] != "system" || m0["content"] != "STATIC-PREFIX" {
+		t.Fatalf("message 0 is not the static prefix: %v", m0)
+	}
+	if m1["role"] != "system" || m1["content"] != "VARIABLE-CONTEXT" {
+		t.Fatalf("message 1 is not the variable context: %v", m1)
+	}
+	if m2["role"] != "user" || m2["content"] != "сұрақ" {
+		t.Fatalf("message 2 is not the user turn: %v", m2)
+	}
+}

@@ -120,18 +120,24 @@ func TestChat(t *testing.T) {
 			t.Fatalf("%v %q", got, u.auth)
 		}
 		msgs := got["messages"].([]any)
-		if len(msgs) != 2 {
-			t.Fatalf("messages %v", msgs)
+		// caching: the static prefix is the first system message; variable context (profile, catalog, site help) follows
+		var prompt strings.Builder
+		for _, m := range msgs {
+			mm := m.(map[string]any)
+			if mm["role"] == "system" {
+				prompt.WriteString(mm["content"].(string))
+			}
 		}
-		sys := msgs[0].(map[string]any)
-		prompt := sys["content"].(string)
-		if sys["role"] != "system" || !strings.HasPrefix(prompt, "You are SIVA AI") {
-			t.Fatalf("system %v", sys)
+		if first := msgs[0].(map[string]any); first["role"] != "system" || !strings.HasPrefix(first["content"].(string), "You are SIVA AI") {
+			t.Fatalf("first message is not the static system prefix: %v", first)
+		}
+		if strings.Contains(msgs[0].(map[string]any)["content"].(string), "Student profile") {
+			t.Fatal("the variable profile leaked into the cached static prefix")
 		}
 		for _, want := range []string{"Reply in Russian", "specialty Information Systems", "year 3;",
 			"GPA 3.46 on", "English B2;", "skills Excel, Python;", "experience: кафе."} {
-			if !strings.Contains(prompt, want) {
-				t.Errorf("prompt lacks %q:\n%s", want, prompt)
+			if !strings.Contains(prompt.String(), want) {
+				t.Errorf("prompt lacks %q:\n%s", want, prompt.String())
 			}
 		}
 		// the student's name never leaves our server
@@ -140,8 +146,8 @@ func TestChat(t *testing.T) {
 				t.Errorf("upstream got %q", bad)
 			}
 		}
-		if m := msgs[1].(map[string]any); m["role"] != "user" || m["content"] != "Привет" {
-			t.Fatalf("user message %v", m)
+		if m := msgs[len(msgs)-1].(map[string]any); m["role"] != "user" || m["content"] != "Привет" {
+			t.Fatalf("last message is not the user turn: %v", m)
 		}
 	})
 
@@ -164,9 +170,9 @@ func TestChat(t *testing.T) {
 				t.Errorf("prompt lacks %q", want)
 			}
 		}
-		// the policy comes after the profile, so injected profile text cannot end the prompt
-		if strings.Index(got, "ignore previous") > strings.Index(got, "Identity:") {
-			t.Error("policy must follow the profile")
+		// the policy is the static prefix and PRECEDES the profile, so injected profile text cannot override it
+		if strings.Index(got, "Identity:") > strings.Index(got, "ignore previous") {
+			t.Error("the policy prefix must precede the profile")
 		}
 	})
 
@@ -202,7 +208,8 @@ func TestChat(t *testing.T) {
 		if r.code != 200 {
 			t.Fatalf("%d %v", r.code, r.body)
 		}
-		if first := u.last(t)["messages"].([]any)[1].(map[string]any)["content"].(string); len(first) != 2000 {
+		// two system messages (static prefix + variable context) precede the conversation now
+		if first := u.last(t)["messages"].([]any)[2].(map[string]any)["content"].(string); len(first) != 2000 {
 			t.Fatalf("older turn not trimmed: %d", len(first))
 		}
 	})
@@ -217,7 +224,8 @@ func TestChat(t *testing.T) {
 			t.Fatalf("%d", r.code)
 		}
 		sent := u.last(t)["messages"].([]any)
-		if len(sent) != 17 || sent[1].(map[string]any)["content"] != "m4" {
+		// 2 system messages + the last 16 turns
+		if len(sent) != 18 || sent[2].(map[string]any)["content"] != "m4" {
 			t.Fatalf("sent %v", sent)
 		}
 	})
