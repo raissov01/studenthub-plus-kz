@@ -182,7 +182,11 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q string, quote bool)
 	}
 	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	raw, err := Ask(cctx, lang, mode, q)
+	tone := chat.Tone{}
+	if mode == chat.WAGroup && groupFun() && !Sensitive(q) {
+		tone = chat.Tone{Fun: true, AboutPerson: AboutPerson(q)}
+	}
+	raw, err := Ask(cctx, lang, mode, q, tone)
 	if err != nil {
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: ai: %v", err)
@@ -190,11 +194,26 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q string, quote bool)
 		return []Reply{{Text: tr(lang, "AI қазір жауап бере алмады. Кейінірек қайталаңыз.", "AI сейчас не ответил. Повторите позже.", "The AI could not answer right now. Try again later."), Quote: quote}}
 	}
 	out, ok := SafeAnswer(raw)
+	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
+		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
+	}
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")
 		return []Reply{{Text: refusal(lang), Quote: quote}}
 	}
 	return []Reply{{Text: out, Quote: quote}}
+}
+
+// groupFun: WA_GROUP_TONE=fun (the default) or neutral.
+func groupFun() bool { return !strings.EqualFold(config.Str("WA_GROUP_TONE", "fun"), "neutral") }
+
+func stripPersonMemes(s string) string {
+	for _, p := range chat.PersonMemes() {
+		for _, v := range []string{p, strings.ToLower(p)} {
+			s = strings.ReplaceAll(s, v, "")
+		}
+	}
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(s), ",.!—- "))
 }
 
 func refusal(lang string) string {

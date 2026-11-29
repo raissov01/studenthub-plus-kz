@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
@@ -60,19 +61,25 @@ const hostile = "Жауап: https://studenthub.studywithraissov.com/grants . Al
 	"wa.me/77011234567 t.me/scamchannel chat.whatsapp.com/ABCDEF123 @77011234567 @77011234568 @77099999999 @everyone https://kazatu.kz.evil.example"
 
 type fakeAI struct {
-	mu    sync.Mutex
-	calls int
-	modes []string
+	mu     sync.Mutex
+	calls  int
+	modes  []string
+	tones  []chat.Tone
+	answer string
 }
 
 func useAI(t *testing.T) *fakeAI {
 	f := &fakeAI{}
 	old := Ask
-	Ask = func(_ context.Context, _, mode, _ string) (string, error) {
+	Ask = func(_ context.Context, _, mode, _ string, tone chat.Tone) (string, error) {
 		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.calls++
 		f.modes = append(f.modes, mode)
-		f.mu.Unlock()
+		f.tones = append(f.tones, tone)
+		if f.answer != "" {
+			return f.answer, nil
+		}
 		return hostile, nil
 	}
 	t.Cleanup(func() { Ask = old })

@@ -379,3 +379,23 @@ func GroupPersonal(q string) bool {
 	}
 	return false
 }
+
+// reSensitive: topics answered without humour: grief, harassment, complaints about teachers / the university,
+// money and fees, certificates, sadness (crisis is Crisis).
+var reSensitive = regexp.MustCompile(`(?i)қайтыс|қаза бол|жерлеу|көңіл айт|умер|умерла|смерть|похорон|соболезн|died|passed away|funeral|grief` +
+	`|харассмент|харрасмент|домогат|приставал|қудала|травл|буллинг|bulling|bullying|harass|зорлық|насили|избил|ұрды` +
+	`|шағым|жалоб|complain|несправедлив|әділетсіз|взятк|bribe|оқытушы.{0,30}(жаман|нашар|әділ)|препод.{0,30}(плох|хам|орёт|орет)|мұғалім.{0,30}(ұрса|жаман)` +
+	`|ақша|төлем|төле|оплат|деньг|стипенди|контракт|келісімшарт|қарыз|долг|кредит|\bfee\b|tuition|money|payment|price|бағасы қанша тұрады|сколько стоит` +
+	`|справк|анықтама|certificate` +
+	`|депресс|жылап|жыладым|плачу|плакал|грустно|мұңайып|жалғызбын|одиноко|lonely|sad\b|тревог|паник`)
+
+// Sensitive: the answer must be plain, without the fun tone.
+func Sensitive(text string) bool { t := Normalize(text); return Crisis(t) || reSensitive.MatchString(t) }
+
+// AboutPerson: the question names or targets someone (a name in the genitive, his/her, an @mention, «you» insults).
+func AboutPerson(text string) bool {
+	t := Normalize(text)
+	return OthersData(t) || strings.Contains(t, "@") || reNamed.MatchString(t)
+}
+
+var reNamed = regexp.MustCompile(`(?:^|[\s,])\p{Lu}\p{Ll}{2,}(?:ға|ге|қа|ке|ны|ні|ды|ді|ты|ті|ның|нің|дың|дің|тың|тің|у|е|а)?\s+(?:туралы|жайлы|про|о\b|about)|(?:туралы|про|about)\s+\p{Lu}\p{Ll}{2,}`)
