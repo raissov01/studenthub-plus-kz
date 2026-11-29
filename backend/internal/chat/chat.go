@@ -176,6 +176,11 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 	if cert.offer {
 		tools = []any{certTool}
 	}
+	// public-info tools (weather, currency, web search) are offered to the web chat too (FEATURE_ASSISTANT_TOOLS)
+	usePublic := AssistantToolsEnabled()
+	if usePublic {
+		tools = append(tools, PublicToolSpecs()...)
+	}
 	text, calls, ok := callUpstream(r.Context(), cfg, append([]message{{"system", sys}}, messages...), tools)
 	if !ok {
 		fail(http.StatusBadGateway, "upstream", 0)
@@ -195,6 +200,23 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"text": text, "action": map[string]any{"type": "platonus_certificate", "draft": draft}})
 			return
+		}
+	}
+	// the model asked for a public tool: run the agentic loop (its own call + tool execution) and use its answer
+	if usePublic {
+		for _, c := range calls {
+			if !IsPublicTool(c.Function.Name) {
+				continue
+			}
+			history := make([]Msg, 0, len(messages))
+			for _, m := range messages {
+				history = append(history, Msg{Role: m.Role, Content: m.Content})
+			}
+			out, err := AnswerWithTools(r.Context(), ToolRequest{Lang: lang, System: sys, History: history, UseTools: true, Allow: webToolAllow(r.Context(), ip), MaxTokens: cfg.maxTokens})
+			if err == nil && truthy(out) {
+				text = out
+			}
+			break
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"text": text})
@@ -454,4 +476,28 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(v)
+}
+
+// webToolAllow gates the web chat's public tool calls: web search has a per-day cap (WEB_SEARCH_DAILY) and a
+// per-IP cooldown; weather and currency are lightly limited per IP.
+func webToolAllow(ctx context.Context, ip string) func(string) bool {
+	return func(name string) bool {
+		if name == "web_search" {
+			okDay, _ := ratelimit.Allow(ctx, "chat:ws:day", maxInt(1, config.Int("WEB_SEARCH_DAILY", 300)), 24*time.Hour)
+			if !okDay {
+				return false
+			}
+			ok, _ := ratelimit.Allow(ctx, "chat:ws:"+ip, 5, time.Minute)
+			return ok
+		}
+		ok, _ := ratelimit.Allow(ctx, "chat:tool:"+ip, 20, time.Minute)
+		return ok
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }

@@ -71,7 +71,7 @@ type fakeAI struct {
 func useAI(t *testing.T) *fakeAI {
 	f := &fakeAI{}
 	old := Ask
-	Ask = func(_ context.Context, _, mode, _ string, tone chat.Tone) (string, error) {
+	Ask = func(_ context.Context, _, mode, _ string, tone chat.Tone, _ func(string) bool) (string, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.calls++

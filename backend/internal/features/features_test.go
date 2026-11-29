@@ -138,3 +138,25 @@ func TestMapSatellite(t *testing.T) {
 		t.Fatal("http accepted")
 	}
 }
+
+func TestWhatsAppNumberInConfig(t *testing.T) {
+	read := func() string {
+		w := get(server.Handler(), "/api/config")
+		var out struct {
+			BotNumber string `json:"botNumber"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
+			t.Fatalf("config: %d %s", w.Code, w.Body)
+		}
+		return out.BotNumber
+	}
+	t.Setenv("FEATURE_WHATSAPP", "true")
+	t.Setenv("WA_BOT_NUMBER", "+7 701 123 45 67")
+	if got := read(); got != "77011234567" {
+		t.Fatalf("botNumber with the switch on: %q", got)
+	}
+	t.Setenv("FEATURE_WHATSAPP", "false")
+	if got := read(); got != "" {
+		t.Fatalf("botNumber leaked while the switch is off: %q", got)
+	}
+}

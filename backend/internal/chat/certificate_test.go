@@ -39,6 +39,8 @@ const toolReply = `{"choices":[{"message":{"role":"assistant","content":null,"to
 
 func TestCertificateToolReturnsADraftOnly(t *testing.T) {
 	u := newUpstream(t)
+	t.Setenv("FEATURE_ASSISTANT_TOOLS", "false") // isolate the certificate tool from the public-info tools
+
 	drafts := hooks(t, true, true, true)
 	u.reply = toolReply
 	r := post(t, "10.1.0.1", map[string]any{"lang": "kk", "messages": []any{user("Halyk Bank-ке анықтама керек, қазақша")}})
@@ -72,6 +74,7 @@ func TestCertificateToolOnlyForActiveLink(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			u := newUpstream(t)
+			t.Setenv("FEATURE_ASSISTANT_TOOLS", "false")
 			drafts := hooks(t, c.signedIn, c.enabled, c.active)
 			u.reply = toolReply // even if the model tried, no draft comes back
 			r := post(t, "10.2.0.1", map[string]any{"lang": "ru", "messages": []any{user("нужна справка")}})

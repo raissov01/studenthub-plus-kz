@@ -165,3 +165,62 @@ func Embed(ctx context.Context, model string, inputs []string, dims int) ([][]fl
 	}
 	return out, data.Usage, nil
 }
+
+// ToolCallOut is one function call the model asked for.
+type ToolCallOut struct {
+	ID   string
+	Name string
+	Args string
+}
+
+// CompleteTools runs one completion offering the given OpenAI tool specs. It returns the assistant message (to echo
+// back when there are tool calls), the parsed calls and the text content. Content is "" while the model is calling tools.
+func CompleteTools(ctx context.Context, c Completion, tools []map[string]any) (assistant map[string]any, calls []ToolCallOut, content string, usage Usage, err error) {
+	model := c.Model
+	if model == "" {
+		model = load().model
+	}
+	maxTokens := c.MaxTokens
+	if maxTokens <= 0 || maxTokens > 4000 {
+		maxTokens = 4000
+	}
+	body := map[string]any{"model": model, "messages": c.Messages, "max_tokens": maxTokens, "temperature": 0.2}
+	if len(tools) > 0 {
+		body["tools"] = tools
+		body["tool_choice"] = "auto"
+	}
+	var data struct {
+		Choices []struct {
+			Message struct {
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					ID       string `json:"id"`
+					Type     string `json:"type"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage Usage `json:"usage"`
+	}
+	if err = upstreamPost(ctx, "/chat/completions", body, &data); err != nil {
+		return nil, nil, "", Usage{}, err
+	}
+	if len(data.Choices) == 0 {
+		return nil, nil, "", data.Usage, ErrUpstream
+	}
+	m := data.Choices[0].Message
+	assistant = map[string]any{"role": "assistant", "content": m.Content}
+	if len(m.ToolCalls) > 0 {
+		raw := make([]map[string]any, 0, len(m.ToolCalls))
+		for _, tc := range m.ToolCalls {
+			calls = append(calls, ToolCallOut{ID: tc.ID, Name: tc.Function.Name, Args: tc.Function.Arguments})
+			raw = append(raw, map[string]any{"id": tc.ID, "type": "function",
+				"function": map[string]any{"name": tc.Function.Name, "arguments": tc.Function.Arguments}})
+		}
+		assistant["tool_calls"] = raw
+	}
+	return assistant, calls, m.Content, data.Usage, nil
+}
