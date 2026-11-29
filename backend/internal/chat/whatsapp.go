@@ -9,14 +9,20 @@ import (
 	"context"
 	"strings"
 
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/jsx"
 )
 
 // groupRules: a WhatsApp group of students. Personal questions go to the private chat with the bot.
 const groupRules = " Channel: you are answering in a WhatsApp GROUP of students, not in the app." +
 	" Everyone in the group reads your answer, and you do not know who is asking: never reveal, guess or ask for anyone's personal data (grades, timetable, GPA, documents, phone numbers, IIN, names of real students)." +
-	" If the question is about the asker's own data (my grades, my timetable or classes, my GPA, my certificate or справка, my documents or applications), do not answer it: reply only with one short sentence that they should write to this bot privately (жекеге жазыңыз / напишите боту в личные сообщения / message the bot privately), where SIVA shows their own timetable, grades and certificates after they link WhatsApp in SIVA settings." +
-	" Keep it short: at most 6 short lines. WhatsApp formatting only: *bold* with single asterisks, plain lists with «•» or «1.», no Markdown headings, no tables, no code blocks, no links in Markdown form."
+	" If the question is about the asker's own data (my grades, my timetable or classes, my GPA, my certificate or справка, my documents or applications), do not answer it: reply only with one short sentence that "
+
+const groupPrivateOn = "they should write to this bot privately (жекеге жазыңыз / напишите боту в личные сообщения / message the bot privately), where SIVA shows their own timetable, grades and certificates after they link WhatsApp in SIVA settings."
+
+const groupPrivateOff = "personal data is not shown in WhatsApp yet (a private chat is coming soon) and they can see it on the SIVA site meanwhile; do not tell them to link WhatsApp."
+
+const groupFormat = " Keep it short: at most 6 short lines. WhatsApp formatting only: *bold* with single asterisks, plain lists with «•» or «1.», no Markdown headings, no tables, no code blocks, no links in Markdown form."
 
 // privateRules: the bot's private chat, a student who linked WhatsApp in SIVA.
 const privateRules = " Channel: you are answering in a private WhatsApp chat with the bot. You still have no access to the student's personal data here; for their own timetable, grades or certificates tell them to send the menu word «мәзір» (menu)." +
@@ -38,7 +44,10 @@ func WhatsAppPrompt(lang, mode string) string {
 	if lang != "ru" && lang != "en" {
 		lang = "kk"
 	}
-	rules := groupRules
+	rules := groupRules + groupPrivateOff + groupFormat
+	if features.Enabled("whatsapp_private") {
+		rules = groupRules + groupPrivateOn + groupFormat
+	}
 	switch mode {
 	case WAPrivate:
 		rules = privateRules

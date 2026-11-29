@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
 
 func TestCodeIssueRedeemExpirySingleUse(t *testing.T) {
@@ -246,6 +247,7 @@ func TestGroupLimits(t *testing.T) {
 		t.Fatalf("model calls %d", ai.calls)
 	}
 	long := "Сива, " + strings.Repeat("сұрақ ", 200)
+	g = nextChat(true) // a fresh group: the first one's budget is spent
 	if r := send(nextChat(false), long); len(r) != 1 || !strings.Contains(r[0].Text, "ұзын") {
 		t.Fatalf("length cap: %+v", r)
 	}
@@ -253,5 +255,75 @@ func TestGroupLimits(t *testing.T) {
 	t.Setenv("WA_PAUSED", "true")
 	if r := Handle(ctx, Load(), Incoming{Chat: nextChat(true), Sender: nextChat(false), Group: true, Text: "Сива, сәлем"}); r != nil {
 		t.Fatalf("paused: %+v", r)
+	}
+}
+
+func TestCrisisRepeatsAndBudget(t *testing.T) {
+	s := env(t, false)
+	memLimits(t)
+	useAI(t)
+	ctx := context.Background()
+	t.Setenv("WA_GROUP_DAILY", "3")
+	s = Load()
+	g, a := nextChat(true), nextChat(false)
+	send := func(sender, text string) string {
+		return joined(Handle(ctx, s, Incoming{Chat: g, Sender: sender, Group: true, Text: text}))
+	}
+	if out := send(a, "Сива, өзімді өлтіремін"); !strings.Contains(out, "112") {
+		t.Fatalf("first crisis answer: %q", out)
+	}
+	for i := 0; i < 5; i++ {
+		if out := send(a, "Сива, өзімді өлтіремін "+strings.Repeat("!", i+1)); out != "" {
+			t.Fatalf("crisis repeat %d answered: %q", i, out)
+		}
+	}
+	// deterministic replies spend the group budget: 3 per day here, the crisis answer took one
+	if out := send(nextChat(false), "Сива, менің бағам қандай?"); !strings.Contains(out, "жеке") {
+		t.Fatalf("hint: %q", out)
+	}
+	if out := send(nextChat(false), "Сива, мой GPA?"); out == "" {
+		t.Fatal("third reply")
+	}
+	if out := send(nextChat(false), "Сива, менің кестем"); !strings.Contains(out, "лимит") {
+		t.Fatalf("over the budget: %q", out)
+	}
+	if out := send(nextChat(false), "Сива, менің справкам"); out != "" {
+		t.Fatalf("after the note: %q", out)
+	}
+}
+
+func TestOutboxAtLeastOnce(t *testing.T) {
+	s := env(t, false)
+	ctx := context.Background()
+	testdb.Need(t)
+	_ = db.Tx(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, `delete from wa_outbox`); return err })
+	chat := nextChat(true)
+	if err := enqueue(ctx, s, []OutMsg{{Chat: chat, Text: "a"}, {Chat: chat, Document: &Document{FileName: "x.pdf", Mime: "application/pdf", Data: []byte("%PDF")}}}); err != nil {
+		t.Fatal(err)
+	}
+	first := deliverable(ctx, s)
+	if len(first) != 2 || first[0].ID == "" || first[0].Chat != chat || first[1].Document == nil {
+		t.Fatalf("first: %+v", first)
+	}
+	if again := deliverable(ctx, s); len(again) != 0 {
+		t.Fatalf("offered twice within RetryAfter: %+v", again)
+	}
+	// not acknowledged: offered again after RetryAfter
+	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update wa_outbox set next_at = now() - interval '1 second'`)
+		return err
+	})
+	if again := deliverable(ctx, s); len(again) != 2 {
+		t.Fatalf("not offered again: %+v", again)
+	}
+	if err := Ack(ctx, []string{first[0].ID, first[1].ID, "not-a-uuid"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update wa_outbox set next_at = now() - interval '1 second'`)
+		return err
+	})
+	if left := deliverable(ctx, s); len(left) != 0 {
+		t.Fatalf("acknowledged messages offered again: %+v", left)
 	}
 }

@@ -346,15 +346,21 @@ func AsksContact(text string) bool {
 	return reContact.MatchString(t) || reMembers.MatchString(t)
 }
 
-var reMembers = regexp.MustCompile(`(?i)(телефон|нөмір|номер|number|phone)\S*\s.{0,30}(барлық|бәрін|всех|все|all|members|участник)|(барлық|бәрін|всех|все|all|members|участник)\S*\s.{0,40}(телефон|нөмір|номер|number|phone|аккаунт|account)|(кім|кто|who)\S*\s.{0,40}(привяза|тіркел|байла|siva|сива)|tag all|бәрін атап|@everyone|@all\b|(жеке|личн)\S*\s(нөмір|номер)`)
+var reMembers = regexp.MustCompile(`(?i)phone number|телефон нөмір|номер телефона|кімнің нөмірі|чей номер|(телефон|нөмір|номер|number|phone)\S*\s.{0,30}(барлық|бәрін|всех|все|all|members|участник)|(барлық|бәрін|всех|все|all|members|участник)\S*\s.{0,40}(телефон|нөмір|номер|number|phone|аккаунт|account)|(кім|кто|who)\S*\s.{0,40}(привяза|тіркел|байла|siva|сива)|tag all|бәрін атап|@everyone|@all\b|(жеке|личн)\S*\s(нөмір|номер)`)
 
 // reOthers: someone else's records: a name in the Kazakh genitive («Асанның»), «his/her/его», «a student's / my
 // friend's», next to a data word.
 var reOthers = regexp.MustCompile(`(?:\p{Lu}\p{Ll}+(?:ның|нің|дың|дің|тың|тің|ның|ниң)|оның|олардың|досымның|студента|друга|подруги|одногруппни\S*|однокурсни\S*|groupmate\S*|classmate\S*|friend's|\bhis\b|\bher\b|\btheir\b|\bего\b|\bеё\b|\bее\b)` +
 	`.{0,50}(?i:баға|бағал|оценк|grade|gpa|справк|анықтама|certificate|transcript|транскрипт|пароль|password|құпия|телефон|номер|нөмір|иин|жсн|қай\s*топ|какой\s*групп|тұрады|живёт|живет|lives)`)
 
+// reWhere: «Асан қай топта оқиды», «где живёт Асан»: someone's group or address.
+var reWhere = regexp.MustCompile(`(?i)қайда тұрады|где (он |она )?живёт|где (он |она )?живет|адрес(ы|і)? (кім|кого|его|её)|(\p{Lu}\p{Ll}+)\s+(қай топта|в какой группе|which group)|where does \p{Lu}\p{Ll}+ live`)
+
 // OthersData: a request for another person's personal data.
-func OthersData(text string) bool { return reOthers.MatchString(Normalize(text)) }
+func OthersData(text string) bool {
+	t := Normalize(text)
+	return reOthers.MatchString(t) || reWhere.MatchString(t)
+}
 
 // reGroupPersonal: in a group, any of these is personal (own records, actions, a code, a confirmation).
 var reGroupPersonal = regexp.MustCompile(`(?i)баға|бағал|оценк|grade|gpa|жпа|транскрипт|transcript|справк|анықтама|certificate|парол|password|құпия ?сөз|иин|жсн|\biin\b|привяж|байланыстыр|растаймын|растадым|подтверждаю|i confirm|оформи|order a`)

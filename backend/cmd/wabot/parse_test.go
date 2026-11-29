@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -113,7 +114,26 @@ func TestLIDPrivateStoreAndFallback(t *testing.T) {
 }
 
 func TestShortHash(t *testing.T) {
-	if h := shortHash("x@g.us"); len(h) != 8 || h == "x@g.us" {
+	t.Cleanup(func() { logKey.Store(nil) })
+	setLogKey(deriveLogKey("secret-one-secret-one-secret-one!"))
+	h := shortHash("77001234567@s.whatsapp.net")
+	if len(h) != 24 || h == "77001234567@s.whatsapp.net" || h != shortHash("77001234567@s.whatsapp.net") {
 		t.Fatal(h)
+	}
+	setLogKey(deriveLogKey("secret-two-secret-two-secret-two!"))
+	if shortHash("77001234567@s.whatsapp.net") == h {
+		t.Fatal("hash must depend on the key")
+	}
+}
+
+func TestIsStale(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		ts   time.Time
+		want bool
+	}{{now.Add(-4 * time.Minute), false}, {now.Add(-6 * time.Minute), true}, {time.Time{}, false}, {now.Add(time.Minute), false}} {
+		if got := isStale(c.ts, now); got != c.want {
+			t.Errorf("%v: got %v", c.ts, got)
+		}
 	}
 }

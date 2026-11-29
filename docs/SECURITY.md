@@ -543,7 +543,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/groups/{id}/starosta` | group starosta (hands the role to a member) | yes | yes | groups |
 | POST | `/api/internal/wa/gone` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no | yes | whatsapp |
 | POST | `/api/internal/wa/message` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | yes (per sender, group, chat and bot-wide daily budgets) | yes | whatsapp |
-| POST | `/api/internal/wa/outbox` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no (claims at most 10 certificates and the due reminders per call) | no (no input) | whatsapp |
+| POST | `/api/internal/wa/outbox` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no (hands out at most 30 queued messages per call) | no (no input) | whatsapp |
+| POST | `/api/internal/wa/outbox/ack` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no | yes (at most 100 ids) | whatsapp |
 | POST | `/api/jobs/{id}/apply` | signed-in | yes | yes | b2b |
 | POST | `/api/jobs/{id}/report` | signed-in | yes | yes | b2b |
 | POST | `/api/lostfound/claims/{id}/decide` | signed-in | yes | yes | lostfound |

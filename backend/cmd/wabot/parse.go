@@ -1,18 +1,47 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"sync/atomic"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// shortHash is the only form in which a chat id may appear in logs.
+// logKey keys shortHash; set once at startup from WA_BOT_SECRET (setLogKey). Unset = empty key.
+var logKey atomic.Pointer[[]byte]
+
+// deriveLogKey derives the log-hash key from the shared secret.
+func deriveLogKey(secret string) []byte {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte("siva-wa-log"))
+	return m.Sum(nil)
+}
+
+func setLogKey(k []byte) { logKey.Store(&k) }
+
+// shortHash is the only form in which a chat id may appear in logs: keyed HMAC-SHA256 (a bare hash of a phone number
+// is brute-forceable), first 12 bytes in hex.
 func shortHash(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:4])
+	var key []byte
+	if k := logKey.Load(); k != nil {
+		key = *k
+	}
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte(s))
+	return hex.EncodeToString(m.Sum(nil)[:12])
+}
+
+// maxMessageAge: older messages (the offline backlog after a restart) are not answered.
+const maxMessageAge = 5 * time.Minute
+
+// isStale reports whether a message sent at ts is too old to answer. A zero ts is treated as fresh.
+func isStale(ts, now time.Time) bool {
+	return !ts.IsZero() && now.Sub(ts) > maxMessageAge
 }
 
 func sameUser(a, b types.JID) bool {

@@ -21,11 +21,13 @@ import (
 
 // Settings of the bot, read from the environment on every request (docs/WHATSAPP_BOT.md «Айнымалылар»).
 type Settings struct {
-	Secret         string        // WA_BOT_SECRET, the header the wabot container sends (≥ 32 characters)
-	Key            []byte        // WA_DATA_KEY, 64 hex: hashes and encrypts chat ids, hashes link codes
-	Paused         bool          // WA_PAUSED: kill switch (the bot answers nothing; the admin toggle is another one)
-	GroupAllow     []string      // WA_GROUP_ALLOWLIST: when set, only these group ids are answered
-	GroupBlock     []string      // WA_GROUP_BLOCKLIST: never answered
+	Secret     string   // WA_BOT_SECRET, the header the wabot container sends (≥ 32 characters)
+	Key        []byte   // WA_DATA_KEY, 64 hex: hashes and encrypts chat ids, hashes link codes
+	Paused     bool     // WA_PAUSED: kill switch (the bot answers nothing; the admin toggle is another one)
+	GroupAllow []string // WA_GROUP_ALLOWLIST: when set, only these group ids are answered
+	GroupBlock []string // WA_GROUP_BLOCKLIST: never answered
+	// Daily budgets are fixed 24-hour windows of the shared limiter (internal/ratelimit): they roll over at 00:00 UTC,
+	// which is 05:00 Asia/Almaty (docs/WHATSAPP_BOT.md).
 	GroupDaily     int           // WA_GROUP_DAILY: answers per group per day
 	SenderCooldown time.Duration // WA_SENDER_COOLDOWN_SEC: one answer per sender per window (groups)
 	SenderDaily    int           // WA_SENDER_DAILY: answers per sender per day (groups + private AI)
@@ -52,10 +54,21 @@ func Load() Settings {
 		BotNumber:      config.Str("WA_BOT_NUMBER", ""),
 		BotIDs:         config.List("WA_BOT_IDS", ""),
 	}
+	s.GroupAllow, s.GroupBlock, s.BotIDs = normList(s.GroupAllow), normList(s.GroupBlock), normList(s.BotIDs)
 	if k := config.Str("WA_DATA_KEY", ""); reHex64.MatchString(k) {
 		s.Key, _ = hex.DecodeString(k)
 	}
 	return s
+}
+
+func normList(in []string) []string {
+	var out []string
+	for _, v := range in {
+		if n := NormalizeChat(v); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // Ready: the switch is on and both secrets are configured.

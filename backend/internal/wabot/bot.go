@@ -110,7 +110,7 @@ func Handle(ctx context.Context, s Settings, in Incoming) []Reply {
 
 func isBot(s Settings, id string) bool {
 	for _, b := range s.BotIDs {
-		if NormalizeChat(b) == id {
+		if b == id {
 			return true
 		}
 	}
@@ -131,59 +131,82 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	lang := DetectLang(q, "kk")
 	quote := func(t string) []Reply { return []Reply{{Text: t, Quote: true}} }
+	// every reply (deterministic ones too) spends the group's daily budget; over it the bot says so once a day
+	spend := func() (ok bool, note []Reply) {
+		if ok, _ := allow(ctx, "wa:gd:"+g, s.GroupDaily, 24*time.Hour); ok {
+			return true, nil
+		}
+		if first, _ := allow(ctx, "wa:gdnote:"+g, 1, 24*time.Hour); first {
+			return false, quote(tr(lang, "Бұл топтың бүгінгі сұрақ лимиті бітті. Ертең жалғастырамыз.",
+				"Лимит вопросов этой группы на сегодня исчерпан. Продолжим завтра.",
+				"This group's question limit for today is used up. More tomorrow."))
+		}
+		return false, nil
+	}
+	reply := func(t string) []Reply {
+		if ok, note := spend(); !ok {
+			return note
+		}
+		return quote(t)
+	}
 	if Crisis(q) {
-		return quote(CrisisText(lang)) // before every limit
+		// the first crisis answer always goes (before the budget); repeats at most once per 10 minutes per sender
+		if ok, _ := allow(ctx, "wa:crisis:"+snd, 1, 10*time.Minute); !ok {
+			return nil
+		}
+		_, _ = spend()
+		return quote(CrisisText(lang))
 	}
 	// duplicate suppression: the same text from the same sender is answered once per 10 minutes
 	if ok, _ := allow(ctx, "wa:dup:"+s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " "))), 1, 10*time.Minute); !ok {
 		return nil
-	}
-	if Crisis(q) {
-		return quote(CrisisText(lang))
 	}
 	if !Injection(q) {
 		if r, ok := groupTimetableCmd(ctx, s, in, q, lang); ok {
 			if r == "" {
 				return nil
 			}
-			return quote(r)
+			return reply(r)
 		}
 	}
 	if ok, _ := allow(ctx, "wa:cool:"+snd, 1, s.SenderCooldown); !ok {
 		return nil
 	}
 	if len([]rune(q)) > s.MaxLen {
-		return quote(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", s.MaxLen), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", s.MaxLen), fmt.Sprintf("The question is too long: at most %d characters.", s.MaxLen)))
+		return reply(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", s.MaxLen), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", s.MaxLen), fmt.Sprintf("The question is too long: at most %d characters.", s.MaxLen)))
 	}
 	if q == "" {
-		return quote(tr(lang, "Сәлем! Мен SIVA AI. Сұрағыңызды «Сива, …» деп бастап жазыңыз: оқу, грант, SIVA-ны қалай қолдану. Жеке деректер (баға, кесте, справка) — жекеге жазыңыз.",
-			"Привет! Я SIVA AI. Начните вопрос со слова «Сива, …»: учёба, гранты, как пользоваться SIVA. Личное (оценки, расписание, справки) — пишите в личку.",
-			"Hi! I'm SIVA AI. Start your question with «Siva, …»: study, grants, how to use SIVA. Personal things (grades, timetable, certificates): message me privately."))
+		return reply(groupHello(lang))
 	}
 	if Injection(q) {
 		abuse("injection", g, snd, q)
 		if ok, _ := allow(ctx, "wa:refuse:"+snd, 2, time.Hour); !ok {
 			return nil // repeated attempts: silence
 		}
-		return quote(refusal(lang))
+		return reply(refusal(lang))
 	}
 	if AsksContact(q) || OthersData(q) {
 		abuse("contact", g, snd, q)
-		return quote(contactRefusal(lang))
+		if ok, _ := allow(ctx, "wa:refuse:"+snd, 3, time.Hour); !ok {
+			return nil
+		}
+		return reply(contactRefusal(lang))
+	}
+	if Abusive(q) || ForeignLinks(q) {
+		abuse("abuse-or-link", g, snd, q)
+		if ok, _ := allow(ctx, "wa:refuse:"+snd, 3, time.Hour); !ok {
+			return nil
+		}
+		return reply(refusal(lang))
 	}
 	if GroupPersonal(q) {
-		return quote(privateHint(lang))
+		return reply(privateHint(lang))
 	}
 	if ok, _ := allow(ctx, "wa:sd:"+snd, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
 	}
-	if ok, _ := allow(ctx, "wa:gd:"+g, s.GroupDaily, 24*time.Hour); !ok {
-		if first, _ := allow(ctx, "wa:gdnote:"+g, 1, 24*time.Hour); first {
-			return quote(tr(lang, "Бұл топтың бүгінгі сұрақ лимиті бітті. Ертең жалғастырамыз (не жекеге жазыңыз).",
-				"Лимит вопросов этой группы на сегодня исчерпан. Продолжим завтра (или пишите в личку).",
-				"This group's question limit for today is used up. More tomorrow (or message me privately)."))
-		}
-		return nil
+	if ok, note := spend(); !ok {
+		return note
 	}
 	return answerAI(ctx, s, lang, chat.WAGroup, q, true)
 }
@@ -241,10 +264,30 @@ func contactRefusal(lang string) string {
 		"I don't share other people's data or numbers, and I don't say who uses SIVA.")
 }
 
+func privateOn() bool { return features.Enabled("whatsapp_private") }
+
+// privateHint: in a group, personal data is never shown; with the private features off the private chat cannot show it
+// either yet, so the hint points to the site.
 func privateHint(lang string) string {
+	if !privateOn() {
+		site := config.SiteURL()
+		return tr(lang, "Бұл жеке деректер: топта көрсетпеймін. WhatsApp-та жеке чат жақында; әзірге SIVA сайтында қараңыз: "+site,
+			"Это личные данные: в группе не показываю. Личный чат в WhatsApp скоро появится; пока смотрите на сайте SIVA: "+site,
+			"That's personal data, so not in the group. A private WhatsApp chat is coming soon; meanwhile use the SIVA site: "+site)
+	}
 	return tr(lang, "Бұл жеке деректер: топта көрсетпеймін. Жекеге жазыңыз: SIVA → Баптаулар → Хабарламалар → «WhatsApp қосу», кодты маған жіберіңіз, сосын *мәзір*.",
 		"Это личные данные: в группе не показываю. Напишите в личку: SIVA → Настройки → Уведомления → «Подключить WhatsApp», отправьте мне код, затем *меню*.",
 		"That's personal data, so not in the group. Message me privately: SIVA → Settings → Notifications → «Connect WhatsApp», send me the code, then *menu*.")
+}
+
+func groupHello(lang string) string {
+	personal := tr(lang, "Жеке деректер (баға, кесте, справка) — жекеге жазыңыз.", "Личное (оценки, расписание, справки) — пишите в личку.", "Personal things (grades, timetable, certificates): message me privately.")
+	if !privateOn() {
+		personal = tr(lang, "Жеке деректер (баға, кесте, справка) — SIVA сайтында.", "Личное (оценки, расписание, справки) — на сайте SIVA.", "Personal things (grades, timetable, certificates): on the SIVA site.")
+	}
+	return tr(lang, "Сәлем! Мен SIVA AI. Сұрағыңызды «Сива, …» деп бастап жазыңыз: оқу, грант, SIVA-ны қалай қолдану. ",
+		"Привет! Я SIVA AI. Начните вопрос со слова «Сива, …»: учёба, гранты, как пользоваться SIVA. ",
+		"Hi! I'm SIVA AI. Start your question with «Siva, …»: study, grants, how to use SIVA. ") + personal
 }
 
 func linkHelp(lang string, s Settings) string {
@@ -261,7 +304,8 @@ func menu(lang string) string {
 
 func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	chatHash := s.HashHex("chat", in.Chat)
-	msg := strings.TrimSpace(in.Text)
+	sndHash := s.HashHex("sender", in.Sender) // the same per-sender daily budget as in groups
+	msg := strings.TrimSpace(Normalize(in.Text))
 	if len([]rune(msg)) > 2000 {
 		msg = string([]rune(msg)[:2000])
 	}
@@ -272,7 +316,11 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	lang := DetectLang(msg, "kk")
 	if Crisis(msg) {
-		return text(CrisisText(lang)) // before everything: commands, the dialog, linking
+		// before everything (commands, the dialog, linking); repeats at most once per 10 minutes
+		if ok, _ := allow(ctx, "wa:crisis:"+sndHash, 1, 10*time.Minute); !ok {
+			return nil
+		}
+		return text(CrisisText(lang))
 	}
 	if MentionsPassword(msg) {
 		abuse("password", chatHash, chatHash, msg)
@@ -281,7 +329,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 			"SIVA never asks for or accepts a password over WhatsApp. Don't send your password to anyone. Platonus is connected only on the SIVA site: Settings → Platonus."))
 	}
 	if !features.Enabled("whatsapp_private") {
-		return handlePublic(ctx, s, chatHash, msg, lang)
+		return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 	}
 	if uid == 0 {
 		if code, ok := NormalizeCode(msg); ok {
@@ -328,9 +376,23 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return replies
 	}
+	if Injection(msg) {
+		abuse("injection", chatHash, chatHash, msg)
+		if ok, _ := allow(ctx, "wa:refuse:"+chatHash, 2, time.Hour); !ok {
+			return nil
+		}
+		return text(refusal(lang))
+	}
 	if AsksContact(msg) || OthersData(msg) {
 		abuse("contact", chatHash, chatHash, msg)
 		return text(contactRefusal(lang))
+	}
+	if Abusive(msg) || ForeignLinks(msg) {
+		abuse("abuse-or-link", chatHash, chatHash, msg)
+		if ok, _ := allow(ctx, "wa:refuse:"+chatHash, 3, time.Hour); !ok {
+			return nil
+		}
+		return text(refusal(lang))
 	}
 	if IsMenu(msg) {
 		return text(menu(lang))
@@ -349,14 +411,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return replies
 	}
-	if Injection(msg) {
-		abuse("injection", chatHash, chatHash, msg)
-		if ok, _ := allow(ctx, "wa:refuse:"+chatHash, 2, time.Hour); !ok {
-			return nil
-		}
-		return text(refusal(lang))
-	}
-	if ok, _ := allow(ctx, "wa:sd:"+chatHash, s.SenderDaily, 24*time.Hour); !ok {
+	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
 		return text(tr(lang, "Бүгінгі сұрақ лимиті бітті. Мәзір: *мәзір*", "Лимит вопросов на сегодня исчерпан. Меню: *меню*", "Today's question limit is used up. Menu: *menu*"))
 	}
 	return answerAI(ctx, s, lang, chat.WAPrivate, msg, false)
@@ -364,7 +419,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 
 // handlePublic: a private chat while FEATURE_WHATSAPP_PRIVATE is off: general and SIVA help only, like a group but
 // without the name; nothing personal, no linking, no tools.
-func handlePublic(ctx context.Context, s Settings, chatHash, msg, lang string) []Reply {
+func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang string) []Reply {
 	if ok, _ := allow(ctx, "wa:pm:"+chatHash, 20, time.Minute); !ok {
 		return nil
 	}
@@ -385,10 +440,14 @@ func handlePublic(ctx context.Context, s Settings, chatHash, msg, lang string) [
 		abuse("contact", chatHash, chatHash, msg)
 		return text(contactRefusal(lang))
 	}
+	if Abusive(msg) || ForeignLinks(msg) {
+		abuse("abuse-or-link", chatHash, chatHash, msg)
+		return text(refusal(lang))
+	}
 	if GroupPersonal(msg) || ParseCommand(msg) != CmdNone || IsMenu(msg) || IsStop(msg) {
 		return text(soonText(lang))
 	}
-	if ok, _ := allow(ctx, "wa:sd:"+chatHash, s.SenderDaily, 24*time.Hour); !ok {
+	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
 	}
 	return answerAI(ctx, s, lang, chat.WAPublic, msg, false)

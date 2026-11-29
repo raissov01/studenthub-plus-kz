@@ -75,6 +75,7 @@ func main() {
 		fmt.Println("wabot: config ok")
 		return
 	}
+	setLogKey(deriveLogKey(cfg.Secret))
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(100 << 20)
 	}
@@ -182,12 +183,23 @@ func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, e
 			log.Warn("outbox failed", "err", err)
 			continue
 		}
+		var sent []string
 		for _, m := range msgs {
-			if err := tr.Send(ctx, m.Chat, Outgoing{Text: m.Text, Document: m.Document}); err != nil {
+			err := tr.Send(ctx, m.Chat, Outgoing{Text: m.Text, Document: m.Document})
+			if err == nil {
+				if m.ID != "" {
+					sent = append(sent, m.ID)
+				}
+			} else {
 				log.Warn("outbox send failed", "chat", shortHash(m.Chat), "err", err)
 				if strings.HasSuffix(m.Chat, "@"+types.GroupServer) && isGoneErr(err) {
 					reportGone(m.Chat)
 				}
+			}
+		}
+		if len(sent) > 0 {
+			if err := api.Ack(ctx, sent); err != nil {
+				log.Warn("outbox ack failed", "err", err)
 			}
 		}
 	}

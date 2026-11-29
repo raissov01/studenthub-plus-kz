@@ -25,7 +25,8 @@ package wabot
 // the request came through the public proxy, i.e. carries X-Forwarded-For / X-Real-IP / Forwarded):
 //
 //	POST   /api/internal/wa/message    Incoming JSON (bot.go) -> {"replies":[{"text"?, "document"?:{fileName,mime,data(base64)}, "quote"?}]}
-//	POST   /api/internal/wa/outbox     {} -> {"messages":[{"chat":id, "text"?, "document"?}]} (claimed: sent once)
+//	POST   /api/internal/wa/outbox     {} -> {"messages":[{"id", "chat", "text"?, "document"?}]} (offered again after 2 minutes until acknowledged, 5 tries)
+//	POST   /api/internal/wa/outbox/ack {"ids":[…]} -> {"ok":true}: these were sent
 //	POST   /api/internal/wa/gone       {"chat":"…@g.us"} -> {"ok":true}: the bot left / cannot post; the group's timetable stops
 //	Incoming also carries "senderAdmin": the author is an admin of the WhatsApp group (timetable commands).
 
@@ -79,6 +80,7 @@ func Routes(mux httpx.Router) {
 	mux.Handle("POST /api/internal/wa/message", on(internal(postMessage)))
 	mux.Handle("POST /api/internal/wa/outbox", on(internal(postOutbox)))
 	mux.Handle("POST /api/internal/wa/gone", on(internal(postGone)))
+	mux.Handle("POST /api/internal/wa/outbox/ack", on(internal(postAck)))
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
@@ -126,6 +128,22 @@ func postOutbox(w http.ResponseWriter, r *http.Request, s Settings) {
 		msgs = []OutMsg{}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+// postAck: the transport sent these outbox messages.
+func postAck(w http.ResponseWriter, r *http.Request, _ Settings) {
+	var b struct {
+		IDs []string `json:"ids"`
+	}
+	if err := httpx.Decode(r, &b, 8<<10); err != nil || len(b.IDs) > 100 {
+		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
+		return
+	}
+	if err := Ack(r.Context(), b.IDs); err != nil {
+		fail(w, r, "ack", err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // postGone: the bot was removed from a group or may not post there: its timetable posts stop.

@@ -90,3 +90,34 @@ func TestAPIGone(t *testing.T) {
 		t.Fatal("expected status error")
 	}
 }
+
+func TestAPIAck(t *testing.T) {
+	var got struct{ IDs []string }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/internal/wa/outbox/ack" || r.Method != "POST" || r.Header.Get("X-WA-Bot-Secret") != testSecret {
+			http.Error(w, "no", 404)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	if err := NewAPI(srv.URL, testSecret).Ack(context.Background(), []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.IDs) != 2 || got.IDs[0] != "a" || got.IDs[1] != "b" {
+		t.Fatalf("%+v", got)
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "x", 500) }))
+	defer bad.Close()
+	if err := NewAPI(bad.URL, testSecret).Ack(context.Background(), []string{"a"}); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatal(err)
+	}
+}
+
+func TestOutMsgID(t *testing.T) {
+	var m OutMsg
+	if err := json.Unmarshal([]byte(`{"id":"x1","chat":"c","text":"t"}`), &m); err != nil || m.ID != "x1" {
+		t.Fatal(err, m)
+	}
+}

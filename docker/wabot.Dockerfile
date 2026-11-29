@@ -16,7 +16,7 @@ FROM alpine:3.20
 # ca-certificates: WhatsApp web sockets and media over https; tzdata: Asia/Almaty
 RUN apk add --no-cache ca-certificates tzdata && \
     addgroup -S -g 10002 wabot && adduser -S -D -H -u 10002 -G wabot wabot && \
-    mkdir -p /data && chown wabot:wabot /data
+    mkdir -p /data && chown wabot:wabot /data && chmod 700 /data
 WORKDIR /app
 COPY --from=builder /out/wabot ./wabot
 ENV WA_DATA_DIR=/data

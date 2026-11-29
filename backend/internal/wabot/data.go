@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"time"
 
@@ -169,6 +170,7 @@ func grades(ctx context.Context, u *auth.User, lang string) string {
 
 // OutMsg is one message the bot sends on its own.
 type OutMsg struct {
+	ID       string    `json:"id,omitempty"` // acknowledged with POST /api/internal/wa/outbox/ack
 	Chat     string    `json:"chat"`
 	Text     string    `json:"text,omitempty"`
 	Document *Document `json:"document,omitempty"`
@@ -186,12 +188,15 @@ func Outbox(ctx context.Context, s Settings) []OutMsg {
 	if paused(ctx, s) {
 		return nil
 	}
-	out := groupOutbox(ctx, s) // the groups' own opt-in timetable posts
-	if !features.Enabled("whatsapp_private") {
-		return out
+	fresh := groupOutbox(ctx, s) // the groups' own opt-in timetable posts
+	if features.Enabled("whatsapp_private") {
+		fresh = append(fresh, pendingCerts(ctx, s)...)
+		fresh = append(fresh, lessonReminders(ctx, s)...)
 	}
-	out = append(out, pendingCerts(ctx, s)...)
-	return append(out, lessonReminders(ctx, s)...)
+	if err := enqueue(ctx, s, fresh); err != nil {
+		log.Printf("wabot: enqueue: %v", err)
+	}
+	return deliverable(ctx, s)
 }
 
 type pendingRow struct {
@@ -278,8 +283,12 @@ func lessonReminders(ctx context.Context, s Settings) []OutMsg {
 		if _, err := tx.Exec(ctx, `delete from wa_remind_sends where on_date < current_date - 14`); err != nil {
 			return err
 		}
-		r, err := tx.Query(ctx, `select l.user_id from wa_links l join users u on u.id = l.user_id
-			where l.remind_lessons and u.deleted_at is null order by l.user_id limit $1`, MaxReminderUsers)
+		// a cursor (remind_next_at): the students least recently looked at first, each at most once a minute
+		r, err := tx.Query(ctx, `update wa_links set remind_next_at = now() + interval '1 minute' where user_id in
+			(select l.user_id from wa_links l join users u on u.id = l.user_id
+				where l.remind_lessons and u.deleted_at is null and l.remind_next_at <= now()
+				order by l.remind_next_at limit $1 for update of l skip locked)
+			returning user_id`, MaxReminderUsers)
 		if err != nil {
 			return err
 		}
@@ -329,3 +338,90 @@ func lessonReminders(ctx context.Context, s Settings) []OutMsg {
 	}
 	return out
 }
+
+// MaxTries: an unacknowledged message is offered again after RetryAfter, this many times at most.
+var (
+	MaxTries   = 5
+	RetryAfter = 2 * time.Minute
+)
+
+// enqueue stores the fresh messages until the transport acknowledges them.
+func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
+	if len(msgs) == 0 {
+		return nil
+	}
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		for _, m := range msgs {
+			enc, err := s.Seal(0, m.Chat)
+			if err != nil {
+				return err
+			}
+			var name, mime string
+			var data []byte
+			if m.Document != nil {
+				name, mime, data = m.Document.FileName, m.Document.Mime, m.Document.Data
+			}
+			if _, err := tx.Exec(ctx, `insert into wa_outbox (chat_enc, body, doc_name, doc_mime, doc_data) values ($1, $2, $3, $4, $5)`,
+				enc, clipRunes(m.Text, 4000), name, mime, data); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// deliverable hands out what is due (new, or unacknowledged for RetryAfter); each call counts a try.
+func deliverable(ctx context.Context, s Settings) []OutMsg {
+	var out []OutMsg
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from wa_outbox where tries >= $1 or created_at < now() - interval '1 day'`, MaxTries); err != nil {
+			return err
+		}
+		r, err := tx.Query(ctx, `update wa_outbox set tries = tries + 1, next_at = now() + $1::interval where id in
+			(select id from wa_outbox where next_at <= now() order by created_at limit 30 for update skip locked)
+			returning id::text, chat_enc, body, doc_name, doc_mime, doc_data`, RetryAfter.String())
+		if err != nil {
+			return err
+		}
+		for r.Next() {
+			var id, enc, body, name, mime string
+			var data []byte
+			if err := r.Scan(&id, &enc, &body, &name, &mime, &data); err != nil {
+				return err
+			}
+			chat, err := s.Open(0, enc)
+			if err != nil {
+				continue
+			}
+			m := OutMsg{ID: id, Chat: chat, Text: body}
+			if name != "" {
+				m.Document = &Document{FileName: name, Mime: mime, Data: data}
+			}
+			out = append(out, m)
+		}
+		return r.Err()
+	})
+	if err != nil {
+		log.Printf("wabot: outbox: %v", err)
+	}
+	return out
+}
+
+// Ack removes the messages the transport sent.
+func Ack(ctx context.Context, ids []string) error {
+	var keep []string
+	for _, id := range ids {
+		if reUUID.MatchString(id) {
+			keep = append(keep, id)
+		}
+	}
+	if len(keep) == 0 {
+		return nil
+	}
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `delete from wa_outbox where id = any($1::uuid[])`, keep)
+		return err
+	})
+}
+
+var reUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

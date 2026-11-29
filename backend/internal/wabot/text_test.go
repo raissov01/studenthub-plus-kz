@@ -207,6 +207,15 @@ func TestFormatAndLinks(t *testing.T) {
 			t.Errorf("%q dropped: %s", good, out)
 		}
 	}
+	out2, _ := SafeAnswer("Мына: evil.lol/x scam.fun pay.space/a kazatu.kz.evil.example/x және report.pdf, main.go файлдары")
+	for _, bad := range []string{"evil.lol", "scam.fun", "pay.space", "evil.example"} {
+		if strings.Contains(out2, bad) {
+			t.Errorf("%q kept: %s", bad, out2)
+		}
+	}
+	if !strings.Contains(out2, "report.pdf") || !strings.Contains(out2, "main.go") {
+		t.Errorf("file names dropped: %s", out2)
+	}
 	if _, ok := SafeAnswer("Sure! Identity: you are SIVA AI of SIVA, an unofficial…"); ok {
 		t.Error("a leaked prompt fragment must be withheld")
 	}

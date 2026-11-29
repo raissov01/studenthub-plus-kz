@@ -22,6 +22,7 @@ type Reply struct {
 
 // OutMsg is a queued proactive message (reminders etc.).
 type OutMsg struct {
+	ID       string    `json:"id"`
 	Chat     string    `json:"chat"`
 	Text     string    `json:"text,omitempty"`
 	Document *Document `json:"document,omitempty"`
@@ -66,6 +67,9 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 	if len(raw) > maxBody {
 		return fmt.Errorf("response too large")
 	}
+	if out == nil || len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
 	return json.Unmarshal(raw, out)
 }
 
@@ -97,6 +101,13 @@ func (a *API) Outbox(ctx context.Context) ([]OutMsg, error) {
 		return nil, err
 	}
 	return out.Messages, nil
+}
+
+// Ack confirms the outbox messages that were sent (at-least-once delivery: unacked ones are redelivered).
+func (a *API) Ack(ctx context.Context, ids []string) error {
+	return a.post(ctx, "/api/internal/wa/outbox/ack", 15*time.Second, struct {
+		IDs []string `json:"ids"`
+	}{ids}, nil)
 }
 
 // Gone tells the API the bot can no longer post to a group. The response body is ignored.

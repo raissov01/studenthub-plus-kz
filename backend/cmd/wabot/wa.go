@@ -41,6 +41,9 @@ func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fa
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
+	if err := os.Chmod(dataDir, 0o700); err != nil {
+		return nil, err
+	}
 	store.SetOSInfo("SIVA", [3]uint32{1, 0, 0})
 	container, err := sqlstore.New(ctx, "sqlite",
 		"file:"+filepath.Join(dataDir, "wa.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)",
@@ -48,12 +51,18 @@ func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fa
 	if err != nil {
 		return nil, fmt.Errorf("wa store: %w", err)
 	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		p := filepath.Join(dataDir, "wa.db"+suffix)
+		if err := os.Chmod(p, 0o600); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	dev, err := container.GetFirstDevice(ctx)
 	if err != nil {
 		return nil, err
 	}
 	w := &WA{
-		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "WARN", true)), dataDir: dataDir, logQR: logQR,
+		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "ERROR", true)), dataDir: dataDir, logQR: logQR,
 		log: log, fatal: fatal, last: map[string]time.Time{}, groups: newGroupCache(),
 	}
 	w.cli.EnableAutoReconnect = true
@@ -149,6 +158,9 @@ func (w *WA) showQR(code string) {
 func (w *WA) handle(evt any) {
 	switch e := evt.(type) {
 	case *events.Message:
+		if isStale(e.Info.Timestamp, time.Now()) {
+			return
+		}
 		in, ok := parseMessage(e, w.selfJIDs(), w.pnForLID)
 		if ok {
 			in.senderIDs = []types.JID{e.Info.Sender, e.Info.SenderAlt}
@@ -193,6 +205,11 @@ func (w *WA) pnForLID(j types.JID) (types.JID, bool) {
 func (w *WA) throttle(ctx context.Context, chat string) error {
 	w.mu.Lock()
 	now := time.Now()
+	for k, t := range w.last { // bound the map: entries older than a minute no longer throttle anything
+		if now.Sub(t) > time.Minute {
+			delete(w.last, k)
+		}
+	}
 	at := w.last[chat].Add(sendGap)
 	if at.Before(now) {
 		at = now
