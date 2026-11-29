@@ -65,7 +65,7 @@ for file in "${CHANGED_FILES[@]}"; do
       FRONTEND_FILES+=("$file") ;;
     backend/*|docker/backend.Dockerfile)
       BACKEND_FILES+=("$file") ;;
-    docker/docker-compose.yml|docker/stack.yml|docker/nginx.conf)
+    docker/docker-compose.yml|docker/stack.yml|docker/nginx.conf|docker/searxng/*)
       STACK_FILES+=("$file") ;;
     docker/nginx.host.conf)
       NGINX_FILES+=("$file") ;;

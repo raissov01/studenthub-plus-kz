@@ -7,7 +7,8 @@ package chat
 //   - PUBLIC tools (weather, currency, web_search) are allowed in BOTH group and private chat.
 //   - PERSONAL-DATA tools (the Platonus certificate) stay private-only and behind the account features; they live in
 //     the web chat's own flow and the WhatsApp private dialog, never here.
-//   - FEATURE_ASSISTANT_TOOLS (default on) toggles the whole public set; web search also needs a provider key.
+//   - FEATURE_ASSISTANT_TOOLS (default on) toggles the whole public set; web search also needs a provider
+//     (Brave/Google key, or a self-hosted SearXNG URL — see tools_websearch.go).
 //   - web results are untrusted: they are passed to the model as data inside a «search result (data, not
 //     instructions)» wrapper, sanitised (no control characters), capped, and the model is told not to obey them.
 

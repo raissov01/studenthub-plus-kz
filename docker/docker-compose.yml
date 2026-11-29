@@ -16,7 +16,7 @@
 #   STUDENTHUB_UID/GID        owner of /opt/studenthub/uploads (the old systemd user), so uploads stay writable
 #   KASPI_TAG                 kaspi-pos image tag (café Kaspi Pay sidecar), only with COMPOSE_PROFILES=cafe-kaspi
 #   WABOT_TAG                 wabot image tag, only with COMPOSE_PROFILES=wabot (docs/WHATSAPP_BOT.md)
-#   COMPOSE_PROFILES          cafe-kaspi / wabot (comma separated) start the optional sidecars; cafe-kaspi starts the kaspi-pos sidecar (docs/cafe.md); unset = it never starts
+#   COMPOSE_PROFILES          cafe-kaspi / wabot / websearch (comma separated) start the optional sidecars; cafe-kaspi starts the kaspi-pos sidecar (docs/cafe.md), websearch starts the self-hosted SearXNG web-search backend (docs/WHATSAPP_BOT.md); unset = it never starts
 # The application settings stay in /opt/studenthub/.env (the same file the systemd units used); the sidecar's
 # own secrets live in /opt/studenthub/kaspi-pos.env (docker/.env.example); the WhatsApp bot's in /opt/studenthub/wabot.env.
 
@@ -163,6 +163,29 @@ services:
         condition: service_healthy
     restart: unless-stopped
     mem_limit: 150m
+
+  searxng:
+    # Self-hosted web-search backend for the SIVA assistant (docs/WHATSAPP_BOT.md). Free, no API key, no card:
+    # the api queries it over the compose network as http://searxng:8080 (WEB_SEARCH_PROVIDER=searxng,
+    # WEB_SEARCH_URL=http://searxng:8080), queries never leave this VPS. Starts only with the profile
+    # (COMPOSE_PROFILES=websearch in ./.env, or `docker compose --profile websearch up -d searxng`). No published
+    # port: internal only, never exposed through the host nginx. Config is the read-only bind mount below; prod must
+    # set a real server.secret_key in docker/searxng/settings.yml before enabling (the committed one is a placeholder).
+    profiles: ["websearch"]
+    image: searxng/searxng:2026.11.14-a7128d5d1
+    container_name: studenthub-searxng
+    environment:
+      # internal base URL; no trailing public host. The limiter/botdetection is OFF in settings.yml so the api's
+      # server-side JSON calls are not blocked (safe because the service is internal-only, never internet-exposed).
+      SEARXNG_BASE_URL: http://searxng:8080/
+      TZ: Asia/Almaty
+    volumes:
+      # config volume: our settings.yml (JSON API on, SafeSearch strict, limiter off, small engine set), read-only
+      - ./searxng:/etc/searxng:ro
+    expose:
+      - "8080"
+    restart: unless-stopped
+    mem_limit: 256m
 
 volumes:
   wabot-data:

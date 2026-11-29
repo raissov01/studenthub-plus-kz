@@ -113,9 +113,17 @@ ship() { # ship <image>: stream it over ssh, skip when the server already has it
 [[ -n "$WABOT_TAG" ]] && ship "studenthub-wabot:$WABOT_TAG"
 
 log "Copy compose, nginx and timer files"
-ssh "$VPS" "mkdir -p $APP_ROOT/docker/systemd"
+ssh "$VPS" "mkdir -p $APP_ROOT/docker/systemd $APP_ROOT/docker/searxng"
 scp -q docker/docker-compose.yml docker/stack.yml docker/nginx.host.conf docker/nginx.conf docker/vps-apply.sh "$VPS:$APP_ROOT/docker/"
 scp -q docker/systemd/* "$VPS:$APP_ROOT/docker/systemd/"
+# SearXNG web-search config (docs/WHATSAPP_BOT.md). Copy the template ONLY when the server has none yet, so a redeploy
+# never clobbers the real server.secret_key the operator set on the VPS. To roll out an engine/config change later,
+# edit $APP_ROOT/docker/searxng/settings.yml on the server by hand (keeping its secret). Harmless when the profile is off.
+if ssh "$VPS" "test -f $APP_ROOT/docker/searxng/settings.yml"; then
+  log "SearXNG settings.yml already on the server (kept, secret preserved)"
+else
+  scp -q docker/searxng/settings.yml "$VPS:$APP_ROOT/docker/searxng/"
+fi
 
 # ---------- apply there ----------
 log "Apply on the server"
