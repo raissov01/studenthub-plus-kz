@@ -28,13 +28,14 @@ type Settings struct {
 	GroupBlock []string // WA_GROUP_BLOCKLIST: never answered
 	// Daily budgets are fixed 24-hour windows of the shared limiter (internal/ratelimit): they roll over at 00:00 UTC,
 	// which is 05:00 Asia/Almaty (docs/WHATSAPP_BOT.md).
-	GroupDaily     int           // WA_GROUP_DAILY: answers per group per day
-	SenderCooldown time.Duration // WA_SENDER_COOLDOWN_SEC: one answer per sender per window (groups)
-	SenderDaily    int           // WA_SENDER_DAILY: answers per sender per day (groups + private AI)
-	AIDaily        int           // WA_AI_DAILY: model calls of the whole bot per day (the bill)
-	MaxLen         int           // WA_MAX_MSG_LEN: longer questions are refused
-	BotNumber      string        // WA_BOT_NUMBER: shown with the link code («+7 7xx …»), optional
-	BotIDs         []string      // WA_BOT_IDS: other bots' ids (loop protection), optional
+	GroupDaily        int           // WA_GROUP_DAILY: answers per group per day
+	KeywordGroupDaily int           // WA_GROUP_KEYWORD_DAILY: keyword-triggered (no «Сива») answers per group per day
+	SenderCooldown    time.Duration // WA_SENDER_COOLDOWN_SEC: one answer per sender per window (groups)
+	SenderDaily       int           // WA_SENDER_DAILY: answers per sender per day (groups + private AI)
+	AIDaily           int           // WA_AI_DAILY: model calls of the whole bot per day (the bill)
+	MaxLen            int           // WA_MAX_MSG_LEN: longer questions are refused
+	BotNumber         string        // WA_BOT_NUMBER: shown with the link code («+7 7xx …»), optional
+	BotIDs            []string      // WA_BOT_IDS: other bots' ids (loop protection), optional
 }
 
 var reHex64 = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -42,17 +43,18 @@ var reHex64 = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 // Load reads the settings.
 func Load() Settings {
 	s := Settings{
-		Secret:         config.Str("WA_BOT_SECRET", ""),
-		Paused:         config.Bool("WA_PAUSED", false),
-		GroupAllow:     config.List("WA_GROUP_ALLOWLIST", ""),
-		GroupBlock:     config.List("WA_GROUP_BLOCKLIST", ""),
-		GroupDaily:     max(1, config.Int("WA_GROUP_DAILY", 60)),
-		SenderCooldown: time.Duration(max(5, config.Int("WA_SENDER_COOLDOWN_SEC", 30))) * time.Second,
-		SenderDaily:    max(1, config.Int("WA_SENDER_DAILY", 20)),
-		AIDaily:        max(1, config.Int("WA_AI_DAILY", 500)),
-		MaxLen:         min(max(50, config.Int("WA_MAX_MSG_LEN", 500)), 2000),
-		BotNumber:      config.Str("WA_BOT_NUMBER", ""),
-		BotIDs:         config.List("WA_BOT_IDS", ""),
+		Secret:            config.Str("WA_BOT_SECRET", ""),
+		Paused:            config.Bool("WA_PAUSED", false),
+		GroupAllow:        config.List("WA_GROUP_ALLOWLIST", ""),
+		GroupBlock:        config.List("WA_GROUP_BLOCKLIST", ""),
+		GroupDaily:        max(1, config.Int("WA_GROUP_DAILY", 60)),
+		KeywordGroupDaily: max(1, config.Int("WA_GROUP_KEYWORD_DAILY", 20)),
+		SenderCooldown:    time.Duration(max(5, config.Int("WA_SENDER_COOLDOWN_SEC", 30))) * time.Second,
+		SenderDaily:       max(1, config.Int("WA_SENDER_DAILY", 20)),
+		AIDaily:           max(1, config.Int("WA_AI_DAILY", 500)),
+		MaxLen:            min(max(50, config.Int("WA_MAX_MSG_LEN", 500)), 2000),
+		BotNumber:         config.Str("WA_BOT_NUMBER", ""),
+		BotIDs:            config.List("WA_BOT_IDS", ""),
 	}
 	s.GroupAllow, s.GroupBlock, s.BotIDs = normList(s.GroupAllow), normList(s.GroupBlock), normList(s.BotIDs)
 	if k := config.Str("WA_DATA_KEY", ""); reHex64.MatchString(k) {

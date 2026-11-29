@@ -121,9 +121,19 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if in.Forwarded {
 		return nil // someone else's text passed on: data, never a question to the bot
 	}
-	q, ok := Addressed(in.Text, in.Mentioned, in.ReplyToBot)
-	if !ok {
-		return nil // not for the bot: not read further, not stored
+	q, addressed := Addressed(in.Text, in.Mentioned, in.ReplyToBot)
+	keyword := false
+	if !addressed {
+		// without «Сива» / a mention / a reply: answer only a clear question to us (a domain keyword + a question
+		// signal), and only while WA_GROUP_KEYWORDS is on
+		if !keywordsOn() {
+			return nil
+		}
+		kq, ok := GroupKeywordHit(in.Text)
+		if !ok {
+			return nil // not for the bot: not read further, not stored
+		}
+		q, keyword = kq, true
 	}
 	g, snd := s.HashHex("chat", in.Chat), s.HashHex("sender", in.Sender)
 	if !s.groupAllowed(in.Chat) || groupBlocked(ctx, g) {
@@ -161,7 +171,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if ok, _ := allow(ctx, "wa:dup:"+s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " "))), 1, 10*time.Minute); !ok {
 		return nil
 	}
-	if !Injection(q) {
+	if !keyword && !Injection(q) {
 		if r, ok := groupTimetableCmd(ctx, s, in, q, lang); ok {
 			if r == "" {
 				return nil
@@ -169,7 +179,15 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 			return reply(r)
 		}
 	}
-	if ok, _ := allow(ctx, "wa:cool:"+snd, 1, s.SenderCooldown); !ok {
+	coolKey, coolWin := "wa:cool:"+snd, s.SenderCooldown
+	if keyword {
+		// a reply nobody asked for by name: a longer per-sender gate and a separate per-group daily cap
+		coolKey, coolWin = "wa:kw:"+snd, 3*s.SenderCooldown
+		if ok, _ := allow(ctx, "wa:kwgd:"+g, s.KeywordGroupDaily, 24*time.Hour); !ok {
+			return nil
+		}
+	}
+	if ok, _ := allow(ctx, coolKey, 1, coolWin); !ok {
 		return nil
 	}
 	if len([]rune(q)) > s.MaxLen {
@@ -198,6 +216,17 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 			return nil
 		}
 		return reply(refusal(lang))
+	}
+	if !keyword {
+		if IsAdminHelp(q) {
+			if !in.SenderAdmin {
+				return reply(tr(lang, "Админ командалары тек топ әкімшісіне қолжетімді.", "Команды админа доступны только админу группы.", "Admin commands are available only to a group admin."))
+			}
+			return reply(adminMenu(lang, true))
+		}
+		if IsHelp(q) {
+			return reply(helpMenu(lang))
+		}
 	}
 	if GroupPersonal(q) {
 		return reply(privateHint(lang))
@@ -242,6 +271,9 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q string, quote bool)
 
 // groupFun: WA_GROUP_TONE=fun (the default) or neutral.
 func groupFun() bool { return !strings.EqualFold(config.Str("WA_GROUP_TONE", "fun"), "neutral") }
+
+// keywordsOn: WA_GROUP_KEYWORDS (default on) — answer clear questions in groups without «Сива».
+func keywordsOn() bool { return config.Bool("WA_GROUP_KEYWORDS", true) }
 
 func stripPersonMemes(s string) string {
 	for _, p := range chat.PersonMemes() {
@@ -383,6 +415,10 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return text(refusal(lang))
 	}
+	if cmd, _ := ParseGroupCmd(msg); cmd != gtNone {
+		// a group-timetable command typed in a 1:1 chat: explain where it works, do not refuse it as personal data
+		return text(groupTTInPrivate(lang))
+	}
 	if AsksContact(msg) || OthersData(msg) {
 		abuse("contact", chatHash, chatHash, msg)
 		return text(contactRefusal(lang))
@@ -394,8 +430,14 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return text(refusal(lang))
 	}
+	if IsAdminHelp(msg) {
+		return text(adminMenu(lang, false))
+	}
 	if IsMenu(msg) {
-		return text(menu(lang))
+		return text(menu(lang)) // the linked account's numbered menu
+	}
+	if IsHelp(msg) {
+		return text(helpMenu(lang))
 	}
 	switch ParseCommand(msg) {
 	case CmdToday:
@@ -436,6 +478,9 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 		}
 		return text(refusal(lang))
 	}
+	if cmd, _ := ParseGroupCmd(msg); cmd != gtNone {
+		return text(groupTTInPrivate(lang))
+	}
 	if AsksContact(msg) || OthersData(msg) {
 		abuse("contact", chatHash, chatHash, msg)
 		return text(contactRefusal(lang))
@@ -444,13 +489,37 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 		abuse("abuse-or-link", chatHash, chatHash, msg)
 		return text(refusal(lang))
 	}
-	if GroupPersonal(msg) || ParseCommand(msg) != CmdNone || IsMenu(msg) || IsStop(msg) {
+	if IsAdminHelp(msg) {
+		return text(adminMenu(lang, false))
+	}
+	if IsHelp(msg) {
+		return text(helpMenu(lang))
+	}
+	// a greeting with no «Сива» needed in a 1:1 chat: a warm hello, not the «coming soon» line
+	if IsMenu(msg) && ParseCommand(msg) == CmdNone && !GroupPersonal(msg) {
+		return text(publicHello(lang))
+	}
+	if GroupPersonal(msg) || ParseCommand(msg) != CmdNone || IsStop(msg) {
 		return text(soonText(lang))
 	}
 	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
 	}
 	return answerAI(ctx, s, lang, chat.WAPublic, msg, false)
+}
+
+// groupTTInPrivate: the group-timetable command belongs in a group chat.
+func groupTTInPrivate(lang string) string {
+	return tr(lang, "Бұл команда топта жұмыс істейді: мені WhatsApp тобына қосып, топ әкімшісі сол топта «Сива, кестені жазып тұр 06-057-25-02» деп жазсын.",
+		"Эта команда работает в группе: добавьте меня в группу WhatsApp, и админ группы напишет там «Сива, пиши расписание 06-057-25-02».",
+		"This command works in a group: add me to a WhatsApp group and a group admin writes there «Siva, post timetable 06-057-25-02».")
+}
+
+// publicHello: a 1:1 greeting while the account features are off.
+func publicHello(lang string) string {
+	return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Оқу, грант, стипендия, Platonus, SIVA-ны қалай қолдану туралы сұрай беріңіз. Жеке деректер (кесте, баға, справка) WhatsApp-та жақында; әзірге сайтта: "+config.SiteURL(),
+		"Привет! Я помощник SIVA. Спрашивайте про учёбу, гранты, стипендии, Platonus, как пользоваться SIVA. Личные данные (расписание, оценки, справки) в WhatsApp скоро; пока на сайте: "+config.SiteURL(),
+		"Hi! I'm the SIVA assistant. Ask about study, grants, scholarships, Platonus, or how to use SIVA. Personal data (timetable, grades, certificates) is coming to WhatsApp soon; for now on the site: "+config.SiteURL())
 }
 
 func soonText(lang string) string {
@@ -483,4 +552,45 @@ func redeem(ctx context.Context, s Settings, chat, chatHash, code, lang string) 
 		lang = u.Lang
 	}
 	return text(tr(lang, "Дайын: WhatsApp SIVA аккаунтыңызға байланды.\n\n", "Готово: WhatsApp привязан к вашему аккаунту SIVA.\n\n", "Done: WhatsApp is linked to your SIVA account.\n\n") + menu(lang))
+}
+
+// helpMenu is the deterministic commands menu, reflecting only the features that are on.
+func helpMenu(lang string) string {
+	site := config.SiteURL()
+	var b strings.Builder
+	b.WriteString(tr(lang, "*SIVA бот — не істей аламын*", "*Бот SIVA — что я умею*", "*SIVA bot — what I can do*"))
+	b.WriteString(tr(lang, "\n\n*Жалпы сұрақтар.* Оқу, грант, стипендия, Platonus, справка, кесте туралы «қалай?» сұрақтарына жауап беремін.\nМысал: «Сива, справка қалай аламын?»",
+		"\n\n*Общие вопросы.* Отвечаю про учёбу, гранты, стипендии, Platonus, справки, расписание.\nПример: «Сива, как получить справку?»",
+		"\n\n*General questions.* I answer about study, grants, scholarships, Platonus, certificates, the timetable.\nExample: «Siva, how do I get a certificate?»"))
+	if features.Enabled("whatsapp") {
+		b.WriteString(tr(lang, "\n\n*Топта кесте* (топ әкімшісі):\n• «Сива, кестені жазып тұр <топ коды>» — күнделікті кесте\n• «Сива, кестені тоқтат», «Сива, кесте баптауы»\n• «Сива, еске сал қос» / «өшір»",
+			"\n\n*Расписание в группе* (админ группы):\n• «Сива, пиши расписание <код группы>» — ежедневно\n• «Сива, останови расписание», «Сива, настройки расписания»\n• «Сива, напоминания вкл» / «выкл»",
+			"\n\n*Group timetable* (group admin):\n• «Siva, post timetable <group code>» — daily\n• «Siva, stop timetable», «Siva, timetable settings»\n• «Siva, reminders on» / «off»"))
+	}
+	if privateOn() {
+		b.WriteString(tr(lang, "\n\n*Жекеде.* Аккаунтты байланыстырсаңыз, өз кестеңіз, бағаңыз, справкаңыз: SIVA → Баптаулар → «WhatsApp қосу», кодты маған жіберіңіз, сосын «мәзір».",
+			"\n\n*В личке.* Привяжите аккаунт — ваше расписание, оценки, справки: SIVA → Настройки → «Подключить WhatsApp», отправьте код, затем «меню».",
+			"\n\n*In private.* Link your account for your timetable, grades, certificates: SIVA → Settings → «Connect WhatsApp», send the code, then «menu»."))
+	} else {
+		b.WriteString(tr(lang, "\n\n*Жеке деректер* (кесте, баға, справка) WhatsApp-та жақында. Әзірге сайтта: "+site,
+			"\n\n*Личные данные* (расписание, оценки, справки) в WhatsApp скоро. Пока на сайте: "+site,
+			"\n\n*Personal data* (timetable, grades, certificates) is coming to WhatsApp soon. For now on the site: "+site))
+	}
+	return clipRunes(b.String(), MaxReply)
+}
+
+// adminMenu is the group-admin command reference (no kill switch: WA_PAUSED and the admin API stay server-side).
+func adminMenu(lang string, inGroup bool) string {
+	var b strings.Builder
+	b.WriteString(tr(lang, "*Әкімші командалары* (топта):", "*Команды админа* (в группе):", "*Admin commands* (in a group):"))
+	if features.Enabled("whatsapp") {
+		b.WriteString(tr(lang, "\n• «Сива, кестені жазып тұр <топ коды>» — топ кестесін қосу\n• «Сива, кестені тоқтат» — тоқтату\n• «Сива, кесте баптауы» — күйі\n• «Сива, еске сал қос» / «Сива, еске сал өшір» — сабақ алдында еске салу",
+			"\n• «Сива, пиши расписание <код группы>» — включить расписание\n• «Сива, останови расписание» — выключить\n• «Сива, настройки расписания» — статус\n• «Сива, напоминания вкл» / «выкл» — напоминания перед парой",
+			"\n• «Siva, post timetable <group code>» — enable\n• «Siva, stop timetable» — disable\n• «Siva, timetable settings» — status\n• «Siva, reminders on» / «off» — before-class reminders"))
+	}
+	if !inGroup {
+		b.WriteString(tr(lang, "\n\nБұл командалар тек сіз әкімші болған топта жұмыс істейді.", "\n\nЭти команды работают только в группе, где вы админ.", "\n\nThese commands work only in a group where you are an admin."))
+	}
+	b.WriteString(tr(lang, "\n\nБотты толық тоқтату — SIVA әкімшісінен.", "\n\nПолная остановка бота — у администратора SIVA.", "\n\nStopping the bot entirely — from the SIVA administrator."))
+	return clipRunes(b.String(), MaxReply)
 }
