@@ -175,16 +175,17 @@ type ToolCallOut struct {
 
 // CompleteTools runs one completion offering the given OpenAI tool specs. It returns the assistant message (to echo
 // back when there are tool calls), the parsed calls and the text content. Content is "" while the model is calling tools.
-func CompleteTools(ctx context.Context, c Completion, tools []map[string]any) (assistant map[string]any, calls []ToolCallOut, content string, usage Usage, err error) {
-	model := c.Model
+func CompleteTools(ctx context.Context, model string, maxTokens int, messages []map[string]any, tools []map[string]any) (assistant map[string]any, calls []ToolCallOut, content string, usage Usage, err error) {
 	if model == "" {
 		model = load().model
 	}
-	maxTokens := c.MaxTokens
 	if maxTokens <= 0 || maxTokens > 4000 {
 		maxTokens = 4000
 	}
-	body := map[string]any{"model": model, "messages": c.Messages, "max_tokens": maxTokens, "temperature": 0.2}
+	// messages are raw OpenAI message objects ({role, content} and, for a follow-up, assistant tool_calls / tool
+	// results). The body matches the plain Complete path exactly when there are no tools: no `tools`, no
+	// `tool_choice` (OpenAI returns 400 on an empty tools array or tool_choice without tools).
+	body := map[string]any{"model": model, "messages": messages, "max_tokens": maxTokens, "temperature": 0.2}
 	if len(tools) > 0 {
 		body["tools"] = tools
 		body["tool_choice"] = "auto"

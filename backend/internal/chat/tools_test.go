@@ -385,9 +385,22 @@ func TestToolsOffMeansPlainAnswer(t *testing.T) {
 	}
 	u.mu.Lock()
 	_, hasTools := u.bodies[0]["tools"]
+	_, hasChoice := u.bodies[0]["tool_choice"]
+	body := u.bodies[0]
 	u.mu.Unlock()
-	if hasTools {
-		t.Fatal("tools offered while FEATURE_ASSISTANT_TOOLS is off")
+	if hasTools || hasChoice {
+		t.Fatal("tools / tool_choice sent while FEATURE_ASSISTANT_TOOLS is off (OpenAI 400s on these)")
+	}
+	// the body must match the plain Complete shape: model, messages, max_tokens, temperature only
+	if _, ok := body["messages"].([]any); !ok || body["model"] == nil {
+		t.Fatalf("bad body: %v", body)
+	}
+	// every message content must be a plain string, never an object (the prod 400 was content:{...})
+	for _, m := range body["messages"].([]any) {
+		mm := m.(map[string]any)
+		if _, ok := mm["content"].(string); !ok {
+			t.Fatalf("message content is not a string: %v", mm)
+		}
 	}
 }
 
