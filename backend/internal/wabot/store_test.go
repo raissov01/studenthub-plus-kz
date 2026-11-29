@@ -327,3 +327,29 @@ func TestOutboxAtLeastOnce(t *testing.T) {
 		t.Fatalf("acknowledged messages offered again: %+v", left)
 	}
 }
+
+func TestToolAllowGate(t *testing.T) {
+	s := env(t, false)
+	memLimits(t)
+	t.Setenv("WEB_SEARCH_DAILY", "2")
+	t.Setenv("WA_SENDER_COOLDOWN_SEC", "30")
+	s = Load()
+	ctx := context.Background()
+	// a fresh sender: weather/currency allowed several times a minute, web_search capped per day and by cooldown
+	gate := toolAllow(ctx, s, "sender-a")
+	for i := 0; i < 3; i++ {
+		if !gate("weather") {
+			t.Fatalf("weather blocked on call %d", i)
+		}
+	}
+	if !gate("web_search") {
+		t.Fatal("first web_search blocked")
+	}
+	if gate("web_search") {
+		t.Fatal("second web_search within the cooldown was allowed")
+	}
+	// another sender hits the per-day cap (2 total)
+	if gate2 := toolAllow(ctx, s, "sender-b"); gate2("web_search") {
+		t.Fatal("web_search past the daily cap was allowed")
+	}
+}

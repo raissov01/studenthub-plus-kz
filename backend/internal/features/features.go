@@ -86,6 +86,9 @@ func Routes(mux httpx.Router) {
 			// the campus map's satellite layer (docs/CAMPUS_MAP.md): null unless MAP_SATELLITE_TILES is set; the URL may
 			// carry a browser key the provider restricts to our domain (never a secret key)
 			"mapSatellite": MapSatellite(),
+			// the WhatsApp bot's own public contact number (students message it): only while FEATURE_WHATSAPP is on and
+			// WA_BOT_NUMBER is set in prod env (never committed); "" otherwise. The wa.me button reads config.botNumber.
+			"botNumber": whatsAppNumber(),
 		})
 	})
 }
@@ -118,4 +121,18 @@ func MapSatellite() *SatelliteConfig {
 		z = 19
 	}
 	return &SatelliteConfig{Tiles: t, Attribution: a, MaxZoom: z}
+}
+
+// whatsAppNumber is WA_BOT_NUMBER (digits only, for a wa.me link) while FEATURE_WHATSAPP is on; "" otherwise.
+func whatsAppNumber() string {
+	if !Enabled("whatsapp") {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range config.Str("WA_BOT_NUMBER", "") {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

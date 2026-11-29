@@ -237,11 +237,11 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if ok, note := spend(); !ok {
 		return note
 	}
-	return answerAI(ctx, s, lang, chat.WAGroup, q, true)
+	return answerAI(ctx, s, lang, chat.WAGroup, q, snd, true)
 }
 
 // answerAI calls the model once within the whole bot's daily budget and sends a safe answer.
-func answerAI(ctx context.Context, s Settings, lang, mode, q string, quote bool) []Reply {
+func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, quote bool) []Reply {
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {
 		return []Reply{{Text: tr(lang, "SIVA AI бүгінге демалуда. Ертең қайта сұраңыз.", "SIVA AI на сегодня отдыхает. Спросите завтра.", "SIVA AI is resting for today. Ask again tomorrow."), Quote: quote}}
 	}
@@ -251,7 +251,7 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q string, quote bool)
 	if mode == chat.WAGroup && groupFun() && !Sensitive(q) {
 		tone = chat.Tone{Fun: true, AboutPerson: AboutPerson(q)}
 	}
-	raw, err := Ask(cctx, lang, mode, q, tone)
+	raw, err := Ask(cctx, lang, mode, q, tone, toolAllow(ctx, s, senderKey))
 	if err != nil {
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: ai: %v", err)
@@ -274,6 +274,22 @@ func groupFun() bool { return !strings.EqualFold(config.Str("WA_GROUP_TONE", "fu
 
 // keywordsOn: WA_GROUP_KEYWORDS (default on) — answer clear questions in groups without «Сива».
 func keywordsOn() bool { return config.Bool("WA_GROUP_KEYWORDS", true) }
+
+// toolAllow gates the model's public-info tool calls: web search is capped per bot per day (WEB_SEARCH_DAILY) and per
+// sender (a cooldown); the free weather/currency tools get a light per-sender rate limit against abuse.
+func toolAllow(ctx context.Context, s Settings, senderKey string) func(string) bool {
+	return func(tool string) bool {
+		if tool == "web_search" {
+			if ok, _ := allow(ctx, "wa:ws:day", max(1, config.Int("WEB_SEARCH_DAILY", 300)), 24*time.Hour); !ok {
+				return false
+			}
+			ok, _ := allow(ctx, "wa:ws:"+senderKey, 1, s.SenderCooldown)
+			return ok
+		}
+		ok, _ := allow(ctx, "wa:tool:"+senderKey, 8, time.Minute)
+		return ok
+	}
+}
 
 func stripPersonMemes(s string) string {
 	for _, p := range chat.PersonMemes() {
@@ -456,7 +472,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
 		return text(tr(lang, "Бүгінгі сұрақ лимиті бітті. Мәзір: *мәзір*", "Лимит вопросов на сегодня исчерпан. Меню: *меню*", "Today's question limit is used up. Menu: *menu*"))
 	}
-	return answerAI(ctx, s, lang, chat.WAPrivate, msg, false)
+	return answerAI(ctx, s, lang, chat.WAPrivate, msg, sndHash, false)
 }
 
 // handlePublic: a private chat while FEATURE_WHATSAPP_PRIVATE is off: general and SIVA help only, like a group but
@@ -505,7 +521,7 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
 	}
-	return answerAI(ctx, s, lang, chat.WAPublic, msg, false)
+	return answerAI(ctx, s, lang, chat.WAPublic, msg, sndHash, false)
 }
 
 // groupTTInPrivate: the group-timetable command belongs in a group chat.
