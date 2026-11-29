@@ -29,6 +29,8 @@ type WA struct {
 	logQR   bool
 	log     *slog.Logger
 	onMsg   func(Incoming)
+	onGone  func(chat string)
+	groups  *groupCache
 	fatal   func(code int) // called on LoggedOut
 
 	mu   sync.Mutex
@@ -52,7 +54,7 @@ func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fa
 	}
 	w := &WA{
 		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "WARN", true)), dataDir: dataDir, logQR: logQR,
-		log: log, fatal: fatal, last: map[string]time.Time{},
+		log: log, fatal: fatal, last: map[string]time.Time{}, groups: newGroupCache(),
 	}
 	w.cli.EnableAutoReconnect = true
 	w.cli.AddEventHandler(w.handle)
@@ -60,8 +62,19 @@ func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fa
 }
 
 func (w *WA) OnMessage(f func(Incoming)) { w.onMsg = f }
-func (w *WA) Connected() bool            { return w.cli.IsConnected() && w.cli.IsLoggedIn() }
-func (w *WA) Close()                     { w.cli.Disconnect() }
+
+// Enrich computes senderAdmin (may call GetGroupInfo, so only from worker goroutines).
+func (w *WA) Enrich(in Incoming) Incoming {
+	if in.Group && !in.FromMe {
+		if gj, err := types.ParseJID(in.Chat); err == nil {
+			in.SenderAdmin = w.senderAdmin(gj, in.senderIDs...)
+		}
+	}
+	return in
+}
+func (w *WA) OnGone(f func(string)) { w.onGone = f }
+func (w *WA) Connected() bool       { return w.cli.IsConnected() && w.cli.IsLoggedIn() }
+func (w *WA) Close()                { w.cli.Disconnect() }
 
 func (w *WA) selfJIDs() []types.JID {
 	var out []types.JID
@@ -137,8 +150,22 @@ func (w *WA) handle(evt any) {
 	switch e := evt.(type) {
 	case *events.Message:
 		in, ok := parseMessage(e, w.selfJIDs(), w.pnForLID)
+		if ok {
+			in.senderIDs = []types.JID{e.Info.Sender, e.Info.SenderAlt}
+		}
 		if ok && w.onMsg != nil {
 			w.onMsg(in)
+		}
+	case *events.GroupInfo:
+		key := e.JID.ToNonAD().String()
+		w.groups.drop(key) // participants may have changed; next message refetches
+		for _, j := range e.Leave {
+			if isSelf(j, w.selfJIDs()) {
+				if w.onGone != nil {
+					w.onGone(key)
+				}
+				break
+			}
 		}
 	case *events.Connected:
 		w.log.Info("WhatsApp connected")

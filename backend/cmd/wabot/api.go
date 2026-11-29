@@ -98,3 +98,31 @@ func (a *API) Outbox(ctx context.Context) ([]OutMsg, error) {
 	}
 	return out.Messages, nil
 }
+
+// Gone tells the API the bot can no longer post to a group. The response body is ignored.
+func (a *API) Gone(ctx context.Context, chat string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	body, err := json.Marshal(struct {
+		Chat string `json:"chat"`
+	}{chat})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+"/api/internal/wa/gone", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-WA-Bot-Secret", a.secret)
+	resp, err := a.hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("request failed: %w", scrub(err))
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("api status %d", resp.StatusCode)
+	}
+	return nil
+}

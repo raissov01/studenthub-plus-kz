@@ -75,7 +75,7 @@ func TestEveryMutationHasWriteGuard(t *testing.T) {
 	exceptions := map[string]bool{"POST /api/telegram": true, "POST /api/cafe/kaspi/webhook": true,
 		"POST /api/exam/runs/{runId}/start": true,
 		// the WhatsApp transport: no browser, a shared secret (internal/wabot TestInternalSecretGuard)
-		"POST /api/internal/wa/message": true, "POST /api/internal/wa/outbox": true, "POST /api/exam/attempts/{id}/sync": true, "POST /api/exam/runs/{runId}/submit": true}
+		"POST /api/internal/wa/message": true, "POST /api/internal/wa/outbox": true, "POST /api/internal/wa/gone": true, "POST /api/exam/attempts/{id}/sync": true, "POST /api/exam/runs/{runId}/submit": true}
 	seen := map[string]bool{}
 	for i, route := range Inventory() {
 		method, _, explicit := strings.Cut(route.Pattern, " ")

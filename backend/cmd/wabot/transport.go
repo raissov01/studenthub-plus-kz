@@ -1,6 +1,10 @@
 package main
 
-import "context"
+import (
+	"context"
+
+	"go.mau.fi/whatsmeow/types"
+)
 
 // Incoming is the JSON body sent to the API (mirrors backend/internal/wabot.Incoming).
 type Incoming struct {
@@ -13,6 +17,9 @@ type Incoming struct {
 	ReplyToBot bool   `json:"replyToBot"`
 	FromMe     bool   `json:"fromMe"`
 	Forwarded  bool   `json:"forwarded"`
+	// senderIDs are the sender JIDs (phone/LID) used by Enrich; never serialized.
+	senderIDs   []types.JID `json:"-"`
+	SenderAdmin bool        `json:"senderAdmin"`
 }
 
 // Document is a file to send; Data is base64 in JSON (Go []byte).
@@ -36,6 +43,10 @@ type Transport interface {
 	Start(ctx context.Context) error
 	Send(ctx context.Context, chat string, m Outgoing) error
 	OnMessage(func(Incoming))
+	// OnGone registers a callback for groups the bot can no longer post to.
+	OnGone(func(chat string))
+	// Enrich fills fields that need network lookups (senderAdmin); called from workers, never from the event handler.
+	Enrich(in Incoming) Incoming
 	SelfIDs() []string
 	Connected() bool
 	Close()

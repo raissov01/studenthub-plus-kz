@@ -10,9 +10,11 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"go.mau.fi/whatsmeow/types"
 	_ "modernc.org/sqlite"
 )
 
@@ -95,13 +97,24 @@ func main() {
 	tr = wa
 	api := NewAPI(cfg.APIURL, cfg.Secret)
 
+	reportGone := func(chat string) {
+		go func() {
+			if err := api.Gone(ctx, chat); err != nil {
+				log.Warn("gone report failed", "chat", shortHash(chat), "err", err)
+				return
+			}
+			log.Info("reported group gone", "chat", shortHash(chat))
+		}()
+	}
+	tr.OnGone(reportGone)
+
 	// per-chat ordering: a chat always hashes to the same worker
 	queues := make([]chan Incoming, cfg.Workers)
 	for i := range queues {
 		queues[i] = make(chan Incoming, 64)
 		go func(q chan Incoming) {
 			for in := range q {
-				handle(ctx, log, api, tr, in)
+				handle(ctx, log, api, tr, tr.Enrich(in))
 			}
 		}(queues[i])
 	}
@@ -120,7 +133,7 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("wabot started", "workers", cfg.Workers)
-	go outboxLoop(ctx, log, api, tr, cfg.OutboxEvery)
+	go outboxLoop(ctx, log, api, tr, cfg.OutboxEvery, reportGone)
 
 	code := 0
 	select {
@@ -152,7 +165,7 @@ func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in In
 	}
 }
 
-func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, every time.Duration) {
+func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, every time.Duration, reportGone func(string)) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -172,6 +185,9 @@ func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, e
 		for _, m := range msgs {
 			if err := tr.Send(ctx, m.Chat, Outgoing{Text: m.Text, Document: m.Document}); err != nil {
 				log.Warn("outbox send failed", "chat", shortHash(m.Chat), "err", err)
+				if strings.HasSuffix(m.Chat, "@"+types.GroupServer) && isGoneErr(err) {
+					reportGone(m.Chat)
+				}
 			}
 		}
 	}

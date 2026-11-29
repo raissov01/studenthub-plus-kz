@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/groups"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/lessonremind"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/live"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/ssc"
@@ -26,7 +27,22 @@ func init() {
 		}
 		out := make([]wabot.Class, 0, len(list))
 		for _, o := range list {
-			out = append(out, wabot.Class{Starts: o.Starts, Ends: o.Ends, Subject: o.Title(), Room: o.Room, Note: o.Note, Cancelled: o.Cancelled, Changed: o.Changed})
+			out = append(out, wabot.Class{Starts: o.Starts, Ends: o.Ends, Subject: o.Title(), Room: o.Room, Teacher: o.Teacher, Note: o.Note, Cancelled: o.Cancelled, Changed: o.Changed})
+		}
+		return out, false, nil
+	}
+	wabot.GroupDay = func(ctx context.Context, gid int64, day time.Time) ([]wabot.Class, bool, error) {
+		d := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+		if lessonremind.Holiday(d, nil) {
+			return nil, true, nil
+		}
+		list, err := groups.OfficialDay(ctx, gid, d)
+		if err != nil {
+			return nil, false, err
+		}
+		out := make([]wabot.Class, 0, len(list))
+		for _, o := range list {
+			out = append(out, wabot.Class{Starts: o.Starts, Ends: o.Ends, Subject: o.Title(), Room: o.Room, Teacher: o.Teacher, Note: o.Note, Cancelled: o.Cancelled, Changed: o.Changed})
 		}
 		return out, false, nil
 	}

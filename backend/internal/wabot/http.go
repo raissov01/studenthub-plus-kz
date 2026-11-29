@@ -26,6 +26,8 @@ package wabot
 //
 //	POST   /api/internal/wa/message    Incoming JSON (bot.go) -> {"replies":[{"text"?, "document"?:{fileName,mime,data(base64)}, "quote"?}]}
 //	POST   /api/internal/wa/outbox     {} -> {"messages":[{"chat":id, "text"?, "document"?}]} (claimed: sent once)
+//	POST   /api/internal/wa/gone       {"chat":"…@g.us"} -> {"ok":true}: the bot left / cannot post; the group's timetable stops
+//	Incoming also carries "senderAdmin": the author is an admin of the WhatsApp group (timetable commands).
 
 import (
 	"context"
@@ -76,6 +78,7 @@ func Routes(mux httpx.Router) {
 	mux.Handle("PUT /api/admin/whatsapp", on(auth.Write(auth.NeedRole(putAdmin, "admin"))))
 	mux.Handle("POST /api/internal/wa/message", on(internal(postMessage)))
 	mux.Handle("POST /api/internal/wa/outbox", on(internal(postOutbox)))
+	mux.Handle("POST /api/internal/wa/gone", on(internal(postGone)))
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
@@ -123,6 +126,22 @@ func postOutbox(w http.ResponseWriter, r *http.Request, s Settings) {
 		msgs = []OutMsg{}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+// postGone: the bot was removed from a group or may not post there: its timetable posts stop.
+func postGone(w http.ResponseWriter, r *http.Request, s Settings) {
+	var b struct {
+		Chat string `json:"chat"`
+	}
+	if err := httpx.Decode(r, &b, 1<<10); err != nil || !strings.HasSuffix(NormalizeChat(b.Chat), "@g.us") {
+		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
+		return
+	}
+	if err := GroupGone(r.Context(), s, b.Chat); err != nil {
+		fail(w, r, "gone", err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func mine(w http.ResponseWriter, r *http.Request, u *auth.User) {

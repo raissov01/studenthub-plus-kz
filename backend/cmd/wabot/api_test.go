@@ -19,7 +19,7 @@ func TestAPIMessage(t *testing.T) {
 		}
 		var in map[string]any
 		json.NewDecoder(r.Body).Decode(&in)
-		for _, k := range []string{"id", "chat", "sender", "group", "text", "mentioned", "replyToBot", "fromMe", "forwarded"} {
+		for _, k := range []string{"id", "chat", "sender", "group", "text", "mentioned", "replyToBot", "fromMe", "forwarded", "senderAdmin"} {
 			if _, ok := in[k]; !ok {
 				t.Errorf("missing field %s", k)
 			}
@@ -64,5 +64,29 @@ func TestAPIErrors(t *testing.T) {
 	_, err := NewAPI(srv.URL, testSecret).Message(context.Background(), Incoming{})
 	if err == nil || !strings.Contains(err.Error(), "500") || strings.Contains(err.Error(), "secret body") {
 		t.Fatal(err)
+	}
+}
+
+func TestAPIGone(t *testing.T) {
+	var got map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/internal/wa/gone" || r.Method != "POST" || r.Header.Get("X-WA-Bot-Secret") != testSecret {
+			http.Error(w, "no", 404)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	if err := NewAPI(srv.URL, testSecret).Gone(context.Background(), "123@g.us"); err != nil {
+		t.Fatal(err)
+	}
+	if got["chat"] != "123@g.us" || len(got) != 1 {
+		t.Fatalf("%v", got)
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "x", 500) }))
+	defer bad.Close()
+	if err := NewAPI(bad.URL, testSecret).Gone(context.Background(), "1@g.us"); err == nil {
+		t.Fatal("expected status error")
 	}
 }

@@ -37,7 +37,9 @@ type Incoming struct {
 	Mentioned  bool   `json:"mentioned"`  // the bot's own id is in the mention list
 	ReplyToBot bool   `json:"replyToBot"` // a reply to one of the bot's messages
 	FromMe     bool   `json:"fromMe"`     // sent by the bot's own account (never answered)
-	Forwarded  bool   `json:"forwarded"`
+	// SenderAdmin: the author is an admin of the WhatsApp group (the transport reads the group's participants)
+	SenderAdmin bool `json:"senderAdmin"`
+	Forwarded   bool `json:"forwarded"`
 }
 
 // Document is a file to send.
@@ -135,6 +137,17 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	// duplicate suppression: the same text from the same sender is answered once per 10 minutes
 	if ok, _ := allow(ctx, "wa:dup:"+s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " "))), 1, 10*time.Minute); !ok {
 		return nil
+	}
+	if Crisis(q) {
+		return quote(CrisisText(lang))
+	}
+	if !Injection(q) {
+		if r, ok := groupTimetableCmd(ctx, s, in, q, lang); ok {
+			if r == "" {
+				return nil
+			}
+			return quote(r)
+		}
 	}
 	if ok, _ := allow(ctx, "wa:cool:"+snd, 1, s.SenderCooldown); !ok {
 		return nil

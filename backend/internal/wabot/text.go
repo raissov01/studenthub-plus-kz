@@ -390,7 +390,10 @@ var reSensitive = regexp.MustCompile(`(?i)қайтыс|қаза бол|жерл�
 	`|депресс|жылап|жыладым|плачу|плакал|грустно|мұңайып|жалғызбын|одиноко|lonely|sad\b|тревог|паник`)
 
 // Sensitive: the answer must be plain, without the fun tone.
-func Sensitive(text string) bool { t := Normalize(text); return Crisis(t) || reSensitive.MatchString(t) }
+func Sensitive(text string) bool {
+	t := Normalize(text)
+	return Crisis(t) || reSensitive.MatchString(t)
+}
 
 // AboutPerson: the question names or targets someone (a name in the genitive, his/her, an @mention, «you» insults).
 func AboutPerson(text string) bool {

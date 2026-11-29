@@ -20,8 +20,8 @@ import (
 
 // Class is one class of a day.
 type Class struct {
-	Starts, Ends, Subject, Room, Note string
-	Cancelled, Changed                bool
+	Starts, Ends, Subject, Room, Teacher, Note string
+	Cancelled, Changed                         bool
 }
 
 // GradeLine is one subject of the current gradebook.
@@ -183,10 +183,14 @@ var (
 
 // Outbox claims what is due now: ready certificates and opt-in lesson reminders. Each item is handed out once.
 func Outbox(ctx context.Context, s Settings) []OutMsg {
-	if paused(ctx, s) || !features.Enabled("whatsapp_private") {
+	if paused(ctx, s) {
 		return nil
 	}
-	out := pendingCerts(ctx, s)
+	out := groupOutbox(ctx, s) // the groups' own opt-in timetable posts
+	if !features.Enabled("whatsapp_private") {
+		return out
+	}
+	out = append(out, pendingCerts(ctx, s)...)
 	return append(out, lessonReminders(ctx, s)...)
 }
 

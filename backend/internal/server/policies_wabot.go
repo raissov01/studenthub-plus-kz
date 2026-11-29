@@ -10,6 +10,7 @@ func init() {
 		"GET /api/admin/whatsapp":       {"admin; kill switch state and blocked group hashes (no phone numbers, no messages)", "no", "no (no input)", "whatsapp"},
 		"PUT /api/admin/whatsapp":       {"admin; kill switch / group block list, audited (audit_log whatsapp_control)", "yes", "yes", "whatsapp"},
 		"POST /api/internal/wa/message": {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "yes (per sender, group, chat and bot-wide daily budgets)", "yes", "whatsapp"},
+		"POST /api/internal/wa/gone":    {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "no", "yes", "whatsapp"},
 		"POST /api/internal/wa/outbox":  {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "no (claims at most 10 certificates and the due reminders per call)", "no (no input)", "whatsapp"},
 	} {
 		routePolicies[k] = v
