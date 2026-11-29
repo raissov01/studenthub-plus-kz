@@ -67,3 +67,12 @@ export const spellCode = (code: string) => code.split('').join(' ');
 
 /** the bot's number from the build environment (NEXT_PUBLIC_WA_BOT_NUMBER), '' when unset */
 export const envBotNumber = (): string => process.env.NEXT_PUBLIC_WA_BOT_NUMBER ?? '';
+
+/** the first words of a message to SIVA, so the question starts with her name */
+export const ASK_PREFILL = 'Сива, ';
+
+/** https://wa.me/<digits>?text=Сива%2C%20 — the «ask SIVA» click-to-chat link; '' while the number is unknown or invalid */
+export function askLink(botNumber: string, prefill = ASK_PREFILL): string {
+  const d = digitsOf(botNumber);
+  return d ? `https://wa.me/${d}?text=${encodeURIComponent(prefill)}` : '';
+}

@@ -1,7 +1,7 @@
 /* WhatsApp link helpers (lib/wa.ts). Run: npx tsx --test src/lib/wa.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { digitsOf, formatCountdown, maskPhone, parseCode, parseStatus, secondsLeft, spellCode, waLink } from './wa';
+import { digitsOf, formatCountdown, maskPhone, parseCode, parseStatus, secondsLeft, spellCode, waLink, askLink, ASK_PREFILL } from './wa';
 
 test('countdown never goes below zero and rounds up', () => {
   assert.equal(secondsLeft(10_500, 10_000), 1);
@@ -40,4 +40,17 @@ test('masking keeps only the first four and last two digits', () => {
   assert.equal(maskPhone('+77012345678'), '+7701•••••78');
   assert.equal(maskPhone('123'), '123');
   assert.equal(spellCode('AB12'), 'A B 1 2');
+});
+
+test('ask-SIVA link: digits only, prefill «Сива, » encoded, nothing without a number', () => {
+  assert.equal(ASK_PREFILL, 'Сива, ');
+  assert.equal(askLink('+7 (700) 123-45-67'), 'https://wa.me/77001234567?text=%D0%A1%D0%B8%D0%B2%D0%B0%2C%20');
+  assert.equal(decodeURIComponent(askLink('77001234567').split('?text=')[1]), 'Сива, ');
+  assert.equal(askLink(''), '');
+  assert.equal(askLink('12'), '');
+});
+
+test('ask-SIVA component strings have English entries', async () => {
+  const { EN } = await import('./i18n/en');
+  for (const k of ['WhatsApp-та сұра', 'QR жасыру', 'SIVA-дан WhatsApp-та сұра', 'Сканерле → Сивамен WhatsApp-та сөйлес']) assert.ok(EN[k], k);
 });

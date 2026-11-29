@@ -21,6 +21,7 @@ import { tr, apiLang } from '@/lib/i18n';
 import { authHeaders, renewSession } from '@/lib/account';
 import { parseCertAction } from '@/lib/platonus-view';
 import { CertChatCard } from '@/components/views/platonus-cert';
+import { WhatsAppAsk } from '@/components/views/whatsapp-ask';
 import type { Lang } from '@/lib/types';
 
 /* ---------- chat ---------- */
@@ -98,6 +99,7 @@ export function Ai() {
         <div className="group">{tools.map(([g, i, t, s]) => <Row key={g} go={g} icon={i} title={t} sub={s} />)}</div>
         <p className="tiny muted">{cfg.features.quiz ? tt('Карточкалар интернетсіз жұмыс істейді. Квиздер мен ЖИ чатқа интернет керек.', 'Карточки работают без интернета. Для квизов и AI-чата нужен интернет.') : tt('Құралдар интернетсіз жұмыс істейді. ЖИ чатқа интернет керек.', 'Инструменты работают без интернета. AI-чату нужен интернет.')}</p>
       </section>
+      <WhatsAppAsk />
     </>
   );
 }

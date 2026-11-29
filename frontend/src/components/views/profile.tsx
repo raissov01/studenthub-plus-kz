@@ -27,6 +27,7 @@ import { useTelegram } from '@/lib/telegram';
 import { initialOf } from '@/lib/format';
 import { AccountSection } from '@/components/views/account';
 import { NotifySection } from '@/components/views/notify';
+import { WhatsAppAsk } from '@/components/views/whatsapp-ask';
 import { RoadmapProgress } from '@/components/views/roadmap';
 import { ProfileCommunity } from '@/components/views/entries';
 import { VerifiedAttendance } from '@/components/views/events';
@@ -310,6 +311,7 @@ export function Profile() {
       <VerifySection />
       <ProfileCommunity />
       <MeConsole />
+      <WhatsAppAsk />
       <p className="note">{tt('Деректеріңіз бен суретіңіз тек осы құрылғыда сақталады.', 'Ваши данные и фото хранятся только на этом устройстве.')}</p>
     </>
   );

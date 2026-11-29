@@ -6050,4 +6050,10 @@ export const EN: Record<string, string> = {
   "Код алынбады. Кейінірек қайталаңыз.": "Could not get a code. Try again later.",
   "Код жарамды:": "Code valid for:",
   "Сабақ туралы еске салу WhatsApp-қа келеді. Әдепкіде өшірулі.": "Lesson reminders arrive in WhatsApp. Off by default.",
+  "SIVA-дан WhatsApp-та сұра": "Ask SIVA on WhatsApp",
+  "Сұрағыңызды жазыңыз, Сива жауап береді.": "Write your question and Siva will answer.",
+  "WhatsApp-та сұра": "Ask on WhatsApp",
+  "QR жасыру": "Hide QR",
+  "WhatsApp-та Сивамен сөйлесуге арналған QR-код": "QR code to chat with Siva on WhatsApp",
+  "Сканерле → Сивамен WhatsApp-та сөйлес": "Scan to chat with Siva on WhatsApp",
 };
