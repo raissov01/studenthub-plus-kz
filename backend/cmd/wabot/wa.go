@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/skip2/go-qrcode"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -26,6 +28,7 @@ const sendGap = 700 * time.Millisecond
 type WA struct {
 	cli     *whatsmeow.Client
 	dataDir string
+	botName string
 	logQR   bool
 	log     *slog.Logger
 	onMsg   func(Incoming)
@@ -37,7 +40,7 @@ type WA struct {
 	last map[string]time.Time // per-chat last send, for the throttle
 }
 
-func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fatal func(int)) (*WA, error) {
+func NewWA(ctx context.Context, dataDir, botName string, logQR bool, log *slog.Logger, fatal func(int)) (*WA, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -62,7 +65,7 @@ func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fa
 		return nil, err
 	}
 	w := &WA{
-		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "ERROR", true)), dataDir: dataDir, logQR: logQR,
+		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "ERROR", true)), dataDir: dataDir, logQR: logQR, botName: strings.TrimSpace(botName),
 		log: log, fatal: fatal, last: map[string]time.Time{}, groups: newGroupCache(),
 	}
 	w.cli.EnableAutoReconnect = true
@@ -181,6 +184,7 @@ func (w *WA) handle(evt any) {
 		}
 	case *events.Connected:
 		w.log.Info("WhatsApp connected")
+		w.applyName(context.Background())
 	case *events.LoggedOut:
 		w.log.Error("WhatsApp session logged out; exiting so the container restarts into QR mode", "reason", e.Reason.String())
 		if w.fatal != nil {
@@ -262,4 +266,27 @@ func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
 	}
 	_, err = w.cli.SendMessage(ctx, jid, msg)
 	return err
+}
+
+// applyName best-effort sets the bot's push name to WA_BOT_NAME. For a LINKED (companion) device this sets the name
+// the device advertises with its presence and outgoing messages (what a recipient who has not saved the number sees);
+// it also syncs the setting to the primary phone via an app-state patch. Note: the primary phone's own WhatsApp
+// profile name can still override what others see, so the reliable way to show «SIVA» is to name the account on the
+// primary phone. A no-op when the name already matches or none is set.
+func (w *WA) applyName(ctx context.Context) {
+	if w.botName == "" || w.cli.Store == nil {
+		return
+	}
+	if w.cli.Store.PushName == w.botName {
+		return
+	}
+	w.cli.Store.PushName = w.botName
+	if err := w.cli.Store.Save(ctx); err != nil {
+		w.log.Warn("persist push name", "err", err)
+	}
+	if err := w.cli.SendAppState(ctx, appstate.BuildSettingPushName(w.botName)); err != nil {
+		w.log.Warn("sync push name to the primary device (best effort)", "err", err)
+	} else {
+		w.log.Info("push name set", "name", w.botName)
+	}
 }

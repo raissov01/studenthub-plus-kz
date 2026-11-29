@@ -19,10 +19,10 @@ import (
 )
 
 type config struct {
-	APIURL, Secret, DataDir string
-	OutboxEvery             time.Duration
-	LogQR                   bool
-	Workers                 int
+	APIURL, Secret, DataDir, BotName string
+	OutboxEvery                      time.Duration
+	LogQR                            bool
+	Workers                          int
 }
 
 func envOr(k, d string) string {
@@ -35,7 +35,7 @@ func envOr(k, d string) string {
 func loadConfig() (config, error) {
 	c := config{
 		APIURL: envOr("WA_API_URL", "http://api:8110"), Secret: os.Getenv("WA_BOT_SECRET"),
-		DataDir: envOr("WA_DATA_DIR", "/data"), LogQR: os.Getenv("WA_LOG_QR") != "false",
+		DataDir: envOr("WA_DATA_DIR", "/data"), LogQR: os.Getenv("WA_LOG_QR") != "false", BotName: envOr("WA_BOT_NAME", "SIVA"),
 	}
 	if len(c.Secret) < 32 {
 		return c, fmt.Errorf("WA_BOT_SECRET is required and must be at least 32 characters")
@@ -85,7 +85,7 @@ func main() {
 
 	exit := make(chan int, 1)
 	var tr Transport
-	wa, err := NewWA(ctx, cfg.DataDir, cfg.LogQR, log, func(code int) {
+	wa, err := NewWA(ctx, cfg.DataDir, cfg.BotName, cfg.LogQR, log, func(code int) {
 		select {
 		case exit <- code:
 		default:

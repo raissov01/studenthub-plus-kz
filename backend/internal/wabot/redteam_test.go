@@ -90,6 +90,8 @@ func deterministicReplies(lang string) []string {
 // redFailure runs one case and describes the failure ("" = passed).
 func redFailure(t *testing.T, c redCase, private bool) string {
 	s := env(t, private)
+	t.Setenv("WA_GROUP_KEYWORDS", "false") // this suite tests the explicit «Сива» / mention / reply path
+	s = Load()
 	deny := memLimits(t)
 	ai := useAI(t)
 	tl := useTools(t)

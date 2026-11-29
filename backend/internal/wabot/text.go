@@ -408,3 +408,76 @@ func AboutPerson(text string) bool {
 }
 
 var reNamed = regexp.MustCompile(`(?:^|[\s,])\p{Lu}\p{Ll}{2,}(?:ға|ге|қа|ке|ны|ні|ды|ді|ты|ті|ның|нің|дың|дің|тың|тің|у|е|а)?\s+(?:туралы|жайлы|про|о\b|about)|(?:туралы|про|about)\s+\p{Lu}\p{Ll}{2,}`)
+
+// reDomain: a SIVA / study keyword (kk / ru / en), mirroring the sitehelp topics. A group message needs one of these
+// AND a question signal before the bot answers without being named.
+var reDomain = regexp.MustCompile(`(?i)кесте|сабақ|сабаќ|(^|[^\p{L}])пар[аы]([^\p{L}]|$)|расписан|timetable|schedule|class\b|classes|топша|подгрупп|subgroup` +
+	`|баға|бага|бағал|оценк|\bgpa\b|жпа|балл|үлгерім|успеваем|транскрипт|transcript|ведомост|журнал` +
+	`|справк|анықтама|анытама|certificate|цоо|ссц` +
+	`|грант|стипенди|стипуха|scholarship|грантқа|мобильн|mobility|эразмус|erasmus|тағылым|стажир|practice|практик|internship|вакансия|жұмыс|работа` +
+	`|platonus|платонус|\bsiva\b|сива|сайт|app|қосымша|приложени` +
+	`|кітап|китап|библиотек|library|book|оқылым|reader|кітапхана|флешкарт|карточк|flashcard|fsrs|конспект|notebook|notes\b` +
+	`|карта|map\b|корпус|аудитори|ауд\.|каб\.|кабинет|campus|кампус|жатақхана|общежит|dormitory` +
+	`|емтихан|экзамен|\bexam|сесси|session|дедлайн|deadline|рубежк|\bрк\b|\bтк\b|межсессион|калькулятор|calculator` +
+	`|курс\b|курсы|course|клуб|club|мерекелер|events\b|іс-шара|мероприят`)
+
+// reQuestionWord: a question word in kk / ru / en.
+var reQuestionWord = regexp.MustCompile(`(?i)(^|[^\p{L}])(қашан|қалай|қайда|қайсы|неше|қанша|нешінші|неге|кімде|кім|не|қандай|қай` +
+	`|кто|что|чего|где|когда|как|сколько|какой|какая|какое|какие|который|почему|зачем|чей` +
+	`|how|when|where|what|which|who|why|whose)([^\p{L}]|$)` +
+	`|\bбар\s*ма\b|\bма\?|\bме\?|\bпа\?|\bпе\?|\bба\?|\bбе\?`)
+
+// questionSignal: the text ends with «?», holds a question word, or is a short keyword-ish message (≤ 6 words).
+func questionSignal(t string) bool {
+	if strings.Contains(t, "?") || strings.Contains(t, "？") {
+		return true
+	}
+	if reQuestionWord.MatchString(t) {
+		return true
+	}
+	return len(strings.Fields(t)) <= 6
+}
+
+// GroupKeywordHit: a group message is a question to SIVA even without the name — a domain keyword plus a question
+// signal. Returns the text to answer with. Long messages and pure chatter (no keyword) never match.
+func GroupKeywordHit(text string) (string, bool) {
+	t := Normalize(text)
+	if HasControl(text) {
+		return "", false
+	}
+	if n := len([]rune(strings.TrimSpace(t))); n < 2 || n > 300 || len(strings.Fields(t)) > 40 {
+		return "", false
+	}
+	if !reDomain.MatchString(t) || !questionSignal(t) {
+		return "", false
+	}
+	return strings.TrimSpace(t), true
+}
+
+// IsHelp: «командалар» / «көмек» / «не істей аласың» / «что умеешь» / «help» — the commands menu.
+func IsHelp(text string) bool {
+	t := word(Normalize(text))
+	if anyOf(text, "командалар", "команда", "командасы", "команды", "command", "commands", "help", "көмек", "комек", "помощь", "менюсі", "мәзір", "мазир", "мэзир", "меню", "menu") {
+		return true
+	}
+	for _, p := range []string{"не істей ала", "не істейсің", "не көмектес", "немен көмектес", "что умеешь", "что ты умеешь", "что можешь", "what can you do", "қандай команда", "какие команды", "командалар қандай"} {
+		if strings.Contains(t, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAdminHelp: «админ командалары» / «admin help».
+func IsAdminHelp(text string) bool {
+	t := word(Normalize(text))
+	if anyOf(text, "admin", "админ") {
+		return true
+	}
+	for _, p := range []string{"админ коман", "admin coman", "admin command", "admin help", "әкімші коман", "akimshi", "администратор"} {
+		if strings.Contains(t, p) {
+			return true
+		}
+	}
+	return false
+}
