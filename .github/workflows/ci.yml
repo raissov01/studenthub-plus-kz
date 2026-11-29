@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    # every branch, agent-* (parallel agent worktrees) included; an unfiltered `push:` already did this, kept explicit
+    branches: ["**"]
   pull_request:
 
 concurrency:
@@ -39,6 +41,28 @@ jobs:
       - run: go test ./...
         env:
           TEST_DATABASE_URL: postgres://postgres:dev@localhost:54329/studenthub
+
+  wabot:
+    # backend/cmd/wabot is its own Go module (newer Go, whatsmeow): `go test ./...` in backend/ does not see it
+    name: WhatsApp bot (vet, test, static build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: wabot module
+        run: |
+          if [ ! -d backend/cmd/wabot ]; then echo "backend/cmd/wabot not present, skipping"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+      - uses: actions/setup-go@v5
+        if: env.SKIP != '1'
+        with:
+          go-version-file: backend/cmd/wabot/go.mod
+          cache-dependency-path: backend/cmd/wabot/go.sum
+      - name: vet, test, build
+        if: env.SKIP != '1'
+        working-directory: backend/cmd/wabot
+        run: |
+          go vet ./...
+          go test ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/wabot .
 
   frontend:
     name: tsc, eslint, unit tests, build

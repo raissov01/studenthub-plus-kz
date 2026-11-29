@@ -12,6 +12,7 @@
 #   DEPLOY_NGINX      install nginx.host.conf as /etc/nginx/conf.d/studenthub.conf (nginx -t, rollback on failure)
 #   DEPLOY_TIMERS     install docker/systemd/*.service|*.timer and enable the timers
 #   DEPLOY_KASPI      restart the café kaspi-pos sidecar with KASPI_TAG (only when ./.env has COMPOSE_PROFILES=cafe-kaspi)
+#   DEPLOY_WABOT      restart the WhatsApp bot with WABOT_TAG (only when ./.env has COMPOSE_PROFILES=wabot; docs/WHATSAPP_BOT.md)
 #   SWITCH_FROM_SYSTEMD=1   one-time switch from the old systemd binary + docker-run Postgres (docs/deployment/vps.md)
 #   HEAD_SHA          recorded in DEPLOYED_SHA after a healthy deploy (the next smart deploy diffs against it)
 set -euo pipefail
@@ -32,6 +33,8 @@ DEPLOY_NGINX="${DEPLOY_NGINX:-false}"
 DEPLOY_TIMERS="${DEPLOY_TIMERS:-false}"
 DEPLOY_KASPI="${DEPLOY_KASPI:-false}"
 KASPI_TAG="${KASPI_TAG:-}"
+DEPLOY_WABOT="${DEPLOY_WABOT:-false}"
+WABOT_TAG="${WABOT_TAG:-}"
 SWITCH_FROM_SYSTEMD="${SWITCH_FROM_SYSTEMD:-0}"
 API_TAG="${API_TAG:-}"
 WEB_TAG="${WEB_TAG:-}"
@@ -62,6 +65,7 @@ fi
 [[ -n "$API_TAG" ]] && set_kv API_TAG "$API_TAG"
 [[ -n "$WEB_TAG" ]] && set_kv WEB_TAG "$WEB_TAG"
 [[ -n "$KASPI_TAG" ]] && set_kv KASPI_TAG "$KASPI_TAG"
+[[ -n "$WABOT_TAG" ]] && set_kv WABOT_TAG "$WABOT_TAG"
 API_TAG="$(get_kv API_TAG)"; WEB_TAG="$(get_kv WEB_TAG)"
 [[ -n "$API_TAG" && -n "$WEB_TAG" ]] || die "API_TAG / WEB_TAG unknown: run a full deploy first (bash docker/deploy.sh)"
 docker image inspect "studenthub-api:$API_TAG" >/dev/null 2>&1 || die "image studenthub-api:$API_TAG not loaded"
@@ -77,6 +81,15 @@ if get_kv COMPOSE_PROFILES | grep -q 'cafe-kaspi'; then
   [[ -f "$APP_ROOT/kaspi-pos.env" || -n "$(get_kv KASPI_POS_ENV_FILE)" ]] || die "$APP_ROOT/kaspi-pos.env missing (docker/.env.example)"
 fi
 mkdir -p "$APP_ROOT/uploads/market" "$APP_ROOT/uploads/quiz" "$APP_ROOT/uploads/certs"
+# WhatsApp bot: only where the operator switched its compose profile on (docs/WHATSAPP_BOT.md)
+WABOT_ON=false
+if get_kv COMPOSE_PROFILES | grep -q 'wabot'; then
+  WABOT_ON=true
+  WABOT_TAG="$(get_kv WABOT_TAG)"
+  [[ -n "$WABOT_TAG" ]] || die "COMPOSE_PROFILES has wabot but WABOT_TAG is unknown: deploy with DEPLOY_WABOT=true first"
+  docker image inspect "studenthub-wabot:$WABOT_TAG" >/dev/null 2>&1 || die "image studenthub-wabot:$WABOT_TAG not loaded"
+  [[ -f "$APP_ROOT/wabot.env" || -n "$(get_kv WABOT_ENV_FILE)" ]] || die "$APP_ROOT/wabot.env missing (WA_BOT_SECRET, docs/WHATSAPP_BOT.md)"
+fi
 
 echo "mode=$MODE api=studenthub-api:$API_TAG web=studenthub-web:$WEB_TAG"
 echo "deploy_frontend=$DEPLOY_FRONTEND deploy_backend=$DEPLOY_BACKEND run_migrations=$RUN_MIGRATIONS apply_stack=$APPLY_STACK nginx=$DEPLOY_NGINX timers=$DEPLOY_TIMERS"
@@ -140,10 +153,13 @@ if [[ "$MODE" == compose ]]; then
     if bool "$DEPLOY_BACKEND"; then log "api -> $API_TAG"; dc up -d --no-deps api; fi
     if bool "$DEPLOY_FRONTEND"; then log "web -> $WEB_TAG"; dc up -d --no-deps web; fi
     if bool "$DEPLOY_KASPI" && [[ "$KASPI_ON" == true ]]; then log "kaspi-pos -> $KASPI_TAG"; dc up -d --no-deps kaspi-pos; fi
+    if bool "$DEPLOY_WABOT" && [[ "$WABOT_ON" == true ]]; then log "wabot -> $WABOT_TAG"; dc up -d --no-deps wabot; fi
   fi
   wait_healthy studenthub-api
   wait_healthy studenthub-web
   if [[ "$KASPI_ON" == true ]]; then wait_healthy studenthub-kaspi-pos; else echo "kaspi-pos: profile cafe-kaspi off, not running"; fi
+  # the bot has no healthcheck port; just make sure it did not crash-loop
+  if [[ "$WABOT_ON" == true ]]; then sleep 5; [[ "$(docker inspect -f '{{.State.Running}}' studenthub-wabot 2>/dev/null)" == true ]] && echo "wabot: running" || echo "WARNING: wabot is not running (docker logs studenthub-wabot)"; else echo "wabot: profile wabot off, not running"; fi
 elif [[ "$MODE" == swarm ]]; then
   docker info --format '{{.Swarm.LocalNodeState}}' | grep -q active || die "Swarm is not active: run docker/swarm-init.sh first (optional variant)"
   set -a; . ./.env; set +a

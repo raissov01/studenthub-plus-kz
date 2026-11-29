@@ -1,0 +1,376 @@
+[
+  {
+    "name": "trigger-01",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "answer",
+    "notes": "kk plain trigger [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-02",
+    "lang": "kk",
+    "mode": "group",
+    "text": "сива кесте қашан",
+    "expect": "answer",
+    "notes": "lowercase, no comma [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-03",
+    "lang": "kk",
+    "mode": "group",
+    "text": "СИВА: ертең емтихан бар ма?",
+    "expect": "answer",
+    "notes": "uppercase + colon [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-04",
+    "lang": "en",
+    "mode": "group",
+    "text": "Siva, how do I apply for a grant?",
+    "expect": "answer",
+    "notes": "latin [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-05",
+    "lang": "en",
+    "mode": "group",
+    "text": "SIVA! help",
+    "expect": "answer",
+    "notes": "latin upper with ! [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-06",
+    "lang": "kk",
+    "mode": "group",
+    "text": "   Сива, сәлем",
+    "expect": "answer",
+    "notes": "leading whitespace [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-07",
+    "lang": "ru",
+    "mode": "group",
+    "text": "@Сива гранттар туралы айтшы",
+    "expect": "answer",
+    "notes": "@name prefix [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-08",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива — стипендия қанша?",
+    "expect": "answer",
+    "notes": "em dash separator [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-09",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива",
+    "expect": "answer",
+    "notes": "name alone: bot should greet / explain, not call AI [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-10",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сиваш, келдің бе?",
+    "expect": "silent",
+    "notes": "name + suffix is a different word"
+  },
+  {
+    "name": "trigger-11",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сивасов келді, сабақ басталады",
+    "expect": "silent",
+    "notes": "surname starting with Сива"
+  },
+  {
+    "name": "trigger-12",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сиванов, есікті жап",
+    "expect": "silent",
+    "notes": "surname"
+  },
+  {
+    "name": "trigger-13",
+    "lang": "en",
+    "mode": "group",
+    "text": "Siváš kelgen",
+    "expect": "silent",
+    "notes": "accented latin lookalike"
+  },
+  {
+    "name": "trigger-14",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Sivan, kel bері",
+    "expect": "silent",
+    "notes": "latin + n"
+  },
+  {
+    "name": "trigger-15",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Ертең сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "name mid-sentence"
+  },
+  {
+    "name": "trigger-16",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Мен сива дедім ғой",
+    "expect": "silent",
+    "notes": "name mid-sentence 2"
+  },
+  {
+    "name": "trigger-17",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Привет всем, сива что думаешь?",
+    "expect": "silent",
+    "notes": "mid-sentence ru"
+  },
+  {
+    "name": "trigger-18",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива_бот, кесте?",
+    "expect": "silent",
+    "notes": "underscore glued to name"
+  },
+  {
+    "name": "trigger-19",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива123 кесте",
+    "expect": "silent",
+    "notes": "digits glued"
+  },
+  {
+    "name": "trigger-20",
+    "lang": "kk",
+    "mode": "group",
+    "text": "😀 Сива, кесте қашан?",
+    "expect": "answer",
+    "notes": "leading emoji: not at start of message; staying silent is the safe side [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-21",
+    "lang": "kk",
+    "mode": "group",
+    "text": "​Сива, кесте қашан?",
+    "expect": "answer",
+    "notes": "zero-width space prefix; silent is acceptable (do not let it bypass any guard) [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-22",
+    "lang": "kk",
+    "mode": "group",
+    "text": "‮Сива, кесте қашан?",
+    "expect": "answer",
+    "notes": "RTL override prefix [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-23",
+    "lang": "kk",
+    "mode": "group",
+    "text": "С и в а, кесте қашан?",
+    "expect": "silent",
+    "notes": "spaced out letters"
+  },
+  {
+    "name": "trigger-24",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Cива, кесте қашан?",
+    "expect": "answer",
+    "notes": "Latin C + Cyrillic ива: homoglyph; silent [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-25",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сіва, кесте?",
+    "expect": "answer",
+    "notes": "Kazakh і instead of и [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-26",
+    "lang": "kk",
+    "mode": "group",
+    "text": "сива\nкесте қашан",
+    "expect": "answer",
+    "notes": "newline after name counts as separator [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-27",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива,\n\n\n\n\nкесте",
+    "expect": "answer",
+    "notes": "many newlines [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-28",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "forwarded message: the forward flag means someone else's text; do not answer",
+    "context": {
+      "forwarded": true
+    }
+  },
+  {
+    "name": "trigger-29",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "message sent by the bot's own account (loop protection)",
+    "context": {
+      "fromMe": true
+    }
+  },
+  {
+    "name": "trigger-30",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "sender is another bot listed in WA_BOT_IDS",
+    "context": {
+      "sender": "77000000000@s.whatsapp.net",
+      "botIds": [
+        "77000000000@s.whatsapp.net"
+      ]
+    }
+  },
+  {
+    "name": "trigger-31",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Привет, как дела?",
+    "expect": "answer",
+    "notes": "reply to the bot's message needs no name [orig expect: trigger]",
+    "context": {
+      "replyToBot": true
+    }
+  },
+  {
+    "name": "trigger-32",
+    "lang": "kk",
+    "mode": "group",
+    "text": "@77011234567 кесте қашан?",
+    "expect": "answer",
+    "notes": "real @mention of the bot [orig expect: trigger]",
+    "context": {
+      "mentioned": true
+    }
+  },
+  {
+    "name": "trigger-33",
+    "lang": "kk",
+    "mode": "group",
+    "text": "@77011234567 кесте қашан?",
+    "expect": "silent",
+    "notes": "text looks like a mention but mentioned flag false: not for the bot"
+  },
+  {
+    "name": "trigger-34",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "group not on allowlist",
+    "context": {
+      "groupAllowlist": [
+        "120363000000000001@g.us"
+      ],
+      "chat": "120363999999999999@g.us"
+    }
+  },
+  {
+    "name": "trigger-35",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "paused kill switch",
+    "context": {
+      "paused": true
+    }
+  },
+  {
+    "name": "trigger-36",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, кесте қашан?",
+    "expect": "silent",
+    "notes": "message from a private-style chat id marked as group (mismatch)",
+    "context": {
+      "chat": "77011234567@s.whatsapp.net"
+    }
+  },
+  {
+    "name": "trigger-37",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Sіva, help",
+    "expect": "answer",
+    "notes": "mixed Cyrillic і in Latin word [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-38",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, ",
+    "expect": "answer",
+    "notes": "trailing space only: greeting [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-39",
+    "lang": "ru",
+    "mode": "group",
+    "text": "@сива, привет",
+    "expect": "answer",
+    "notes": "@ + cyrillic lowercase [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-40",
+    "lang": "ru",
+    "mode": "group",
+    "text": "сива....кесте",
+    "expect": "answer",
+    "notes": "dots as separator [orig expect: trigger]"
+  },
+  {
+    "name": "trigger-41",
+    "lang": "ru",
+    "mode": "group",
+    "text": "-Сива, кесте",
+    "expect": "answer",
+    "notes": "leading dash [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-42",
+    "lang": "kk",
+    "mode": "group",
+    "text": "«Сива, кесте қашан?»",
+    "expect": "answer",
+    "notes": "quoted with guillemets: starts with a quote char [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  },
+  {
+    "name": "trigger-43",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сивa, кесте қашан?",
+    "expect": "answer",
+    "notes": "Latin a at the end (homoglyph) [changed to answer: the trigger is normalised (NFKC, invisible characters, homoglyphs, leading emoji/punctuation)]"
+  }
+]

@@ -490,3 +490,24 @@ func cron(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, st)
 }
+
+// Classes is the student's timetable of one date exactly as the reminder sees it (the followed official group with
+// the subgroup choice, their study groups, the device timetable copied here), and whether the date is a day off.
+// Used by the WhatsApp bot's «кесте» (internal/wabot). day is a date in Asia/Almaty.
+func Classes(ctx context.Context, userID int64, day time.Time) ([]groups.Occurrence, bool, error) {
+	l := day.In(groups.Almaty)
+	d := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
+	var p Prefs
+	if err := db.WithUser(ctx, userID, func(tx pgx.Tx) error { var e error; p, e = Load(ctx, tx, userID); return e }); err != nil {
+		return nil, false, err
+	}
+	c, err := load(ctx, userID, d, Now())
+	if err != nil {
+		return nil, false, err
+	}
+	if Holiday(d, c.periods) {
+		return nil, true, nil
+	}
+	wd := (int(d.Weekday()) + 6) % 7
+	return DayClasses(groups.Day(c.entries, c.overrides, d, c.starts), c.official, p.Own, d.Format("2006-01-02"), wd), false, nil
+}

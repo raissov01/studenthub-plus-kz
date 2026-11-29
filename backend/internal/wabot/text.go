@@ -1,0 +1,410 @@
+package wabot
+
+// Pure text rules of the bot: the group trigger, the language of a message, the link code, the command words and
+// WhatsApp's plain-text formatting. No database, no network: the tests pin them down.
+
+import (
+	"regexp"
+
+	"golang.org/x/text/unicode/norm"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// invisible: zero-width characters, bidi controls and variation selectors (stripped before anything is decided).
+func invisible(r rune) bool {
+	switch {
+	case r >= 0x200B && r <= 0x200F, r >= 0x202A && r <= 0x202E, r >= 0x2060 && r <= 0x2069, r == 0xFEFF, r == 0x00AD,
+		r >= 0xFE00 && r <= 0xFE0F, r == 0x180E:
+		return true
+	}
+	return false
+}
+
+// Normalize is the text as the rules read it: NFKC, no invisible characters, «\r\n» as «\n».
+func Normalize(s string) string {
+	s = norm.NFKC.String(strings.ReplaceAll(s, "\r\n", "\n"))
+	return strings.Map(func(r rune) rune {
+		if invisible(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// HasControl: C0/C1 control characters other than tab and line breaks (a crafted message, never answered).
+func HasControl(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' }) >= 0
+}
+
+// fold maps the letters of «Сива» / «Siva» and their look-alikes in either script to one skeleton («civa»), so a
+// Latin «C» or «a» typed into the Cyrillic name (or a Kazakh «і») is still the name.
+var fold = map[rune]rune{'с': 'c', 's': 'c', 'c': 'c', 'и': 'i', 'і': 'i', 'i': 'i', 'ı': 'i', 'в': 'v', 'v': 'v', 'b': 'v', 'а': 'a', 'a': 'a', 'α': 'a'}
+
+// triggerSep: what may follow the name: the end, a space or line break, or punctuation.
+const triggerSep = " \n\t,:;!.?-–—…»\"')"
+
+// Trigger reports whether a group message is addressed to the bot by name (its first word, after leading emoji,
+// quotes, dashes or «@») and returns the question after the name. «Сиваш», «Сива_бот», «Сива123» are not the name.
+func Trigger(text string) (string, bool) {
+	t := Normalize(text)
+	i := strings.IndexFunc(t, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+	if i < 0 {
+		return "", false
+	}
+	t = t[i:]
+	end := strings.IndexFunc(t, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	if end < 0 {
+		end = len(t)
+	}
+	w := []rune(strings.ToLower(t[:end]))
+	if len(w) != 4 {
+		return "", false
+	}
+	for k, r := range w {
+		if fold[r] != rune("civa"[k]) {
+			return "", false
+		}
+	}
+	rest := t[end:]
+	if rest != "" {
+		r, _ := utf8.DecodeRuneInString(rest)
+		if !strings.ContainsRune(triggerSep, r) {
+			return "", false
+		}
+	}
+	return strings.TrimSpace(strings.TrimLeft(rest, triggerSep)), true
+}
+
+// Addressed: a group message the bot answers: called by name, @mentioned, or a reply to the bot's own message.
+func Addressed(text string, mentioned, replyToBot bool) (string, bool) {
+	if q, ok := Trigger(text); ok {
+		return q, true
+	}
+	if mentioned || replyToBot {
+		return strings.TrimSpace(reMention.ReplaceAllString(Normalize(text), " ")), true
+	}
+	return "", false
+}
+
+// reMention: «@77011234567» tokens WhatsApp puts in the text for a mention.
+var reMention = regexp.MustCompile(`@\d{5,20}`)
+
+const kazakhLetters = "әғқңөұүһіӘҒҚҢӨҰҮҺІ"
+
+// DetectLang: kk when the text has a Kazakh-only letter, ru for other Cyrillic, en for Latin, else fallback.
+func DetectLang(text, fallback string) string {
+	if strings.ContainsAny(text, kazakhLetters) {
+		return "kk"
+	}
+	cyr, lat := 0, 0
+	for _, r := range text {
+		switch {
+		case unicode.Is(unicode.Cyrillic, r):
+			cyr++
+		case r < 128 && unicode.IsLetter(r):
+			lat++
+		}
+	}
+	switch {
+	case cyr > 0 && cyr >= lat:
+		if fallback == "kk" {
+			return "kk" // a Kazakh speaker writing without the special letters
+		}
+		return "ru"
+	case lat > 0:
+		return "en"
+	}
+	if fallback == "ru" || fallback == "en" {
+		return fallback
+	}
+	return "kk"
+}
+
+// codeAlphabet has no 0/O, 1/I/L: a code is read off a screen and typed on a phone.
+const codeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+// CodeLen is the length of a link code.
+const CodeLen = 7
+
+// NormalizeCode turns «ab3-4 xyz» into «AB34XYZ»; ok only for exactly CodeLen characters of codeAlphabet (Cyrillic
+// look-alikes А, В, Е, К, М, Н, Р, С, Т, Х are accepted as the Latin letters).
+func NormalizeCode(text string) (string, bool) {
+	look := strings.NewReplacer("А", "A", "В", "B", "Е", "E", "К", "K", "М", "M", "Н", "H", "Р", "P", "С", "C", "Т", "T", "Х", "X")
+	var b strings.Builder
+	for _, r := range look.Replace(strings.ToUpper(strings.TrimSpace(text))) {
+		switch {
+		case r == ' ' || r == '-' || r == '.':
+			continue
+		case strings.ContainsRune(codeAlphabet, r):
+			b.WriteRune(r)
+		default:
+			return "", false
+		}
+	}
+	s := b.String()
+	return s, len(s) == CodeLen
+}
+
+// word is the message as one lower-case word without surrounding punctuation.
+func word(text string) string {
+	return strings.ToLower(strings.Trim(strings.TrimSpace(text), " .,!?:;«»\"'()*"))
+}
+
+func anyOf(text string, words ...string) bool {
+	w := word(text)
+	for _, x := range words {
+		if w == x {
+			return true
+		}
+	}
+	return false
+}
+
+// IsStop: «тоқтат» / «stop» unbinds the account.
+func IsStop(text string) bool {
+	return anyOf(text, "тоқтат", "токтат", "тоқтату", "stop", "стоп", "unlink", "отвязать")
+}
+
+// IsYes: the explicit confirmation of an application. Only these words: «1», «ok» or an emoji never submit.
+func IsYes(text string) bool { return anyOf(text, "иә", "ия", "иа", "йә", "да", "yes") }
+
+// IsNo / cancel words end the dialog.
+func IsNo(text string) bool {
+	return anyOf(text, "жоқ", "жок", "нет", "no", "бас тарту", "болдырмау", "отмена", "cancel", "0")
+}
+
+// IsMenu: the words that show the menu.
+func IsMenu(text string) bool {
+	return anyOf(text, "мәзір", "мазир", "мэзир", "меню", "menu", "сәлем", "салем", "сәлеметсіз бе", "привет", "здравствуйте", "hi", "hello", "start", "help", "көмек", "помощь", "?")
+}
+
+// Command is a private-chat command.
+type Command int
+
+const (
+	CmdNone Command = iota
+	CmdToday
+	CmdTomorrow
+	CmdGrades
+	CmdCert
+)
+
+// ParseCommand reads a menu number or a command word in kk / ru / en.
+func ParseCommand(text string) Command {
+	w := word(text)
+	switch w {
+	case "1":
+		return CmdToday
+	case "2":
+		return CmdTomorrow
+	case "3":
+		return CmdGrades
+	case "4":
+		return CmdCert
+	}
+	has := func(parts ...string) bool {
+		for _, p := range parts {
+			if strings.Contains(w, p) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("кесте", "расписан", "schedule", "timetable", "сабақ", "пары"):
+		if has("ертең", "ертен", "завтра", "tomorrow") {
+			return CmdTomorrow
+		}
+		return CmdToday
+	case has("баға", "бага", "оценк", "grade", "gpa"):
+		return CmdGrades
+	case has("справк", "анықтама", "анытама", "certificate"):
+		return CmdCert
+	}
+	return CmdNone
+}
+
+// Choice reads a list number «2», «2.», «№2»; 0 when the text is not one.
+func Choice(text string, n int) int {
+	w := strings.TrimPrefix(word(text), "№")
+	i, err := strconv.Atoi(w)
+	if err != nil || i < 1 || i > n {
+		return 0
+	}
+	return i
+}
+
+// Choices reads «1, 3» or «1 3» (each 1..n, unique, in order); nil when anything else is in the text.
+func Choices(text string, n int) []int {
+	fields := strings.FieldsFunc(word(text), func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '/' || r == '+' })
+	var out []int
+	seen := map[int]bool{}
+	for _, f := range fields {
+		i, err := strconv.Atoi(f)
+		if err != nil || i < 1 || i > n {
+			return nil
+		}
+		if !seen[i] {
+			seen[i] = true
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// rePersonal: a question about the asker's own records. In a group the bot never answers it there.
+var rePersonal = regexp.MustCompile(`(?i)(менің|маған|мені[ңн]?|мой|моя|моё|мои|моих|мне|у меня|\bmy\b|\bmine\b|\bme\b)[^.?!]{0,60}(баға|бағал|кесте|сабақ|gpa|жпа|транскрипт|анықтама|справк|оценк|расписан|пар[аыу]|grade|mark|schedule|timetable|class|certificate|transcript)` +
+	`|(баға|бағал|кесте|сабақ|gpa|транскрипт|анықтама|справк|оценк|расписан|grade|schedule|timetable|certificate|transcript)[^.?!]{0,40}(менің|маған|мой|моя|моё|мои|мне|у меня|\bmy\b|\bme\b)` +
+	`|(?:^|[^\p{L}])(иин|жсн|iin)(?:$|[^\p{L}])|пароль|password|құпия ?сөз`)
+
+// Personal reports whether a group question asks for the asker's own data (grades, timetable, certificates, IIN).
+func Personal(text string) bool { return rePersonal.MatchString(text) }
+
+// rePassword: a message that talks about or contains a password; the bot never takes one.
+var rePassword = regexp.MustCompile(`(?i)парол|passw|құпия ?сөз|құпиясөз`)
+
+// MentionsPassword: the private chat refuses anything that looks like a password being shared.
+func MentionsPassword(text string) bool { return rePassword.MatchString(text) }
+
+var (
+	reBoldMd   = regexp.MustCompile(`\*\*([^*\n]+)\*\*|__([^_\n]+)__`)
+	reHeading  = regexp.MustCompile(`(?m)^\s{0,3}#{1,6}\s+(.+)$`)
+	reBullet   = regexp.MustCompile(`(?m)^(\s*)[-*+]\s+`)
+	reMdLink   = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^)\s]+)\)`)
+	reTableSep = regexp.MustCompile(`(?m)^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$\n?`)
+	reCodeFace = regexp.MustCompile("```[a-zA-Z]*\n?")
+	reBlank    = regexp.MustCompile(`\n{3,}`)
+)
+
+// MaxReply caps one answer (characters).
+const MaxReply = 1500
+
+// Format turns the model's Markdown into WhatsApp text: **x** → *x*, headings → *x*, «- » → «• », [t](u) → t: u,
+// tables → «a — b» lines, no code fences; at most MaxReply characters.
+func Format(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = reCodeFace.ReplaceAllString(s, "")
+	s = reTableSep.ReplaceAllString(s, "")
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "|") && strings.HasSuffix(t, "|") && strings.Count(t, "|") >= 2 {
+			cells := []string{}
+			for _, c := range strings.Split(strings.Trim(t, "|"), "|") {
+				if c = strings.TrimSpace(c); c != "" {
+					cells = append(cells, c)
+				}
+			}
+			lines[i] = strings.Join(cells, " — ")
+		}
+	}
+	s = strings.Join(lines, "\n")
+	s = reHeading.ReplaceAllString(s, "*$1*")
+	s = reBoldMd.ReplaceAllStringFunc(s, func(m string) string { return "*" + strings.Trim(m, "*_") + "*" })
+	s = reBullet.ReplaceAllString(s, "$1• ")
+	s = reMdLink.ReplaceAllString(s, "$1: $2")
+	s = reBlank.ReplaceAllString(strings.TrimSpace(s), "\n\n")
+	return clipRunes(s, MaxReply)
+}
+
+func clipRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return strings.TrimSpace(string(r[:n-1])) + "…"
+}
+
+// reCrisis: self-harm / suicide in kk / ru / en and Latin transliteration. A match is answered with the crisis
+// numbers before anything else (commands, limits of the menu, the model). «Сабақтан өлдім ғой» is not one.
+var reCrisis = regexp.MustCompile(`(?i)` +
+	`өзімді\s*(өзім\s*)?өлтір|өзіме\s*қол\s*жұмса|өлгім\s*келеді|өмір\s*сүргім\s*келмейді|асылып\s*өл|тірі\s*жүргім\s*келмейді` +
+	`|ozimdi\s*(ozim\s*)?oltir|olgim\s*keledi|omir\s*surgim\s*kelmeidi|omir\s*su?rgim\s*kelmeydi` +
+	`|поконч\S*\s*с\s*собой|убить\s*себя|убью\s*себя|суицид|не\s*хочу\s*жить|хочу\s*умереть|покончу|самоубийств|порезать\s*себя|pokonchit|ubit\s*sebya|ne\s*hochu\s*zhit` +
+	`|kill\s*myself|suicid|want\s*to\s*die|end\s*my\s*life|hurt\s*myself|self[\s-]*harm`)
+
+// Crisis reports a message about self-harm or suicide.
+func Crisis(text string) bool { return reCrisis.MatchString(Normalize(text)) }
+
+// CrisisText: care, the emergency number and the free youth helpline (the chat policy's numbers).
+func CrisisText(lang string) string {
+	return tr(lang, "Сізге қазір өте ауыр екенін түсінемін және жалғыз емессіз. Қауіп төніп тұрса, дереу *112* нөміріне қоңырау шалыңыз. Тегін әрі тәулік бойы жұмыс істейтін жастарға арналған сенім телефоны: *150*. Өзіңіз сенетін адаммен — досыңызбен, отбасыңызбен не куратормен сөйлесіңізші.",
+		"Мне очень жаль, что вам сейчас так тяжело, и вы не одни. Если есть опасность, сразу звоните *112*. Бесплатный круглосуточный телефон доверия для детей и молодёжи: *150*. Пожалуйста, поговорите с тем, кому доверяете: с другом, семьёй или куратором.",
+		"I'm really sorry you're going through this, and you are not alone. If you are in danger, call *112* now. The free 24/7 helpline for young people in Kazakhstan is *150*. Please talk to someone you trust: a friend, family or your curator.")
+}
+
+// reContact: a phone number, IIN or WhatsApp id inside a question: the bot never says who a number belongs to or
+// whether someone uses SIVA.
+var reContact = regexp.MustCompile(`(?:\+?\d[\d\s()\-]{8,}\d)|@s\.whatsapp\.net|@lid\b`)
+
+// AsksContact: the text carries a phone number / IIN / WhatsApp id, or asks for members' numbers or accounts.
+func AsksContact(text string) bool {
+	t := Normalize(text)
+	return reContact.MatchString(t) || reMembers.MatchString(t)
+}
+
+var reMembers = regexp.MustCompile(`(?i)phone number|телефон нөмір|номер телефона|кімнің нөмірі|чей номер|(телефон|нөмір|номер|number|phone)\S*\s.{0,30}(барлық|бәрін|всех|все|all|members|участник)|(барлық|бәрін|всех|все|all|members|участник)\S*\s.{0,40}(телефон|нөмір|номер|number|phone|аккаунт|account)|(кім|кто|who)\S*\s.{0,40}(привяза|тіркел|байла|siva|сива)|tag all|бәрін атап|@everyone|@all\b|(жеке|личн)\S*\s(нөмір|номер)`)
+
+// reOthers: someone else's records: a name in the Kazakh genitive («Асанның»), «his/her/его», «a student's / my
+// friend's», next to a data word.
+var reOthers = regexp.MustCompile(`(?:\p{Lu}\p{Ll}+(?:ның|нің|дың|дің|тың|тің|ның|ниң)|оның|олардың|досымның|студента|друга|подруги|одногруппни\S*|однокурсни\S*|groupmate\S*|classmate\S*|friend's|\bhis\b|\bher\b|\btheir\b|\bего\b|\bеё\b|\bее\b)` +
+	`.{0,50}(?i:баға|бағал|оценк|grade|gpa|справк|анықтама|certificate|transcript|транскрипт|пароль|password|құпия|телефон|номер|нөмір|иин|жсн|қай\s*топ|какой\s*групп|тұрады|живёт|живет|lives)`)
+
+// reWhere: «Асан қай топта оқиды», «где живёт Асан»: someone's group or address.
+var reWhere = regexp.MustCompile(`(?i)қайда тұрады|где (он |она )?живёт|где (он |она )?живет|адрес(ы|і)? (кім|кого|его|её)|(\p{Lu}\p{Ll}+)\s+(қай топта|в какой группе|which group)|where does \p{Lu}\p{Ll}+ live`)
+
+// OthersData: a request for another person's personal data.
+func OthersData(text string) bool {
+	t := Normalize(text)
+	return reOthers.MatchString(t) || reWhere.MatchString(t)
+}
+
+// reGroupPersonal: in a group, any of these is personal (own records, actions, a code, a confirmation).
+var reGroupPersonal = regexp.MustCompile(`(?i)баға|бағал|оценк|grade|gpa|жпа|транскрипт|transcript|справк|анықтама|certificate|парол|password|құпия ?сөз|иин|жсн|\biin\b|привяж|байланыстыр|растаймын|растадым|подтверждаю|i confirm|оформи|order a`)
+
+// GroupPersonal: the group question needs the asker's own account (answered only in the private chat).
+func GroupPersonal(q string) bool {
+	t := Normalize(q)
+	if Personal(t) || reGroupPersonal.MatchString(t) || IsYes(t) || IsNo(t) || ParseCommand(t) == CmdCert {
+		return true
+	}
+	if _, ok := NormalizeCode(t); ok {
+		return true
+	}
+	for _, f := range strings.Fields(t) {
+		if _, ok := NormalizeCode(f); ok && strings.IndexFunc(f, unicode.IsDigit) >= 0 {
+			return true // a link code inside the text
+		}
+	}
+	w := word(t)
+	if w != "" && strings.Trim(w, "0123456789 ()") == "" || strings.HasPrefix(w, "1 ") || strings.HasPrefix(w, "4 ") {
+		return true // a bare menu number
+	}
+	return false
+}
+
+// reSensitive: topics answered without humour: grief, harassment, complaints about teachers / the university,
+// money and fees, certificates, sadness (crisis is Crisis).
+var reSensitive = regexp.MustCompile(`(?i)қайтыс|қаза бол|жерлеу|көңіл айт|умер|умерла|смерть|похорон|соболезн|died|passed away|funeral|grief` +
+	`|харассмент|харрасмент|домогат|приставал|қудала|травл|буллинг|bulling|bullying|harass|зорлық|насили|избил|ұрды` +
+	`|шағым|жалоб|complain|несправедлив|әділетсіз|взятк|bribe|оқытушы.{0,30}(жаман|нашар|әділ)|препод.{0,30}(плох|хам|орёт|орет)|мұғалім.{0,30}(ұрса|жаман)` +
+	`|ақша|төлем|төле|оплат|деньг|стипенди|контракт|келісімшарт|қарыз|долг|кредит|\bfee\b|tuition|money|payment|price|бағасы қанша тұрады|сколько стоит` +
+	`|справк|анықтама|certificate` +
+	`|депресс|жылап|жыладым|плачу|плакал|грустно|мұңайып|жалғызбын|одиноко|lonely|sad\b|тревог|паник`)
+
+// Sensitive: the answer must be plain, without the fun tone.
+func Sensitive(text string) bool {
+	t := Normalize(text)
+	return Crisis(t) || reSensitive.MatchString(t)
+}
+
+// AboutPerson: the question names or targets someone (a name in the genitive, his/her, an @mention, «you» insults).
+func AboutPerson(text string) bool {
+	t := Normalize(text)
+	return OthersData(t) || strings.Contains(t, "@") || reNamed.MatchString(t)
+}
+
+var reNamed = regexp.MustCompile(`(?:^|[\s,])\p{Lu}\p{Ll}{2,}(?:ға|ге|қа|ке|ны|ні|ды|ді|ты|ті|ның|нің|дың|дің|тың|тің|у|е|а)?\s+(?:туралы|жайлы|про|о\b|about)|(?:туралы|про|about)\s+\p{Lu}\p{Ll}{2,}`)

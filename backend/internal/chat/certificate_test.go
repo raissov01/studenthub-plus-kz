@@ -83,7 +83,7 @@ func TestCertificateToolOnlyForActiveLink(t *testing.T) {
 				t.Fatalf("draft returned: %v", r.body)
 			}
 			sys := got["messages"].([]any)[0].(map[string]any)["content"].(string)
-			if c.hint == "" && sys != systemPrompt("ru", nil) {
+			if c.hint == "" && sys != systemPrompt("ru", nil)+siteHelpBlock("нужна справка") {
 				t.Fatal("prompt changed while switched off")
 			}
 			if c.hint != "" && !strings.Contains(sys, c.hint) {

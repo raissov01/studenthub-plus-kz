@@ -127,6 +127,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
 | DELETE | `/api/me/verification/request` | signed-in (own pending request) | yes | no (no input) | verify |
+| DELETE | `/api/me/whatsapp` | signed-in; removes the own binding, codes, dialog and pending deliveries | yes | no (no input) | whatsapp_private |
 | DELETE | `/api/notebook/uploads/{id}` | signed-in (own row, RLS; removes passages and the file) | yes | yes | notebook |
 | DELETE | `/api/portfolio/certificates/{id}` | signed-in (owner, RLS) | yes | yes | portfolio |
 | DELETE | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
@@ -180,6 +181,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/users` | admin (personal data) | no | yes | — |
 | GET | `/api/admin/users/{id}` | admin (personal data) | no | yes | — |
 | GET | `/api/admin/voice` | admin; counts only, no ticket texts or answers | no | no (no input) | — |
+| GET | `/api/admin/whatsapp` | admin; kill switch state and blocked group hashes (no phone numbers, no messages) | no | no (no input) | whatsapp |
 | GET | `/api/ambassador/application` | signed-in | no | no (no input) | ambassador |
 | GET | `/api/ambassador/me` | ambassador, admin (active term) | no | no (no input) | ambassador |
 | GET | `/api/ambassador/mentors` | ambassador (active team lead, own university) | no | yes | mentors |
@@ -296,6 +298,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/me/platonus/services` | signed-in (the allowlisted ЦОО services with tiers; the denied ones only as names) | no | no (no input) | platonus |
 | GET | `/api/me/saved-searches` | signed-in (own rows, RLS) | no | no (no input) | alerts |
 | GET | `/api/me/verification` | signed-in (own row, RLS) | no | no (no input) | verify |
+| GET | `/api/me/whatsapp` | signed-in; own wa_links row only (RLS select): linked, linkedAt, the reminder switch; never the chat id | no | no (no input) | whatsapp_private |
 | GET | `/api/mentors/me` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/pairs` | signed-in | no | no (no input) | mentors |
 | GET | `/api/mentors/summary` | anonymous | no | yes | mentors |
@@ -538,6 +541,10 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/groups/{id}/entries` | group starosta (RLS; 120 classes per group) | yes | yes | groups |
 | POST | `/api/groups/{id}/leave` | group member (a starosta only as the last member) | yes | yes | groups |
 | POST | `/api/groups/{id}/starosta` | group starosta (hands the role to a member) | yes | yes | groups |
+| POST | `/api/internal/wa/gone` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no | yes | whatsapp |
+| POST | `/api/internal/wa/message` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | yes (per sender, group, chat and bot-wide daily budgets) | yes | whatsapp |
+| POST | `/api/internal/wa/outbox` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no (hands out at most 30 queued messages per call) | no (no input) | whatsapp |
+| POST | `/api/internal/wa/outbox/ack` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no | yes (at most 100 ids) | whatsapp |
 | POST | `/api/jobs/{id}/apply` | signed-in | yes | yes | b2b |
 | POST | `/api/jobs/{id}/report` | signed-in | yes | yes | b2b |
 | POST | `/api/lostfound/claims/{id}/decide` | signed-in | yes | yes | lostfound |
@@ -569,6 +576,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/me/verification/email/confirm` | signed-in (own code; HMAC-stored, 15 min, 5 wrong tries delete it) | yes (+ 10/user/10 min) | yes | verify |
 | POST | `/api/me/verification/request` | signed-in (consented); one live request | yes (+ 5/user/day) | yes | verify |
 | POST | `/api/me/verification/request/photo` | signed-in (own pending request); magic bytes, re-encoded JPEG, private, deleted after the decision | yes (+ 10/user/hour) | yes | verify |
+| POST | `/api/me/whatsapp/code` | signed-in (consented); replaces the student's open codes with one 7-character code (HMAC stored, 10 minutes, single use) | yes (5/hour per user) | no (no input) | whatsapp_private |
 | POST | `/api/mentors/apply` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/pairs/{id}/checkin` | signed-in | yes | yes | mentors |
 | POST | `/api/mentors/pairs/{id}/end` | signed-in | yes | yes | mentors |
@@ -648,6 +656,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/admin/feedback/recipients/{id}/staff` | admin | yes | yes | feedback |
 | PUT | `/api/admin/points/rewards/{id}` | admin | yes | yes | points |
 | PUT | `/api/admin/print/shops/{id}` | admin | yes | yes | print |
+| PUT | `/api/admin/whatsapp` | admin; kill switch / group block list, audited (audit_log whatsapp_control) | yes | yes | whatsapp |
 | PUT | `/api/cafe/staff/menu/categories/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/cafe/staff/menu/items/{id}` | signed-in (manager of the café, admin) | yes | yes | cafe |
 | PUT | `/api/console/doc-types` | admin (any university); university_staff (bound university); audited | yes | yes | docreq |
@@ -659,6 +668,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/me/notifications` | signed-in | yes | yes | — |
 | PUT | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS; at most 100) | yes | yes | — |
 | PUT | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
+| PUT | `/api/me/whatsapp` | signed-in; own binding only (409 when not linked) | yes | yes | whatsapp_private |
 | PUT | `/api/portfolio/items` | signed-in | yes | yes | portfolio |
 | PUT | `/api/print/staff/goods/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |
 | PUT | `/api/print/staff/services/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |

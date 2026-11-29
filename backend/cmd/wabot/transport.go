@@ -1,0 +1,53 @@
+package main
+
+import (
+	"context"
+
+	"go.mau.fi/whatsmeow/types"
+)
+
+// Incoming is the JSON body sent to the API (mirrors backend/internal/wabot.Incoming).
+type Incoming struct {
+	ID         string `json:"id"`
+	Chat       string `json:"chat"`
+	Sender     string `json:"sender"`
+	Group      bool   `json:"group"`
+	Text       string `json:"text"`
+	Mentioned  bool   `json:"mentioned"`
+	ReplyToBot bool   `json:"replyToBot"`
+	FromMe     bool   `json:"fromMe"`
+	Forwarded  bool   `json:"forwarded"`
+	// senderIDs are the sender JIDs (phone/LID) used by Enrich; never serialized.
+	senderIDs   []types.JID `json:"-"`
+	SenderAdmin bool        `json:"senderAdmin"`
+}
+
+// Document is a file to send; Data is base64 in JSON (Go []byte).
+type Document struct {
+	FileName string `json:"fileName"`
+	Mime     string `json:"mime"`
+	Data     []byte `json:"data"`
+}
+
+// Outgoing is one message to send to a chat.
+type Outgoing struct {
+	Text        string
+	Document    *Document
+	QuoteID     string
+	QuoteSender string
+	QuoteText   string
+}
+
+// Transport hides the messaging backend (whatsmeow today, maybe the Cloud API later).
+type Transport interface {
+	Start(ctx context.Context) error
+	Send(ctx context.Context, chat string, m Outgoing) error
+	OnMessage(func(Incoming))
+	// OnGone registers a callback for groups the bot can no longer post to.
+	OnGone(func(chat string))
+	// Enrich fills fields that need network lookups (senderAdmin); called from workers, never from the event handler.
+	Enrich(in Incoming) Incoming
+	SelfIDs() []string
+	Connected() bool
+	Close()
+}

@@ -1,0 +1,152 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"sync/atomic"
+	"time"
+
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+// logKey keys shortHash; set once at startup from WA_BOT_SECRET (setLogKey). Unset = empty key.
+var logKey atomic.Pointer[[]byte]
+
+// deriveLogKey derives the log-hash key from the shared secret.
+func deriveLogKey(secret string) []byte {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte("siva-wa-log"))
+	return m.Sum(nil)
+}
+
+func setLogKey(k []byte) { logKey.Store(&k) }
+
+// shortHash is the only form in which a chat id may appear in logs: keyed HMAC-SHA256 (a bare hash of a phone number
+// is brute-forceable), first 12 bytes in hex.
+func shortHash(s string) string {
+	var key []byte
+	if k := logKey.Load(); k != nil {
+		key = *k
+	}
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte(s))
+	return hex.EncodeToString(m.Sum(nil)[:12])
+}
+
+// maxMessageAge: older messages (the offline backlog after a restart) are not answered.
+const maxMessageAge = 5 * time.Minute
+
+// isStale reports whether a message sent at ts is too old to answer. A zero ts is treated as fresh.
+func isStale(ts, now time.Time) bool {
+	return !ts.IsZero() && now.Sub(ts) > maxMessageAge
+}
+
+func sameUser(a, b types.JID) bool {
+	a, b = a.ToNonAD(), b.ToNonAD()
+	return a.User != "" && a.User == b.User && a.Server == b.Server
+}
+
+func isSelf(j types.JID, self []types.JID) bool {
+	for _, s := range self {
+		if sameUser(j, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// extractText returns the text of a message and its ContextInfo (nil when absent).
+func extractText(m *waE2E.Message) (string, *waE2E.ContextInfo) {
+	switch {
+	case m == nil:
+		return "", nil
+	case m.GetConversation() != "":
+		return m.GetConversation(), nil
+	case m.GetExtendedTextMessage() != nil:
+		x := m.GetExtendedTextMessage()
+		return x.GetText(), x.GetContextInfo()
+	case m.GetImageMessage() != nil:
+		x := m.GetImageMessage()
+		return x.GetCaption(), x.GetContextInfo()
+	case m.GetVideoMessage() != nil:
+		x := m.GetVideoMessage()
+		return x.GetCaption(), x.GetContextInfo()
+	case m.GetDocumentMessage() != nil:
+		x := m.GetDocumentMessage()
+		return x.GetCaption(), x.GetContextInfo()
+	}
+	return "", nil
+}
+
+// parseMessage maps a whatsmeow event to Incoming. ok=false means "skip". pn resolves a LID to a phone JID (may be nil).
+func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types.JID, bool)) (Incoming, bool) {
+	if e == nil || e.Message == nil {
+		return Incoming{}, false
+	}
+	chat := e.Info.Chat
+	if chat.IsEmpty() || chat.User == "status" || chat.Server == types.BroadcastServer ||
+		chat.Server == types.NewsletterServer || chat.Server == "bot" {
+		return Incoming{}, false
+	}
+	m := e.Message
+	if e.IsEdit || m.GetProtocolMessage() != nil || m.GetReactionMessage() != nil || m.GetEncReactionMessage() != nil {
+		return Incoming{}, false
+	}
+	text, ci := extractText(m)
+	if text == "" {
+		return Incoming{}, false
+	}
+	group := e.Info.IsGroup || chat.Server == types.GroupServer
+	resolve := func(j types.JID, alts ...types.JID) types.JID {
+		j = j.ToNonAD()
+		if j.Server != types.HiddenUserServer {
+			return j
+		}
+		for _, a := range alts {
+			if a.Server == types.DefaultUserServer {
+				return a.ToNonAD()
+			}
+		}
+		if pn != nil {
+			if p, ok := pn(j); ok && !p.IsEmpty() {
+				return p.ToNonAD()
+			}
+		}
+		return j
+	}
+	in := Incoming{
+		ID:     e.Info.ID,
+		Group:  group,
+		Text:   text,
+		FromMe: e.Info.IsFromMe,
+	}
+	if group {
+		in.Chat = chat.ToNonAD().String()
+		in.Sender = resolve(e.Info.Sender, e.Info.SenderAlt).String()
+	} else {
+		c := resolve(chat, e.Info.SenderAlt, e.Info.RecipientAlt)
+		in.Chat = c.String()
+		in.Sender = in.Chat
+		if e.Info.IsFromMe {
+			in.Sender = resolve(e.Info.Sender, e.Info.SenderAlt).String()
+		}
+	}
+	if ci != nil {
+		for _, s := range ci.GetMentionedJID() {
+			if j, err := types.ParseJID(s); err == nil && isSelf(j, self) {
+				in.Mentioned = true
+				break
+			}
+		}
+		if p := ci.GetParticipant(); p != "" {
+			if j, err := types.ParseJID(p); err == nil && isSelf(j, self) {
+				in.ReplyToBot = true
+			}
+		}
+		in.Forwarded = ci.GetIsForwarded() || ci.GetForwardingScore() > 0
+	}
+	return in, true
+}

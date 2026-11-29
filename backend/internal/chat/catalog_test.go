@@ -224,7 +224,7 @@ func TestChatCatalog(t *testing.T) {
 		if r.code != 200 || r.body["text"] != "Сәлем!" {
 			t.Fatalf("%d %v", r.code, r.body)
 		}
-		if s := sysOf(u); strings.Contains(s, "APP CATALOG") || s != systemPrompt("kk", nil) {
+		if s := sysOf(u); strings.Contains(s, "APP CATALOG") || s != systemPrompt("kk", nil)+siteHelpBlock("какие стажировки есть?") {
 			t.Fatalf("prompt changed: %s", s)
 		}
 	})

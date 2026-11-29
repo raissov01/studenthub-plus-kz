@@ -8,6 +8,8 @@
 #   OFFLINE=1 BASE=<sha> DRY_RUN=1 ...          # the same without ssh
 #   FULL=1 bash docker/smart-deploy.sh          # everything (= bash docker/deploy.sh)
 #   DEPLOY_FRONTEND=true bash docker/smart-deploy.sh   # force a bucket (skips the detection)
+#   DEPLOY_WABOT=true bash docker/smart-deploy.sh      # also build + ship + restart the WhatsApp bot (docs/WHATSAPP_BOT.md);
+#                                               # opt-in only, never part of FULL / detection; the server needs COMPOSE_PROFILES=wabot
 #   MODE=swarm ...                              # the optional Swarm variant (docker/stack.yml)
 #
 # What changed is decided by scripts/detect-smart-deploy.sh (docs/deployment/smart-deploy.md):
@@ -38,7 +40,7 @@ HEAD_SHA="$(git rev-parse --short=12 HEAD)"
 
 # ---------- decide ----------
 forced=0
-for v in DEPLOY_FRONTEND DEPLOY_BACKEND RUN_MIGRATIONS APPLY_STACK DEPLOY_NGINX DEPLOY_TIMERS DEPLOY_KASPI; do
+for v in DEPLOY_FRONTEND DEPLOY_BACKEND RUN_MIGRATIONS APPLY_STACK DEPLOY_NGINX DEPLOY_TIMERS DEPLOY_KASPI DEPLOY_WABOT; do
   [[ -n "${!v:-}" ]] && forced=1
 done
 if [[ "$FULL" == 1 ]]; then
@@ -62,14 +64,15 @@ fi
 DEPLOY_FRONTEND="${DEPLOY_FRONTEND:-false}"; DEPLOY_BACKEND="${DEPLOY_BACKEND:-false}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-false}"; APPLY_STACK="${APPLY_STACK:-false}"
 DEPLOY_NGINX="${DEPLOY_NGINX:-false}"; DEPLOY_TIMERS="${DEPLOY_TIMERS:-false}"; DEPLOY_KASPI="${DEPLOY_KASPI:-false}"
+DEPLOY_WABOT="${DEPLOY_WABOT:-false}"   # opt-in: not decided by detect-smart-deploy.sh, not part of FULL
 bool "$RUN_MIGRATIONS" && DEPLOY_BACKEND=true
 
 log "Plan ($HEAD_SHA, mode $MODE)"
-echo "web=$DEPLOY_FRONTEND api=$DEPLOY_BACKEND migrations=$RUN_MIGRATIONS stack=$APPLY_STACK nginx=$DEPLOY_NGINX timers=$DEPLOY_TIMERS kaspi=$DEPLOY_KASPI"
+echo "web=$DEPLOY_FRONTEND api=$DEPLOY_BACKEND migrations=$RUN_MIGRATIONS stack=$APPLY_STACK nginx=$DEPLOY_NGINX timers=$DEPLOY_TIMERS kaspi=$DEPLOY_KASPI wabot=$DEPLOY_WABOT"
 [[ "$DRY_RUN" == 1 ]] && { echo "(dry run: nothing built or sent)"; exit 0; }
 
 # ---------- build here ----------
-API_TAG="" WEB_TAG="" KASPI_TAG=""
+API_TAG="" WEB_TAG="" KASPI_TAG="" WABOT_TAG=""
 if bool "$DEPLOY_BACKEND"; then
   API_TAG="$HEAD_SHA"
   log "Build studenthub-api:$API_TAG"
@@ -90,6 +93,14 @@ if bool "$DEPLOY_KASPI"; then
   DOCKER_BUILDKIT=1 docker build --platform "$PLATFORM" -t "studenthub-kaspi-pos:$KASPI_TAG" services/kaspi-pos/
 fi
 
+if bool "$DEPLOY_WABOT"; then
+  [[ -d backend/cmd/wabot ]] || { echo "DEPLOY_WABOT=true but backend/cmd/wabot does not exist on this commit" >&2; exit 1; }
+  WABOT_TAG="$HEAD_SHA"
+  log "Build studenthub-wabot:$WABOT_TAG"
+  DOCKER_BUILDKIT=1 docker build --platform "$PLATFORM" --build-arg BUILD_ID="$HEAD_SHA" \
+    -f docker/wabot.Dockerfile -t "studenthub-wabot:$WABOT_TAG" backend/cmd/wabot
+fi
+
 # ---------- ship ----------
 ship() { # ship <image>: stream it over ssh, skip when the server already has it
   if ssh "$VPS" "docker image inspect $1 >/dev/null 2>&1"; then echo "$1 already on the server"; return; fi
@@ -99,6 +110,7 @@ ship() { # ship <image>: stream it over ssh, skip when the server already has it
 [[ -n "$API_TAG" ]] && ship "studenthub-api:$API_TAG"
 [[ -n "$WEB_TAG" ]] && ship "studenthub-web:$WEB_TAG"
 [[ -n "$KASPI_TAG" ]] && ship "studenthub-kaspi-pos:$KASPI_TAG"
+[[ -n "$WABOT_TAG" ]] && ship "studenthub-wabot:$WABOT_TAG"
 
 log "Copy compose, nginx and timer files"
 ssh "$VPS" "mkdir -p $APP_ROOT/docker/systemd"
@@ -107,7 +119,7 @@ scp -q docker/systemd/* "$VPS:$APP_ROOT/docker/systemd/"
 
 # ---------- apply there ----------
 log "Apply on the server"
-ssh "$VPS" "cd $APP_ROOT/docker && MODE=$MODE HEAD_SHA=$HEAD_SHA API_TAG=$API_TAG WEB_TAG=$WEB_TAG KASPI_TAG=$KASPI_TAG DEPLOY_KASPI=$DEPLOY_KASPI \
+ssh "$VPS" "cd $APP_ROOT/docker && MODE=$MODE HEAD_SHA=$HEAD_SHA API_TAG=$API_TAG WEB_TAG=$WEB_TAG KASPI_TAG=$KASPI_TAG DEPLOY_KASPI=$DEPLOY_KASPI WABOT_TAG=$WABOT_TAG DEPLOY_WABOT=$DEPLOY_WABOT \
   DEPLOY_FRONTEND=$DEPLOY_FRONTEND DEPLOY_BACKEND=$DEPLOY_BACKEND RUN_MIGRATIONS=$RUN_MIGRATIONS \
   APPLY_STACK=$APPLY_STACK DEPLOY_NGINX=$DEPLOY_NGINX DEPLOY_TIMERS=$DEPLOY_TIMERS \
   SWITCH_FROM_SYSTEMD=${SWITCH_FROM_SYSTEMD:-0} bash vps-apply.sh"

@@ -1,0 +1,206 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"hash/fnv"
+	"log/slog"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"go.mau.fi/whatsmeow/types"
+	_ "modernc.org/sqlite"
+)
+
+type config struct {
+	APIURL, Secret, DataDir string
+	OutboxEvery             time.Duration
+	LogQR                   bool
+	Workers                 int
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func loadConfig() (config, error) {
+	c := config{
+		APIURL: envOr("WA_API_URL", "http://api:8110"), Secret: os.Getenv("WA_BOT_SECRET"),
+		DataDir: envOr("WA_DATA_DIR", "/data"), LogQR: os.Getenv("WA_LOG_QR") != "false",
+	}
+	if len(c.Secret) < 32 {
+		return c, fmt.Errorf("WA_BOT_SECRET is required and must be at least 32 characters")
+	}
+	secs := 20
+	if v := os.Getenv("WA_OUTBOX_SECONDS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return c, fmt.Errorf("WA_OUTBOX_SECONDS is not a number")
+		}
+		secs = n
+	}
+	if secs < 5 {
+		secs = 5
+	}
+	c.OutboxEvery = time.Duration(secs) * time.Second
+	c.Workers = 4
+	if v := os.Getenv("WA_WORKERS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return c, fmt.Errorf("WA_WORKERS must be a positive number")
+		}
+		c.Workers = n
+	}
+	return c, nil
+}
+
+func main() {
+	selftest := flag.Bool("selftest", false, "validate the configuration and exit")
+	flag.Parse()
+	cfg, err := loadConfig()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "wabot:", err)
+		os.Exit(2)
+	}
+	if *selftest {
+		fmt.Println("wabot: config ok")
+		return
+	}
+	setLogKey(deriveLogKey(cfg.Secret))
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(100 << 20)
+	}
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	exit := make(chan int, 1)
+	var tr Transport
+	wa, err := NewWA(ctx, cfg.DataDir, cfg.LogQR, log, func(code int) {
+		select {
+		case exit <- code:
+		default:
+		}
+	})
+	if err != nil {
+		log.Error("init failed", "err", err)
+		os.Exit(1)
+	}
+	tr = wa
+	api := NewAPI(cfg.APIURL, cfg.Secret)
+
+	reportGone := func(chat string) {
+		go func() {
+			if err := api.Gone(ctx, chat); err != nil {
+				log.Warn("gone report failed", "chat", shortHash(chat), "err", err)
+				return
+			}
+			log.Info("reported group gone", "chat", shortHash(chat))
+		}()
+	}
+	tr.OnGone(reportGone)
+
+	// per-chat ordering: a chat always hashes to the same worker
+	queues := make([]chan Incoming, cfg.Workers)
+	for i := range queues {
+		queues[i] = make(chan Incoming, 64)
+		go func(q chan Incoming) {
+			for in := range q {
+				handle(ctx, log, api, tr, tr.Enrich(in))
+			}
+		}(queues[i])
+	}
+	tr.OnMessage(func(in Incoming) {
+		h := fnv.New32a()
+		h.Write([]byte(in.Chat))
+		select {
+		case queues[int(h.Sum32())%len(queues)] <- in:
+		default:
+			log.Warn("queue full, message dropped", "chat", shortHash(in.Chat))
+		}
+	})
+
+	if err := tr.Start(ctx); err != nil && ctx.Err() == nil {
+		log.Error("start failed", "err", err)
+		os.Exit(1)
+	}
+	log.Info("wabot started", "workers", cfg.Workers)
+	go outboxLoop(ctx, log, api, tr, cfg.OutboxEvery, reportGone)
+
+	code := 0
+	select {
+	case <-ctx.Done():
+		log.Info("shutting down")
+	case code = <-exit:
+	}
+	tr.Close()
+	os.Exit(code)
+}
+
+func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in Incoming) {
+	replies, err := api.Message(ctx, in)
+	if err != nil {
+		log.Warn("api message failed", "chat", shortHash(in.Chat), "err", err)
+		return
+	}
+	for _, r := range replies {
+		out := Outgoing{Text: r.Text, Document: r.Document}
+		if r.Quote {
+			out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
+		}
+		if out.Text == "" && out.Document == nil {
+			continue
+		}
+		if err := tr.Send(ctx, in.Chat, out); err != nil {
+			log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+		}
+	}
+}
+
+func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, every time.Duration, reportGone func(string)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !tr.Connected() {
+			continue
+		}
+		msgs, err := api.Outbox(ctx)
+		if err != nil {
+			log.Warn("outbox failed", "err", err)
+			continue
+		}
+		var sent []string
+		for _, m := range msgs {
+			err := tr.Send(ctx, m.Chat, Outgoing{Text: m.Text, Document: m.Document})
+			if err == nil {
+				if m.ID != "" {
+					sent = append(sent, m.ID)
+				}
+			} else {
+				log.Warn("outbox send failed", "chat", shortHash(m.Chat), "err", err)
+				if strings.HasSuffix(m.Chat, "@"+types.GroupServer) && isGoneErr(err) {
+					reportGone(m.Chat)
+				}
+			}
+		}
+		if len(sent) > 0 {
+			if err := api.Ack(ctx, sent); err != nil {
+				log.Warn("outbox ack failed", "err", err)
+			}
+		}
+	}
+}
