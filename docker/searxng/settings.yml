@@ -1,0 +1,58 @@
+# SearXNG settings for the SIVA assistant's self-hosted web-search backend.
+#
+# Mounted read-only at /etc/searxng/settings.yml by docker/docker-compose.yml (service `searxng`, profile
+# "websearch"). It inherits SearXNG's shipped defaults (use_default_settings) and overrides only the keys below.
+#
+# PROD: replace server.secret_key with a real random value BEFORE enabling the profile:
+#     openssl rand -hex 32
+# The value committed here is a PLACEHOLDER (not the SearXNG `ultrasecretkey` default, so the image does not try to
+# rewrite this read-only file) and must never be used in production.
+#
+# This instance is INTERNAL ONLY: no published port, never behind the host nginx. The api reaches it over the compose
+# network as http://searxng:8080. That is why the limiter / bot-detection is OFF (it would otherwise block our own
+# server-side JSON calls). Do NOT expose this instance to the internet with the limiter off.
+
+use_default_settings:
+  engines:
+    # small, sane engine set — keep only these from the SearXNG defaults
+    keep_only:
+      - google
+      - bing
+      - duckduckgo
+      - wikipedia
+
+general:
+  instance_name: "SIVA web search"
+  donation_url: false
+  contact_url: false
+  enable_metrics: false
+
+server:
+  # PLACEHOLDER — prod sets a real 64-hex secret: `openssl rand -hex 32`. Do not ship this value.
+  secret_key: "CHANGE_ME_IN_PROD__openssl_rand_hex_32_placeholder_not_for_production"
+  # internal-only service: the limiter/bot-detection would reject our own server-side JSON requests, so it is OFF
+  # here on purpose. Safe because nothing outside the compose network can reach this instance.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  # strict SafeSearch, matching the assistant's policy (the assistant also passes safesearch=2 on every call)
+  safe_search: 2
+  autocomplete: ""
+  default_lang: "auto"
+  # the assistant calls /search?format=json, so JSON must be an allowed output format (not on by default)
+  formats:
+    - html
+    - json
+
+outgoing:
+  # reasonable timeouts for occasional queries; upstream engines may still rate-limit us, which is acceptable
+  request_timeout: 5.0
+  max_request_timeout: 10.0
+  pool_connections: 10
+  pool_maxsize: 10
+
+ui:
+  static_use_hash: true

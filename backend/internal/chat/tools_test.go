@@ -145,6 +145,112 @@ func TestWebSearchGatingAndSafeSearch(t *testing.T) {
 	}
 }
 
+func TestSearxngProviderParsesTop3(t *testing.T) {
+	t.Setenv("FEATURE_ASSISTANT_TOOLS", "true")
+	t.Setenv("BRAVE_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("GOOGLE_CSE_ID", "")
+
+	var gotPath, gotQuery, gotFormat, gotSafe, gotLang string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.Query().Get("q")
+		gotFormat = r.URL.Query().Get("format")
+		gotSafe = r.URL.Query().Get("safesearch")
+		gotLang = r.URL.Query().Get("language")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"results":[
+			{"title":"One <i>x</i>","url":"https://kazatu.kz/a","content":"c1"},
+			{"title":"Two","url":"https://egov.kz/b","content":"c2"},
+			{"title":"Three","url":"https://x.kz/c","content":"c3"},
+			{"title":"Four","url":"https://y.kz/d","content":"c4"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	old := toolHTTP
+	toolHTTP = srv.Client()
+	t.Cleanup(func() { toolHTTP = old })
+
+	// provider selection: searxng is chosen and enabled once WEB_SEARCH_URL is set
+	t.Setenv("WEB_SEARCH_PROVIDER", "searxng")
+	t.Setenv("WEB_SEARCH_URL", srv.URL+"/")
+	if !WebSearchEnabled() {
+		t.Fatal("searxng not enabled with WEB_SEARCH_URL set")
+	}
+	out, err := webSearchRun(context.Background(), json.RawMessage(`{"query":"астана жаңалықтары"}`), "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/search" {
+		t.Errorf("path=%q, want /search", gotPath)
+	}
+	if gotFormat != "json" {
+		t.Errorf("format=%q, want json", gotFormat)
+	}
+	if gotSafe != "2" {
+		t.Errorf("safesearch=%q, want 2", gotSafe)
+	}
+	if gotLang != "ru" {
+		t.Errorf("language=%q, want ru (ru mapping)", gotLang)
+	}
+	if gotQuery == "" {
+		t.Errorf("query empty")
+	}
+	if strings.Contains(out, "<i>") {
+		t.Errorf("html tags not stripped: %q", out)
+	}
+	// top 3 only: the 4th result must be dropped
+	if !strings.Contains(out, "kazatu.kz") || !strings.Contains(out, "egov.kz") || !strings.Contains(out, "x.kz/c") {
+		t.Errorf("missing top-3 results: %q", out)
+	}
+	if strings.Contains(out, "y.kz/d") {
+		t.Errorf("4th result leaked (top-3 only): %q", out)
+	}
+
+	// language mapping: kk and unknown both map to kk
+	_, _ = webSearchRun(context.Background(), json.RawMessage(`{"query":"qq"}`), "kk")
+	if gotLang != "kk" {
+		t.Errorf("kk language=%q, want kk", gotLang)
+	}
+	_, _ = webSearchRun(context.Background(), json.RawMessage(`{"query":"qq"}`), "en")
+	if gotLang != "en" {
+		t.Errorf("en language=%q, want en", gotLang)
+	}
+}
+
+func TestSearxngGracefulWhenUnsetOrUnreachable(t *testing.T) {
+	t.Setenv("FEATURE_ASSISTANT_TOOLS", "true")
+	t.Setenv("BRAVE_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("GOOGLE_CSE_ID", "")
+
+	// provider=searxng but no URL → web search disabled gracefully, web_search not offered
+	t.Setenv("WEB_SEARCH_PROVIDER", "searxng")
+	t.Setenv("WEB_SEARCH_URL", "")
+	if WebSearchEnabled() {
+		t.Fatal("searxng enabled without WEB_SEARCH_URL")
+	}
+	for _, tl := range publicTools() {
+		if tl.name == "web_search" {
+			t.Fatal("web_search offered without a SearXNG URL")
+		}
+	}
+
+	// URL set but unreachable → the call errors; the caller (runOneTool) turns that into a short note
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	addr := srv.URL
+	srv.Close() // now nothing listens on addr
+	old := toolHTTP
+	toolHTTP = &http.Client{Timeout: 2 * time.Second}
+	t.Cleanup(func() { toolHTTP = old })
+	t.Setenv("WEB_SEARCH_URL", addr)
+	if !WebSearchEnabled() {
+		t.Fatal("searxng should be enabled (URL set); reachability is checked at call time")
+	}
+	if _, err := webSearchRun(context.Background(), json.RawMessage(`{"query":"news"}`), "kk"); err == nil {
+		t.Fatal("expected an error from an unreachable SearXNG, got nil")
+	}
+}
+
 // seqUpstream serves /v1/chat/completions, returning a queued reply per call (last repeats).
 type seqUpstream struct {
 	mu      sync.Mutex
@@ -279,9 +385,22 @@ func TestToolsOffMeansPlainAnswer(t *testing.T) {
 	}
 	u.mu.Lock()
 	_, hasTools := u.bodies[0]["tools"]
+	_, hasChoice := u.bodies[0]["tool_choice"]
+	body := u.bodies[0]
 	u.mu.Unlock()
-	if hasTools {
-		t.Fatal("tools offered while FEATURE_ASSISTANT_TOOLS is off")
+	if hasTools || hasChoice {
+		t.Fatal("tools / tool_choice sent while FEATURE_ASSISTANT_TOOLS is off (OpenAI 400s on these)")
+	}
+	// the body must match the plain Complete shape: model, messages, max_tokens, temperature only
+	if _, ok := body["messages"].([]any); !ok || body["model"] == nil {
+		t.Fatalf("bad body: %v", body)
+	}
+	// every message content must be a plain string, never an object (the prod 400 was content:{...})
+	for _, m := range body["messages"].([]any) {
+		mm := m.(map[string]any)
+		if _, ok := mm["content"].(string); !ok {
+			t.Fatalf("message content is not a string: %v", mm)
+		}
 	}
 }
 
