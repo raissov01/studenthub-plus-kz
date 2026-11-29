@@ -1,0 +1,221 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/skip2/go-qrcode"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+	"google.golang.org/protobuf/proto"
+)
+
+const sendGap = 700 * time.Millisecond
+
+// WA is the whatsmeow Transport.
+type WA struct {
+	cli     *whatsmeow.Client
+	dataDir string
+	logQR   bool
+	log     *slog.Logger
+	onMsg   func(Incoming)
+	fatal   func(code int) // called on LoggedOut
+
+	mu   sync.Mutex
+	last map[string]time.Time // per-chat last send, for the throttle
+}
+
+func NewWA(ctx context.Context, dataDir string, logQR bool, log *slog.Logger, fatal func(int)) (*WA, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	store.SetOSInfo("SIVA", [3]uint32{1, 0, 0})
+	container, err := sqlstore.New(ctx, "sqlite",
+		"file:"+filepath.Join(dataDir, "wa.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)",
+		waLog.Noop)
+	if err != nil {
+		return nil, fmt.Errorf("wa store: %w", err)
+	}
+	dev, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	w := &WA{
+		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "WARN", true)), dataDir: dataDir, logQR: logQR,
+		log: log, fatal: fatal, last: map[string]time.Time{},
+	}
+	w.cli.EnableAutoReconnect = true
+	w.cli.AddEventHandler(w.handle)
+	return w, nil
+}
+
+func (w *WA) OnMessage(f func(Incoming)) { w.onMsg = f }
+func (w *WA) Connected() bool            { return w.cli.IsConnected() && w.cli.IsLoggedIn() }
+func (w *WA) Close()                     { w.cli.Disconnect() }
+
+func (w *WA) selfJIDs() []types.JID {
+	var out []types.JID
+	if id := w.cli.Store.ID; id != nil {
+		out = append(out, id.ToNonAD())
+	}
+	if l := w.cli.Store.LID; !l.IsEmpty() {
+		out = append(out, l.ToNonAD())
+	}
+	return out
+}
+
+func (w *WA) SelfIDs() []string {
+	var out []string
+	for _, j := range w.selfJIDs() {
+		out = append(out, j.String())
+	}
+	return out
+}
+
+// Start connects; without a session it runs the QR login (blocks until paired, retrying on QR timeout).
+func (w *WA) Start(ctx context.Context) error {
+	if w.cli.Store.ID != nil {
+		return w.cli.Connect()
+	}
+	w.log.Info("no WhatsApp session: QR login", "qr_png", filepath.Join(w.dataDir, "qr.png"))
+	for ctx.Err() == nil {
+		qrCh, err := w.cli.GetQRChannel(ctx)
+		if err != nil {
+			return err
+		}
+		if err := w.cli.Connect(); err != nil {
+			return err
+		}
+		for item := range qrCh {
+			switch item.Event {
+			case whatsmeow.QRChannelEventCode:
+				w.showQR(item.Code)
+			case "success":
+				os.Remove(filepath.Join(w.dataDir, "qr.png"))
+				w.log.Info("WhatsApp paired")
+				return nil
+			case "timeout":
+				w.log.Warn("QR timed out, requesting a new one")
+			default:
+				w.log.Warn("QR channel event", "event", item.Event)
+			}
+		}
+		w.cli.Disconnect()
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return ctx.Err()
+}
+
+func (w *WA) showQR(code string) {
+	if png, err := qrcode.Encode(code, qrcode.Medium, 256); err == nil {
+		p := filepath.Join(w.dataDir, "qr.png")
+		if err := os.WriteFile(p, png, 0o600); err != nil {
+			w.log.Error("qr.png write failed", "err", err)
+		}
+	}
+	if w.logQR {
+		if q, err := qrcode.New(code, qrcode.Medium); err == nil {
+			fmt.Println(q.ToSmallString(false))
+		}
+	}
+}
+
+func (w *WA) handle(evt any) {
+	switch e := evt.(type) {
+	case *events.Message:
+		in, ok := parseMessage(e, w.selfJIDs(), w.pnForLID)
+		if ok && w.onMsg != nil {
+			w.onMsg(in)
+		}
+	case *events.Connected:
+		w.log.Info("WhatsApp connected")
+	case *events.LoggedOut:
+		w.log.Error("WhatsApp session logged out; exiting so the container restarts into QR mode", "reason", e.Reason.String())
+		if w.fatal != nil {
+			w.fatal(3)
+		}
+	case *events.StreamReplaced:
+		w.log.Warn("WhatsApp stream replaced: the session was opened elsewhere")
+	case *events.Disconnected:
+		w.log.Warn("WhatsApp disconnected")
+	}
+}
+
+func (w *WA) pnForLID(j types.JID) (types.JID, bool) {
+	pn, err := w.cli.Store.LIDs.GetPNForLID(context.Background(), j)
+	if err != nil || pn.IsEmpty() {
+		return types.JID{}, false
+	}
+	return pn, true
+}
+
+// throttle waits so that one chat gets at most one message per sendGap.
+func (w *WA) throttle(ctx context.Context, chat string) error {
+	w.mu.Lock()
+	now := time.Now()
+	at := w.last[chat].Add(sendGap)
+	if at.Before(now) {
+		at = now
+	}
+	w.last[chat] = at
+	w.mu.Unlock()
+	if d := time.Until(at); d > 0 {
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return fmt.Errorf("bad chat id: %w", err)
+	}
+	if err := w.throttle(ctx, chat); err != nil {
+		return err
+	}
+	var ci *waE2E.ContextInfo
+	if m.QuoteID != "" {
+		ci = &waE2E.ContextInfo{StanzaID: proto.String(m.QuoteID)}
+		if m.QuoteSender != "" {
+			ci.Participant = proto.String(m.QuoteSender)
+		}
+		ci.QuotedMessage = &waE2E.Message{Conversation: proto.String(m.QuoteText)}
+	}
+	var msg *waE2E.Message
+	if m.Document != nil {
+		up, err := w.cli.Upload(ctx, m.Document.Data, whatsmeow.MediaDocument)
+		if err != nil {
+			return fmt.Errorf("upload: %w", err)
+		}
+		msg = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+			URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+			Mimetype: proto.String(m.Document.Mime), FileName: proto.String(m.Document.FileName),
+			Title: proto.String(m.Document.FileName), ContextInfo: ci,
+		}}
+		if m.Text != "" {
+			msg.DocumentMessage.Caption = proto.String(m.Text)
+		}
+	} else {
+		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(m.Text), ContextInfo: ci}}
+	}
+	_, err = w.cli.SendMessage(ctx, jid, msg)
+	return err
+}

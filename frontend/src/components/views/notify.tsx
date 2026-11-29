@@ -10,6 +10,7 @@ import { api, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { StreakReminderSetting } from '@/components/views/streak';
 import { PushToggle } from '@/components/views/push';
+import { WhatsAppSettings } from '@/components/views/whatsapp';
 import { StudyAlerts } from '@/components/views/study-alerts';
 
 export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups' | 'grades';
@@ -117,6 +118,7 @@ function NotifySection_() {
         ? <p className="note">{tt('Аккаунтқа Telegram байланыспаған, сондықтан бот хабарлама жібере алмайды. Жоғарыдағы «Аккаунт» бөлімінде Telegram-ды байланыстырыңыз.', 'К аккаунту не привязан Telegram, поэтому бот не может присылать сообщения. Привяжите Telegram в разделе «Аккаунт» выше.')}</p>
         : null}
       <PushToggle />
+      <WhatsAppSettings />
       {!prefs ? (err ? <ErrorLine err={err} /> : <Loading />) : (
         <>
           {/* «Сабақ пен баға»: lesson reminders (browser push) and new marks, each its own switch */}

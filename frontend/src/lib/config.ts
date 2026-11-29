@@ -99,6 +99,10 @@ export interface Config {
     subject_reviews?: boolean;
     /** the official KATU lesson timetables imported daily into the group timetable: «Сабақ кестесі», «Бүгін», picker (FEATURE_KATU_TIMETABLE, off by default; docs/KATU_TIMETABLE.md) */
     katu_timetable?: boolean;
+    /** the WhatsApp bot: «WhatsApp қосу» in Settings → Хабарламалар (FEATURE_WHATSAPP, off by default; docs/WHATSAPP_BOT.md) */
+    whatsapp?: boolean;
+    /** the WhatsApp private chat's account features (link code, timetable, grades, certificates): FEATURE_WHATSAPP_PRIVATE, off by default */
+    whatsapp_private?: boolean;
   };
 }
 
@@ -114,7 +118,7 @@ export const CONFIG: Config = {
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
   mapSatellite: null,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false },
 };
 
 export type FeatureName = keyof Config['features'];

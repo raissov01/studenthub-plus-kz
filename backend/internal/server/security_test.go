@@ -73,7 +73,9 @@ func TestEveryMutationHasWriteGuard(t *testing.T) {
 	// exam runner writes use exam.runnerWrite: the same Origin guard, but a per-user budget instead of the shared
 	// per-IP one (a class behind one NAT); internal/exam TestRunnerWriteGuard covers origin, block and budget
 	exceptions := map[string]bool{"POST /api/telegram": true, "POST /api/cafe/kaspi/webhook": true,
-		"POST /api/exam/runs/{runId}/start": true, "POST /api/exam/attempts/{id}/sync": true, "POST /api/exam/runs/{runId}/submit": true}
+		"POST /api/exam/runs/{runId}/start": true,
+		// the WhatsApp transport: no browser, a shared secret (internal/wabot TestInternalSecretGuard)
+		"POST /api/internal/wa/message": true, "POST /api/internal/wa/outbox": true, "POST /api/exam/attempts/{id}/sync": true, "POST /api/exam/runs/{runId}/submit": true}
 	seen := map[string]bool{}
 	for i, route := range Inventory() {
 		method, _, explicit := strings.Cut(route.Pattern, " ")

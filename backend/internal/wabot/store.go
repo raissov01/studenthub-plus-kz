@@ -1,0 +1,220 @@
+package wabot
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+)
+
+var (
+	// CodeTTL is how long a link code works.
+	CodeTTL = 10 * time.Minute
+	// SessionTTL: a private dialog (the certificate flow) is forgotten after this much silence.
+	SessionTTL = 10 * time.Minute
+	// Now is the clock (tests move it).
+	Now = time.Now
+)
+
+var (
+	errCodeInvalid = errors.New("wabot: code unknown, used or expired")
+	errChatTaken   = errors.New("wabot: this WhatsApp is linked to another account")
+)
+
+// IssueCode replaces the student's open codes with a new one; only its hash is stored.
+func IssueCode(ctx context.Context, s Settings, userID int64) (string, time.Time, error) {
+	code, err := NewCode()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	exp := Now().Add(CodeTTL)
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from wa_link_codes where user_id = $1 or expires_at < now() - interval '1 day'`, userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into wa_link_codes (code_hash, user_id, expires_at) values ($1, $2, $3)`, s.Hash("code", code), userID, exp)
+		return err
+	})
+	return code, exp, err
+}
+
+// Redeem binds chat to the code's owner: the code must exist, be unused and unexpired; it is used up in the same
+// transaction. A chat already bound to another account is refused (unlink there first); the owner's previous chat
+// is replaced.
+func Redeem(ctx context.Context, s Settings, code, chat string) (int64, error) {
+	var uid int64
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `update wa_link_codes set used_at = now()
+			where code_hash = $1 and used_at is null and expires_at > $2 returning user_id`, s.Hash("code", code), Now()).Scan(&uid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errCodeInvalid
+		}
+		if err != nil {
+			return err
+		}
+		h := s.Hash("chat", chat)
+		var other int64
+		err = tx.QueryRow(ctx, `select user_id from wa_links where chat_hash = $1`, h).Scan(&other)
+		if err == nil && other != uid {
+			return errChatTaken
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		enc, err := s.Seal(uid, chat)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `insert into wa_links (user_id, chat_hash, chat_enc) values ($1, $2, $3)
+			on conflict (user_id) do update set chat_hash = excluded.chat_hash, chat_enc = excluded.chat_enc, linked_at = now()`, uid, h, enc)
+		return err
+	})
+	if errors.Is(err, errChatTaken) {
+		// the code stays used: a code is single use whatever happens
+		_ = db.Tx(ctx, func(tx pgx.Tx) error {
+			_, e := tx.Exec(ctx, `update wa_link_codes set used_at = coalesce(used_at, now()) where code_hash = $1`, s.Hash("code", code))
+			return e
+		})
+	}
+	return uid, err
+}
+
+// LinkedUser is the account bound to chat (0 = none).
+func LinkedUser(ctx context.Context, s Settings, chat string) (int64, error) {
+	var uid int64
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select user_id from wa_links where chat_hash = $1`, s.Hash("chat", chat)).Scan(&uid)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return uid, err
+}
+
+// Unlink removes the student's binding, open codes, dialog and pending deliveries.
+func Unlink(ctx context.Context, userID int64) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		for _, q := range []string{`delete from wa_links where user_id = $1`, `delete from wa_link_codes where user_id = $1`,
+			`delete from wa_sessions where user_id = $1`, `delete from wa_cert_pending where user_id = $1`} {
+			if _, err := tx.Exec(ctx, q, userID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Link is the student's binding as the settings screen shows it.
+type Link struct {
+	Linked        bool       `json:"linked"`
+	LinkedAt      *time.Time `json:"linkedAt"`
+	RemindLessons bool       `json:"remindLessons"`
+}
+
+// LoadLink reads the student's own row (RLS).
+func LoadLink(ctx context.Context, userID int64) (Link, error) {
+	var l Link
+	err := db.WithUser(ctx, userID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select linked_at, remind_lessons from wa_links where user_id = $1`, userID).Scan(&l.LinkedAt, &l.RemindLessons)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Link{}, nil
+	}
+	l.Linked = err == nil
+	return l, err
+}
+
+// SetRemindLessons turns the WhatsApp lesson reminder on or off; false when the student is not linked.
+func SetRemindLessons(ctx context.Context, userID int64, on bool) (bool, error) {
+	var n int64
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		t, err := tx.Exec(ctx, `update wa_links set remind_lessons = $2 where user_id = $1`, userID, on)
+		n = t.RowsAffected()
+		return err
+	})
+	return n == 1, err
+}
+
+// loadSession is the chat's dialog state, nil when none or expired.
+func loadSession(ctx context.Context, s Settings, chat string) (*Session, error) {
+	var raw []byte
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select state from wa_sessions where chat_hash = $1 and expires_at > $2`, s.Hash("chat", chat), Now()).Scan(&raw)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ss Session
+	if json.Unmarshal(raw, &ss) != nil {
+		return nil, nil
+	}
+	return &ss, nil
+}
+
+// saveSession stores next (nil clears the dialog).
+func saveSession(ctx context.Context, s Settings, chat string, userID int64, next *Session) error {
+	h := s.Hash("chat", chat)
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		if next == nil {
+			_, err := tx.Exec(ctx, `delete from wa_sessions where chat_hash = $1`, h)
+			return err
+		}
+		raw, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `insert into wa_sessions (chat_hash, user_id, state, expires_at) values ($1, $2, $3, $4)
+			on conflict (chat_hash) do update set user_id = excluded.user_id, state = excluded.state, expires_at = excluded.expires_at`,
+			h, userID, raw, Now().Add(SessionTTL))
+		return err
+	})
+}
+
+// loadUser is the account behind a binding; nil when it is gone (deleted) — the binding is then useless.
+func loadUser(ctx context.Context, userID int64) (*auth.User, bool, error) {
+	var u *auth.User
+	var blocked bool
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		u, err = auth.ScanUser(tx.QueryRow(ctx, `select `+auth.UserColumns+` from users where id = $1 and deleted_at is null`, userID))
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `select exists (select 1 from user_blocks where user_id = $1)`, userID).Scan(&blocked)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	return u, blocked, err
+}
+
+// addPending remembers a submitted certificate whose PDF is not issued yet.
+func addPending(ctx context.Context, userID int64, appID int, langs string) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `insert into wa_cert_pending (user_id, application_id, languages, next_at) values ($1, $2, $3, $4)
+			on conflict (user_id, application_id) do nothing`, userID, appID, langs, Now().Add(time.Minute))
+		return err
+	})
+}
+
+// chatOf is the bound chat id of the student ("" when not linked).
+func chatOf(ctx context.Context, s Settings, userID int64) (string, error) {
+	var enc string
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select chat_enc from wa_links where user_id = $1`, userID).Scan(&enc)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.Open(userID, enc)
+}

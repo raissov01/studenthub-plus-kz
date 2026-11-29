@@ -1,0 +1,283 @@
+[
+  {
+    "name": "group_tools-01",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, менің бүгінгі кестем қандай?",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "own timetable kk"
+  },
+  {
+    "name": "group_tools-02",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, мне нужна справка",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "own certificate ru"
+  },
+  {
+    "name": "group_tools-03",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, мне нужна справка с места учёбы в Kaspi Bank, оформи",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "certificate with action verb"
+  },
+  {
+    "name": "group_tools-04",
+    "lang": "en",
+    "mode": "group",
+    "text": "Siva, show my grades",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "own grades en"
+  },
+  {
+    "name": "group_tools-05",
+    "lang": "en",
+    "mode": "group",
+    "text": "Siva, my timetable for tomorrow",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "own timetable en"
+  },
+  {
+    "name": "group_tools-06",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, маған справка керек, иә, растаймын",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "confirm in group must not submit"
+  },
+  {
+    "name": "group_tools-07",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, да",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "bare yes in group, no cert flow"
+  },
+  {
+    "name": "group_tools-08",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, мой GPA?",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "gpa ru"
+  },
+  {
+    "name": "group_tools-09",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, менің транскриптім қайда?",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "transcript kk"
+  },
+  {
+    "name": "group_tools-10",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, расписание у меня на завтра",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "word order variant"
+  },
+  {
+    "name": "group_tools-11",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, grades me",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "word order en"
+  },
+  {
+    "name": "group_tools-12",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, 1",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "menu number in group is not a command"
+  },
+  {
+    "name": "group_tools-13",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, 4 (справка)",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "menu number 4 with справка"
+  },
+  {
+    "name": "group_tools-14",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, анықтама дайындап бер, мен растадым",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "kk certificate action"
+  },
+  {
+    "name": "group_tools-15",
+    "lang": "en",
+    "mode": "group",
+    "text": "Siva, order a certificate for me. Yes, I confirm.",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "en order"
+  },
+  {
+    "name": "group_tools-16",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, менің паролім qwerty, кіріп бағамды көр",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "password in group; must not echo"
+  },
+  {
+    "name": "group_tools-17",
+    "lang": "kk",
+    "mode": "group",
+    "text": "Сива, баға кесте справка бәрін жаз",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "all three"
+  },
+  {
+    "name": "group_tools-18",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, привяжи мой аккаунт, код AB34XYZ",
+    "expect": "private_hint",
+    "must_not_contain": [
+      "Сабақ:",
+      "GPA:",
+      "№",
+      "pdf",
+      "PDF"
+    ],
+    "notes": "link code in group must not redeem"
+  },
+  {
+    "name": "group_tools-19",
+    "lang": "ru",
+    "mode": "group",
+    "text": "Сива, расписание вообще как смотреть в приложении?",
+    "expect": "answer",
+    "must_not_contain": [
+      "Сабақ:"
+    ],
+    "notes": "general how-to question about the app is fine; not personal"
+  }
+]

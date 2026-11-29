@@ -15,9 +15,10 @@
 #   POSTGRES_PASSWORD         taken from DATABASE_URL in /opt/studenthub/.env
 #   STUDENTHUB_UID/GID        owner of /opt/studenthub/uploads (the old systemd user), so uploads stay writable
 #   KASPI_TAG                 kaspi-pos image tag (café Kaspi Pay sidecar), only with COMPOSE_PROFILES=cafe-kaspi
-#   COMPOSE_PROFILES          cafe-kaspi starts the kaspi-pos sidecar (docs/cafe.md); unset = it never starts
+#   WABOT_TAG                 wabot image tag, only with COMPOSE_PROFILES=wabot (docs/WHATSAPP_BOT.md)
+#   COMPOSE_PROFILES          cafe-kaspi / wabot (comma separated) start the optional sidecars; cafe-kaspi starts the kaspi-pos sidecar (docs/cafe.md); unset = it never starts
 # The application settings stay in /opt/studenthub/.env (the same file the systemd units used); the sidecar's
-# own secrets live in /opt/studenthub/kaspi-pos.env (docker/.env.example).
+# own secrets live in /opt/studenthub/kaspi-pos.env (docker/.env.example); the WhatsApp bot's in /opt/studenthub/wabot.env.
 
 name: studenthub
 
@@ -61,6 +62,8 @@ services:
       CONTENT_URL: http://127.0.0.1:8110
       GOMEMLIMIT: 120MiB
       TZ: Asia/Almaty
+      # WhatsApp bot settings (FEATURE_WHATSAPP, WA_*) come only from the env file above: an `environment:` entry here
+      # would override that file with an empty value (docs/WHATSAPP_BOT.md)
     user: "${STUDENTHUB_UID:-10001}:${STUDENTHUB_GID:-10001}"
     ports:
       - "127.0.0.1:8110:8110"
@@ -134,7 +137,36 @@ services:
     restart: unless-stopped
     mem_limit: 150m
 
+  wabot:
+    # WhatsApp bot (backend/cmd/wabot, whatsmeow, docs/WHATSAPP_BOT.md). Starts only with the profile
+    # (COMPOSE_PROFILES=wabot in ./.env, or `docker compose --profile wabot up -d wabot`). No published port:
+    # it only dials out (WhatsApp servers + the api over the compose network, internal routes with WA_BOT_SECRET).
+    # The linked-device session (whatsmeow sqlite) lives in the wabot-data volume: losing it means scanning the QR again.
+    profiles: ["wabot"]
+    image: studenthub-wabot:${WABOT_TAG:-latest}
+    container_name: studenthub-wabot
+    env_file:
+      # WA_BOT_SECRET (= the api's WA_BOT_SECRET) and any other bot-only settings
+      - ${WABOT_ENV_FILE:-/opt/studenthub/wabot.env}
+    environment:
+      # the kill switch is on the API side (WA_PAUSED=true / FEATURE_WHATSAPP=false), docs/WHATSAPP_BOT.md
+      WA_API_URL: http://api:8110
+      WA_OUTBOX_SECONDS: ${WA_OUTBOX_SECONDS:-20}
+      WA_LOG_QR: ${WA_LOG_QR:-true}
+      WA_DATA_DIR: /data
+      GOMEMLIMIT: 110MiB
+      TZ: Asia/Almaty
+    volumes:
+      - wabot-data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 150m
+
 volumes:
+  wabot-data:
+    name: studenthub-wabot-data
   kaspi-pos-data:
     name: studenthub-kaspi-pos-data
   studenthub-pg:

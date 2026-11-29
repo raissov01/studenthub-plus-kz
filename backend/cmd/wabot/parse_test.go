@@ -1,0 +1,119 @@
+package main
+
+import (
+	"testing"
+
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+)
+
+var (
+	botPN  = types.NewJID("77001112233", types.DefaultUserServer)
+	botLID = types.NewJID("99887766", types.HiddenUserServer)
+	self   = []types.JID{botPN, botLID}
+)
+
+func group(msg *waE2E.Message) *events.Message {
+	return &events.Message{Message: msg, Info: types.MessageInfo{
+		ID: "G1", MessageSource: types.MessageSource{
+			Chat: types.NewJID("120363", types.GroupServer), Sender: types.NewJID("77005550000", types.DefaultUserServer), IsGroup: true}}}
+}
+
+func TestPlainGroupText(t *testing.T) {
+	in, ok := parseMessage(group(&waE2E.Message{Conversation: proto.String("hi")}), self, nil)
+	if !ok || in.Text != "hi" || !in.Group || in.Chat != "120363@g.us" || in.Sender != "77005550000@s.whatsapp.net" || in.Mentioned || in.ReplyToBot {
+		t.Fatalf("%+v ok=%v", in, ok)
+	}
+}
+
+func TestMentionAndReplyAndForward(t *testing.T) {
+	ci := &waE2E.ContextInfo{
+		MentionedJID: []string{"1:5@s.whatsapp.net", "99887766:12@lid"},
+		Participant:  proto.String("77001112233:3@s.whatsapp.net"),
+		IsForwarded:  proto.Bool(true),
+	}
+	m := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("@bot q"), ContextInfo: ci}}
+	in, ok := parseMessage(group(m), self, nil)
+	if !ok || !in.Mentioned || !in.ReplyToBot || !in.Forwarded {
+		t.Fatalf("%+v", in)
+	}
+	ci2 := &waE2E.ContextInfo{ForwardingScore: proto.Uint32(2), Participant: proto.String("5@s.whatsapp.net")}
+	in, _ = parseMessage(group(&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("x"), ContextInfo: ci2}}), self, nil)
+	if !in.Forwarded || in.ReplyToBot || in.Mentioned {
+		t.Fatalf("%+v", in)
+	}
+}
+
+func TestSkips(t *testing.T) {
+	txt := &waE2E.Message{Conversation: proto.String("x")}
+	st := group(txt)
+	st.Info.Chat = types.NewJID("status", types.BroadcastServer)
+	nl := group(txt)
+	nl.Info.Chat = types.NewJID("1", types.NewsletterServer)
+	bot := group(txt)
+	bot.Info.Chat = types.NewJID("1", "bot")
+	edit := group(txt)
+	edit.IsEdit = true
+	cases := map[string]*events.Message{
+		"status": st, "newsletter": nl, "bot": bot, "edit": edit,
+		"empty":    group(&waE2E.Message{Conversation: proto.String("")}),
+		"reaction": group(&waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: proto.String("+")}}),
+		"protocol": group(&waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{}}),
+		"imgnocap": group(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{}}),
+		"nil":      {},
+	}
+	for n, e := range cases {
+		if _, ok := parseMessage(e, self, nil); ok {
+			t.Errorf("%s not skipped", n)
+		}
+	}
+}
+
+func TestOwnMessageAndImageCaption(t *testing.T) {
+	e := group(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("cap")}})
+	e.Info.IsFromMe = true
+	in, ok := parseMessage(e, self, nil)
+	if !ok || in.Text != "cap" || !in.FromMe {
+		t.Fatalf("%+v", in)
+	}
+	d := group(&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: proto.String("dc"), FileName: proto.String("secret.pdf")}})
+	in, ok = parseMessage(d, self, nil)
+	if !ok || in.Text != "dc" {
+		t.Fatalf("%+v", in)
+	}
+}
+
+func lidChat() *events.Message {
+	lid := types.NewJID("555", types.HiddenUserServer)
+	return &events.Message{Message: &waE2E.Message{Conversation: proto.String("hello")}, Info: types.MessageInfo{
+		ID: "P1", MessageSource: types.MessageSource{Chat: lid, Sender: lid}}}
+}
+
+func TestLIDPrivateSenderAlt(t *testing.T) {
+	e := lidChat()
+	e.Info.SenderAlt = types.NewJID("77009998877", types.DefaultUserServer)
+	in, ok := parseMessage(e, self, nil)
+	if !ok || in.Group || in.Chat != "77009998877@s.whatsapp.net" || in.Sender != in.Chat {
+		t.Fatalf("%+v", in)
+	}
+}
+
+func TestLIDPrivateStoreAndFallback(t *testing.T) {
+	pn := func(j types.JID) (types.JID, bool) { return types.NewJID("77001234567", types.DefaultUserServer), true }
+	in, _ := parseMessage(lidChat(), self, pn)
+	if in.Chat != "77001234567@s.whatsapp.net" {
+		t.Fatalf("%+v", in)
+	}
+	in, _ = parseMessage(lidChat(), self, nil)
+	if in.Chat != "555@lid" {
+		t.Fatalf("%+v", in)
+	}
+}
+
+func TestShortHash(t *testing.T) {
+	if h := shortHash("x@g.us"); len(h) != 8 || h == "x@g.us" {
+		t.Fatal(h)
+	}
+}
