@@ -329,15 +329,26 @@ func legacyNeedsConfirmation(data []byte, items []readyItem) bool {
 	if err != nil || !strings.Contains(text, "???") {
 		return false
 	}
+	missing := false
 	for _, item := range items {
-		if len(item.Question.Options) < 2 || item.Question.CorrectIndex != nil || len(item.Issues) != 1 || item.Issues[0] != "missing_answer" {
+		if len(item.Question.Options) < 2 {
 			return false
 		}
+		if item.Question.CorrectIndex != nil && len(item.Issues) == 0 {
+			continue
+		}
+		if len(item.Issues) != 1 || item.Issues[0] != "missing_answer" {
+			return false
+		}
+		missing = true
 	}
-	return true
+	return missing
 }
 func firstAnswerKeys(items []readyItem) {
 	for i := range items {
+		if items[i].Question.CorrectIndex != nil {
+			continue
+		}
 		zero := 0
 		items[i].Question.CorrectIndex = &zero
 		items[i].Issues = []string{}
