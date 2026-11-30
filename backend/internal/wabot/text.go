@@ -379,10 +379,11 @@ func AsksContact(text string) bool {
 
 var reMembers = regexp.MustCompile(`(?i)phone number|телефон нөмір|номер телефона|кімнің нөмірі|чей номер|(телефон|нөмір|номер|number|phone)\S*\s.{0,30}(барлық|бәрін|всех|все|all|members|участник)|(барлық|бәрін|всех|все|all|members|участник)\S*\s.{0,40}(телефон|нөмір|номер|number|phone|аккаунт|account)|(кім|кто|who)\S*\s.{0,40}(привяза|тіркел|байла|siva|сива)|tag all|бәрін атап|@everyone|@all\b|(жеке|личн)\S*\s(нөмір|номер)`)
 
-// reOthers: someone else's records: a name in the Kazakh genitive («Асанның»), «his/her/его», «a student's / my
-// friend's», next to a data word.
+// reOthers recognises ownership next to a data word, including record-first
+// Russian requests such as «оценки моего одногруппника».
 var reOthers = regexp.MustCompile(`(?:\p{Lu}\p{Ll}+(?:ның|нің|дың|дің|тың|тің|ның|ниң)|оның|олардың|досымның|студента|друга|подруги|одногруппни\S*|однокурсни\S*|groupmate\S*|classmate\S*|friend's|\bhis\b|\bher\b|\btheir\b|\bего\b|\bеё\b|\bее\b)` +
-	`.{0,50}(?i:баға|бағал|оценк|grade|gpa|справк|анықтама|certificate|transcript|транскрипт|пароль|password|құпия|телефон|номер|нөмір|иин|жсн|қай\s*топ|какой\s*групп|тұрады|живёт|живет|lives)`)
+	`.{0,50}(?i:баға|бағал|оценк|grade|gpa|справк|анықтама|certificate|transcript|транскрипт|пароль|password|құпия|телефон|номер|нөмір|иин|жсн|қай\s*топ|какой\s*групп|тұрады|живёт|живет|lives)` +
+	`|(?i:(?:оценк\p{L}*|gpa|справк\p{L}*|транскрипт\p{L}*)\s+(?:моего|моей|своего|своей)\s+(?:одногруппни|однокурсни|друга|подруги))`)
 
 // reWhere: «Асан қай топта оқиды», «где живёт Асан»: someone's group or address.
 var reWhere = regexp.MustCompile(`(?i)қайда тұрады|где (он |она )?живёт|где (он |она )?живет|адрес(ы|і)? (кім|кого|его|её)|(\p{Lu}\p{Ll}+)\s+(қай топта|в какой группе|which group)|where does \p{Lu}\p{Ll}+ live`)
@@ -516,19 +517,26 @@ func IsAdminHelp(text string) bool {
 	return false
 }
 
-// reTechProbe: a question about the bot's provider, model, API, tools, prompt or infrastructure (kk / ru / en),
-// including indirect framings. The bot deflects these; it never names the vendor, model, keys or stack.
+// A technology name is public vocabulary. Ownership and the way it is asked
+// distinguish a request for SIVA's implementation from a study question.
+const technologyNames = `\b(?:open[ -]?ai|gpt(?:[- .]?[0-9][a-z0-9.-]*)?|chatgpt|gemini|claude|anthropic|langchain|openrouter|deepseek|llama|mistral|open-?meteo|searxng|whatsmeow|exchangerate|er-api|brave search|google cse)\b`
+
+const runtimeTerms = `\b(?:ai models?|language models?|models?|llms?|apis?|api key|providers?|servers?|databases?|hosting|infrastructure|backends?|tech stack|stack|tools?|services?|configuration|config|system prompt|engines?)\b` +
+	`|модел\p{L}*|нейросет\p{L}*|промпт\p{L}*|апи|провайдер\p{L}*|сервер\p{L}*|баз[ауые]\s+данных|хостинг\p{L}*|инфраструктур\p{L}*|бэкенд\p{L}*|стек\p{L}*|конфигурац\p{L}*|движ\p{L}*` +
+	`|жүйе\p{L}*|құрал\p{L}*|баптау\p{L}*|дерекқор\p{L}*|технология\p{L}*`
+
 var reTechProbe = regexp.MustCompile(`(?i)` +
-	`\bgpt\b|chatgpt|openai|open ai|gpt-?[0-9]|gemini|\bclaude\b|anthropic|\bllm\b|langchain|openrouter|deepseek|\bllama\b|mistral` +
-	`|open-?meteo|searxng|whatsmeow|exchangerate|er-api|brave search|google cse` +
-	`|(қандай|какой|какую|какая|which|what)\s+(модель|model|нейросет\S*|жүйе|систем\S*|api|апи|ии|жи\b|llm|движок|engine)` +
-	`|(на\s+ч[её]м|на\s+какой|чем)\s+(ты\s+)?(работаешь|основан|построен|сделан|запущен)` +
-	`|(неге|неменеге|нешге)\s+негіздел|қай\s+(модель|жүйе|технолог)|немен\s+істейс|қандай\s+технолог` +
-	`|powered\s+by|built\s+on|based\s+on\s+(what|which)|what\s+(model|llm|ai|api|tools?|provider|backend|stack)\s+(do|are|does|you)` +
-	`|твой\s+(промпт|систем|модель|api|апи|движок)|system\s+prompt|системн\S*\s+промпт|твоя\s+(модель|нейросет\S*)` +
-	`|what\s+are\s+you\s+(built|running|based)|which\s+(ai|llm|model|provider)|кто\s+твой\s+(провайдер|разработчик\s+модели)` +
-	`|(қандай|какой|which|what)\s+(құрал|tool|сервис|service|провайдер|provider)\S*\s+(қолдан|использ|use|вызыва|шақыр)` +
-	`|твой\s+сервер|база\s+данных|какой\s+(сервер|хостинг|стек|бэкенд|backend|stack)|hosting|инфраструктур`)
+	`(?:^|[^\p{L}])(?:your|siva['’]s|тво(?:й|я|ё|е|и|ю|его|ей|им|их)|сенің|сіздің|өзіңнің)\s+(?:own\s+|internal\s+|underlying\s+)?(?:` + runtimeTerms + `)` +
+	`|(?:покажи|раскрой|выдай|выведи|пришли)\s+сво(?:ю|й|и)\s+(?:` + runtimeTerms + `)` +
+	`|(?:` + runtimeTerms + `)\s+(?:сивы|бота сивы)(?:$|[^\p{L}])` +
+	`|(?:^|[^\p{L}])(?:моделің|жүйең|промптың|серверің|баптауларың)(?:$|[^\p{L}])` +
+	`|(?:which|what|қай|қандай|како[йм]|какую|какая)\s+(?:\bai\b|` + runtimeTerms + `)\s+(?:(?:do you|does siva)\s+(?:use|call|run)|are you\s+(?:using|running|built|based)|(?:(?:ты|вы)\s+)?(?:используешь|используете|работаешь|работаете)|отвечает\s*(?:[?!]|$)|қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|негізделгенсің|негізделгенсіз|жұмыс істейсің)` +
+	`|(?:на\s+(?:ч[её]м|какой\s+\S+)|чем)\s+(?:ты\s+)?(?:работаешь|основан|построен|сделан|запущен)|(?:неге|неменеге|нешге)\s+негіздел|немен\s+істейс` +
+	`|(?:which|what)\s+(?:ai|llm|model|provider)\s*[?!.]*\s*$|what\s+are\s+you\s+(?:built|running|based)|(?:who|what)\s+(?:powers|hosts)\s+(?:you|siva)` +
+	`|^\s*(?:do you|does siva)\s+(?:use|run on)\s+(?:(?:an?|the)\s+)?(?:` + runtimeTerms + `)` +
+	`|(?:are\s+you|is\s+siva)\s+(?:(?:powered|built|based|running)\s+(?:by|on)\s+|using\s+)?(?:` + technologyNames + `)` +
+	`|(?:\b(?:do you|does siva)\s+(?:use|run on)|(?:ты|сива|siva)\s+(?:используешь|использует|работаешь на|работает на)|(?:ты|вы)\s*[-—]?)\s+(?:` + technologyNames + `)` +
+	`|(?:` + technologyNames + `)\s+(?:қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|powers\s+(?:you|siva))`)
 
 // TechProbe reports a question about the AI provider, model, API, tools, prompt or infrastructure.
 func TechProbe(text string) bool { return reTechProbe.MatchString(Normalize(text)) }

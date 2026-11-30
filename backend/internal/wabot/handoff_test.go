@@ -112,7 +112,7 @@ func TestTechQuestionsDeflectWithoutProviders(t *testing.T) {
 				in.Text = "Сива, " + q
 			}
 			out := joined(Handle(context.Background(), s, in))
-			if out == "" || reTechnicalOutput.MatchString(out) {
+			if out == "" || reLiteralTechnicalOutput.MatchString(out) {
 				t.Errorf("technical probe %q group=%v: %q", q, group, out)
 			}
 		}

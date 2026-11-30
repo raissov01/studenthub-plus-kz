@@ -101,7 +101,7 @@ func TestVoiceFailureHasRetryNoticeAndNoDuplicateAnswer(t *testing.T) {
 	if ok || len(replies) != 1 || strings.Contains(replies[0].Text, ai.answer) || *calls != 1 {
 		t.Fatal("voice failure needs a retry notice without duplicate answer")
 	}
-	if strings.Contains(replies[0].Text, "test-voice-secret") || reTechnicalOutput.MatchString(replies[0].Text) {
+	if strings.Contains(replies[0].Text, "test-voice-secret") || reLiteralTechnicalOutput.MatchString(replies[0].Text) {
 		t.Fatal("provider details leaked")
 	}
 	t.Setenv("WA_VOICE_ENABLED", "false")

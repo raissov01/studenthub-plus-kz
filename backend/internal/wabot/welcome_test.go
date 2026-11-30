@@ -61,7 +61,7 @@ func TestWelcomeIsOnceAcrossConcurrentEventsAndAcknowledgement(t *testing.T) {
 			t.Errorf("introduction lacks %q", want)
 		}
 	}
-	if reTechnicalOutput.MatchString(body) {
+	if reLiteralTechnicalOutput.MatchString(body) {
 		t.Fatal("technical details leaked")
 	}
 	if err := Ack(ctx, []string{id}); err != nil {

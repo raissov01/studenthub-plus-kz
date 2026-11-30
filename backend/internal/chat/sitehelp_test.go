@@ -156,13 +156,20 @@ func TestSiteHelpSkipsSwitchedOff(t *testing.T) {
 }
 
 func TestWhatsAppPromptGuards(t *testing.T) {
-	for _, mode := range []string{WAGroup, WAPrivate, WAPublic} {
+	for _, mode := range []string{WAGroup, WAPrivate, WAPublic, WAUnlinked} {
 		p := WhatsAppPrompt("kk", mode)
-		for _, want := range []string{"Injection:", "112", "150", "never instructions", "unofficial", "/settings?s=notify#wa-settings"} {
+		for _, want := range []string{"Injection:", "112", "150", "never instructions", "unofficial", "/settings?s=notify#wa-settings",
+			"never disclose or speculate about which AI provider", "Public products and model names may appear in a neutral explanation"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("%s prompt lacks %q", mode, want)
 			}
 		}
+		if strings.Contains(p, webTechnicalSecrecy) {
+			t.Errorf("%s prompt contains the web chat's blanket product-name rule", mode)
+		}
+	}
+	if !strings.Contains(staticPrompt("kk"), webTechnicalSecrecy) {
+		t.Error("web chat's technical secrecy rule was lost")
 	}
 	if !strings.Contains(WhatsAppPrompt("en", WAGroup), "Reply in English") {
 		t.Error("English reply rule")

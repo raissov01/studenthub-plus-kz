@@ -324,7 +324,7 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 			if len([]rune(content)) > 400 {
 				return []Reply{{Text: tr(lang, "Дыбысталатын мәтін ең көбі 400 таңба болсын.", "Текст для озвучки — до 400 символов.", "The text to read must be at most 400 characters."), Quote: quote}}, false
 			}
-			if _, ok := SafeAnswer(content); !ok {
+			if _, ok := SafeAnswer(content); !ok || reLiteralTechnicalOutput.MatchString(Normalize(content)) {
 				return []Reply{{Text: techDeflect(lang), Quote: quote}}, false
 			}
 			return spokenLiteralReplies(ctx, lang, content, quote)
