@@ -20,17 +20,17 @@ func TestWACertificatePDFRejectsRelinkWithCollidingApplicationID(t *testing.T) {
 	m := newMini(t)
 	uid := readyStudent(t, m, "business")
 	u := &auth.User{ID: uid}
-	original := openCertificateSession
-	t.Cleanup(func() { openCertificateSession = original })
-	openCertificateSession = func(ctx context.Context, userID int64) (Session, error) {
-		session, err := original(ctx, userID)
+	originalRead := openCertificateReadSession
+	t.Cleanup(func() { openCertificateReadSession = originalRead })
+	openCertificateReadSession = func(ctx context.Context, userID int64) (Session, error) {
+		session, err := openCertificateSession(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
 		generation := scalar[string](t, `select link_generation::text from platonus_links where user_id = $1`, userID)
 		return deliveryFixtureSession{Session: session, generation: generation}, nil
 	}
-	t0, err := openCertificate(ctx(), uid)
+	t0, err := openCertificateReader(ctx(), uid)
 	if err != nil {
 		t.Fatal(err)
 	}

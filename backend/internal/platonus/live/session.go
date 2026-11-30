@@ -57,6 +57,14 @@ var openCertificateSession = func(ctx context.Context, userID int64) (Session, e
 	return pinnedCertificateSession{c}, nil
 }
 
+var openCertificateReadSession = func(ctx context.Context, userID int64) (Session, error) {
+	c, err := auth.OpenPinnedPlatonusReadConn(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pinnedCertificateSession{c}, nil
+}
+
 type pinnedCertificateSession struct{ *auth.PinnedPlatonusConn }
 
 func (s pinnedCertificateSession) Base() string { return strings.TrimRight(s.URL(""), "/") }
@@ -182,6 +190,10 @@ func open(ctx context.Context, userID int64) (*tracked, error) {
 
 func openCertificate(ctx context.Context, userID int64) (*tracked, error) {
 	return track(openCertificateSession(ctx, userID))
+}
+
+func openCertificateReader(ctx context.Context, userID int64) (*tracked, error) {
+	return track(openCertificateReadSession(ctx, userID))
 }
 
 func track(s Session, err error) (*tracked, error) {

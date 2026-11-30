@@ -274,7 +274,18 @@ func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*
 type PinnedPlatonusConn struct{ conn *PlatonusConn }
 
 func OpenPinnedPlatonusConn(ctx context.Context, userID int64) (*PinnedPlatonusConn, error) {
-	c, err := openPlatonusConn(ctx, userID, false)
+	return openPinnedPlatonusConn(ctx, userID, false)
+}
+
+// OpenPinnedPlatonusReadConn may refresh a previously expired link before
+// pinning its new session. Each request in the connection still dispatches
+// once. Certificate writes use OpenPinnedPlatonusConn.
+func OpenPinnedPlatonusReadConn(ctx context.Context, userID int64) (*PinnedPlatonusConn, error) {
+	return openPinnedPlatonusConn(ctx, userID, true)
+}
+
+func openPinnedPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*PinnedPlatonusConn, error) {
+	c, err := openPlatonusConn(ctx, userID, refreshExpired)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +556,7 @@ func (c *PlatonusConn) relogin(ctx context.Context) error {
 	}
 	ratelimit.Reset(ctx, "p:login:"+c.uni.ID+":"+emailKey(c.uni.Host()+":"+login))
 	c.sid, c.token, c.cookie = sess.sid, sess.authToken, cookieHeader(keptCookies(sess.cookies))
+	c.ciphertext = ct
 	return nil
 }
 

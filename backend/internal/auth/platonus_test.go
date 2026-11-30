@@ -971,6 +971,39 @@ func TestPinnedPlatonusCertificatePOSTStopsAfterLinkReplacement(t *testing.T) {
 	}
 }
 
+func TestPinnedPlatonusPDFReopensAfterExpiryInSameGeneration(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	_, uid, _ := connected(t, f)
+	ctx := context.Background()
+	original, err := OpenPinnedPlatonusReadConn(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expireBelow.Store(f.sidSeq.Load() + 1)
+	logins := f.logins.Load()
+	get, err := http.NewRequestWithContext(ctx, http.MethodGet, original.URL("/rest/known"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := original.Do(get); !errors.Is(err, ErrSessionExpired) || f.logins.Load() != logins {
+		t.Fatalf("expired read replayed or refreshed during dispatch: %v", err)
+	}
+	refreshed, err := OpenPinnedPlatonusReadConn(ctx, uid)
+	if err != nil || refreshed.LinkGeneration() != original.LinkGeneration() || f.logins.Load() != logins+1 {
+		t.Fatalf("read refresh changed generation or missed login: %v", err)
+	}
+	response, err := refreshed.Do(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || f.certWrites.Load() != 0 {
+		t.Fatalf("refreshed read: status %d, certificate writes %d", response.StatusCode, f.certWrites.Load())
+	}
+}
+
 func TestPlatonusRoutineRefreshCannotUseReplacementCredentials(t *testing.T) {
 	testdb.Need(t)
 	f := newPlatonus(t)

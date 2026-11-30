@@ -456,7 +456,7 @@ func serveCertificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User, t
 			httpx.Error(w, r, http.StatusGone, "cert_account_changed", msgCertAccount)
 			return
 		}
-		opener = openCertificate
+		opener = openCertificateReader
 	}
 	t, err := opener(ctx, u.ID)
 	if err != nil {

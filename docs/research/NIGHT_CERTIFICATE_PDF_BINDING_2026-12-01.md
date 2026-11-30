@@ -2,7 +2,7 @@
 
 A certificate queued from WhatsApp now keeps the server-issued tracking reference for that application and Platonus account. Before looking up an application or downloading its PDF, the reader checks that reference against the currently authenticated account through a pinned Platonus session. If another account uses the same application number, the pending delivery is discarded before the PDF lookup. Ordinary browser PDF reads continue to use the student's currently linked account.
 
-The reader attaches the verified link generation to each notification and PDF. The private outbox checks that generation when it stores a certificate delivery and again when it hands the delivery to the WhatsApp transport. An explicit link change starts a new generation. Routine refresh of the same link preserves it. A routine refresh that races an explicit link change cannot load the replacement credentials or overwrite the replacement session.
+The reader attaches the verified link generation to each notification and PDF. The private outbox checks that generation when it stores a certificate delivery and again when it hands the delivery to the WhatsApp transport. An explicit link change starts a new generation. Routine refresh of the same link preserves it. A routine refresh that races an explicit link change cannot load the replacement credentials or overwrite the replacement session. The PDF reader can refresh an already expired session before pinning the same link. A 401 during a pinned read ends that check, and the next pending check can open the refreshed session. The certificate writer still uses its no-refresh transport.
 
 ## Handling existing work
 
@@ -14,4 +14,4 @@ Apply the migration with the updated certificate worker. The old pending writer 
 
 ## Verification
 
-The PostgreSQL and mocked provider cases cover an application number reused after relink, missing legacy binding, a relink after fetch and after enqueue, routine refresh, a relink during routine authentication, repeated scheduling, and recovery from a temporary PDF error. The test PDFs and WhatsApp deliveries stayed in local fixtures.
+The PostgreSQL and mocked provider cases cover an application number reused after relink, missing legacy binding, a relink after fetch and after enqueue, routine refresh after an actual 401, a relink during routine authentication, repeated scheduling, and recovery from a temporary PDF error. The test PDFs and WhatsApp deliveries stayed in local fixtures.
