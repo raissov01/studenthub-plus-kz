@@ -121,6 +121,10 @@ ssh root@85.137.91.47 'cd /opt/studenthub/docker && docker compose ps && docker 
 Дерек `studenthub-pg` томында, Compose оны ешқашан өшірмейді (`external`). Ескі бинар
 `/opt/studenthub/studenthub-api` пен unit файлы орнында қалады.
 
+Көшіру кезінде орындалған миграцияларды тексеріңіз. Төмендегі командаларды ескі бинар ағымдағы схемамен
+үйлесімді болғанда орындаңыз. Қажет болса, алдымен `pre-compose-*.sql.gz` дампынан қалпына келтіріңіз.
+[Деректі қалпына келтіру нұсқаулығы](../operations/backup-restore.md).
+
 ```bash
 ssh root@85.137.91.47
 cd /opt/studenthub/docker && docker compose down                    # том қалады; ЕШҚАШАН `down -v` емес
@@ -136,11 +140,10 @@ cp /etc/nginx/conf.d/studenthub.conf.bak-<уақыт> /etc/nginx/conf.d/studenth
 curl -fsS localhost:8110/api/health
 ```
 
-Көшу кезінде жаңа миграция орындалса да, миграциялар тек қосатын түрде жазылады, ескі бинар жаңа кестелерді
-елемейді. Ең нашар жағдайда — `pre-compose-*.sql.gz` дампынан қалпына келтіру
-([backup-restore.md](../operations/backup-restore.md), 1-жағдай).
-
 ## Әдеттегі деплойды кері қайтару
+
+API image-ін ауыстырмас бұрын оның ағымдағы дерекқор схемасымен үйлесімділігін тексеріңіз. API тоқтатылып
+жасалған миграциядан кейін қалпына келтіру тәртібі төменде берілген.
 
 Әр image-тің соңғы 3 tag-ы серверде сақталады:
 
@@ -154,6 +157,38 @@ docker compose up -d api web
 
 Келесі smart deploy `DEPLOYED_SHA`-дан бастап салыстырады; rollback-тан кейін `FULL=1` не `bash docker/deploy.sh`
 сенімдірек.
+
+## Compose миграциясы кезінде API-ді тоқтату
+
+`DRAIN_API_FOR_MIGRATIONS=1` — ескі жазушы жаңа схемаға сай келмейтін миграцияларға арналған қолмен
+қосылатын режим. Ол Compose-та backend деплойы мен миграцияға бірге қолданылады. Деплой алдында
+қалпына келтіруге жарайтын backup алыңыз. Миграция аяқталып, API тексерілгенше SIVA-ның басқа деплойларын,
+Compose арқылы API-ді қолмен іске қосуды және осы кестелерге жазатын one-off командаларын тоқтата тұрыңыз.
+
+Feed хабарламаларын жеткізу миграциясы (`015`) өзгертетін кестелерге `/app/feeds-collect` те жазады. Ол API-дің өз ішінде
+жұмыс істейтін worker-лерден бөлек іске қосылады. Релизде осы миграция болса, VPS-та:
+
+1. `systemctl is-active studenthub-feeds.timer` арқылы timer күйін белгілеп, `systemctl stop studenthub-feeds.timer`
+   орындаңыз. Егер unit орнатылмаған болса, collector контейнерлерін бәрібір тексеріңіз.
+2. `systemctl show --property=ActiveState --value studenthub-feeds.service` арқылы жүріп жатқан collector-дың
+   аяқталғанын күтіңіз. Ол `inactive` не `failed` күйіне өткенде, Docker тізімінде де collector
+   қалмағанын тексеріңіз:
+
+   ```bash
+   docker ps --no-trunc --filter label=com.docker.compose.project=studenthub \
+     --filter label=com.docker.compose.service=api --format '{{.ID}}\t{{.Command}}\t{{.Names}}'
+   ```
+
+3. Миграция деплойына `DEPLOY_TIMERS=false` беріңіз. API сау екені расталған соң, бұрын жұмыс істеген timer-ді
+   `systemctl start studenthub-feeds.timer` арқылы қосыңыз. Релиз timer unit-терін өзгертсе, оларды API
+   қалпына келгеннен кейін орнатыңыз.
+
+Миграция сәтсіз болса, Compose API тоқтап қалады. `DEPLOYED_SHA` соңғы сәтті деплойда қалады, ал
+`docker/.env` ішінде жаңа image tag-тары тұруы мүмкін. Миграцияның шығысы мен Postgres-тегі
+`schema_migrations` кестесін тексеріңіз. Бұған дейінгі миграция файлдары дерекқорға жазылып үлгеруі мүмкін.
+Түзетілген релизді сол режимде қайта орындаңыз. Ескі API-ді қайтару қажет болса, алдымен оның схемаға
+үйлесімділігін растаңыз немесе релизге дейінгі backup-тан дерекқорды қалпына келтіріңіз.
+[Деректі қалпына келтіру нұсқаулығы](../operations/backup-restore.md).
 
 ## Пайдалы командалар
 

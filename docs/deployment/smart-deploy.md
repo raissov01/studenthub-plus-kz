@@ -33,6 +33,11 @@
 - `backend/migrations/**`, `backend/cmd/migrate/**`
 - Әрекет: backend деплойы + жаңа image-пен бір реттік `docker compose run --rm --no-deps api /app/migrate`,
   **api қайта қосылмай тұрып**. Басқа өзгерістерде миграция іске қосылмайды.
+- Ескі API жаңа схемамен жұмыс істей алмайтын релизге `DRAIN_API_FOR_MIGRATIONS=1` қосыңыз. Compose
+  жаңа image жүктеліп, Postgres дайын болғанда `api` мен оның фондық worker-лерін тоқтатады, миграция
+  сәтті өткеннен кейін жаңа API-ді іске қосады. Автоматты анықтау backend пен миграцияны таңдауы керек.
+  Қолмен таңдағанда `DEPLOY_BACKEND=true RUN_MIGRATIONS=true` мәндерін бірге беріңіз. Миграция кезінде
+  API қолжетімсіз болады. Collector, ақау және rollback тәртібі [VPS нұсқаулығында](./vps.md#compose-миграциясы-кезінде-api-ді-тоқтату).
 
 ### Stack (compose / swarm спецификациясы)
 
@@ -72,6 +77,7 @@ DRY_RUN=1 bash docker/smart-deploy.sh                 # шешімді ғана 
 OFFLINE=1 BASE=<sha> DRY_RUN=1 bash docker/smart-deploy.sh   # ssh-сыз
 DEPLOY_FRONTEND=true bash docker/smart-deploy.sh      # бір бөлікті мәжбүрлеу (анықтау өткізіледі)
 RUN_MIGRATIONS=true bash docker/smart-deploy.sh       # миграция (+ api)
+DRAIN_API_FOR_MIGRATIONS=1 DEPLOY_BACKEND=true RUN_MIGRATIONS=true bash docker/smart-deploy.sh
 FULL=1 bash docker/smart-deploy.sh                    # бәрі = bash docker/deploy.sh
 ALLOW_DIRTY=1 bash docker/smart-deploy.sh             # коммитсіз өзгерістермен (ұсынылмайды)
 VPS=root@<басқа сервер> bash docker/smart-deploy.sh

@@ -10,6 +10,7 @@
 #   DEPLOY_FRONTEND=true bash docker/smart-deploy.sh   # force a bucket (skips the detection)
 #   DEPLOY_WABOT=true bash docker/smart-deploy.sh      # also build + ship + restart the WhatsApp bot (docs/WHATSAPP_BOT.md);
 #                                               # opt-in only, never part of FULL / detection; the server needs COMPOSE_PROFILES=wabot
+#   DRAIN_API_FOR_MIGRATIONS=1 bash docker/smart-deploy.sh  # stop the old Compose api before schema changes that need downtime
 #   MODE=swarm ...                              # the optional Swarm variant (docker/stack.yml)
 #
 # What changed is decided by scripts/detect-smart-deploy.sh (docs/deployment/smart-deploy.md):
@@ -27,9 +28,17 @@ PLATFORM="${PLATFORM:-linux/amd64}"
 MODE="${MODE:-compose}"
 DRY_RUN="${DRY_RUN:-0}"
 FULL="${FULL:-0}"
+DRAIN_API_FOR_MIGRATIONS="${DRAIN_API_FOR_MIGRATIONS:-0}"
 
 bool() { case "${1:-false}" in 1|true|TRUE|yes|on) return 0 ;; *) return 1 ;; esac; }
 log() { printf '\n=== %s ===\n' "$*"; }
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+case "$DRAIN_API_FOR_MIGRATIONS" in
+  0) ;;
+  1) [[ "$MODE" == compose ]] || die "DRAIN_API_FOR_MIGRATIONS=1 requires MODE=compose" ;;
+  *) die "DRAIN_API_FOR_MIGRATIONS must be 0 or 1" ;;
+esac
 
 if [[ -n "$(git status --porcelain)" && "${ALLOW_DIRTY:-0}" != 1 ]]; then
   echo "The working tree has uncommitted changes; the images would not match any commit." >&2
@@ -55,7 +64,7 @@ elif [[ "$forced" == 0 ]]; then
   bash scripts/detect-smart-deploy.sh --base "${BASE:-}" --head HEAD --env-output "$decision"
   # shellcheck disable=SC1090
   . "$decision"; rm -f "$decision"
-  if bool "${SKIP_DEPLOY:-false}"; then
+  if [[ "$DRAIN_API_FOR_MIGRATIONS" == 0 ]] && bool "${SKIP_DEPLOY:-false}"; then
     echo ""
     echo "Nothing to deploy (docs / tests / tooling only)."
     exit 0
@@ -65,10 +74,14 @@ DEPLOY_FRONTEND="${DEPLOY_FRONTEND:-false}"; DEPLOY_BACKEND="${DEPLOY_BACKEND:-f
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-false}"; APPLY_STACK="${APPLY_STACK:-false}"
 DEPLOY_NGINX="${DEPLOY_NGINX:-false}"; DEPLOY_TIMERS="${DEPLOY_TIMERS:-false}"; DEPLOY_KASPI="${DEPLOY_KASPI:-false}"
 DEPLOY_WABOT="${DEPLOY_WABOT:-false}"   # opt-in: not decided by detect-smart-deploy.sh, not part of FULL
+if [[ "$DRAIN_API_FOR_MIGRATIONS" == 1 ]] && { ! bool "$DEPLOY_BACKEND" || ! bool "$RUN_MIGRATIONS"; }; then
+  die "DRAIN_API_FOR_MIGRATIONS=1 requires a backend deploy with migrations (DEPLOY_BACKEND=true RUN_MIGRATIONS=true)"
+fi
 bool "$RUN_MIGRATIONS" && DEPLOY_BACKEND=true
 
 log "Plan ($HEAD_SHA, mode $MODE)"
 echo "web=$DEPLOY_FRONTEND api=$DEPLOY_BACKEND migrations=$RUN_MIGRATIONS stack=$APPLY_STACK nginx=$DEPLOY_NGINX timers=$DEPLOY_TIMERS kaspi=$DEPLOY_KASPI wabot=$DEPLOY_WABOT"
+if [[ "$DRAIN_API_FOR_MIGRATIONS" == 1 ]]; then echo "Migration drain enabled: stop the Compose api before migrating."; fi
 [[ "$DRY_RUN" == 1 ]] && { echo "(dry run: nothing built or sent)"; exit 0; }
 
 # ---------- build here ----------
@@ -128,7 +141,7 @@ fi
 # ---------- apply there ----------
 log "Apply on the server"
 ssh "$VPS" "cd $APP_ROOT/docker && MODE=$MODE HEAD_SHA=$HEAD_SHA API_TAG=$API_TAG WEB_TAG=$WEB_TAG KASPI_TAG=$KASPI_TAG DEPLOY_KASPI=$DEPLOY_KASPI WABOT_TAG=$WABOT_TAG DEPLOY_WABOT=$DEPLOY_WABOT \
-  DEPLOY_FRONTEND=$DEPLOY_FRONTEND DEPLOY_BACKEND=$DEPLOY_BACKEND RUN_MIGRATIONS=$RUN_MIGRATIONS \
+  DEPLOY_FRONTEND=$DEPLOY_FRONTEND DEPLOY_BACKEND=$DEPLOY_BACKEND RUN_MIGRATIONS=$RUN_MIGRATIONS DRAIN_API_FOR_MIGRATIONS=$DRAIN_API_FOR_MIGRATIONS \
   APPLY_STACK=$APPLY_STACK DEPLOY_NGINX=$DEPLOY_NGINX DEPLOY_TIMERS=$DEPLOY_TIMERS \
   SWITCH_FROM_SYSTEMD=${SWITCH_FROM_SYSTEMD:-0} bash vps-apply.sh"
 

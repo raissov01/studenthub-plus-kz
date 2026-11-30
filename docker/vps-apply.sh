@@ -8,6 +8,7 @@
 #   MODE              compose (default, the shared VPS) | swarm (docker/stack.yml, optional, see docs)
 #   DEPLOY_FRONTEND   restart web with WEB_TAG          DEPLOY_BACKEND   restart api with API_TAG
 #   RUN_MIGRATIONS    run /app/migrate (one-off container) before the new api starts
+#   DRAIN_API_FOR_MIGRATIONS=1   stop the old Compose api before migrating (requires DEPLOY_BACKEND, API_TAG and RUN_MIGRATIONS)
 #   APPLY_STACK       re-apply the whole compose file / stack
 #   DEPLOY_NGINX      install nginx.host.conf as /etc/nginx/conf.d/studenthub.conf (nginx -t, rollback on failure)
 #   DEPLOY_TIMERS     install docker/systemd/*.service|*.timer and enable the timers
@@ -28,6 +29,7 @@ MODE="${MODE:-compose}"
 DEPLOY_FRONTEND="${DEPLOY_FRONTEND:-false}"
 DEPLOY_BACKEND="${DEPLOY_BACKEND:-false}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-false}"
+DRAIN_API_FOR_MIGRATIONS="${DRAIN_API_FOR_MIGRATIONS:-0}"
 APPLY_STACK="${APPLY_STACK:-false}"
 DEPLOY_NGINX="${DEPLOY_NGINX:-false}"
 DEPLOY_TIMERS="${DEPLOY_TIMERS:-false}"
@@ -43,6 +45,17 @@ HEAD_SHA="${HEAD_SHA:-}"
 bool() { case "${1:-false}" in 1|true|TRUE|yes|on) return 0 ;; *) return 1 ;; esac; }
 log() { printf '\n=== %s ===\n' "$*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+case "$DRAIN_API_FOR_MIGRATIONS" in
+  0) ;;
+  1)
+    [[ "$MODE" == compose ]] || die "DRAIN_API_FOR_MIGRATIONS=1 requires MODE=compose"
+    if ! bool "$DEPLOY_BACKEND" || ! bool "$RUN_MIGRATIONS" || [[ -z "$API_TAG" ]]; then
+      die "DRAIN_API_FOR_MIGRATIONS=1 requires DEPLOY_BACKEND=true RUN_MIGRATIONS=true and the incoming API_TAG"
+    fi
+    ;;
+  *) die "DRAIN_API_FOR_MIGRATIONS must be 0 or 1" ;;
+esac
 
 cd "$DOCKER_DIR" || die "$DOCKER_DIR missing (smart-deploy.sh copies the files first)"
 [[ -f "$APP_ENV" ]] || die "$APP_ENV missing: the application settings (DATABASE_URL, BOT_TOKEN, ...) live there"
@@ -142,8 +155,24 @@ if [[ "$MODE" == compose ]]; then
   wait_healthy studenthub-postgres
 
   if bool "$RUN_MIGRATIONS"; then
+    if [[ "$DRAIN_API_FOR_MIGRATIONS" == 1 ]]; then
+      if old_api_running; then
+        die "Legacy studenthub-api.service is still active. Stop it before retrying the migration."
+      fi
+      log "Drain Compose api and its background workers"
+      dc stop api || die "Could not stop the Compose api. Check docker compose ps api before retrying the migration."
+    fi
+
     log "Migrations (studenthub-api:$API_TAG)"
-    dc run --rm --no-deps api /app/migrate
+    dc run --rm --no-deps api /app/migrate || {
+      migration_status=$?
+      if [[ "$DRAIN_API_FOR_MIGRATIONS" == 1 ]]; then
+        die "Migration failed. The Compose api remains stopped." \
+          "Review the migration output and schema_migrations, then retry a corrected release with DRAIN_API_FOR_MIGRATIONS=1." \
+          "Restore a verified pre-release backup before starting an incompatible API image."
+      fi
+      exit "$migration_status"
+    }
   fi
 
   if bool "$APPLY_STACK"; then
