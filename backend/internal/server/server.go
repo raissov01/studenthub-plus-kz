@@ -7,9 +7,11 @@
 package server
 
 import (
+	"fmt"
 	"log"
 	"net/http"
-	"runtime/debug"
+	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
@@ -29,9 +31,9 @@ func register(fn func(httpx.Router)) { routes = append(routes, fn) }
 func Handler() http.Handler {
 	once.Do(func() {
 		mux := http.NewServeMux()
-		registerAll(mux)
+		registered := registerAll(mux)
 		// reqstats: requests / 5xx / slow per minute for the admin health page (a panic counts as a 500)
-		handler = recoverer(reqstats.Middleware(limitFromEnv(secure(mux))))
+		handler = recoverer(reqstats.Middleware(limitFromEnv(secure(mux))), registered, log.Default())
 	})
 	return handler
 }
@@ -52,16 +54,53 @@ func secure(next http.Handler) http.Handler {
 	})
 }
 
-func recoverer(next http.Handler) http.Handler {
+func recoverer(next http.Handler, registered []Route, logger *log.Logger) http.Handler {
+	patterns := make(map[string]struct{}, len(registered))
+	for _, route := range registered {
+		patterns[route.Pattern] = struct{}{}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if v := recover(); v != nil {
-				log.Printf("panic %s %s: %v\n%s", r.Method, r.URL.Path, v, debug.Stack())
-				httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+			if recover() == nil {
+				return
 			}
+			// ServeMux sets Pattern before invoking the route, but synthesized redirects can put
+			// a request path there. Accept only registered patterns and classify the API fallback as unknown.
+			route := "unknown"
+			if _, ok := patterns[r.Pattern]; ok && r.Pattern != "/api/" {
+				route = r.Pattern
+			}
+			const status = http.StatusInternalServerError
+			logger.Printf("panic method=%s route=%q status=%d trace=%q", logMethod(r.Method), route, status, panicTrace())
+			httpx.Error(w, r, status, "internal", httpx.MsgInternal)
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+func logMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		return method
+	default:
+		return "other"
+	}
+}
+
+// Record only symbolic frames. Panic values and raw stack arguments can carry request data.
+func panicTrace() string {
+	var callers [32]uintptr
+	n := runtime.Callers(2, callers[:])
+	frames := runtime.CallersFrames(callers[:n])
+	var trace strings.Builder
+	for {
+		frame, more := frames.Next()
+		fmt.Fprintf(&trace, "%s:%d\n", frame.Function, frame.Line)
+		if !more {
+			return trace.String()
+		}
+	}
 }
 
 func registerAll(mux *http.ServeMux) []Route {

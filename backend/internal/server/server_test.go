@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/reqstats"
 )
 
 // Building the handler panics on conflicting ServeMux patterns (e.g. two packages claiming
@@ -43,4 +48,78 @@ func TestNULIsBadRequest(t *testing.T) {
 			t.Errorf("GET %s: %d, want 400", p, w.Code)
 		}
 	}
+}
+
+func TestRecovererLogsOnlySafeDiagnostics(t *testing.T) {
+	const (
+		pathMarker   = "synthetic-path-capability"
+		queryMarker  = "synthetic-query-capability"
+		headerMarker = "synthetic-header-capability"
+		bodyMarker   = "synthetic-body-capability"
+		panicMarker  = "synthetic-panic-content"
+		methodMarker = "synthetic-method-content"
+	)
+	mux := http.NewServeMux()
+	routes := &collector{mux: mux}
+	panicHandler := func(_ http.ResponseWriter, r *http.Request) {
+		panic(panicMarker + "\r\n\x1b" + r.URL.String())
+	}
+	routes.HandleFunc("POST /api/private/{token}", panicHandler)
+	routes.HandleFunc("GET /api/health", panicHandler)
+	routes.HandleFunc("/api/private/{token}/", panicHandler)
+	routes.HandleFunc("/api/", panicHandler)
+	var output bytes.Buffer
+	h := recoverer(reqstats.Middleware(limit(secure(mux), 1, 0)), routes.routes, log.New(&output, "", 0))
+
+	for _, tt := range []struct {
+		name, method, target, wantMethod, wantRoute string
+		panicOnRedirect                             bool
+	}{
+		{name: "capability", method: http.MethodPost, target: "/api/private/" + pathMarker + "?token=" + queryMarker,
+			wantMethod: http.MethodPost, wantRoute: "POST /api/private/{token}"},
+		{name: "ordinary route", method: http.MethodHead, target: "/api/health",
+			wantMethod: http.MethodHead, wantRoute: "GET /api/health"},
+		{name: "malformed fallback", method: methodMarker + "\r\n\x1b", target: "/api/unregistered/" + pathMarker + "%0D%0A%1B",
+			wantMethod: "other", wantRoute: "unknown"},
+		{name: "synthetic redirect", method: http.MethodConnect, target: "/api/private/" + pathMarker + "?token=" + queryMarker,
+			wantMethod: http.MethodConnect, wantRoute: "unknown", panicOnRedirect: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			output.Reset()
+			r := httptest.NewRequest(http.MethodGet, tt.target, strings.NewReader(bodyMarker))
+			r.Method = tt.method
+			r.Header.Set("Authorization", "Bearer "+headerMarker)
+			w := httptest.NewRecorder()
+			if tt.panicOnRedirect {
+				h.ServeHTTP(panicOnRedirect{w}, r)
+			} else {
+				h.ServeHTTP(w, r)
+			}
+			if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), `"code":"internal"`) {
+				t.Fatalf("recovered response = %d %s", w.Code, w.Body.String())
+			}
+			got := output.String()
+			want := `panic method=` + tt.wantMethod + ` route="` + tt.wantRoute + `" status=500 trace="`
+			if !strings.HasPrefix(got, want) || !strings.Contains(got, "TestRecovererLogsOnlySafeDiagnostics") {
+				t.Errorf("missing safe diagnostic fields or stack frames in %q", got)
+			}
+			for _, marker := range []string{pathMarker, queryMarker, headerMarker, bodyMarker, panicMarker, methodMarker} {
+				if strings.Contains(got, marker) {
+					t.Errorf("log exposed %q", marker)
+				}
+			}
+			if strings.Count(got, "\n") != 1 || strings.ContainsAny(got, "\r\x1b") {
+				t.Errorf("log contains injected control characters: %q", got)
+			}
+		})
+	}
+}
+
+type panicOnRedirect struct{ http.ResponseWriter }
+
+func (w panicOnRedirect) WriteHeader(status int) {
+	if status == http.StatusTemporaryRedirect {
+		panic("synthetic redirect write failure")
+	}
+	w.ResponseWriter.WriteHeader(status)
 }
