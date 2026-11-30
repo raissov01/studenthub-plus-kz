@@ -10,6 +10,10 @@ import { logger } from './logger.js';
 import { writePrivateFile } from './security.js';
 
 const TRACKED_FILE = path.join(DATA_DIR, 'tracked-payments.json');
+const RETRY_FILE = path.join(DATA_DIR, 'webhook-retries.json');
+const RETRY_DELAYS = [5000, 30000];
+const MAX_ATTEMPTS = RETRY_DELAYS.length + 1;
+const QR_RECONCILIATION_MS = 10 * 60_000;
 
 // ─── Tracked payments ───
 
@@ -18,12 +22,9 @@ const trackedPayments = new Map();
 // ─── Persistence ───
 
 const saveTracked = () => {
-  try {
-    const data = Object.fromEntries(trackedPayments);
-    writePrivateFile(TRACKED_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    logger.error('POLLING', 'Failed to save tracked payments', err.message);
-  }
+  const temporary = TRACKED_FILE + '.tmp';
+  writePrivateFile(temporary, JSON.stringify(Object.fromEntries(trackedPayments), null, 2));
+  fs.renameSync(temporary, TRACKED_FILE);
 };
 
 const loadTracked = () => {
@@ -42,30 +43,38 @@ const loadTracked = () => {
   }
 };
 
-// ─── Pending retries (persisted) ───
-
-const RETRY_FILE = path.join(DATA_DIR, 'webhook-retries.json');
-let pendingRetries = [];
-
-const saveRetries = () => {
-  try {
-    writePrivateFile(RETRY_FILE, JSON.stringify(pendingRetries, null, 2));
-  } catch (err) {
-    logger.error('WEBHOOK', 'Failed to save retries', err.message);
+const addDelivery = (entry, delivery) => {
+  entry.deliveries ??= [];
+  if (!entry.deliveries.some((d) => d.event === delivery.event && d.hook.url === delivery.hook.url)) {
+    entry.deliveries.push(delivery);
   }
 };
 
-const loadRetries = () => {
+// Merge the old retry file into the tracking state before starting either poll or delivery.
+const migrateRetries = () => {
   try {
     if (!fs.existsSync(RETRY_FILE)) return;
-    const raw = fs.readFileSync(RETRY_FILE, 'utf8');
-    pendingRetries = JSON.parse(raw);
-    if (pendingRetries.length > 0) {
-      logger.info('WEBHOOK', `Restored ${pendingRetries.length} pending retries from file`);
+    const retries = JSON.parse(fs.readFileSync(RETRY_FILE, 'utf8'));
+    for (const { hook, payload, attempt, executeAfter } of retries) {
+      const id = String(payload.paymentId);
+      let entry = trackedPayments.get(id);
+      if (!entry) {
+        entry = { paymentId: id, type: payload.type, status: payload.status, pollComplete: true };
+        trackedPayments.set(id, entry);
+      }
+      addDelivery(entry, {
+        event: payload.event,
+        body: JSON.stringify(payload),
+        hook,
+        attempts: attempt - 1,
+        executeAfter,
+      });
     }
+    saveTracked();
+    fs.unlinkSync(RETRY_FILE);
+    logger.info('WEBHOOK', `Migrated ${retries.length} legacy retries`);
   } catch (err) {
-    logger.error('WEBHOOK', 'Failed to load retries', err.message);
-    pendingRetries = [];
+    logger.error('WEBHOOK', 'Failed to migrate legacy retries', err.message);
   }
 };
 
@@ -105,8 +114,10 @@ const INVOICE_INTERMEDIATE = new Set(['RemotePaymentCreated']);
 // ─── Track a payment ───
 
 export const trackPayment = (paymentId, type, sessionHeaders, meta = {}) => {
-  trackedPayments.set(String(paymentId), {
-    paymentId: String(paymentId),
+  const id = String(paymentId);
+  if (trackedPayments.has(id)) return;
+  trackedPayments.set(id, {
+    paymentId: id,
     type,
     status: type === 'qr' ? 'QrTokenCreated' : 'RemotePaymentCreated',
     sessionHeaders,
@@ -114,7 +125,11 @@ export const trackPayment = (paymentId, type, sessionHeaders, meta = {}) => {
     createdAt: Date.now(),
     retryCount: 0,
   });
-  saveTracked();
+  try {
+    saveTracked();
+  } catch (err) {
+    logger.error('POLLING', 'Failed to save tracked payments', err.message);
+  }
   logger.info('POLLING', `Tracking ${type} payment ${paymentId}`);
 };
 
@@ -144,103 +159,98 @@ const fetchStatus = async (entry) => {
     url = `${KASPI_QRPAY_URL}/v02/remote/details?operationId=${paymentId}`;
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
     const resp = await fetch(url, {
       headers: signedQrPayHeaders(url, session),
       signal: controller.signal,
     });
-    clearTimeout(timer);
-    const json = await resp.json();
-    return json;
+    if (!resp.ok) {
+      resp.body?.destroy();
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return await resp.json();
   } catch (err) {
     logger.error('POLLING', `Error fetching status for ${paymentId}:`, err.message);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 };
 
 // ─── Send webhooks ───
 
-const fetchWithTimeout = async (url, options, timeoutMs = 10000) => {
+const sendWebhook = async ({ hook, body }) => {
+  const signature = 'sha256=' + crypto.createHmac('sha256', hook.secret).update(body).digest('hex');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  let resp;
   try {
-    const resp = await fetch(url, { ...options, signal: controller.signal });
-    clearTimeout(timer);
-    return resp;
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
-  }
-};
-
-const sendWebhook = async (hook, payload, attempt = 1) => {
-  const body = JSON.stringify(payload);
-  const signature =
-    'sha256=' +
-    crypto
-      .createHmac('sha256', hook.secret)
-      .update(body)
-      .digest('hex');
-
-  try {
-    const resp = await fetchWithTimeout(hook.url, {
+    resp = await fetch(hook.url, {
       method: 'POST',
+      redirect: 'error',
+      signal: controller.signal,
+      size: 16 * 1024,
       headers: {
         'Content-Type': 'application/json',
         'X-Webhook-Signature': signature,
       },
       body,
     });
-    logger.info('WEBHOOK', `→ ${hook.url} | ${resp.status} ${resp.statusText}`);
-    // Remove from pending retries on success
-    pendingRetries = pendingRetries.filter(
-      (r) =>
-        !(r.hook.url === hook.url && r.payload.paymentId === payload.paymentId && r.payload.event === payload.event),
-    );
-    saveRetries();
-  } catch (err) {
-    logger.error('WEBHOOK', `→ ${hook.url} | attempt ${attempt} FAILED: ${err.message}`);
-    if (attempt < 3) {
-      // Save retry to disk so it survives restarts
-      pendingRetries.push({
-        hook,
-        payload,
-        attempt: attempt + 1,
-        executeAfter: Date.now() + (attempt === 1 ? 5000 : 30000),
-      });
-      saveRetries();
-    } else {
-      logger.error('WEBHOOK', `→ ${hook.url} | FAILED after 3 retries`);
-      // Remove from pending retries
-      pendingRetries = pendingRetries.filter(
-        (r) =>
-          !(r.hook.url === hook.url && r.payload.paymentId === payload.paymentId && r.payload.event === payload.event),
-      );
-      saveRetries();
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (new URL(hook.url).pathname === '/api/cafe/kaspi/webhook') {
+      const receipt = await resp.json().catch(() => null);
+      if (receipt?.ok !== true || typeof receipt.outcome !== 'string' || !receipt.outcome.trim()) {
+        throw new Error('Invalid SIVA webhook receipt');
+      }
     }
+  } finally {
+    clearTimeout(timer);
+    resp?.body?.destroy();
   }
 };
 
-const sendWebhooks = (event, payload) => {
-  const hooks = getWebhooksByEvent(event);
-  for (const hook of hooks) {
-    sendWebhook(hook, payload);
+const queueWebhooks = (entry, event, data) => {
+  const body = JSON.stringify(buildPayload(event, entry, data));
+  for (const hook of getWebhooksByEvent(event)) {
+    addDelivery(entry, { event, body, hook, attempts: 0, executeAfter: 0 });
   }
 };
 
-// ─── Process pending retries ───
+const processDeliveries = async (entry) => {
+  for (const delivery of entry.deliveries || []) {
+    if (delivery.attempts >= MAX_ATTEMPTS || delivery.executeAfter > Date.now()) continue;
 
-const processRetries = async () => {
-  const now = Date.now();
-  const due = pendingRetries.filter((r) => r.executeAfter <= now);
-  // Remove due items from list before executing (they'll be re-added on failure)
-  pendingRetries = pendingRetries.filter((r) => r.executeAfter > now);
-  saveRetries();
-
-  for (const r of due) {
-    await sendWebhook(r.hook, r.payload, r.attempt);
+    // Claim the attempt durably before sending. A crash can cost an attempt, but leaves the
+    // exact notification available for a retry or manual reconciliation.
+    const previousDue = delivery.executeAfter;
+    delivery.attempts++;
+    delivery.executeAfter = Date.now() + (RETRY_DELAYS[delivery.attempts - 1] ?? 0);
+    try {
+      saveTracked();
+    } catch (err) {
+      delivery.attempts--;
+      delivery.executeAfter = previousDue;
+      throw err;
+    }
+    try {
+      await sendWebhook(delivery);
+    } catch (err) {
+      const retained = delivery.attempts === MAX_ATTEMPTS ? ', retained for reconciliation' : '';
+      logger.error(
+        'WEBHOOK',
+        `Payment ${entry.paymentId} ${delivery.event} → ${delivery.hook.url} | attempt ${delivery.attempts}/${MAX_ATTEMPTS}: ${err.message}${retained}`,
+      );
+      if (delivery.attempts < MAX_ATTEMPTS) {
+        delivery.executeAfter = Date.now() + RETRY_DELAYS[delivery.attempts - 1];
+        saveTracked();
+      }
+      continue;
+    }
+    entry.deliveries = entry.deliveries.filter((item) => item !== delivery);
+    saveTracked();
+    logger.info('WEBHOOK', `Payment ${entry.paymentId} ${delivery.event} → ${delivery.hook.url} acknowledged`);
   }
 };
 
@@ -249,105 +259,100 @@ const processRetries = async () => {
 const resolveEvent = (type, status) => {
   if (type === 'qr') {
     if (QR_INTERMEDIATE.has(status)) return null;
-    return QR_FINAL_STATUSES[status] || 'payment.failed';
+    return Object.hasOwn(QR_FINAL_STATUSES, status) ? QR_FINAL_STATUSES[status] : 'payment.failed';
   } else {
     if (INVOICE_INTERMEDIATE.has(status)) return null;
-    return INVOICE_FINAL_STATUSES[status] || 'payment.failed';
+    return Object.hasOwn(INVOICE_FINAL_STATUSES, status) ? INVOICE_FINAL_STATUSES[status] : 'payment.failed';
   }
 };
 
 // ─── Poll cycle ───
 
-const pollOnce = async () => {
+const finishPolling = (entry, event, data) => {
+  queueWebhooks(entry, event, data);
+  entry.pollComplete = true;
+  return true;
+};
+
+const reconcileQrExpiry = (entry, data) => {
+  if (entry.type !== 'qr') return false;
+  const now = Date.now();
+  const expiry = Date.parse(entry.meta.expireDate);
+  const providerExpired = data && QR_FINAL_STATUSES[data.Status] === 'payment.expired';
   let changed = false;
-
-  for (const [id, entry] of trackedPayments) {
-    // TTL check via expireDate
-    if (entry.meta.expireDate) {
-      const expiry = new Date(entry.meta.expireDate).getTime();
-      if (Date.now() > expiry && resolveEvent(entry.type, entry.status) === null) {
-        logger.info('POLLING', `Payment ${id} expired (TTL)`);
-        sendWebhooks(
-          'payment.expired',
-          buildPayload('payment.expired', entry, { Status: 'Expired', StatusDesc: 'Время оплаты истекло' }),
-        );
-        trackedPayments.delete(id);
-        changed = true;
-        continue;
-      }
-    }
-
-    const result = await fetchStatus(entry);
-
-    // Handle session expiration
-    if (result && result.error === 'session_expired') {
-      entry.retryCount++;
-      if (entry.retryCount > 3) {
-        logger.warn('POLLING', `Payment ${id} — session expired, sending session.expired webhook`);
-        sendWebhooks(
-          'payment.failed',
-          buildPayload('payment.failed', entry, {
-            Status: 'SessionExpired',
-            StatusDesc: 'Сессия Kaspi истекла, невозможно проверить статус платежа',
-          }),
-        );
-        trackedPayments.delete(id);
-        changed = true;
-      }
-      continue;
-    }
-
-    if (!result || !result.Data) {
-      // Kaspi returns StatusCode -101001 when session was evicted (login from another device)
-      if (result && result.StatusCode === -101001) {
-        logger.warn('POLLING', `Payment ${id} — session evicted (StatusCode -101001)`);
-        sendWebhooks(
-          'payment.lost',
-          buildPayload('payment.lost', entry, {
-            Status: 'SessionExpired',
-            StatusDesc: 'Сессия Kaspi вытеснена (вход с другого устройства), статус платежа неизвестен',
-          }),
-        );
-        trackedPayments.delete(id);
-        changed = true;
-        continue;
-      }
-
-      entry.retryCount++;
-      if (entry.retryCount > 10) {
-        logger.warn('POLLING', `Removing payment ${id} after 10 failed attempts`);
-        sendWebhooks(
-          'payment.lost',
-          buildPayload('payment.lost', entry, {
-            Status: 'PollingFailed',
-            StatusDesc: `Не удалось получить статус платежа после ${entry.retryCount} попыток`,
-          }),
-        );
-        trackedPayments.delete(id);
-        changed = true;
-      }
-      continue;
-    }
-
-    // Reset retry count on successful fetch
-    entry.retryCount = 0;
-
-    const newStatus = result.Data.Status;
-    if (newStatus === entry.status) continue;
-
-    logger.info('POLLING', `Payment ${id}: ${entry.status} → ${newStatus}`);
-    entry.status = newStatus;
+  if (!entry.reconcileUntil && (providerExpired || now >= expiry)) {
+    entry.reconcileUntil = (now >= expiry ? expiry : now) + QR_RECONCILIATION_MS;
+    // An expired QR can still settle after the customer has opened a replacement.
+    queueWebhooks(
+      entry,
+      'payment.expired',
+      providerExpired
+        ? data
+        : {
+            Status: 'Expired',
+            StatusDesc: 'Время оплаты истекло',
+          },
+    );
     changed = true;
+  }
+  if (data && now >= entry.reconcileUntil) {
+    entry.pollComplete = true;
+    changed = true;
+  }
+  return changed;
+};
 
-    const event = resolveEvent(entry.type, newStatus);
-    if (event) {
-      sendWebhooks(event, buildPayload(event, entry, result.Data));
-      trackedPayments.delete(id);
+const pollStatus = async (entry) => {
+  const result = await fetchStatus(entry);
+  const status = result?.Data?.Status;
+  if (typeof status === 'string' && status) {
+    const changed = entry.status !== status || entry.retryCount !== 0;
+    if (entry.status !== status) {
+      logger.info('POLLING', `Payment ${entry.paymentId}: ${entry.status} → ${status}`);
     }
+    entry.status = status;
+    entry.retryCount = 0;
+    const event = resolveEvent(entry.type, status);
+    if (event && (event !== 'payment.expired' || entry.type !== 'qr')) {
+      return finishPolling(entry, event, result.Data);
+    }
+    return reconcileQrExpiry(entry, result.Data) || changed;
   }
 
-  if (changed) {
-    saveTracked();
+  entry.retryCount++;
+  if (result?.error === 'session_expired' && entry.retryCount > 3) {
+    return finishPolling(entry, 'payment.failed', {
+      Status: 'SessionExpired',
+      StatusDesc: 'Сессия Kaspi истекла, невозможно проверить статус платежа',
+    });
+  }
+  // Kaspi returns -101001 when a login from another device evicts this session.
+  if (result?.StatusCode === -101001) {
+    return finishPolling(entry, 'payment.lost', {
+      Status: 'SessionExpired',
+      StatusDesc: 'Сессия Kaspi вытеснена (вход с другого устройства), статус платежа неизвестен',
+    });
+  }
+  reconcileQrExpiry(entry);
+  if (entry.retryCount > 10 && !(entry.reconcileUntil > Date.now())) {
+    return finishPolling(entry, 'payment.lost', {
+      Status: 'PollingFailed',
+      StatusDesc: `Не удалось получить статус платежа после ${entry.retryCount} попыток`,
+    });
+  }
+  return true;
+};
+
+export const pollOnce = async () => {
+  for (const entry of trackedPayments.values()) {
+    if (!entry.pollComplete && (await pollStatus(entry))) saveTracked();
+  }
+  for (const [id, entry] of trackedPayments) {
+    await processDeliveries(entry);
+    if (entry.pollComplete && !entry.deliveries?.length) {
+      trackedPayments.delete(id);
+      saveTracked();
+    }
   }
 };
 
@@ -376,13 +381,7 @@ const scheduleNext = () => {
   if (!pollActive) return;
   pollTimer = setTimeout(async () => {
     try {
-      if (trackedPayments.size > 0) {
-        await pollOnce();
-      }
-      // Process pending webhook retries
-      if (pendingRetries.length > 0) {
-        await processRetries();
-      }
+      await pollOnce();
     } catch (err) {
       logger.error('POLLING', 'Unexpected error:', err.message);
     }
@@ -395,7 +394,7 @@ export const startPolling = () => {
 
   // Load persisted state
   loadTracked();
-  loadRetries();
+  migrateRetries();
 
   pollActive = true;
   scheduleNext();
@@ -408,8 +407,11 @@ export const stopPolling = () => {
     clearTimeout(pollTimer);
     pollTimer = null;
   }
-  saveTracked();
-  saveRetries();
+  try {
+    saveTracked();
+  } catch (err) {
+    logger.error('POLLING', 'Failed to save tracked payments', err.message);
+  }
   logger.info('POLLING', 'Stopped');
 };
 

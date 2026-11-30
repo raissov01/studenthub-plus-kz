@@ -15,6 +15,7 @@ device.json
 device.json.bak
 webhooks.json
 tracked-payments.json
+tracked-payments.json.tmp
 webhook-retries.json
 logs/
 last-session.json
