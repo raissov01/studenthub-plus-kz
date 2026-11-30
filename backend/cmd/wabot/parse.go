@@ -167,4 +167,4 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 }
 
 // Keep the transport gate narrow; the API repeats the authoritative addressing check.
-var imageCaptionTrigger = regexp.MustCompile(`(?i)^\s*(сива|siva|сіва)(?:[\s,.:;!?—-]|$)`)
+var imageCaptionTrigger = regexp.MustCompile(`(?i)^[^\p{L}\p{N}]*[сsc]{1,2}[иіiı]{1,2}[вvb]{1,2}[аaα]{1,2}(?:[ \n\t,:;!.?\-–—…»"')]|$)`)

@@ -100,6 +100,26 @@ func TestOnlyAddressedGroupPhotosAreDownloaded(t *testing.T) {
 	}
 }
 
+func TestGroupPhotoDoubledCaptionAddressing(t *testing.T) {
+	for _, tc := range []struct {
+		caption string
+		want    bool
+	}{
+		{"ссива, түсіндір", true}, {"Сиива, түсіндір", true}, {"Sivva, explain", true},
+		{"Сиваа, түсіндір", true}, {"😀 Ссіivvаа, түсіндір", true},
+		{"сва, түсіндір", false}, {"ссссива, түсіндір", false}, {"сивааа, түсіндір", false},
+		{"Ссииваш, кел", false}, {"Ертең ссива түсіндір", false}, {"Сива_бот, түсіндір", false},
+	} {
+		t.Run(tc.caption, func(t *testing.T) {
+			photo := &waE2E.ImageMessage{Caption: proto.String(tc.caption), Mimetype: proto.String("image/jpeg")}
+			in, _ := parseMessage(group(&waE2E.Message{ImageMessage: photo}), self, nil)
+			if (in.imageMessage != nil) != tc.want || (in.Document != nil) != tc.want {
+				t.Fatalf("attached=%v document=%v, want %v", in.imageMessage != nil, in.Document != nil, tc.want)
+			}
+		})
+	}
+}
+
 func group(msg *waE2E.Message) *events.Message {
 	return &events.Message{Message: msg, Info: types.MessageInfo{
 		ID: "G1", MessageSource: types.MessageSource{

@@ -47,7 +47,9 @@ var fold = map[rune]rune{'с': 'c', 's': 'c', 'c': 'c', 'и': 'i', 'і': 'i', 'i
 const triggerSep = " \n\t,:;!.?-–—…»\"')"
 
 // Trigger reports whether a group message is addressed to the bot by name (its first word, after leading emoji,
-// quotes, dashes or «@») and returns the question after the name. «Сиваш», «Сива_бот», «Сива123» are not the name.
+// quotes, dashes or «@») and returns the question after the name. A single
+// accidental doubling of each letter is accepted; suffixes and partial names
+// such as «Сиваш», «Сива_бот», «Сива123» are not the name.
 func Trigger(text string) (string, bool) {
 	t := Normalize(text)
 	i := strings.IndexFunc(t, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
@@ -60,13 +62,21 @@ func Trigger(text string) (string, bool) {
 		end = len(t)
 	}
 	w := []rune(strings.ToLower(t[:end]))
-	if len(w) != 4 {
+	if len(w) < 4 || len(w) > 8 {
 		return "", false
 	}
-	for k, r := range w {
-		if fold[r] != rune("civa"[k]) {
+	pos := 0
+	for _, expected := range "civa" {
+		if pos >= len(w) || fold[w[pos]] != expected {
 			return "", false
 		}
+		pos++
+		if pos < len(w) && fold[w[pos]] == expected {
+			pos++
+		}
+	}
+	if pos != len(w) {
+		return "", false
 	}
 	rest := t[end:]
 	if rest != "" {
