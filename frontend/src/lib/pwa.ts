@@ -21,7 +21,9 @@ let waiting: ServiceWorker | null = null;
 let requested: ServiceWorker | null = null;
 let reloadPending = false;
 let reloading = false;
-let watchingUpdates = false;
+let releaseQueued = false;
+let registration: ServiceWorkerRegistration | null = null;
+const trackedWorkers = new WeakSet<ServiceWorker>();
 const reloadDeferrals = new Set<symbol>();
 const updListeners = new Set<() => void>();
 const subscribeUpdate = (l: () => void) => { updListeners.add(l); return () => { updListeners.delete(l); }; };
@@ -30,6 +32,22 @@ function setWaiting(w: ServiceWorker | null) {
   waiting = w;
   updListeners.forEach(l => l());
   autoApply();
+}
+
+function trackWorker(worker: ServiceWorker | null): void {
+  if (!worker || trackedWorkers.has(worker)) return;
+  trackedWorkers.add(worker);
+  worker.addEventListener('statechange', refreshWaiting);
+}
+
+function refreshWaiting(): void {
+  if (!registration) return;
+  const { installing, waiting: candidate } = registration;
+  trackWorker(installing);
+  trackWorker(candidate);
+  if (candidate?.state === 'installed' && navigator.serviceWorker.controller) setWaiting(candidate);
+  // Keep the transitioning worker's identity until controllerchange, even after it leaves registration.waiting.
+  else if (waiting?.state === 'redundant') setWaiting(null);
 }
 
 /** true while the student is editing a focused field */
@@ -48,7 +66,10 @@ export function deferPwaReload(): () => void {
   reloadDeferrals.add(deferral);
   return () => {
     // Let navigation, focus restoration and any new deferral finish before retrying.
-    if (reloadDeferrals.delete(deferral) && !reloadDeferrals.size) setTimeout(resumeUpdates, 0);
+    if (reloadDeferrals.delete(deferral) && !reloadDeferrals.size && !releaseQueued) {
+      releaseQueued = true;
+      setTimeout(resumeUpdates, 0);
+    }
   };
 }
 
@@ -57,24 +78,17 @@ export function usePwaReloadDeferral(active: boolean): void {
 }
 
 function resumeUpdates(): void {
-  if (reloading || reloadDeferrals.size) return;
-  if (waiting || reloadPending) {
-    autoApply();
-    return;
-  }
-  if (!watchingUpdates) return;
-  // The registration may already have a waiting worker even if this tab missed its updatefound event.
-  const serviceWorker = navigator.serviceWorker;
-  void serviceWorker.getRegistration().then(reg => {
-    const worker = reg?.waiting;
-    if (worker?.state === 'installed' && serviceWorker.controller) setWaiting(worker);
-  }).catch(() => {});
+  if (!reloading && !reloadPending && !reloadDeferrals.size) refreshWaiting();
+  releaseQueued = false;
+  autoApply();
 }
 
 /** Apply automatically when the screen is safe and any focused editor has blurred or its tab is hidden. */
 function autoApply(): void {
   if (typeof document === 'undefined') return;
-  const canApply = !reloading && !reloadDeferrals.size && (reloadPending || (waiting && waiting !== requested));
+  const candidate = registration?.waiting;
+  const canActivate = candidate?.state === 'installed' && candidate === waiting && candidate !== requested;
+  const canApply = !reloading && !releaseQueued && !reloadDeferrals.size && (reloadPending || canActivate);
   if (canApply && editing() && document.visibilityState === 'visible') {
     document.addEventListener('focusout', afterFocusOut, true);
     document.addEventListener('visibilitychange', autoApply);
@@ -86,9 +100,9 @@ function autoApply(): void {
   if (reloadPending) {
     reloading = true;
     window.location.reload();
-  } else if (waiting?.state === 'installed') {
-    requested = waiting;
-    waiting.postMessage({ type: 'SKIP_WAITING' });
+  } else if (canActivate) {
+    requested = candidate;
+    candidate.postMessage({ type: 'SKIP_WAITING' });
   }
 }
 export function useUpdateReady(): boolean {
@@ -117,7 +131,7 @@ export function registerServiceWorker(): void {
     if (!next || next === controller) return;
     // The first install claims this document. A replacement can also be activated by another tab.
     const requestedHere = requested !== null;
-    const shouldReload = controller !== null && (requestedHere || reloadDeferrals.size > 0 || waiting === next);
+    const shouldReload = controller !== null && (requestedHere || releaseQueued || reloadDeferrals.size > 0 || waiting === next);
     controller = next;
     if (shouldReload) reloadPending = true;
     requested = null;
@@ -128,22 +142,16 @@ export function registerServiceWorker(): void {
   // a page that is older than the running worker (its saved copy was served because the network was slow) must not
   // register its own, older build: that installed the old worker as an "update" and showed «Жаңа нұсқа дайын» again
   if (isOlderThanController(time)) return;
-  watchingUpdates = true;
   serviceWorker.register(`/sw.js?v=${encodeURIComponent(build)}&t=${encodeURIComponent(time)}`, { scope: '/', updateViaCache: 'none' }).then(reg => {
-    const track = (w: ServiceWorker | null) => {
-      if (!w) return;
-      const check = () => {
-        if (w.state === 'installed' && serviceWorker.controller) setWaiting(w);
-        if (w.state === 'redundant' && waiting === w) setWaiting(null);
-      };
-      check();
-      w.addEventListener('statechange', check);
-    };
-    track(reg.waiting);
-    track(reg.installing);
-    reg.addEventListener('updatefound', () => track(reg.installing ?? reg.waiting));
+    registration = reg;
+    reg.addEventListener('updatefound', refreshWaiting);
+    refreshWaiting();
     // a long-open tab (Telegram keeps the Mini App alive) still learns about a deploy
-    const poll = () => { if (document.visibilityState === 'visible' && isOnline()) reg.update().catch(() => {}); };
+    const poll = () => {
+      if (document.visibilityState !== 'visible') return;
+      refreshWaiting();
+      if (isOnline()) void reg.update().then(refreshWaiting, () => {});
+    };
     document.addEventListener('visibilitychange', poll);
     setInterval(poll, 30 * 60_000);
   }).catch(() => { /* no worker: the site works as before, only without offline pages */ });

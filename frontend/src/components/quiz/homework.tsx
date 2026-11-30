@@ -10,6 +10,7 @@ import { useConfig } from '@/lib/config';
 import { useMyGroups } from '@/lib/groupstore';
 import { homeworkChanged } from '@/lib/homeworkstore';
 import { locale } from '@/lib/i18n';
+import { usePwaReloadDeferral } from '@/lib/pwa';
 import { hwApi, type Answer, type AnswerInput, type PlayQuestion, type QuizMeta } from '@/lib/quiz-api';
 import { attemptsLeft, BUCKETS, dueInput, type Homework, type HomeworkMine, type HomeworkReport, type HomeworkResult } from '@/lib/quizhw';
 import { addDays, almatyYmd } from '@/lib/calendar';
@@ -133,6 +134,7 @@ function HomeworkInner({ code }: { code: string }) {
     [playing, setPlaying] = useState(false),
     [result, setResult] = useState<HomeworkResult | null>(null),
     [reload, setReload] = useState(0);
+  usePwaReloadDeferral(playing || result !== null);
   useEffect(() => {
     let active = true;
     hwApi.open(code, lang).then(

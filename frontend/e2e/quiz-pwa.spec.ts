@@ -1,5 +1,6 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnswerInput, LiveMessage, PlayQuestion } from '../src/lib/quiz-api';
+import type { Homework } from '../src/lib/quizhw';
 import { config } from './content';
 import { expect, label, onboard, test, type E2ELang } from './fixtures';
 
@@ -14,6 +15,13 @@ const quiz = {
 const updateName = 'quiz-e2e-update';
 const code = '123456';
 const leaderboard = [{ rank: 1, id: 'player', nickname: 'Player', score: 100, correct: 1 }];
+
+async function signInFixture(page: Page, lang: E2ELang) {
+  await page.route('**/api/me', route => route.fulfill({ json: {
+    user: { id: 501, name: 'Quiz student', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'quiz_test' },
+    needsConsent: false, inboxUnread: 0,
+  } }));
+}
 
 async function setup(page: Page, lang: E2ELang) {
   const submitted: AnswerInput[][] = [];
@@ -81,7 +89,7 @@ async function expectWaiting(page: Page) {
   expect(await page.evaluate(() => sessionStorage.getItem('quiz-pwa-test-request'))).toBeNull();
 }
 
-async function expectActivationOnExit(page: Page, name: string, path: string) {
+async function expectActivationRequestOnExit(page: Page, name: string, path: string) {
   await page.getByRole('link', { name, exact: true }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('quiz-pwa-test-request') ?? 'null'))
     .catch(() => null)).toEqual({ path, script: expect.stringContaining(`v=${updateName}&`) });
@@ -137,7 +145,49 @@ test('practice keeps selected answers and time through an update and result revi
     { questionId: 102, answer: 1, timeSpent: 5 },
     { questionId: 103, answer: 2, timeSpent: 7 },
   ]]);
-  await expectActivationOnExit(page, t('Квизге оралу', 'К квизу'), '/quiz/71');
+  await expectActivationRequestOnExit(page, t('Квизге оралу', 'К квизу'), '/quiz/71');
+});
+
+test('homework keeps earlier and selected answers through its submission and result', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang);
+  await signInFixture(page, lang);
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, quiz: true, quizhw: true } } }));
+  await page.route('**/api/quiz/homework/mine', route => route.fulfill({ json: { assigned: [], created: [] } }));
+  const homework: Homework = {
+    id: 71, code: 'PWA-HOMEWORK', title: 'Update test homework', subject: '', note: '',
+    dueAt: new Date(Date.now() + 86400_000).toISOString(), maxAttempts: 2, groupId: 4,
+    questionCount: 2, timePerQuestion: 60, shuffle: false, closed: false, isOwner: false,
+    attemptsUsed: 0, bestPercentage: null, createdAt: new Date().toISOString(),
+  };
+  let submitted: AnswerInput[] = [];
+  await page.route(/\/api\/quiz\/hw\/PWA-HOMEWORK(?:\/attempts)?(?:\?|$)/, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { homework, questions: questions.slice(0, 2) } });
+    submitted = route.request().postDataJSON().answers;
+    return route.fulfill({ json: {
+      attemptId: 1, score: 2, maxScore: 2, percentage: 100, correctCount: 2, total: 2, attemptsLeft: 1, answers: [],
+    } });
+  });
+  await page.goto('/quiz/hw/PWA-HOMEWORK');
+  await page.getByRole('button', { name: t('Бастау', 'Начать'), exact: true }).click();
+  await page.getByRole('radio', { name: 'One', exact: true }).check();
+  await page.getByRole('button', { name: t('Келесі', 'Далее'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: questions[1].prompt })).toBeVisible();
+  const choice = page.getByRole('radio', { name: 'Two', exact: true });
+  await choice.check();
+  const submit = page.getByRole('button', { name: t('Тапсыру', 'Сдать'), exact: true });
+  await submit.focus();
+  await installUpdate(page);
+  await expectWaiting(page);
+  await expect(choice).toBeChecked();
+  await expect(submit).toBeFocused();
+  await submit.click();
+  await expect(page.getByText('100%', { exact: true })).toBeVisible();
+  await expectWaiting(page);
+  expect(submitted.map(({ questionId, answer }) => ({ questionId, answer }))).toEqual([
+    { questionId: 101, answer: 0 }, { questionId: 102, answer: 1 },
+  ]);
+  await expectActivationRequestOnExit(page, t('Барлық тапсырмалар', 'Все задания'), '/quiz');
 });
 
 for (const guest of [false, true]) {
@@ -166,7 +216,7 @@ for (const guest of [false, true]) {
     expect(submitted.map(answers => answers.map(({ questionId, answer }) => ({ questionId, answer })))).toEqual([[
       { questionId: 101, answer: 0 }, { questionId: 102, answer: 2 },
     ]]);
-    await expectActivationOnExit(page, t('Квизге оралу', 'К квизу'), guest ? '/quiz' : '/quiz/71');
+    await expectActivationRequestOnExit(page, t('Квизге оралу', 'К квизу'), guest ? '/quiz' : '/quiz/71');
   });
 }
 
@@ -227,10 +277,7 @@ test('a live player keeps the selected answer if another tab activates the updat
 test('the live host defers activation from the lobby through reveal and final rankings', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await setup(page, lang);
-  await page.route('**/api/me', route => route.fulfill({ json: {
-    user: { id: 501, name: 'Quiz host', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'host_test' },
-    needsConsent: false, inboxUnread: 0,
-  } }));
+  await signInFixture(page, lang);
   await page.addInitScript(() => {
     sessionStorage.setItem('studenthub.quiz.host.71', '123456');
     sessionStorage.setItem('studenthub.quiz.live.host.123456', JSON.stringify({ role: 'host', code: '123456' }));
@@ -259,5 +306,5 @@ test('the live host defers activation from the lobby through reveal and final ra
   end(room);
   await expect(page.getByText('1. Player')).toBeVisible();
   await expectWaiting(page);
-  await expectActivationOnExit(page, t('Квиздерге оралу', 'К квизам'), '/quiz');
+  await expectActivationRequestOnExit(page, t('Квиздерге оралу', 'К квизам'), '/quiz');
 });
