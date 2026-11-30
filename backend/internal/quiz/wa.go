@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,6 +37,7 @@ type WARequest struct {
 	Playable              bool
 	Data                  []byte
 	Count                 int
+	Parts, PerPart        int
 	Notes                 bool
 	ReadyOnly             bool
 }
@@ -100,7 +102,7 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 			}
 			firstAnswerKeys(ready.Items)
 		}
-		if in.Playable {
+		if in.readyPlayable(len(ready.Items)) {
 			return playableWAReady(ctx, in, ready.Items, u.ID, readyCost)
 		}
 		name := in.FileName
@@ -115,13 +117,9 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	}
 	notesFile := in.Notes && len(in.Data) > 0
 	if notesFile {
-		source, err := readWANotes(ctx, in)
+		source, err := readWANotes(ctx, in.FileName, in.Data)
 		if err != nil {
-			return waNotesReadError(replyLang)
-		}
-		if runes(source) < minSourceRunes {
-			fail(w, r, "text_too_short", 422)
-			return waQuizError(w)
+			return WAResult{Error: waNotesReadError(replyLang, err)}
 		}
 		in.Source = source
 	}
@@ -247,12 +245,27 @@ func prepareWAMaterial(ctx context.Context, in *WARequest) (readyResult, string)
 	return readyResult{}, ""
 }
 
-func readWANotes(ctx context.Context, in WARequest) (string, error) {
+// CheckWANotesFile checks the same read limits as generation before a durable job
+// is queued. It returns a localized reply if the given file cannot be used.
+func CheckWANotesFile(ctx context.Context, name string, data []byte, lang string) string {
+	if _, err := readWANotes(ctx, name, data); err != nil {
+		return waNotesReadError(lang, err)
+	}
+	return ""
+}
+
+var errWANotesTooShort = errors.New("notes text too short")
+
+func readWANotes(ctx context.Context, name string, data []byte) (string, error) {
 	file := &notes{images: map[int][]byte{}}
-	if err := file.add(ctx, in.FileName, in.Data); err != nil {
+	if err := file.add(ctx, name, data); err != nil {
 		return "", err
 	}
-	return file.joined(), nil
+	source := file.joined()
+	if runes(source) < minSourceRunes {
+		return "", errWANotesTooShort
+	}
+	return source, nil
 }
 
 func waCountClarification(in WARequest, notesFile bool) WAResult {
@@ -272,8 +285,15 @@ func waReadyError(w *httptest.ResponseRecorder, r *http.Request, lang, code stri
 	return waQuizError(w)
 }
 
-func waNotesReadError(lang string) WAResult {
-	return WAResult{Error: waQuizMessage(lang, "Конспект оқылмады. Мәтіні таңдалатын Word/PDF жүктеңіз.", "Не удалось прочитать конспект. Пришлите Word/PDF с текстом.", "Unable to read the notes. Send Word or a PDF with selectable text.")}
+func waNotesReadError(lang string, err error) string {
+	switch {
+	case errors.Is(err, errTooManyPages):
+		return waQuizMessage(lang, fmt.Sprintf("Конспект файлы %d беттен аспасын. Файлды бөліп жіберіңіз.", maxPages), fmt.Sprintf("В файле конспекта должно быть до %d страниц. Разделите и отправьте его частями.", maxPages), fmt.Sprintf("Notes files can have up to %d pages. Split the file and send it in parts.", maxPages))
+	case errors.Is(err, errWANotesTooShort):
+		return waQuizMessage(lang, fmt.Sprintf("Конспектте кемінде %d таңба болсын. Мәтіні көбірек файл жіберіңіз.", minSourceRunes), fmt.Sprintf("В конспекте должно быть не менее %d символов. Пришлите файл с большим объёмом текста.", minSourceRunes), fmt.Sprintf("Notes need at least %d characters. Send a file with more text.", minSourceRunes))
+	default:
+		return waQuizMessage(lang, "Конспект оқылмады. Мәтіні таңдалатын Word/PDF жүктеңіз.", "Не удалось прочитать конспект. Пришлите Word/PDF с текстом.", "Unable to read the notes. Send Word or a PDF with selectable text.")
+	}
 }
 
 func playableWAReady(ctx context.Context, in WARequest, items []readyItem, uid int64, cost int) WAResult {
@@ -291,6 +311,16 @@ func playableWAReady(ctx context.Context, in WARequest, items []readyItem, uid i
 	}
 	result.Ready = true
 	return result
+}
+
+func (in WARequest) readyPlayable(count int) bool {
+	if in.PerPart > 0 {
+		return in.PerPart < count
+	}
+	if in.Parts > 0 {
+		return in.Parts > 1 && in.Parts <= count
+	}
+	return in.Playable
 }
 
 func (in WARequest) replyLanguage() string {

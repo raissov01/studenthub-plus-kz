@@ -161,6 +161,28 @@ func TestAgentMaterialLargeLectureUsesDurableJob(t *testing.T) {
 	}
 }
 
+func TestAgentMaterialInvalidNotesDoNotCreateDurableJob(t *testing.T) {
+	testdb.Need(t)
+	s := agentEnv(t)
+	t.Setenv("FEATURE_QUIZ", "true")
+	t.Setenv("OPENAI_API_KEY", "")
+	ctx := context.Background()
+	who := nextChat(false)
+	doc := agentMaterialDOCX(t, lectureEvidence)
+	useMaterialQuizAdapter(t, func(QuizRequest) { t.Fatal("invalid notes reached generation") })
+	PlanAgent = func(context.Context, chat.WAAgentInput) (chat.WAAgentPlan, error) {
+		return chat.WAAgentPlan{Lang: "ru", Actions: []chat.WAAction{{Kind: "quiz", Source: "previous", Total: 48, Lang: "ru"}}}, nil
+	}
+	out := joined(Handle(ctx, s, Incoming{ID: "short-lecture", Chat: who, Text: "из файла сделай 48 вопросов", Document: &Document{FileName: "lecture.docx", Data: doc}}))
+	var jobs int
+	if err := db.QueryRow(ctx, `select count(*) from wa_agent_jobs where chat_hash=$1`, s.HashHex("chat", who)).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 0 || !strings.Contains(out, "не менее 200 символов") {
+		t.Fatalf("short notes should return the text requirement without using a job slot: jobs=%d reply=%q", jobs, out)
+	}
+}
+
 func TestAgentMaterialReadyConfirmationPreservesRequestedPartition(t *testing.T) {
 	testdb.Need(t)
 	s := agentEnv(t)
@@ -188,8 +210,8 @@ func TestAgentMaterialReadyConfirmationPreservesRequestedPartition(t *testing.T)
 			calls := 0
 			useMaterialQuizAdapter(t, func(r QuizRequest) {
 				calls++
-				if !bytes.Equal(r.Data, doc) || !r.ReadyOnly || !r.Playable || r.FirstAnswerConfirmed != (calls == 2) {
-					t.Fatalf("original bank, output mode or confirmation lost: call=%d playable=%v confirmed=%v", calls, r.Playable, r.FirstAnswerConfirmed)
+				if !bytes.Equal(r.Data, doc) || !r.ReadyOnly || r.Parts != tc.parts || r.PerPart != tc.perPart || r.FirstAnswerConfirmed != (calls == 2) {
+					t.Fatalf("original bank, partition or confirmation lost: call=%d parts=%d perPart=%d confirmed=%v", calls, r.Parts, r.PerPart, r.FirstAnswerConfirmed)
 				}
 			})
 			PlanAgent = func(_ context.Context, in chat.WAAgentInput) (chat.WAAgentPlan, error) {
@@ -252,13 +274,44 @@ func TestAgentMaterialRequestedUploadKeepsExplicitLanguage(t *testing.T) {
 	}
 }
 
+func TestAgentMaterialSinglePartStaysPrivate(t *testing.T) {
+	testdb.Need(t)
+	s := agentEnv(t)
+	providerCalls := startQuizMaterialProvider(t)
+	ctx := context.Background()
+	useMaterialQuizAdapter(t, func(QuizRequest) {})
+	for _, tc := range []struct {
+		name, caption, wantURL string
+		data                   []byte
+		total, perPart         int
+	}{
+		{"lecture", "из файла сделай 3 вопроса по 3 в части", "/edit", agentMaterialDOCX(t, materialLecture), 3, 3},
+		{"ready", "импортируй 200 готовых вопросов из файла по 7 в части", "/quiz/new?import=", agentReadyDocx(t), 200, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			who := nextChat(false)
+			linkChat(t, s, newUser(t, "ru"), who)
+			PlanAgent = func(context.Context, chat.WAAgentInput) (chat.WAAgentPlan, error) {
+				return chat.WAAgentPlan{Lang: "ru", Actions: []chat.WAAction{{Kind: "quiz", Source: "previous", Total: tc.total, PerPart: tc.perPart, Split: true, Lang: "ru"}}}, nil
+			}
+			out := joined(Handle(ctx, s, Incoming{ID: "one-part", Chat: who, Text: tc.caption, Document: &Document{FileName: "material.docx", Data: tc.data}}))
+			if !strings.Contains(out, tc.wantURL) || strings.Contains(out, "/quiz/guest/") {
+				t.Fatalf("a single part should use a private linked draft: %q", out)
+			}
+		})
+	}
+	if got := providerCalls(); strings.Join(got, ",") != "Russian" {
+		t.Fatalf("expected generation only for the lecture, got %v", got)
+	}
+}
+
 func useMaterialQuizAdapter(t *testing.T, inspect func(QuizRequest)) {
 	t.Helper()
 	old := CreateQuiz
 	t.Cleanup(func() { CreateQuiz = old })
 	CreateQuiz = func(ctx context.Context, u *auth.User, r QuizRequest) QuizResult {
 		inspect(r)
-		res := quiz.WAQuiz(ctx, u, quiz.WARequest{OwnerKey: r.OwnerKey, Topic: r.Topic, FileName: r.FileName, Lang: r.Lang, ReplyLang: r.ReplyLang, Count: r.Count, Source: r.Source, Data: r.Data, AskCount: r.AskCount, Notes: r.Notes, ReadyOnly: r.ReadyOnly, LanguageExplicit: r.LanguageExplicit, FirstAnswerConfirmed: r.FirstAnswerConfirmed, Playable: r.Playable})
+		res := quiz.WAQuiz(ctx, u, quiz.WARequest{OwnerKey: r.OwnerKey, Topic: r.Topic, FileName: r.FileName, Lang: r.Lang, ReplyLang: r.ReplyLang, Count: r.Count, Parts: r.Parts, PerPart: r.PerPart, Source: r.Source, Data: r.Data, AskCount: r.AskCount, Notes: r.Notes, ReadyOnly: r.ReadyOnly, LanguageExplicit: r.LanguageExplicit, FirstAnswerConfirmed: r.FirstAnswerConfirmed, Playable: r.Playable})
 		return QuizResult{URL: res.URL, Count: res.Count, Source: res.Source, Error: res.Error, ConfirmFirst: res.ConfirmFirst, NeedCount: res.NeedCount, Notes: res.Notes, Ready: res.Ready}
 	}
 }

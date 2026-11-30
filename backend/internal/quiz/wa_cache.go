@@ -44,6 +44,7 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		UID                  int64
 		Topic, Source, Lang  string
 		Count                int
+		Parts, PerPart       int
 		Notes                bool
 		ReadyOnly            bool
 		AskCount             bool
@@ -51,7 +52,7 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		FirstAnswerConfirmed bool
 		LanguageExplicit     bool
 		Data                 []byte
-	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.ReadyOnly, in.AskCount, in.Playable, in.FirstAnswerConfirmed, in.LanguageExplicit, in.Data})
+	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Parts, in.PerPart, in.Notes, in.ReadyOnly, in.AskCount, in.Playable, in.FirstAnswerConfirmed, in.LanguageExplicit, in.Data})
 	sum := sha256.Sum256(material)
 	key := hex.EncodeToString(sum[:])
 	waQuizCache.Lock()

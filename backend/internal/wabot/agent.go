@@ -777,7 +777,8 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if a.Total == 0 && t.Attachment == nil && !readyText {
 		return ask("total", tr(lang, "Жалпы шамамен қанша сұрақ керек? Санын жазыңыз.", "Сколько примерно вопросов нужно всего? Напишите число.", "About how many questions would you like in total?"))
 	}
-	request := QuizRequest{Topic: a.Topic, Source: t.Source, OwnerKey: key, Lang: a.Lang, ReplyLang: lang, Count: a.Total, LanguageExplicit: a.LanguageExplicit, Notes: t.AttachmentNotes, ReadyOnly: a.Source == "ready", AskCount: a.Total == 0}
+	request := QuizRequest{Topic: a.Topic, Source: t.Source, OwnerKey: key, Lang: a.Lang, ReplyLang: lang, Count: a.Total, Parts: a.Parts, PerPart: a.PerPart, LanguageExplicit: a.LanguageExplicit, Notes: t.AttachmentNotes, ReadyOnly: a.Source == "ready", AskCount: a.Total == 0}
+	request.Playable = u != nil && (a.Parts > 1 || a.PerPart > 0 && (a.Total == 0 || a.PerPart < a.Total))
 	if t.Attachment != nil {
 		request.FileName = t.Attachment.FileName
 		request.Data = t.Attachment.Data
@@ -804,7 +805,6 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	// before using the first option as the answer key. Keep that prompt in this turn.
 	readyDocument := len(request.Data) > 0 && !request.Notes
 	readyImport := request.ReadyOnly || readyDocument || readyText
-	request.Playable = u != nil && (a.Parts > 1 || a.PerPart > 0 && (readyImport || a.Total == 0 || a.PerPart < a.Total))
 	if !readyImport {
 		// Only generation treats the requested total as the final size. Keep
 		// the original partition choice through an import's key confirmation.
@@ -823,6 +823,11 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		binding, err := LinkedUser(ctx, s, in.Chat)
 		if err != nil || binding != bindingOwner {
 			return text(agentUnavailable(lang)), "The chat binding could not be verified."
+		}
+		if request.Notes && len(request.Data) > 0 {
+			if msg := quiz.CheckWANotesFile(ctx, request.FileName, request.Data, lang); msg != "" {
+				return text(msg), "The notes file could not be used for generation."
+			}
 		}
 		delivery := a
 		delivery.Lang, delivery.Request = lang, ""

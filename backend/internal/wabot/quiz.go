@@ -33,6 +33,7 @@ type QuizRequest struct {
 	Playable              bool
 	Data                  []byte
 	Count                 int
+	Parts, PerPart        int
 	Notes                 bool
 	ReadyOnly             bool
 }

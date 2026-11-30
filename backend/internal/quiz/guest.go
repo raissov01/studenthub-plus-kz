@@ -254,12 +254,9 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	}
 	notesFile := in.Notes && len(in.Data) > 0
 	if notesFile {
-		source, err := readWANotes(ctx, in)
+		source, err := readWANotes(ctx, in.FileName, in.Data)
 		if err != nil {
-			return waNotesReadError(replyLang)
-		}
-		if runes(source) < minSourceRunes {
-			return errorResult("Конспект мәтіні тым қысқа.", "Слишком мало текста в конспекте.", "There is too little text in the notes.")
+			return WAResult{Error: waNotesReadError(replyLang, err)}
 		}
 		in.Source = source
 	}

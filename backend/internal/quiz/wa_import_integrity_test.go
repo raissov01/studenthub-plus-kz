@@ -167,6 +167,44 @@ func TestWAReadyOnlyUnkeyedPromptsStayOriginal(t *testing.T) {
 	}
 }
 
+func TestWAReadyActualCountKeepsPrivateAndPlayableCachesSeparate(t *testing.T) {
+	uid := newUser(t)
+	newFakeAI(t, func(string) (int, string) { t.Error("ready import reached generation"); return 500, "" })
+	data := mustDocx(t, "???Original one?\n-First\n+Second\n???Original two?\n-Left\n+Right\n???Original three?\n-Away\n+Here")
+	req := WARequest{OwnerKey: strings.Repeat("a", 24), Data: data, Lang: "en", ReadyOnly: true, Count: 200, PerPart: 3, Playable: true}
+	preview := WAQuiz(context.Background(), waUser(uid), req)
+	if !preview.Ready || preview.Count != 3 || !strings.HasPrefix(preview.URL, "/quiz/new?import=") {
+		t.Fatalf("one actual part did not produce a private preview: %+v", preview)
+	}
+	req.PerPart = 2
+	play := WAQuiz(context.Background(), waUser(uid), req)
+	if !play.Ready || play.Count != 3 || !strings.HasPrefix(play.URL, "/quiz/guest/") {
+		t.Fatalf("two actual parts did not produce a distinct playable quiz: %+v", play)
+	}
+	req.PerPart = 3
+	if got := WAQuiz(context.Background(), waUser(uid), req); got.URL != preview.URL {
+		t.Fatalf("single-part request reused a bearer link: %+v", got)
+	}
+}
+
+func TestWANotesQueuePreflightEnforcesExistingPDFPageLimit(t *testing.T) {
+	ctx := context.Background()
+	pages := make([][]string, maxPages+1)
+	for i := range pages {
+		pages[i] = []string{"Plants use the light captured by chlorophyll to produce carbohydrates from carbon dioxide and water."}
+	}
+	data := mustPDF(t, pages...)
+	if !WAFileIsNotes(ctx, data) {
+		t.Fatal("fixture was not classified as a readable lecture")
+	}
+	if got := CheckWANotesFile(ctx, "lecture.pdf", data, "ru"); !strings.Contains(got, "до 30 страниц") {
+		t.Fatalf("expected the live notes page limit before queue admission, got %q", got)
+	}
+	if got := CheckWANotesFile(ctx, "lecture.pdf", mustPDF(t, pages[:maxPages]...), "ru"); got != "" {
+		t.Fatalf("a lecture at the page limit was rejected: %q", got)
+	}
+}
+
 func TestWAFirstAnswerConfirmationCannotEraseWordObjectWarnings(t *testing.T) {
 	items := []readyItem{{Question: Question{Type: TMCQ, Prompt: "Original formula?", Options: []string{"First", "Second"}}, Issues: []string{"missing_answer", unsupportedWordObject}}}
 	firstAnswerKeys(items)
