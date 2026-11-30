@@ -207,13 +207,17 @@ func guestSubmit(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, 200, result)
 }
 func readyBytes(data []byte) (readyResult, error) {
+	return readyBytesContext(context.Background(), data)
+}
+
+func readyBytesContext(ctx context.Context, data []byte) (readyResult, error) {
 	result := readyResult{Items: []readyItem{}}
 	var err error
 	switch {
 	case bytes.HasPrefix(data, []byte("%PDF-")):
 		var lines []sourceLine
 		result.Kind = "pdf"
-		lines, result.Pages, err = readyPDF(data)
+		lines, result.Pages, err = readyPDFContext(ctx, data)
 		if err == nil {
 			result.Items = parseReadyLines(lines)
 		}
@@ -269,7 +273,7 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	var ready readyResult
 	if len(in.Data) > 0 && !in.Notes {
 		var err error
-		ready, err = readyBytes(in.Data)
+		ready, err = readyBytesContext(ctx, in.Data)
 		if err != nil {
 			return errorResult("Файл оқылмады. Word/PDF/Excel жіберіңіз.", "Не удалось прочитать файл. Пришлите Word/PDF/Excel.", "Unable to read the file. Send Word/PDF/Excel.")
 		}

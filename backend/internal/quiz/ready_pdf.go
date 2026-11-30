@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/pdf"
 )
@@ -119,7 +120,11 @@ func readyPDFRectangles(page pdf.Page) []pdf.Rect {
 }
 
 func readyPDF(data []byte) (lines []sourceLine, pages int, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	return readyPDFContext(context.Background(), data)
+}
+
+func readyPDFContext(ctx context.Context, data []byte) (lines []sourceLine, pages int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	err = pdf.Parse(ctx, bytes.NewReader(data), int64(len(data)), func(reader *pdf.Reader) error {
 		var extractErr error
@@ -161,14 +166,18 @@ func readReadyPDF(reader *pdf.Reader) (lines []sourceLine, pages int, err error)
 			marked := false
 			right := first.X
 			for k, t := range row {
+				if (i+k)%256 == 0 {
+					reader.Checkpoint()
+				}
 				if k > 0 && t.X-right > math.Max(1.5, t.FontSize*.15) {
 					value.WriteByte(' ')
 				}
 				value.WriteString(t.S)
 				right = t.X + t.W
-				totalChars += len([]rune(t.S))
-				if strings.Contains(strings.ToLower(t.Font), "bold") {
-					boldChars += len([]rune(t.S))
+				n := utf8.RuneCountInString(t.S)
+				totalChars += n
+				if t.Bold {
+					boldChars += n
 				}
 				for i, r := range rects {
 					if i%256 == 0 {

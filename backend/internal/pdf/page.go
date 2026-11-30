@@ -505,6 +505,7 @@ type Text struct {
 	Y        float64 // the Y coordinate, in points, increasing bottom to top
 	W        float64 // the width of the text, in points
 	S        string  // the actual UTF-8 text
+	Bold     bool    // the font name specifies a bold face
 }
 
 // A Rect represents a rectangle.
@@ -529,6 +530,7 @@ type glyphFont struct {
 	first, last int
 	widths      Value
 	encoding    TextEncoding
+	bold        bool
 }
 
 func (f glyphFont) width(code int) float64 {
@@ -894,7 +896,15 @@ func (p Page) Content() Content {
 			n++
 
 			Trm := matrix{{g.Tfs * g.Th, 0, 0}, {0, g.Tfs, 0}, {0, g.Trise, 1}}.mul(g.Tm).mul(g.CTM)
-			text = append(text, Text{g.Tf.name, Trm[0][0], Trm[2][0], Trm[2][1], w0 / 1000 * Trm[0][0], string(ch)})
+			text = append(text, Text{
+				Font:     g.Tf.name,
+				FontSize: Trm[0][0],
+				X:        Trm[2][0],
+				Y:        Trm[2][1],
+				W:        w0 / 1000 * Trm[0][0],
+				S:        string(ch),
+				Bold:     g.Tf.bold,
+			})
 
 			tx := w0/1000*g.Tfs + g.Tc
 			tx *= g.Th
@@ -1008,7 +1018,15 @@ func (p Page) Content() Content {
 				if i := strings.Index(name, "+"); i >= 0 {
 					name = name[i+1:]
 				}
-				metrics = glyphFont{name, font.FirstChar(), font.LastChar(), font.V.Key("Widths"), font.Encoder()}
+				p.V.r.budget.spend(4 * int64(len(name)))
+				metrics = glyphFont{
+					name:     name,
+					first:    font.FirstChar(),
+					last:     font.LastChar(),
+					widths:   font.V.Key("Widths"),
+					encoding: font.Encoder(),
+					bold:     strings.Contains(strings.ToLower(name), "bold"),
+				}
 				fonts[key] = metrics
 			}
 			g.Tf = metrics

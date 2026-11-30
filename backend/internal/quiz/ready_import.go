@@ -369,7 +369,7 @@ func importReady(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	case bytes.HasPrefix(data, []byte("%PDF-")):
 		result.Kind = "pdf"
 		var lines []sourceLine
-		lines, result.Pages, err = readyPDF(data)
+		lines, result.Pages, err = readyPDFContext(r.Context(), data)
 		if err == nil {
 			result.Items = parseReadyLines(lines)
 		}
