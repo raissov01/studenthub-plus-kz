@@ -78,7 +78,8 @@ func TestProgrammeOnlyCompareAndSwap(t *testing.T) {
 		return strings.TrimPrefix(buf.String(), "\\set ON_ERROR_STOP on\n")
 	}
 	dryRun, update := render(false), render(true)
-	if !strings.HasPrefix(dryRun, "BEGIN READ ONLY;") || strings.Contains(dryRun, "UPDATE ") || strings.Contains(dryRun, "FOR SHARE") {
+	if !strings.HasPrefix(dryRun, "BEGIN READ ONLY;") || strings.Contains(dryRun, "\n    UPDATE public.") ||
+		strings.Contains(dryRun, "\nLOCK TABLE") || strings.Contains(dryRun, "FOR SHARE") {
 		t.Fatal("the default output must use a read-only transaction without row locks or writes")
 	}
 
@@ -141,17 +142,61 @@ func TestProgrammeOnlyCompareAndSwap(t *testing.T) {
 	}
 
 	exec(`CREATE FUNCTION public.touch_programme_check() RETURNS trigger LANGUAGE plpgsql AS $$
-	      BEGIN NEW.checked_at := OLD.checked_at + interval '1 second'; RETURN NEW; END $$;
+	      BEGIN
+	          UPDATE public.study_groups SET updated_at = updated_at + interval '1 second' WHERE id = NEW.group_id;
+	          UPDATE public.group_timetable_entries SET updated_at = updated_at + interval '1 second' WHERE group_id = NEW.group_id;
+	          RETURN NEW;
+	      END $$;
 	      CREATE TRIGGER touch_programme_check BEFORE UPDATE OF programme ON public.katu_tt_groups
 	      FOR EACH ROW EXECUTE FUNCTION public.touch_programme_check()`)
-	expectRejected(update, "postconditions failed")
+	expectRejected(update, "enabled UPDATE trigger or rule")
+	expectRejected(dryRun, "enabled UPDATE trigger or rule")
 	assertProgramme(oldLabel)
-	exec("DROP TRIGGER touch_programme_check ON public.katu_tt_groups")
+	exec("ALTER TABLE public.katu_tt_groups ENABLE REPLICA TRIGGER touch_programme_check")
+	expectRejected(update, "enabled UPDATE trigger or rule")
+	exec("ALTER TABLE public.katu_tt_groups DISABLE TRIGGER touch_programme_check")
+	exec(`CREATE RULE touch_programme_rule AS ON UPDATE TO public.katu_tt_groups DO ALSO
+	      UPDATE public.study_groups SET updated_at = updated_at + interval '1 second' WHERE id = NEW.group_id`)
+	expectRejected(update, "enabled UPDATE trigger or rule")
+	expectRejected(dryRun, "enabled UPDATE trigger or rule")
+	assertProgramme(oldLabel)
+	exec("ALTER TABLE public.katu_tt_groups DISABLE RULE touch_programme_rule")
+	exec("SET session_replication_role = replica")
+	expectRejected(dryRun, "session_replication_role = origin")
+	expectRejected(update, "session_replication_role = origin")
+	exec("SET session_replication_role = origin")
+
+	peer, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close(ctx)
+	withPeerTransaction := func(statement string, check func()) {
+		t.Helper()
+		tx, err := peer.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err := tx.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+		check()
+	}
+	withPeerTransaction("ALTER TABLE public.katu_tt_groups ENABLE TRIGGER touch_programme_check", func() {
+		shortTimeout := strings.Replace(update, "lock_timeout = '2s'", "lock_timeout = '50ms'", 1)
+		expectRejected(shortTimeout, "lock timeout")
+	})
 	if got := snapshot(); got != before {
 		t.Fatal("a rejected write changed state")
 	}
 
-	exec(update)
+	// Both disabled hooks can remain installed because PostgreSQL will not
+	// execute them in any replication role.
+	exec(dryRun)
+	withPeerTransaction("UPDATE public.katu_tt_groups SET programme = 'uncommitted' WHERE group_id = 71", func() {
+		exec(update)
+	})
 	assertProgramme(newLabel)
 	if got := snapshot(); got != before {
 		t.Fatal("the CAS changed another group, source, lesson or group field")

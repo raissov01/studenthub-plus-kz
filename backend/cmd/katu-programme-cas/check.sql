@@ -37,15 +37,42 @@ SET LOCAL search_path = pg_catalog;
 SET LOCAL standard_conforming_strings = on;
 SET LOCAL statement_timeout = '5s';
 SET LOCAL lock_timeout = '2s';
+{{- if .Update}}
+-- Block trigger and rule DDL with the same relation lock as the UPDATE.
+LOCK TABLE public.katu_tt_groups IN ROW EXCLUSIVE MODE;
+{{- end}}
 
 DO $repair$
 DECLARE
+    target_relation regclass := 'public.katu_tt_groups'::regclass;
     before_state jsonb;
 {{- if .Update}}
     after_state jsonb;
     changed_rows integer;
 {{- end}}
 BEGIN
+    IF current_setting('session_replication_role', true) IS DISTINCT FROM 'origin' THEN
+        RAISE EXCEPTION 'KazATU programme repair requires session_replication_role = origin';
+    END IF;
+
+    -- The UPDATE bit is 1 << 4 in pg_trigger. Rule events 1, 3 and 4
+    -- are SELECT, INSERT and DELETE. Only the disabled state D is safe.
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_trigger AS t
+        WHERE t.tgrelid = target_relation
+          AND t.tgisinternal IS DISTINCT FROM true
+          AND (t.tgtype & 16) IS DISTINCT FROM 0
+          AND t.tgenabled IS DISTINCT FROM 'D'
+    ) OR EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_rewrite AS r
+        WHERE r.ev_class = target_relation
+          AND (r.ev_type IS NULL OR r.ev_type NOT IN ('1', '3', '4'))
+          AND r.ev_enabled IS DISTINCT FROM 'D'
+    ) THEN
+        RAISE EXCEPTION 'KazATU programme repair blocked by an enabled UPDATE trigger or rule';
+    END IF;
 {{- if .Update}}
     -- Freeze the source, group and child rows during comparison and repair.
     PERFORM 1 FROM public.katu_tt_sources WHERE url = {{literal .SourceURL}} FOR SHARE;
