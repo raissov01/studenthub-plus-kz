@@ -143,9 +143,11 @@ func readReadyPDF(reader *pdf.Reader) (lines []sourceLine, pages int, err error)
 		return nil, pages, errTooManyPages
 	}
 	chars := 0
-	for pageNo := 1; pageNo <= pages; pageNo++ {
-		page := reader.Page(pageNo)
+	for pageNo, page := range reader.Pages(pages) {
 		text := page.Content().Text
+		if len(text) == 0 {
+			continue
+		}
 		rects := readyPDFRectangles(page)
 		sort.SliceStable(text, func(i, j int) bool {
 			if math.Abs(text[i].Y-text[j].Y) > 1.5 {

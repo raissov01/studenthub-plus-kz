@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,6 +78,36 @@ func TestPDFParseSlotCancellation(t *testing.T) {
 	}
 	if err := parse(t.Context(), use); err != nil {
 		t.Fatalf("could not reuse parser slot: %v", err)
+	}
+}
+
+func TestPDFSequentialPageOrder(t *testing.T) {
+	data := classic("/Root 1 0 R",
+		"<</Type/Catalog/Pages 2 0 R>>",
+		"<</Type/Pages/Count 3/Kids[3 0 R 6 0 R]>>",
+		"<</Type/Pages/Count 2/Kids[4 0 R 5 0 R]>>",
+		"<</Type/Page/Label(First)>>",
+		"<</Type/Page/Label(Second)>>",
+		"<</Type/Page/Label(Third)>>",
+	)
+	err := Parse(t.Context(), bytes.NewReader(data), int64(len(data)), func(r *Reader) error {
+		for _, limit := range []int{2, 3} {
+			var labels []string
+			for i, page := range r.Pages(limit) {
+				if i != len(labels)+1 {
+					t.Fatalf("page index %d, want %d", i, len(labels)+1)
+				}
+				labels = append(labels, page.V.Key("Label").RawString())
+			}
+			want := []string{"First", "Second", "Third"}[:limit]
+			if !slices.Equal(labels, want) {
+				t.Fatalf("got %v, want %v", labels, want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

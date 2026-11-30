@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"sort"
 	"strings"
 )
@@ -61,6 +62,36 @@ Search:
 		break
 	}
 	return Page{}
+}
+
+// Pages yields up to limit pages in document order with one-based positions.
+func (r *Reader) Pages(limit int) iter.Seq2[int, Page] {
+	return func(yield func(int, Page) bool) {
+		if limit < 1 {
+			return
+		}
+		pageNo := 0
+		var walk func(Value, int) bool
+		walk = func(node Value, depth int) bool {
+			if depth > maxDepth {
+				panic(ErrLimit)
+			}
+			switch node.Key("Type").Name() {
+			case "Page":
+				pageNo++
+				return yield(pageNo, Page{node}) && pageNo < limit
+			case "Pages":
+				kids := node.Key("Kids")
+				for i := 0; i < kids.Len(); i++ {
+					if !walk(kids.Index(i), depth+1) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		walk(r.Trailer().Key("Root").Key("Pages"), 0)
+	}
 }
 
 // NumPage returns the number of pages in the PDF file.
@@ -570,10 +601,13 @@ func (p Page) GetPlainText(fonts map[string]*Font) (result string, err error) {
 	}()
 
 	// Handle in case the content page is empty
-	if p.V.IsNull() || p.V.Key("Contents").Kind() == Null {
+	if p.V.IsNull() {
 		return "", nil
 	}
 	strm := p.V.Key("Contents")
+	if strm.IsNull() {
+		return "", nil
+	}
 	var enc TextEncoding = &nopEncoder{}
 
 	if fonts == nil {
@@ -871,10 +905,13 @@ func (p Page) walkTextBlocks(walker func(enc TextEncoding, x, y float64, s strin
 // Content returns the page's content.
 func (p Page) Content() Content {
 	// Handle in case the content page is empty
-	if p.V.IsNull() || p.V.Key("Contents").Kind() == Null {
+	if p.V.IsNull() {
 		return Content{}
 	}
 	strm := p.V.Key("Contents")
+	if strm.IsNull() {
+		return Content{}
+	}
 	var enc TextEncoding = &nopEncoder{}
 	fonts := make(map[string]glyphFont)
 	var g = gstate{

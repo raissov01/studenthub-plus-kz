@@ -143,12 +143,7 @@ func readPDFPages(rd *pdf.Reader) (texts []string, pages int, err error) {
 	}
 	fonts := map[string]*pdf.Font{}
 	total, nonSpace := 0, 0
-	for i := 1; i <= pages; i++ {
-		p := rd.Page(i)
-		if p.V.IsNull() {
-			texts = append(texts, "")
-			continue
-		}
+	for _, p := range rd.Pages(pages) {
 		for _, name := range p.Fonts() {
 			if _, ok := fonts[name]; !ok {
 				f := p.Font(name)

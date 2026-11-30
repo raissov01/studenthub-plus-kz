@@ -277,14 +277,9 @@ func readGoPages(rd *pdf.Reader, limit int) ([]string, error) {
 	if n < 1 {
 		return nil, errPDF
 	}
-	var texts []string
+	texts := make([]string, n)
 	fonts := map[string]*pdf.Font{}
-	for i := 1; i <= n; i++ {
-		p := rd.Page(i)
-		if p.V.IsNull() {
-			texts = append(texts, "")
-			continue
-		}
+	for i, p := range rd.Pages(n) {
 		for _, name := range p.Fonts() {
 			if _, ok := fonts[name]; !ok {
 				fn := p.Font(name)
@@ -298,7 +293,7 @@ func readGoPages(rd *pdf.Reader, limit int) ([]string, error) {
 		if err != nil {
 			t = ""
 		}
-		texts = append(texts, t)
+		texts[i-1] = t
 	}
 	return texts, nil
 }

@@ -800,6 +800,31 @@ func TestLibraryFileOnlyFromDir(t *testing.T) {
 	}
 }
 
+func TestGoPagesReadsFlatPDF(t *testing.T) {
+	for _, count := range []int{150, 1500} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			pages := make([]string, count)
+			for i := range pages {
+				pages[i] = fmt.Sprintf("Course notes for page %d.", i+1)
+			}
+			pages[1] = ""
+			path := filepath.Join(t.TempDir(), "notes.pdf")
+			if err := os.WriteFile(path, makePDF(pages), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			text, err := goPages(t.Context(), path, count)
+			if err != nil || len(text) != count {
+				t.Fatalf("got %d pages and %v, want %d pages", len(text), err, count)
+			}
+			for i, want := range pages {
+				if got := strings.TrimSpace(text[i]); got != want {
+					t.Fatalf("page %d: got %q, want %q", i+1, got, want)
+				}
+			}
+		})
+	}
+}
+
 // ---------- review fixes: resource limits, cache, budgets ----------
 
 // bombPDF is a two-page PDF: page 1 plain text, page 2 a form XObject drawn `fan` times by each of `depth` nested
