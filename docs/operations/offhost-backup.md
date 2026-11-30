@@ -14,10 +14,11 @@ decryption keys remain available after loss of the VPS.
 | `config.tar.gpg` | Required `/opt/studenthub/.env` and `/opt/studenthub/wabot.env`, plus `kaspi-pos.env` when present. The manifest records the absence of the optional Kaspi configuration. |
 
 Each artifact is a streaming GnuPG AES-256/OCB OpenPGP archive. Both encrypted
-manifests carry the same snapshot identifier and the release SHA observed during
-transfer. They also record timestamps, member sizes, and SHA-256 digests for
-stream verification. The release marker describes the transfer window. The
-database was dumped earlier by the VPS cron.
+manifests carry the same snapshot identifier and the Git revision observed
+during transfer. The revision contains 12 to 40 lowercase hexadecimal
+characters. The manifests also record timestamps, member sizes, and SHA-256
+digests for stream verification. The release marker describes the transfer
+window. The database was dumped earlier by the VPS cron.
 
 State lives in `~/.local/share/siva-offhost-backup` in a user-owned directory
 with mode `0700`. Initialization creates a 256-bit random passphrase file with

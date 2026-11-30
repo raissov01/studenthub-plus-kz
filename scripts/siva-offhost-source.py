@@ -16,6 +16,7 @@ import time
 APP = Path("/opt/studenthub")
 SOURCE_HOST = "92.38.49.236"
 DAILY_NAME = re.compile(r"studenthub-(\d{4}-\d{2}-\d{2})\.dump|uploads-(\d{4}-\d{2}-\d{2})\.tgz")
+RELEASE_MARKER = re.compile(r"[0-9a-f]{12,40}")
 CONFIG_FILES = (".env", "wabot.env", "kaspi-pos.env")
 REQUIRED_CONFIG_FILES = (".env", "wabot.env")
 MAX_AGE = 24 * 60 * 60
@@ -54,12 +55,12 @@ def add_member(archive, name, stream, size, mtime):
 
 def read_release(path, owner):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "r", encoding="ascii") as marker:
+    with os.fdopen(descriptor, "rb") as marker:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode) or (info.st_uid, info.st_gid) != owner or info.st_size > 128:
             raise ValueError("SIVA deployed release marker permissions or size were unexpected")
-        release = marker.read(128).strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", release):
+        release = marker.read(128).removesuffix(b"\n").decode("ascii")
+    if not RELEASE_MARKER.fullmatch(release):
         raise ValueError("SIVA deployed release marker was invalid")
     return release
 

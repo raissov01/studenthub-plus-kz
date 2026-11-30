@@ -51,7 +51,8 @@ class OffhostBackupTest(unittest.TestCase):
         self.source = root / "app"
         self.source.mkdir(mode=0o700)
         (self.source / "docker").mkdir()
-        (self.source / "docker/DEPLOYED_SHA").write_text("a" * 40 + "\n")
+        self.release = "33a586109904"
+        (self.source / "docker/DEPLOYED_SHA").write_text(self.release + "\n")
         source_backups = self.source / "backups"
         source_backups.mkdir(mode=0o700)
         mtime = int(time.time()) - 60
@@ -100,7 +101,7 @@ exec '{actual_gpg}' "$@"
         bundle, data, config = backup.copy_latest(self.state)
         self.assertEqual(stat.S_IMODE(bundle.stat().st_mode), 0o700)
         self.assertEqual(data["backup_date"], str(self.day))
-        self.assertEqual(data["observed_deployed_sha"], "a" * 40)
+        self.assertEqual(data["observed_deployed_sha"], self.release)
         self.assertEqual(set(data["files"]), {self.dump.name, self.upload.name})
         self.assertEqual(set(config["files"]), {".env", "wabot.env"})
         self.assertEqual(config["missing"], ["kaspi-pos.env"])
@@ -121,6 +122,26 @@ exec '{actual_gpg}' "$@"
             backup.copy_latest(self.state)
         self.assertEqual(self.bundle_names(), [previous.name])
         self.assertFalse(list(self.state.glob(".copy-*")))
+
+    def test_release_markers_match_deploy_format(self):
+        marker = self.source / "docker/DEPLOYED_SHA"
+        for length in (12, 13, 40):
+            with self.subTest(accepted_length=length):
+                revision = self.release + "b" * (length - len(self.release))
+                marker.write_text(revision + "\n")
+                bundle, data, config = backup.copy_latest(self.state)
+                self.assertEqual(data["observed_deployed_sha"], revision)
+                self.assertEqual(config["observed_deployed_sha"], revision)
+        for invalid in ("a" * 11, "a" * 41, self.release + " ", " " + self.release,
+                        self.release + "\r", "X" + self.release, self.release.upper()):
+            with self.subTest(rejected=invalid):
+                marker.write_text(invalid + "\n")
+                with self.assertRaises(backup.BackupError):
+                    backup.copy_latest(self.state)
+                for kind, manifest in (("data", data), ("config", config)):
+                    with self.assertRaisesRegex(backup.BackupError, "invalid SIVA release marker"):
+                        backup.validate_manifest({**manifest, "observed_deployed_sha": invalid}, kind, fresh=False)
+        self.assertEqual(self.bundle_names(), [bundle.name])
 
     def test_gpg_store_and_cipher_or_mode_downgrades_are_rejected(self):
         bundle, _, _ = backup.copy_latest(self.state)

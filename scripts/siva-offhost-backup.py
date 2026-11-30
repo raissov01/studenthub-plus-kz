@@ -30,6 +30,7 @@ RETAIN = 14
 MAX_AGE = 24 * 60 * 60
 VPS_TIMEZONE = timezone(timedelta(hours=5))
 BUNDLE_NAME = re.compile(r"siva-(\d{4}-\d{2}-\d{2})-\d{8}T\d{12}Z\.backup")
+RELEASE_MARKER = re.compile(r"[0-9a-f]{12,40}")
 RETIRED_PREFIX = ".retired-"
 EXPECTED_DECRYPTION = (
     b"BEGIN_DECRYPTION", b"DECRYPTION_INFO 0 9 2", b"DECRYPTION_OKAY", b"END_DECRYPTION",
@@ -124,7 +125,7 @@ def validate_manifest(manifest, kind, fresh):
     if not isinstance(snapshot_id, str) or not re.fullmatch(r"[0-9a-f]{32}", snapshot_id):
         raise BackupError("invalid SIVA snapshot identifier")
     released = manifest.get("observed_deployed_sha", "")
-    if not isinstance(released, str) or not re.fullmatch(r"[0-9a-f]{40}", released):
+    if not isinstance(released, str) or not RELEASE_MARKER.fullmatch(released):
         raise BackupError("invalid SIVA release marker")
     files = manifest.get("files")
     checked = manifest.get("checked_at")
