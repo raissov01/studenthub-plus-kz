@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/account';
 import { quizApi, type QuizInput, type QuestionType, type QuizLang } from '@/lib/quiz-api';
 import { ErrorText, Field, Loading, Select, TYPE_NAMES, useTask } from './common';
 import { emptyQuestion, QuestionEditor } from './question-editor';
+import { ReadyImport, MAX_QUIZ_QUESTIONS } from './ready-import';
 import { useDraft } from '@/lib/draft';
 import { DraftNote } from '@/components/draft-note';
 const blank = (): QuizInput => ({
@@ -35,7 +36,8 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
   const [sel, setSel] = useState(0);
   const [invalidQuestion, setInvalidQuestion] = useState(0),
     [conflict, setConflict] = useState(false);
-  const [mode, setMode] = useState<'manual' | 'text' | 'files' | 'excel'>(notes ? 'files' : 'manual');
+  const [mode, setMode] = useState<'manual' | 'text' | 'files' | 'ready'>(notes ? 'files' : 'manual');
+  const [importSource, setImportSource] = useState('');
   const [text, setText] = useState(''),
     [files, setFiles] = useState<File[]>([]),
     [notice, setNotice] = useState('');
@@ -150,7 +152,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
               : tt('Квиз жасау', 'Создать квиз')}
         </h1>
         <p className="muted">
-          {review
+          {review && importSource === 'document' ? tt('Таңдалған сұрақтар импортталды. Атауын, дұрыс жауаптарын және көріну баптауын тексеріп, сақтаңыз.', 'Выбранные вопросы импортированы. Проверьте название, ответы и доступ, затем сохраните.') : review
             ? tt(
                 'Әр жауапты конспект үзіндісімен салыстырыңыз. Сұрақтарды өзгертіп не жойып, содан кейін сақтаңыз.',
                 'Сверьте каждый ответ с цитатой из конспекта. Измените или удалите вопросы, затем сохраните.',
@@ -168,7 +170,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
               ['manual', 'Қолмен', 'Вручную'],
               ['files', 'Конспектіден квиз', 'Квиз из конспекта'],
               ['text', 'Мәтінді қою', 'Вставить текст'],
-              ['excel', 'Excel импорт', 'Импорт Excel'],
+              ['ready', 'Дайын сұрақ-жауап', 'Готовые вопросы и ответы'],
             ] as const
           ).map(([v, kk, ru]) => (
             <button
@@ -308,38 +310,12 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
             {tt('Квиз құрастыру', 'Составить квиз')}
           </button>
         </form>
-      ) : mode === 'excel' ? (
-        <section className="card quiz-stack">
-          <h2>{tt('Excel импорт', 'Импорт Excel')}</h2>
-          <a href={quizApi.templateUrl} className="link-btn">
-            {tt('Excel үлгісін жүктеу', 'Скачать шаблон Excel')}
-          </a>
-          <label>
-            {tt('Excel файлы (.xlsx)', 'Файл Excel (.xlsx)')}
-            <input
-              type="file"
-              className="input"
-              accept=".xlsx"
-              disabled={task.busy}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f)
-                  void task.run(async () => {
-                    const r = await quizApi.importExcel(f, lang);
-                    patch({ questions: r.questions });
-                    setReview(true);
-                    setMode('manual');
-                    setNotice(
-                      tt(
-                        `Импортталды: ${r.imported}. Өткізілген жолдар: ${r.warnings.map((w) => w.row).join(', ') || '0'}.`,
-                        `Импортировано: ${r.imported}. Пропущенные строки: ${r.warnings.map((w) => w.row).join(', ') || '0'}.`,
-                      ),
-                    );
-                  });
-              }}
-            />
-          </label>
-        </section>
+      ) : mode === 'ready' ? (
+        <ReadyImport capacity={MAX_QUIZ_QUESTIONS - doc.questions.filter(q => q.prompt.trim()).length} apply={(questions, name) => {
+          patch({ questions: [...doc.questions.filter(q => q.prompt.trim()), ...questions], title: doc.title || name.slice(0, 200) });
+          setImportSource('document'); setReview(true); setMode('manual'); setSel(0);
+          setNotice(tt(`Қосылды: ${questions.length} сұрақ. Сақтар алдында тексеріңіз.`, `Добавлено: ${questions.length} вопросов. Проверьте перед сохранением.`));
+        }} />
       ) : (
         <form
           className="quiz-stack"
@@ -349,7 +325,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
               setInvalidQuestion(0);
               setConflict(false);
               try {
-                const r = await quizApi.save({ ...doc, isDraft: false }, lang, savedId, review ? 'excel' : '');
+                const r = await quizApi.save({ ...doc, isDraft: false }, lang, savedId, importSource);
                 setDirty(false);
                 router.push(`/quiz/${r.quiz.id}`);
               } catch (e) {
@@ -391,7 +367,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
             <button
               type="button"
               className="btn ghost"
-              disabled={doc.questions.length >= 200}
+              disabled={doc.questions.length >= MAX_QUIZ_QUESTIONS}
               onClick={() => { patch({ questions: [...doc.questions, emptyQuestion()] }); setSel(doc.questions.length); }}
             >
               {tt('Сұрақ қосу', 'Добавить вопрос')}
@@ -500,11 +476,16 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
               />
               {tt('Жауап нұсқаларын араластыру', 'Перемешивать варианты ответов')}
             </label>
-            {doc.questions.map((q, i) => questionSection(q, i))}
+            {doc.questions.length > 30 ? <>
+              <Select label={tt('Сұрақты таңдау', 'Выбрать вопрос')} value={cur} onChange={v => setSel(Number(v))}>
+                {doc.questions.map((q, i) => <option key={i} value={i}>{i + 1}. {q.prompt.slice(0, 60)}</option>)}
+              </Select>
+              {doc.questions[cur] && questionSection(doc.questions[cur], cur)}
+            </> : doc.questions.map((q, i) => questionSection(q, i))}
             <button
               type="button"
               className="btn ghost"
-              disabled={doc.questions.length >= 200}
+              disabled={doc.questions.length >= MAX_QUIZ_QUESTIONS}
               onClick={() => patch({ questions: [...doc.questions, emptyQuestion()] })}
             >
               {tt('Сұрақ қосу', 'Добавить вопрос')}

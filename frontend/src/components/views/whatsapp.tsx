@@ -29,6 +29,12 @@ function WhatsAppSettings_() {
   const [error, setError] = useState('');
   const status = fresh ?? (load.data ? parseStatus(load.data) : null);
 
+  useEffect(() => {
+    if (status?.enabled && window.location.hash === '#wa-settings') {
+      document.getElementById('wa-settings')?.scrollIntoView({ block: 'center' });
+    }
+  }, [status?.enabled]);
+
   // the countdown ticks while a code is shown; at zero the code is dropped
   useEffect(() => {
     if (!code) return;

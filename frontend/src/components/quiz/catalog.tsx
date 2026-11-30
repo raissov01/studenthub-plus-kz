@@ -1,4 +1,5 @@
 'use client';
+import { QuizSplitLinks } from './split-links';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -342,6 +343,7 @@ export function QuizDetail({ id, share = '' }: { id: string; share?: string }) {
         </Link>
       </div>
       <ErrorText error={task.error} />
+      {quiz.questionCount > 1 && <QuizSplitLinks quiz={quiz} share={share} />}
       {sharing && <ShareQuiz quiz={quiz} close={() => setSharing(false)} />}
       {assigning && <AssignHomework quiz={quiz} close={() => setAssigning(false)} />}
     </>

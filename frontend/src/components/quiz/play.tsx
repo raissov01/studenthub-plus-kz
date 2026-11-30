@@ -1,4 +1,5 @@
 'use client';
+import { quizRange } from './split-links';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/components/app';
@@ -39,6 +40,8 @@ export function QuizPlayScreen({
         })
       : quizApi.play(id, initialLang, share).then((r) => {
           if (active) {
+            r.questions = quizRange(r.questions, window.location.search);
+            if (!r.questions.length) throw new Error(initialLang === 'ru' ? 'Неверный диапазон вопросов. Выберите диапазон на странице квиза.' : initialLang === 'en' ? 'Invalid question range. Choose a range on the quiz page.' : 'Сұрақтар аралығы жарамсыз. Квиз бетінен аралықты қайта таңдаңыз.');
             setData(r);
             start.current = Date.now();
             setDeadline(Date.now() + (r.questions[0]?.timeLimit || r.quiz.timePerQuestion) * 1000);

@@ -83,6 +83,7 @@ func Routes(mux httpx.Router) {
 	h("POST /api/quiz/media", w(uploadMedia))
 	h("GET /api/quiz/media/{name}", serveMedia)
 	h("POST /api/quiz/import/xlsx", w(importXLSX))
+	h("POST /api/quiz/import/ready", w(importReady))
 	h("GET /api/quiz/import/template.xlsx", template)
 	// AI
 	h("GET /api/quiz/generate/usage", auth.Need(aiUsage))
@@ -110,7 +111,7 @@ var msgs = map[string]httpx.Msg{
 	"quiz_not_found":    {KK: "Тест табылмады.", RU: "Тест не найден."},
 	"invalid_quiz":      {KK: "Тест дұрыс толтырылмаған — белгіленген сұрақты тексеріңіз.", RU: "Тест заполнен неверно — проверьте отмеченный вопрос."},
 	"bad_title":         {KK: "Тест атауын жазыңыз (200 таңбаға дейін).", RU: "Укажите название теста (до 200 символов)."},
-	"too_many":          {KK: "Бір тестте ең көбі 200 сұрақ.", RU: "В одном тесте не больше 200 вопросов."},
+	"too_many":          {KK: "Бір тестте ең көбі 1000 сұрақ.", RU: "В одном тесте не больше 1000 вопросов."},
 	"no_questions":      {KK: "Кемінде бір сұрақ қосыңыз.", RU: "Добавьте хотя бы один вопрос."},
 	"version_conflict":  {KK: "Тест басқа жерде өзгертілген. Бетті жаңартыңыз.", RU: "Тест изменён в другом месте. Обновите страницу."},
 	"bad_media":         {KK: "Файл табылмады — қайта жүктеңіз.", RU: "Файл не найден — загрузите заново."},

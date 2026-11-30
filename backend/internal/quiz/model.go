@@ -32,7 +32,7 @@ var Types = []string{TMCQ, TMulti, TTrueFalse, TFill, TReorder, TMatching, TCate
 	TPoll, THotspot, TLabeling, TComprehension}
 
 const (
-	MaxQuestions   = 200
+	MaxQuestions   = 1000
 	maxPrompt      = 1000
 	maxOption      = 200
 	maxExplanation = 1000

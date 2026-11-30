@@ -2805,3 +2805,12 @@ main > * { min-width: 0; max-width: 100%; }
 .doc-topic p { margin: 0; overflow-wrap: anywhere; }
 .doc-note { border: 1px solid var(--line); }
 .doc-clear { align-self: flex-start; }
+
+/* Ready-test import keeps long source text readable without rendering a whole editor per question. */
+.quiz .ready-question { border-top: 1px solid var(--line); padding-top: 16px; overflow-wrap: anywhere; }
+.quiz .ready-question .quiz-check { align-items: flex-start; }
+.quiz .ready-options { margin: 0; padding-left: 28px; display: grid; gap: 6px; }
+.quiz .ready-parts { max-height: 320px; overflow: auto; margin: 0; padding-left: 28px; }
+.quiz .ready-parts li { padding: 6px 0; }
+.quiz .ready-parts .link-btn { display: inline-block; min-width: 86px; min-height: 44px; padding: 12px 0; }
+.quiz .ready-question summary, .quiz details.card > summary { min-height: 44px; cursor: pointer; padding: 10px 0; }
