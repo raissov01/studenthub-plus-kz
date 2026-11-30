@@ -8,7 +8,7 @@ Leaving the protected screen releases its deferral and the update continues auto
 
 ## Regression checks
 
-The initial local production build, TypeScript check, scoped ESLint and five Playwright tests on the `ru-390` Chromium project passed. The lifecycle and homework follow-up passed 15 focused Node tests.
+The local production build, TypeScript check, scoped ESLint, 15 focused Node tests and six Playwright tests on the `ru-390` Chromium project passed.
 
 - The Node tests exercise the first worker claim, focused editing, multiple deferrals, a hidden quiz tab, a missed installation event, a superseded waiting worker and controller changes during and immediately after deferral. [Unit tests](../../frontend/src/lib/pwa.test.ts)
 - The local Chromium fixture uses the real service-worker registration to install a new version. Practice checks two earlier choices, the current selected choice, exact elapsed time, and the on-screen result. Homework checks an earlier choice, the current selected choice, and successful submission with both answers. Practice, homework, solo, guest and live host cases check that the quiz tab sends its activation request after exit. The live player case activates the worker from a second tab, submits the selected answer and verifies the protected tab reloads after exit. Direct same-tab activation was intermittent in diagnostic runs, including a native request repeated by the test page. The browser fixtures verify the activation request and the post-activation reload independently. [Browser fixtures](../../frontend/e2e/quiz-pwa.spec.ts)
