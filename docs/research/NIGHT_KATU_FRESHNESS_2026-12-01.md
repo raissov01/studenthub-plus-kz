@@ -33,3 +33,26 @@ When a sign-off is the first candidate, programme recovery requires a complete m
 The first patch could select a lesson from a neighboring table or a later unrelated quoted heading. It also missed differences past the display limit. The new cases reproduced those failures on that revision. The full `./internal/katutt` suite passed with `GOMAXPROCS=3` under `/tmp/claude-1000/heavy.lock`. A replay against base `9fbf0560` found every field other than programme identical across **797 groups and 11,733 lessons**. Of 339 baseline labels that were sign-off fields, 90 were recovered and 249 became empty. The exact group kept all 15 lessons and recovered its Plant Protection and Quarantine label. Both hunting groups, `01-079-24-19` and `01-079-25-20`, have empty labels in the replay.
 
 The archive’s unchanged bytes and date may keep SIVA on the cached programme label until the source is parsed again. The production evidence above predates the patch. Production checks used public GET requests and a read-only transaction limited to official timetable aggregates and source metadata.
+
+## Targeted cache repair
+
+The four parser and evidence commits were applied to second-release base `0067422418b6`. The one-off command `backend/cmd/katu-programme-cas` parses the pinned public Agriculture and Forestry ZIP at the reviewed import date. It checks the SHA-256 of the ZIP, the exact programme, the lesson count and the importer’s lesson hash before generating SQL. The default output is a read-only transaction that ends in rollback. The command has no database connection. [Command](../../backend/cmd/katu-programme-cas/main.go) [SQL template](../../backend/cmd/katu-programme-cas/check.sql)
+
+```sh
+cd backend
+go run ./cmd/katu-programme-cas /path/to/agriculture.zip > /tmp/katu-programme-dry-run.sql
+```
+
+The dry-run transaction verifies the exact official group, workbook and sheet, source SHA-256, stored content hash, version, and the old approval stamp. It independently hashes the 15 stored rows, including lesson fields and their source keys, versions and references. SQL returns only the proof hashes, the count, the version and the old and proposed labels.
+
+At 03:26 Almaty time on 1 December 2026, the generated read-only transaction returned `ready` for group `01-077-26-24` and rolled back. The current value was `"Бекітемін"`, the proposal was `В077 “Өсімдік қорғау және карантин”`, and the stored data matched the public source.
+
+| Evidence | Verified value |
+| --- | --- |
+| Group and lesson versions | 1 |
+| Official entries | 15 |
+| Imported lesson content hash | `54c8e72b6b181387954f050f17abda17` |
+| ZIP SHA-256 | `a056a133e7f374891259f904d9529308d2eb03be633fccba7fd0bfe59cdd7e42` |
+| Stored entry SHA-256 | `a274f323ea03aaa0647212e0a845656434a7aedd3c35d8f6ebe57de766c45d9f` |
+
+The explicit `-print-update` option prints the transaction for separate approval and review. If authorized later, that transaction locks the pinned source, group and entries, applies the same preconditions, updates one `katu_tt_groups.programme` field, and rechecks the group and source before commit. A changed source, version, stored hash, lesson value or existing programme aborts the operation. Integration tests exercised the update only against disposable local PostgreSQL and checked the complete state of the source, group and lesson tables. They also verified rollback when a fixture trigger changed an unrelated group field. [Integration tests](../../backend/cmd/katu-programme-cas/main_test.go)
