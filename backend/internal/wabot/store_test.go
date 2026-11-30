@@ -119,7 +119,7 @@ func TestPrivateLinkingAndStop(t *testing.T) {
 	if out := msg("1"); !strings.Contains(out, "Математика") || tl.timetable != 1 {
 		t.Fatalf("timetable: %q", out)
 	}
-	if out := msg("бағалар"); !strings.Contains(out, "Р1 90") {
+	if out := msg("бағалар"); !strings.Contains(out, "1-рейтинг: *90*") {
 		t.Fatalf("grades: %q", out)
 	}
 	if out := msg("тоқтат"); !strings.Contains(out, "ажыратылды") {

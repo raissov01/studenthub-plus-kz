@@ -35,7 +35,7 @@ type GradeLesson struct {
 	Weeks                map[string]string
 }
 
-// Grades is the stored Platonus gradebook summary.
+// GradesSummary is the refreshed Platonus gradebook summary.
 type GradesSummary struct {
 	FetchedAt time.Time
 	Stale     bool
@@ -58,7 +58,8 @@ var (
 	// Timetable is the student's classes of a date and whether it is a day off (server glue: lessonremind.Classes).
 	Timetable func(ctx context.Context, userID int64, day time.Time) ([]Class, bool, error)
 	// Grades is the student's gradebook summary (server glue: live.WAGrades).
-	Grades func(ctx context.Context, userID int64) (GradesSummary, error)
+	Grades        func(ctx context.Context, userID int64) (GradesSummary, error)
+	GradesHistory func(ctx context.Context, userID int64, year, term int, day time.Time) (GradeHistorySummary, error)
 	// DueLessons lists the classes to remind now (server glue: lessonremind.Due); nil = reminders off.
 	DueLessons func(ctx context.Context, userID int64, now time.Time) ([]Lesson, error)
 )
@@ -120,60 +121,6 @@ func timetable(ctx context.Context, u *auth.User, lang string, plusDays int) str
 		}
 		b.WriteString("\n" + line)
 	}
-	return clipRunes(b.String(), MaxReply)
-}
-
-func grades(ctx context.Context, u *auth.User, lang string) string {
-	if Grades == nil {
-		return tr(lang, "Бағалар қазір қолжетімсіз.", "Оценки сейчас недоступны.", "Grades are not available right now.")
-	}
-	g, err := Grades(ctx, u.ID)
-	switch {
-	case err != nil:
-		log.Printf("wabot: grades: %v", err)
-		return tr(lang, "Бағаларды ашу мүмкін болмады. Кейінірек қайталаңыз.", "Не удалось открыть оценки. Повторите позже.", "Could not load grades. Try again later.")
-	case !g.Linked:
-		return tr(lang, "Бағалар Platonus-тан келеді: SIVA → Баптаулар → Platonus арқылы қосыңыз. Құпиясөзді WhatsApp-қа жібермеңіз.",
-			"Оценки приходят из Platonus: подключите его в SIVA → Настройки → Platonus. Не отправляйте пароль в WhatsApp.",
-			"Grades come from Platonus: connect it in SIVA → Settings → Platonus. Never send your password over WhatsApp.")
-	case !g.Synced || len(g.Subjects) == 0:
-		return tr(lang, "Журнал әлі жүктелмеген. SIVA → Бағалар бөлімін ашып, «Жаңарту» басыңыз.",
-			"Журнал ещё не загружен. Откройте SIVA → Оценки и нажмите «Обновить».",
-			"The gradebook is not loaded yet. Open SIVA → Grades and tap «Refresh».")
-	}
-	var b strings.Builder
-	b.WriteString(tr(lang, "*Бағалар*", "*Оценки*", "*Grades*"))
-	if g.Year > 0 {
-		fmt.Fprintf(&b, " (%d–%d, %d %s)", g.Year, g.Year+1, g.Term, tr(lang, "семестр", "семестр", "term"))
-	}
-	if g.HasGPA {
-		fmt.Fprintf(&b, "\nGPA: *%.2f*", g.GPA)
-	}
-	for i, s := range g.Subjects {
-		if i == 25 {
-			b.WriteString("\n…")
-			break
-		}
-		parts := []string{}
-		if s.R1 != "" {
-			parts = append(parts, tr(lang, "Р1 ", "Р1 ", "R1 ")+s.R1)
-		}
-		if s.R2 != "" {
-			parts = append(parts, tr(lang, "Р2 ", "Р2 ", "R2 ")+s.R2)
-		}
-		if s.Final != "" {
-			f := tr(lang, "қорытынды ", "итог ", "final ") + s.Final
-			if s.Letter != "" {
-				f += " (" + s.Letter + ")"
-			}
-			parts = append(parts, f)
-		}
-		if len(parts) == 0 {
-			parts = append(parts, "—")
-		}
-		fmt.Fprintf(&b, "\n• %s: %s", clipRunes(s.Name, 60), strings.Join(parts, " · "))
-	}
-	b.WriteString("\n\n" + tr(lang, "Толығы: SIVA → Бағалар.", "Подробно: SIVA → Оценки.", "Details: SIVA → Grades."))
 	return clipRunes(b.String(), MaxReply)
 }
 
