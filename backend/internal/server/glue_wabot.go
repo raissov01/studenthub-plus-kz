@@ -64,17 +64,22 @@ func init() {
 			return g, err
 		}
 		g.Linked = true
-		book, card, err := live.WAGrades(ctx, uid)
+		book, card, fetchedAt, stale, err := live.WAReadGradebook(ctx, uid)
 		if err != nil {
 			return g, err
 		}
+		g.FetchedAt, g.Stale = fetchedAt, stale
 		if card != nil && card.AcademicGPA > 0 {
 			g.GPA, g.HasGPA = card.AcademicGPA, true
 		}
 		if book != nil {
 			g.Synced, g.Year, g.Term = true, book.Year, book.Term
 			for _, s := range book.Subjects {
-				g.Subjects = append(g.Subjects, wabot.GradeLine{Name: s.Name, R1: s.R1, R2: s.R2, Final: s.FinalPercent, Letter: s.FinalLetter})
+				line := wabot.GradeLine{Name: s.Name, R1: s.R1, R2: s.R2, Final: s.FinalPercent, Letter: s.FinalLetter}
+				for _, group := range s.Groups {
+					line.Groups = append(line.Groups, wabot.GradeLesson{Kind: wabot.GradeLessonKind(group.Code), Code: group.Code, Weeks: group.Weeks, TK1: group.TK1, TK2: group.TK2})
+				}
+				g.Subjects = append(g.Subjects, line)
 			}
 		}
 		return g, nil

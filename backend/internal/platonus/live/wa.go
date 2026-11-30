@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 )
@@ -112,4 +113,38 @@ func WAGrades(ctx context.Context, userID int64) (*Gradebook, *Card, error) {
 		cp = &c
 	}
 	return gp, cp, nil
+}
+
+// WAReadGradebook uses the same read-only, rate-limited gradebook handler as the web. A failed refresh keeps the
+// dated snapshot rather than inventing missing marks. No background full sync or notification is triggered.
+func WAReadGradebook(ctx context.Context, userID int64) (*Gradebook, *Card, time.Time, bool, error) {
+	book, card, err := WAGrades(ctx, userID)
+	if err != nil || book == nil {
+		return book, card, time.Time{}, false, err
+	}
+	snap, had, err := loadSnap(ctx, userID, KindGradebook)
+	if err != nil {
+		return nil, nil, time.Time{}, false, err
+	}
+	var fetched time.Time
+	if had {
+		fetched = snap.FetchedAt
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	query := url.Values{"year": {strconv.Itoa(book.Year)}, "term": {strconv.Itoa(book.Term)}}
+	req, _ := http.NewRequestWithContext(cctx, http.MethodGet, "/api/me/platonus/gradebook?"+query.Encode(), nil)
+	res := waRun(gradebookTerm, req, &auth.User{ID: userID})
+	if res.Status != http.StatusOK {
+		return book, card, fetched, true, nil
+	}
+	var response struct {
+		Data      Gradebook `json:"data"`
+		FetchedAt time.Time `json:"fetchedAt"`
+		Expired   bool      `json:"expired"`
+	}
+	if err := json.Unmarshal(res.Body, &response); err != nil {
+		return book, card, fetched, true, nil
+	}
+	return &response.Data, card, response.FetchedAt, response.Expired || time.Since(response.FetchedAt) > 2*time.Minute, nil
 }

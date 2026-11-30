@@ -21,9 +21,16 @@ func GroupWelcome() string {
 	if chat.AssistantToolsEnabled() {
 		text += "• Ауа райы мен валюта бағамын айтамын.\n"
 	}
+	if voiceReady() {
+		text += "• Сұрасаңыз, дауыстық жауап жіберемін: «Сива, дауыспен жауап бер …».\n"
+	}
+	personal := "Жеке бағалар мен анықтамалар — SIVA сайтында: " + config.SiteURL()
+	if privateOn() {
+		personal = "Баға мен справка үшін маған жекеге жазыңыз: сайттағы кодпен аккаунтыңызды байланыстырыңыз. " + config.SiteURL() + "/notifications"
+	}
 	return text + "\nМені *«Сива, …»* деп шақырыңыз, @белгілеңіз немесе хабарламама жауап беріңіз. Жай әңгімеге араласпаймын.\n" +
 		"*Сива, көмек* — мүмкіндіктерім.\n*Сива, админ командалары* — кестені қосу.\n" +
-		"Жеке бағалар мен анықтамалар — SIVA сайтында: " + config.SiteURL()
+		personal
 }
 
 // WelcomeGroup queues an introduction atomically with its persistent receipt. Retried notifications cannot

@@ -26,17 +26,26 @@ type Class struct {
 }
 
 // GradeLine is one subject of the current gradebook.
-type GradeLine struct{ Name, R1, R2, Final, Letter string }
+type GradeLine struct {
+	Name, R1, R2, Final, Letter string
+	Groups                      []GradeLesson
+}
+type GradeLesson struct {
+	Kind, Code, TK1, TK2 string
+	Weeks                map[string]string
+}
 
 // Grades is the stored Platonus gradebook summary.
 type GradesSummary struct {
-	Linked   bool // a Platonus link exists
-	Synced   bool // a gradebook snapshot exists
-	GPA      float64
-	HasGPA   bool
-	Year     int
-	Term     int
-	Subjects []GradeLine
+	FetchedAt time.Time
+	Stale     bool
+	Linked    bool // a Platonus link exists
+	Synced    bool // a gradebook snapshot exists
+	GPA       float64
+	HasGPA    bool
+	Year      int
+	Term      int
+	Subjects  []GradeLine
 }
 
 // Lesson is a class whose reminder is due now.

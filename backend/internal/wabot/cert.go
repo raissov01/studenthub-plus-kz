@@ -89,17 +89,21 @@ func langCode(id int) string {
 
 // Session is a private chat's dialog state (wa_sessions.state).
 type Session struct {
-	Flow       string   `json:"flow"`
-	Step       string   `json:"step"` // pick | org | region | regionPick | langs | confirm | confirm2
-	Options    []int    `json:"options,omitempty"`
-	ServiceID  int      `json:"serviceId"`
-	Tier       int      `json:"tier"`
-	NeedRegion bool     `json:"needRegion"`
-	Org        string   `json:"org,omitempty"`
-	Regions    []Region `json:"regions,omitempty"`
-	Region     *Region  `json:"region,omitempty"`
-	Langs      []int    `json:"langs,omitempty"`
-	Idem       string   `json:"idem,omitempty"`
+	GradeSubject string   `json:"gradeSubject,omitempty"`
+	GradeChoices []string `json:"gradeChoices,omitempty"`
+	GradeKinds   []string `json:"gradeKinds,omitempty"`
+	GradeWeek    string   `json:"gradeWeek,omitempty"`
+	Flow         string   `json:"flow"`
+	Step         string   `json:"step"` // pick | org | region | regionPick | langs | confirm | confirm2
+	Options      []int    `json:"options,omitempty"`
+	ServiceID    int      `json:"serviceId"`
+	Tier         int      `json:"tier"`
+	NeedRegion   bool     `json:"needRegion"`
+	Org          string   `json:"org,omitempty"`
+	Regions      []Region `json:"regions,omitempty"`
+	Region       *Region  `json:"region,omitempty"`
+	Langs        []int    `json:"langs,omitempty"`
+	Idem         string   `json:"idem,omitempty"`
 }
 
 func li(lang string) int {

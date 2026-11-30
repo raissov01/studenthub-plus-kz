@@ -52,6 +52,7 @@ type Document struct {
 
 // Reply is one message to send back to the same chat (Quote: as a reply to the incoming message).
 type Reply struct {
+	Audio    *Audio    `json:"audio,omitempty"`
 	Text     string    `json:"text,omitempty"`
 	Document *Document `json:"document,omitempty"`
 	Quote    bool      `json:"quote,omitempty"`
@@ -230,7 +231,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 			return reply(helpMenu(lang))
 		}
 	}
-	if GroupPersonal(q) {
+	if GroupPersonal(q) || isGradeQuestion(q) {
 		return reply(privateHint(lang))
 	}
 	// Only model questions are deduplicated. Refusals and timetable commands can be tried again.
@@ -261,6 +262,25 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, 
 }
 
 func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey string, quote bool) ([]Reply, bool) {
+	if mode != chat.WAGroup {
+		if addressed, ok := Trigger(q); ok {
+			q = addressed
+		}
+	}
+	question, wantsVoice := voiceQuestion(q)
+	if wantsVoice {
+		ctx = chat.WithSpokenReply(ctx)
+		if question == "" {
+			if previous := previousGroupAnswer(ctx); previous != "" {
+				if safe, ok := SafeAnswer(previous); ok {
+					return spokenReplies(ctx, lang, safe, quote)
+				}
+			}
+			return []Reply{{Text: tr(lang, "Нені дауыстап айтайын? Сұрағыңызды бірге жазыңыз.", "Что озвучить? Напишите вопрос вместе с просьбой ответить голосом.", "What should I read aloud? Include your question with the voice request."), Quote: quote}}, false
+		}
+		q = question
+	}
+
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {
 		return []Reply{{Text: tr(lang, "SIVA AI бүгінге демалуда. Ертең қайта сұраңыз.", "SIVA AI на сегодня отдыхает. Спросите завтра.", "SIVA AI is resting for today. Ask again tomorrow."), Quote: quote}}, false
 	}
@@ -284,6 +304,9 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")
 		return []Reply{{Text: techDeflect(lang), Quote: quote}}, false
+	}
+	if wantsVoice {
+		return spokenReplies(cctx, lang, out, quote)
 	}
 	return []Reply{{Text: out, Quote: quote}}, true
 }
@@ -406,13 +429,23 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 	}
 	if uid == 0 {
-		if code, ok := NormalizeCode(msg); ok {
+		accountQ := msg
+		if addressed, ok := Trigger(msg); ok {
+			accountQ = addressed
+		}
+		if code, ok := NormalizeCode(accountQ); ok {
 			return redeem(ctx, s, in.Chat, chatHash, code, lang)
 		}
-		if ok, _ := allow(ctx, "wa:help:"+chatHash, 3, time.Hour); !ok {
-			return nil
+		if cmd, _ := ParseGroupCmd(accountQ); cmd != gtNone {
+			return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 		}
-		return text(linkHelp(lang, s))
+		if ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
+			if ok, _ := allow(ctx, "wa:help:"+chatHash, 10, time.Hour); !ok {
+				return nil
+			}
+			return text(linkHelp(lang, s))
+		}
+		return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 	}
 	u, blocked, err := loadUser(ctx, uid)
 	if err != nil {
@@ -483,6 +516,15 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	if IsHelp(msg) {
 		return text(helpMenu(lang))
+	}
+	if isGradeQuestion(msg) || gradeFollowup(msg, sess) {
+		if !anyOf(msg, "3", "бағалар", "багалар", "оценки", "grades", "gpa") || gradeFollowup(msg, sess) {
+			replies, next := gradeReply(ctx, u, lang, msg, sess)
+			if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
+				log.Printf("wabot: grade session: %v", err)
+			}
+			return replies
+		}
 	}
 	switch ParseCommand(msg) {
 	case CmdToday:
@@ -556,7 +598,11 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
 	}
-	return answerAI(ctx, s, lang, chat.WAPublic, msg, sndHash, false)
+	mode := chat.WAPublic
+	if privateOn() {
+		mode = chat.WAUnlinked
+	}
+	return answerAI(ctx, s, lang, mode, msg, sndHash, false)
 }
 
 // groupTTInPrivate: the group-timetable command belongs in a group chat.
@@ -568,6 +614,11 @@ func groupTTInPrivate(lang string) string {
 
 // publicHello: a 1:1 greeting while the account features are off.
 func publicHello(lang string) string {
+	if privateOn() {
+		return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Жалпы сұрақ қоя беріңіз. Өз кестеңіз, бағаңыз не справка үшін сайттан WhatsApp-ты байланыстыру кодын алыңыз: "+config.SiteURL()+"/notifications",
+			"Привет! Я помощник SIVA. Задавайте общие вопросы. Для своего расписания, оценок или справки получите код подключения WhatsApp на сайте: "+config.SiteURL()+"/notifications",
+			"Hi! I'm the SIVA assistant. Ask me general questions. For your timetable, grades or certificates, get a WhatsApp linking code on the site: "+config.SiteURL()+"/notifications")
+	}
 	return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Оқу, грант, стипендия, Platonus, SIVA-ны қалай қолдану туралы сұрай беріңіз. Жеке деректер (кесте, баға, справка) WhatsApp-та жақында; әзірге сайтта: "+config.SiteURL(),
 		"Привет! Я помощник SIVA. Спрашивайте про учёбу, гранты, стипендии, Platonus, как пользоваться SIVA. Личные данные (расписание, оценки, справки) в WhatsApp скоро; пока на сайте: "+config.SiteURL(),
 		"Hi! I'm the SIVA assistant. Ask about study, grants, scholarships, Platonus, or how to use SIVA. Personal data (timetable, grades, certificates) is coming to WhatsApp soon; for now on the site: "+config.SiteURL())
@@ -613,6 +664,11 @@ func helpMenu(lang string) string {
 	b.WriteString(tr(lang, "\n\n*Жалпы сұрақтар.* Оқу, грант, стипендия, Platonus, справка, кесте туралы «қалай?» сұрақтарына жауап беремін.\nМысал: «Сива, справка қалай аламын?»",
 		"\n\n*Общие вопросы.* Отвечаю про учёбу, гранты, стипендии, Platonus, справки, расписание.\nПример: «Сива, как получить справку?»",
 		"\n\n*General questions.* I answer about study, grants, scholarships, Platonus, certificates, the timetable.\nExample: «Siva, how do I get a certificate?»"))
+	if voiceReady() {
+		b.WriteString(tr(lang, "\n\n*Дауыстық жауап:* «Сива, дауыспен жауап бер: 2+3 қанша?» Мәтінін де бірге жіберемін.",
+			"\n\n*Голосовой ответ:* «Сива, ответь голосом: сколько будет 2+3?» Текст тоже пришлю.",
+			"\n\n*Voice replies:* «Siva, reply with voice: what is 2+3?» I also send the text."))
+	}
 	if features.Enabled("whatsapp") {
 		b.WriteString(tr(lang, "\n\n*Топта кесте* (топ әкімшісі):\n• «Сива, кестені жазып тұр <топ коды>» — күнделікті кесте\n• «Сива, кестені тоқтат», «Сива, кесте баптауы»\n• «Сива, еске сал қос» / «өшір»",
 			"\n\n*Расписание в группе* (админ группы):\n• «Сива, пиши расписание <код группы>» — ежедневно\n• «Сива, останови расписание», «Сива, настройки расписания»\n• «Сива, напоминания вкл» / «выкл»",

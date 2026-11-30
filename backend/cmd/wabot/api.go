@@ -15,6 +15,7 @@ const maxBody = 25 << 20
 
 // Reply is one message the API wants sent back.
 type Reply struct {
+	Audio    *Audio    `json:"audio,omitempty"`
 	Text     string    `json:"text,omitempty"`
 	Document *Document `json:"document,omitempty"`
 	Quote    bool      `json:"quote,omitempty"`

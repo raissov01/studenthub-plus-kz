@@ -254,7 +254,20 @@ func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
 		ci.QuotedMessage = &waE2E.Message{Conversation: proto.String(m.QuoteText)}
 	}
 	var msg *waE2E.Message
-	if m.Document != nil {
+	if m.Audio != nil {
+		if m.Audio.Mime != "audio/ogg; codecs=opus" || len(m.Audio.Data) == 0 || len(m.Audio.Data) > 2<<20 || m.Audio.Seconds == 0 || m.Audio.Seconds > 60 {
+			return fmt.Errorf("invalid voice message")
+		}
+		up, err := w.cli.Upload(ctx, m.Audio.Data, whatsmeow.MediaAudio)
+		if err != nil {
+			return fmt.Errorf("audio upload failed")
+		}
+		msg = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+			URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+			Mimetype: proto.String(m.Audio.Mime), Seconds: proto.Uint32(m.Audio.Seconds), PTT: proto.Bool(true), ContextInfo: ci,
+		}}
+	} else if m.Document != nil {
 		up, err := w.cli.Upload(ctx, m.Document.Data, whatsmeow.MediaDocument)
 		if err != nil {
 			return fmt.Errorf("upload: %w", err)

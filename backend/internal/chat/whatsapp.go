@@ -38,9 +38,10 @@ const publicRules = " Channel: you are answering in a private WhatsApp chat with
 
 // WhatsApp chat modes.
 const (
-	WAGroup   = "group"   // a group: no personal data, personal questions go to the private chat
-	WAPrivate = "private" // a private chat with the account features on
-	WAPublic  = "public"  // a private chat while the account features are off
+	WAUnlinked = "unlinked" // account features enabled, WhatsApp not yet linked
+	WAGroup    = "group"    // a group: no personal data, personal questions go to the private chat
+	WAPrivate  = "private"  // a private chat with the account features on
+	WAPublic   = "public"   // a private chat while the account features are off
 )
 
 // WhatsAppPrompt is the system prompt of the WhatsApp bot in lang (kk, ru or en) for a chat mode.
@@ -57,6 +58,9 @@ func WhatsAppPrompt(lang, mode string) string {
 		rules = privateRules
 	case WAPublic:
 		rules = publicRules
+	case WAUnlinked:
+		rules = " Channel: a private WhatsApp chat with a student who has not linked their SIVA account yet. General questions and voice replies are available without linking. For their own timetable, grades or certificates, explain that they must get a one-time WhatsApp linking code on the SIVA site and send it to this bot. Never ask for a password. Keep it short, WhatsApp plain text only."
+
 	}
 	return staticPromptWithScope(lang, whatsAppScope) + rules + guardRules
 }
@@ -85,11 +89,15 @@ func WhatsAppAnswer(ctx context.Context, lang, mode, question string, tone Tone,
 	if len(history) > 0 {
 		history = append(append([]Msg(nil), history...), Msg{Role: "user", Content: q})
 	}
+	spoken := ""
+	if enabled, _ := ctx.Value(spokenReplyKey{}).(bool); enabled {
+		spoken = " A short spoken reply was requested. Answer in one to three natural sentences, at most 350 characters, without tables or code blocks."
+	}
 	// public-info tools (weather, currency, web search) are allowed in both group and private chat; the personal
 	// certificate tool is never offered to the model here (the WhatsApp private dialog handles certificates itself).
 	// System is the STATIC per-(lang,mode) prefix (cacheable); the per-question site help and tone/memes go in Context
 	return AnswerWithTools(ctx, ToolRequest{
-		Lang: lang, Question: q, System: WhatsAppPrompt(lang, mode), Context: currentDateContext(time.Now()) + siteHelpBlock(q) + ToneBlock(q, tone),
+		Lang: lang, Question: q, System: WhatsAppPrompt(lang, mode), Context: currentDateContext(time.Now()) + spoken + siteHelpBlock(q) + ToneBlock(q, tone),
 		History: history, UseTools: true, Allow: allow, MaxTokens: min(cfg.maxTokens, 700),
 	})
 }

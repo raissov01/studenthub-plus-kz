@@ -172,7 +172,7 @@ func saveSession(ctx context.Context, s Settings, chat string, userID int64, nex
 		}
 		_, err = tx.Exec(ctx, `insert into wa_sessions (chat_hash, user_id, state, expires_at) values ($1, $2, $3, $4)
 			on conflict (chat_hash) do update set user_id = excluded.user_id, state = excluded.state, expires_at = excluded.expires_at`,
-			h, userID, raw, Now().Add(SessionTTL))
+			h, userID, string(raw), Now().Add(SessionTTL))
 		return err
 	})
 }

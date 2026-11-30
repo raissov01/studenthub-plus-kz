@@ -14,3 +14,20 @@ func WithWhatsAppHistory(ctx context.Context, history []Msg) context.Context {
 	}
 	return context.WithValue(ctx, whatsAppHistoryKey{}, clean)
 }
+
+type spokenReplyKey struct{}
+
+func WithSpokenReply(ctx context.Context) context.Context {
+	return context.WithValue(ctx, spokenReplyKey{}, true)
+}
+func LastWhatsAppAnswer(ctx context.Context) string {
+	history, _ := ctx.Value(whatsAppHistoryKey{}).([]Msg)
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == "assistant" {
+			if s, ok := history[i].Content.(string); ok {
+				return s
+			}
+		}
+	}
+	return ""
+}
