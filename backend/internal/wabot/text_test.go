@@ -293,6 +293,7 @@ func TestGroupKeywordHit(t *testing.T) {
 }
 
 func TestGroupKeywordFlow(t *testing.T) {
+	t.Setenv("WA_GROUP_KEYWORDS", "true")
 	s := env(t, false)
 	memLimits(t)
 	ai := useAI(t)

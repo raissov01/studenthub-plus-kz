@@ -176,6 +176,7 @@ func (w *WA) handle(evt any) {
 		w.groups.drop(key) // participants may have changed; next message refetches
 		for _, j := range e.Leave {
 			if isSelf(j, w.selfJIDs()) {
+				w.log.Info("WhatsApp group membership ended", "chat", shortHash(key))
 				if w.onGone != nil {
 					w.onGone(key)
 				}

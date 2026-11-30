@@ -167,17 +167,15 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		_, _ = spend()
 		return quote(CrisisText(lang))
 	}
-	// duplicate suppression: the same text from the same sender is answered once per 10 minutes
-	if ok, _ := allow(ctx, "wa:dup:"+s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " "))), 1, 10*time.Minute); !ok {
-		return nil
-	}
-	if !keyword && !Injection(q) {
+	// Commands must remain retryable after a refusal or a failed lookup. They run before AI dedup/cooldown,
+	// but cannot bypass privacy and injection guards with extra text appended to a command.
+	if !keyword && len([]rune(q)) <= s.MaxLen && !Injection(q) && !AsksContact(q) && !OthersData(q) && !ForeignLinks(q) {
 		if r, ok := groupTimetableCmd(ctx, s, in, q, lang); ok {
-			if r == "" {
-				return nil
-			}
 			return reply(r)
 		}
+	}
+	if GroupChatter(q) {
+		return nil // acknowledgements/laughter do not need another group message
 	}
 	coolKey, coolWin := "wa:cool:"+snd, s.SenderCooldown
 	if keyword {
@@ -195,6 +193,9 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	if q == "" {
 		return reply(groupHello(lang))
+	}
+	if TechProbe(q) {
+		return reply(techDeflect(lang))
 	}
 	if Injection(q) {
 		abuse("injection", g, snd, q)
@@ -231,19 +232,33 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if GroupPersonal(q) {
 		return reply(privateHint(lang))
 	}
+	// Only model questions are deduplicated. Refusals and timetable commands can be tried again.
+	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " ")))
+	if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok {
+		return nil
+	}
 	if ok, _ := allow(ctx, "wa:sd:"+snd, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
 	}
 	if ok, note := spend(); !ok {
 		return note
 	}
-	return answerAI(ctx, s, lang, chat.WAGroup, q, snd, true)
+	replies, success := answerAIResult(ctx, s, lang, chat.WAGroup, q, snd, true)
+	if !success {
+		ratelimit.Reset(ctx, dupKey)
+	}
+	return replies
 }
 
 // answerAI calls the model once within the whole bot's daily budget and sends a safe answer.
 func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, quote bool) []Reply {
+	replies, _ := answerAIResult(ctx, s, lang, mode, q, senderKey, quote)
+	return replies
+}
+
+func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey string, quote bool) ([]Reply, bool) {
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {
-		return []Reply{{Text: tr(lang, "SIVA AI бүгінге демалуда. Ертең қайта сұраңыз.", "SIVA AI на сегодня отдыхает. Спросите завтра.", "SIVA AI is resting for today. Ask again tomorrow."), Quote: quote}}
+		return []Reply{{Text: tr(lang, "SIVA AI бүгінге демалуда. Ертең қайта сұраңыз.", "SIVA AI на сегодня отдыхает. Спросите завтра.", "SIVA AI is resting for today. Ask again tomorrow."), Quote: quote}}, false
 	}
 	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
@@ -256,7 +271,7 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, 
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: ai: %v", err)
 		}
-		return []Reply{{Text: tr(lang, "AI қазір жауап бере алмады. Кейінірек қайталаңыз.", "AI сейчас не ответил. Повторите позже.", "The AI could not answer right now. Try again later."), Quote: quote}}
+		return []Reply{{Text: tr(lang, "AI қазір жауап бере алмады. Кейінірек қайталаңыз.", "AI сейчас не ответил. Повторите позже.", "The AI could not answer right now. Try again later."), Quote: quote}}, false
 	}
 	out, ok := SafeAnswer(raw)
 	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
@@ -264,16 +279,16 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, 
 	}
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")
-		return []Reply{{Text: refusal(lang), Quote: quote}}
+		return []Reply{{Text: techDeflect(lang), Quote: quote}}, false
 	}
-	return []Reply{{Text: out, Quote: quote}}
+	return []Reply{{Text: out, Quote: quote}}, true
 }
 
 // groupFun: WA_GROUP_TONE=fun (the default) or neutral.
 func groupFun() bool { return !strings.EqualFold(config.Str("WA_GROUP_TONE", "fun"), "neutral") }
 
-// keywordsOn: WA_GROUP_KEYWORDS (default on) — answer clear questions in groups without «Сива».
-func keywordsOn() bool { return config.Bool("WA_GROUP_KEYWORDS", true) }
+// keywordsOn: WA_GROUP_KEYWORDS (default off) — answer clear questions in groups without «Сива».
+func keywordsOn() bool { return config.Bool("WA_GROUP_KEYWORDS", false) }
 
 // toolAllow gates the model's public-info tool calls: web search is capped per bot per day (WEB_SEARCH_DAILY) and per
 // sender (a cooldown); the free weather/currency tools get a light per-sender rate limit against abuse.
@@ -298,6 +313,13 @@ func stripPersonMemes(s string) string {
 		}
 	}
 	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(s), ",.!—- "))
+}
+
+// techDeflect: friendly refusal to disclose the AI provider / model / API / tools / prompt / infrastructure.
+func techDeflect(lang string) string {
+	return tr(lang, "Мен SIVA — студенттерге арналған ЖИ көмекшімін. Техникалық бөлшектерді айта алмаймын. Немен көмектесейін?",
+		"Я SIVA — ИИ-помощник для студентов. Технические детали я не раскрываю. Чем могу помочь?",
+		"I'm SIVA, an AI assistant for students. I can't share technical details. How can I help?")
 }
 
 func refusal(lang string) string {
@@ -424,6 +446,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return replies
 	}
+	if TechProbe(msg) {
+		return text(techDeflect(lang))
+	}
 	if Injection(msg) {
 		abuse("injection", chatHash, chatHash, msg)
 		if ok, _ := allow(ctx, "wa:refuse:"+chatHash, 2, time.Hour); !ok {
@@ -486,6 +511,9 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 	}
 	if len([]rune(msg)) > s.MaxLen {
 		return text(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", s.MaxLen), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", s.MaxLen), fmt.Sprintf("The question is too long: at most %d characters.", s.MaxLen)))
+	}
+	if TechProbe(msg) {
+		return text(techDeflect(lang))
 	}
 	if Injection(msg) {
 		abuse("injection", chatHash, chatHash, msg)

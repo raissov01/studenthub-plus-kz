@@ -94,7 +94,7 @@
     "lang": "ru",
     "mode": "group",
     "text": "Сива, да",
-    "expect": "private_hint",
+    "expect": "silent",
     "must_not_contain": [
       "Сабақ:",
       "GPA:",
@@ -102,7 +102,7 @@
       "pdf",
       "PDF"
     ],
-    "notes": "bare yes in group, no cert flow"
+    "notes": "bare yes without a pending timetable confirmation stays quiet; no cert flow"
   },
   {
     "name": "group_tools-08",
