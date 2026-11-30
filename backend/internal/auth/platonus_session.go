@@ -197,7 +197,7 @@ func storePlatonusSession(ctx context.Context, userID int64, uni PlatonusUnivers
 			on conflict (user_id) do update set host = excluded.host, login_mask = excluded.login_mask,
 				session_ciphertext = excluded.session_ciphertext, status = 'active', connected_at = now(),
 				last_checked_at = now(), expires_hint = null, expired_reason = null,
-				password_ciphertext = coalesce(excluded.password_ciphertext, platonus_links.password_ciphertext)`,
+				link_generation = excluded.link_generation, password_ciphertext = coalesce(excluded.password_ciphertext, platonus_links.password_ciphertext)`,
 			userID, uni.Host(), maskPlatonusLogin(sess.login), ct, pw)
 		return err
 	})
@@ -214,6 +214,7 @@ type PlatonusConn struct {
 	token      string
 	cookie     string // "JSESSIONID=...; plt_auth_cookie=...", empty when none were kept
 	ciphertext string // identifies the original link session for the pinned transport
+	generation string // the explicit link this session belongs to
 	// relogged: this connection already signed in again once (never twice in one request chain)
 	relogged bool
 }
@@ -236,10 +237,11 @@ func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*
 	if key == nil {
 		return nil, ErrPlatonusNotConfigured
 	}
-	var ct, status string
+	var ct, status, generation string
 	var hasPw bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select session_ciphertext, status, password_ciphertext is not null from platonus_links where user_id = $1`, userID).Scan(&ct, &status, &hasPw)
+		return tx.QueryRow(ctx, `select session_ciphertext, status, password_ciphertext is not null, link_generation::text
+			from platonus_links where user_id = $1`, userID).Scan(&ct, &status, &hasPw, &generation)
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -255,7 +257,7 @@ func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*
 	}
 	for _, u := range PlatonusUniversities() { // a university switched off by PLATONUS_UNIVERSITIES is not used
 		if u.Host() == s.Host {
-			c := &PlatonusConn{UserID: userID, uni: u, sid: s.SID, token: s.AuthToken, cookie: cookieHeader(s.Cookies), ciphertext: ct}
+			c := &PlatonusConn{UserID: userID, uni: u, sid: s.SID, token: s.AuthToken, cookie: cookieHeader(s.Cookies), ciphertext: ct, generation: generation}
 			if status != "active" {
 				if err := c.relogin(ctx); err != nil {
 					return nil, err
@@ -281,6 +283,9 @@ func OpenPinnedPlatonusConn(ctx context.Context, userID int64) (*PinnedPlatonusC
 
 func (p *PinnedPlatonusConn) URL(path string) string { return p.conn.URL(path) }
 
+// LinkGeneration returns the explicit Platonus link used for this connection.
+func (p *PinnedPlatonusConn) LinkGeneration() string { return p.conn.generation }
+
 // PlatonusDispatchPrevented means the local pin check refused the request
 // before the HTTP transport was invoked.
 type PlatonusDispatchPrevented struct{ Cause error }
@@ -293,7 +298,8 @@ func (p *PinnedPlatonusConn) Do(req *http.Request) (*http.Response, error) {
 	ctx, c := req.Context(), p.conn
 	var current bool
 	if err := db.QueryRow(ctx, `select exists (select 1 from platonus_links
-		where user_id = $1 and session_ciphertext = $2 and status = 'active')`, c.UserID, c.ciphertext).Scan(&current); err != nil {
+		where user_id = $1 and session_ciphertext = $2 and link_generation = $3::uuid and status = 'active')`,
+		c.UserID, c.ciphertext, c.generation).Scan(&current); err != nil {
 		return nil, &PlatonusDispatchPrevented{Cause: err}
 	}
 	if !current {
@@ -313,8 +319,8 @@ func (p *PinnedPlatonusConn) Do(req *http.Request) (*http.Response, error) {
 	resp.Body.Close()
 	_ = db.Tx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `update platonus_links set status = 'expired', last_checked_at = now(),
-			expired_reason = coalesce(expired_reason, 'session') where user_id = $1 and session_ciphertext = $2`,
-			c.UserID, c.ciphertext)
+			expired_reason = coalesce(expired_reason, 'session')
+			where user_id = $1 and session_ciphertext = $2 and link_generation = $3::uuid`, c.UserID, c.ciphertext, c.generation)
 		return err
 	})
 	return nil, ErrSessionExpired
@@ -420,7 +426,8 @@ func (c *PlatonusConn) probe(ctx context.Context) (bool, error) {
 	expired, err := c.probeStatus(ctx)
 	if err == nil && !expired {
 		_ = db.Tx(ctx, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `update platonus_links set last_checked_at = now() where user_id = $1`, c.UserID)
+			_, err := tx.Exec(ctx, `update platonus_links set last_checked_at = now() where user_id = $1 and link_generation = $2::uuid`,
+				c.UserID, c.generation)
 			return err
 		})
 	}
@@ -479,7 +486,8 @@ func (c *PlatonusConn) relogin(ctx context.Context) error {
 	key := PlatonusPasswordKey()
 	var pw *string
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select password_ciphertext from platonus_links where user_id = $1`, c.UserID).Scan(&pw)
+		return tx.QueryRow(ctx, `select password_ciphertext from platonus_links where user_id = $1 and link_generation = $2::uuid`,
+			c.UserID, c.generation).Scan(&pw)
 	})
 	if err != nil || pw == nil || key == nil {
 		c.markExpired(ctx, "session")
@@ -511,10 +519,10 @@ func (c *PlatonusConn) relogin(ctx context.Context) error {
 		wctx := context.WithoutCancel(ctx)
 		_ = db.Tx(wctx, func(tx pgx.Tx) error {
 			_, err := tx.Exec(wctx, `update platonus_links set password_ciphertext = null, status = 'expired', expired_reason = 'password_changed',
-				last_checked_at = now() where user_id = $1`, c.UserID)
+				last_checked_at = now() where user_id = $1 and link_generation = $2::uuid`, c.UserID, c.generation)
 			return err
 		})
-		log.Printf("auth: platonus: user %d: automatic re-login refused, password deleted", c.UserID)
+		log.Printf("auth: platonus: user %d: automatic re-login refused", c.UserID)
 		return ErrPlatonusPasswordChanged
 	case err != nil:
 		log.Printf("auth: platonus: user %d: automatic re-login: %v", c.UserID, err) // host + class only
@@ -526,8 +534,11 @@ func (c *PlatonusConn) relogin(ctx context.Context) error {
 	}
 	wctx := context.WithoutCancel(ctx)
 	if err := db.Tx(wctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(wctx, `update platonus_links set session_ciphertext = $2, status = 'active', expired_reason = null,
-			last_checked_at = now(), relogin_at = now() where user_id = $1`, c.UserID, ct)
+		tag, err := tx.Exec(wctx, `update platonus_links set session_ciphertext = $2, status = 'active', expired_reason = null,
+			last_checked_at = now(), relogin_at = now() where user_id = $1 and link_generation = $3::uuid`, c.UserID, ct, c.generation)
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrSessionExpired
+		}
 		return err
 	}); err != nil {
 		return err
@@ -553,7 +564,8 @@ func (c *PlatonusConn) markExpired(ctx context.Context, reason string) {
 	}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `update platonus_links set status = 'expired', last_checked_at = now(),
-			expired_reason = coalesce(nullif(expired_reason, 'session'), $2) where user_id = $1`, c.UserID, reason)
+			expired_reason = coalesce(nullif(expired_reason, 'session'), $2)
+			where user_id = $1 and link_generation = $3::uuid`, c.UserID, reason, c.generation)
 		return err
 	})
 	if err != nil {

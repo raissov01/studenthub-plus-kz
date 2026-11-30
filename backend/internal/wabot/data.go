@@ -127,12 +127,13 @@ func timetable(ctx context.Context, u *auth.User, lang string, plusDays int) str
 
 // OutMsg is one message the bot sends on its own.
 type OutMsg struct {
-	privateUserID int64
-	privateKind   string
-	ID            string    `json:"id,omitempty"` // acknowledged with POST /api/internal/wa/outbox/ack
-	Chat          string    `json:"chat"`
-	Text          string    `json:"text,omitempty"`
-	Document      *Document `json:"document,omitempty"`
+	privateUserID             int64
+	privateKind               string
+	certificateLinkGeneration string
+	ID                        string    `json:"id,omitempty"` // acknowledged with POST /api/internal/wa/outbox/ack
+	Chat                      string    `json:"chat"`
+	Text                      string    `json:"text,omitempty"`
+	Document                  *Document `json:"document,omitempty"`
 }
 
 var (
@@ -159,10 +160,12 @@ func Outbox(ctx context.Context, s Settings) []OutMsg {
 }
 
 type pendingRow struct {
-	uid     int64
-	app     int
-	langs   string
-	created time.Time
+	id          string
+	uid         int64
+	app         int
+	langs       string
+	trackingRef string
+	created     time.Time
 }
 
 func pendingCerts(ctx context.Context, s Settings) []OutMsg {
@@ -172,15 +175,15 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 	var rows []pendingRow
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		// claim: move next_at forward first, so two outbox calls never check (and send) the same row
-		r, err := tx.Query(ctx, `update wa_cert_pending set next_at = $1 where (user_id, application_id) in
-			(select user_id, application_id from wa_cert_pending where next_at <= $2 order by next_at limit 10 for update skip locked)
-			returning user_id, application_id, languages, created_at`, Now().Add(PendingEvery), Now())
+		r, err := tx.Query(ctx, `update wa_cert_pending set next_at = $1 where id in
+			(select id from wa_cert_pending where next_at <= $2 order by next_at limit 10 for update skip locked)
+			returning id::text, user_id, application_id, languages, coalesce(tracking_ref, ''), created_at`, Now().Add(PendingEvery), Now())
 		if err != nil {
 			return err
 		}
 		rows, err = pgx.CollectRows(r, func(c pgx.CollectableRow) (pendingRow, error) {
 			var p pendingRow
-			return p, c.Scan(&p.uid, &p.app, &p.langs, &p.created)
+			return p, c.Scan(&p.id, &p.uid, &p.app, &p.langs, &p.trackingRef, &p.created)
 		})
 		return err
 	})
@@ -190,34 +193,57 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 	}
 	var out []OutMsg
 	for _, p := range rows {
+		if !reCertificateTrackingRef.MatchString(p.trackingRef) {
+			drop(ctx, p)
+			continue
+		}
 		chat, err := chatOf(ctx, s, p.uid)
-		if err != nil || chat == "" {
+		if err != nil {
+			continue
+		}
+		if chat == "" {
 			drop(ctx, p)
 			continue
 		}
 		u, blocked, err := loadUser(ctx, p.uid)
-		if err != nil || u == nil || blocked || u.NeedsConsent() {
+		if err != nil {
+			continue
+		}
+		if u == nil || blocked || u.NeedsConsent() {
 			drop(ctx, p)
 			continue
 		}
-		lang := u.Lang
 		var langs []string
 		if p.langs != "" {
 			langs = strings.Split(p.langs, ",")
 		}
-		docs, ready := pdfs(ctx, u, p.app, langs)
-		switch {
-		case ready && len(docs) > 0:
+		pdf := pdfs(ctx, u, p.app, langs, p.trackingRef)
+		if pdf.wrongAccount {
 			drop(ctx, p)
-			out = append(out, OutMsg{privateUserID: p.uid, privateKind: "certificate", Chat: chat, Text: tr(lang, fmt.Sprintf("Анықтама дайын (№%d).", p.app), fmt.Sprintf("Справка готова (№%d).", p.app), fmt.Sprintf("Your certificate is ready (#%d).", p.app))})
-			for _, d := range docs {
-				out = append(out, OutMsg{privateUserID: p.uid, privateKind: "certificate", Chat: chat, Document: d.Document})
+			continue
+		}
+		if pdf.wait && Now().Sub(p.created) <= PendingFor {
+			continue
+		}
+		drop(ctx, p)
+		if pdf.generation == "" {
+			continue
+		}
+		base := OutMsg{privateUserID: p.uid, privateKind: "certificate", certificateLinkGeneration: pdf.generation, Chat: chat}
+		if len(pdf.docs) > 0 {
+			note := base
+			note.Text = tr(u.Lang, fmt.Sprintf("Анықтама дайын (№%d).", p.app), fmt.Sprintf("Справка готова (№%d).", p.app), fmt.Sprintf("Your certificate is ready (#%d).", p.app))
+			out = append(out, note)
+			for _, d := range pdf.docs {
+				m := base
+				m.Document = d.Document
+				out = append(out, m)
 			}
-		case Now().Sub(p.created) > PendingFor || ready:
-			drop(ctx, p)
-			out = append(out, OutMsg{privateUserID: p.uid, privateKind: "certificate", Chat: chat, Text: tr(lang, fmt.Sprintf("Анықтама (№%d) әлі дайын емес не жүктелмеді. Күйін SIVA → Справка бөлімінен қараңыз.", p.app),
+		} else {
+			base.Text = tr(u.Lang, fmt.Sprintf("Анықтама (№%d) әлі дайын емес не жүктелмеді. Күйін SIVA → Справка бөлімінен қараңыз.", p.app),
 				fmt.Sprintf("Справка (№%d) ещё не готова или не скачалась. Статус — в SIVA → Справка.", p.app),
-				fmt.Sprintf("Certificate #%d is not ready or could not be downloaded. See SIVA → Certificates.", p.app))})
+				fmt.Sprintf("Certificate #%d is not ready or could not be downloaded. See SIVA → Certificates.", p.app))
+			out = append(out, base)
 		}
 	}
 	return out
@@ -225,7 +251,7 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 
 func drop(ctx context.Context, p pendingRow) {
 	_ = db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `delete from wa_cert_pending where user_id = $1 and application_id = $2`, p.uid, p.app)
+		_, err := tx.Exec(ctx, `delete from wa_cert_pending where id = $1::uuid`, p.id)
 		return err
 	})
 }
@@ -324,6 +350,9 @@ func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
 				continue
 			}
 			group := strings.HasSuffix(address, "@g.us")
+			if m.privateKind == "certificate" && !reUUID.MatchString(m.certificateLinkGeneration) {
+				continue
+			}
 			switch m.privateKind {
 			case "certificate", "reminder":
 				if m.privateUserID <= 0 || group {
@@ -348,12 +377,16 @@ func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
 			if m.privateUserID != 0 {
 				// The certificate lookup or reminder calculation may have completed after
 				// unlinking. Acquire the exact binding before accepting this delivery.
-				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind,private_user_id,private_chat_hash)
-					select $1,$2,$3,$4,$5,$6,l.user_id,l.chat_hash from wa_links l join users u on u.id=l.user_id
+				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind,private_user_id,private_chat_hash,certificate_link_generation)
+					select $1,$2,$3,$4,$5,$6,l.user_id,l.chat_hash,nullif($9,'')::uuid from wa_links l join users u on u.id=l.user_id
 					where l.user_id=$7 and l.chat_hash=$8 and u.deleted_at is null and u.consent_at is not null
 					and not exists(select 1 from user_blocks b where b.user_id=l.user_id)
-					and ($6 <> 'reminder' or l.remind_lessons) for key share of l`,
-					enc, clipRunes(m.Text, 4000), name, mime, data, m.privateKind, m.privateUserID, s.Hash("chat", address))
+					and ($6 <> 'reminder' or l.remind_lessons)
+					and ($6 <> 'certificate' or exists(select 1 from platonus_links p
+						where p.user_id=l.user_id and p.link_generation=nullif($9,'')::uuid))
+					for key share of l`,
+					enc, clipRunes(m.Text, 4000), name, mime, data, m.privateKind, m.privateUserID,
+					s.Hash("chat", address), m.certificateLinkGeneration)
 			} else {
 				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind)
 					values ($1,$2,$3,$4,$5,'general')`, enc, clipRunes(m.Text, 4000), name, mime, data)
@@ -373,8 +406,11 @@ func deliverable(ctx context.Context, s Settings) []OutMsg {
 	}
 	var out []OutMsg
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from wa_outbox where id in (select id from wa_outbox
-			where tries >= $1 or created_at <= now() - interval '24 hours' order by created_at limit 256 for update skip locked)`, MaxTries); err != nil {
+		if _, err := tx.Exec(ctx, `delete from wa_outbox where id in (select id from wa_outbox o
+			where tries >= $1 or created_at <= now() - interval '24 hours' or
+				(delivery_kind = 'certificate' and not exists(select 1 from platonus_links p
+					where p.user_id=o.private_user_id and p.link_generation=o.certificate_link_generation))
+			order by created_at limit 256 for update skip locked)`, MaxTries); err != nil {
 			return err
 		}
 		// All rows enqueued in one transaction share created_at, and RETURNING has no
@@ -395,6 +431,8 @@ func deliverable(ctx context.Context, s Settings) []OutMsg {
 			         and not exists(select 1 from user_blocks b where b.user_id=u.id)))
 			   and (o.private_user_id is null or o.private_chat_hash=l.chat_hash)
 			   and (o.delivery_kind <> 'reminder' or l.remind_lessons)
+			   and (o.delivery_kind <> 'certificate' or exists(select 1 from platonus_links p
+			        where p.user_id=o.private_user_id and p.link_generation=o.certificate_link_generation for share of p))
 			 order by o.created_at,o.delivery_seq limit 30 for update of o skip locked)
 			returning *)
 			select id::text, chat_enc, body, doc_name, doc_mime, doc_data,

@@ -37,6 +37,7 @@ type fakePlatonus struct {
 	trap       atomic.Int64 // hits of the redirect target
 	mu         sync.Mutex
 	acceptSeen []string
+	onLogin    func()
 	revoked    bool // /rest/probe answers 401 while set
 	sidSeq     atomic.Int64
 	// expireBelow: sessions numbered below it are expired (a token that ran out); newer logins work
@@ -84,6 +85,12 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 				w.Write([]byte(`{"login_status":"invalid"}`))
 			default:
 				n := f.sidSeq.Add(1)
+				f.mu.Lock()
+				onLogin := f.onLogin
+				f.mu.Unlock()
+				if onLogin != nil {
+					onLogin()
+				}
 				http.SetCookie(w, &http.Cookie{Name: "JSESSIONID", Value: "js-SECRET"})
 				http.SetCookie(w, &http.Cookie{Name: "plt_auth_cookie", Value: "pa-SECRET"})
 				http.SetCookie(w, &http.Cookie{Name: "plt_lang", Value: "ru"})
@@ -878,6 +885,10 @@ func TestPlatonusAutoReloginOnExpiry(t *testing.T) {
 	if newCT == "" || newCT == oldCT {
 		t.Fatal("new session not stored")
 	}
+	pinned, err := OpenPinnedPlatonusConn(context.Background(), uid)
+	if err != nil || pinned.LinkGeneration() != conn.generation {
+		t.Fatalf("refresh changed the explicit link generation: %v", err)
+	}
 	// another expiry within 10 minutes: no second re-login, the link is expired (password kept for later)
 	f.expireBelow.Store(f.sidSeq.Load() + 1)
 	conn2, err := OpenPlatonusConn(context.Background(), uid)
@@ -957,6 +968,57 @@ func TestPinnedPlatonusCertificatePOSTStopsAfterLinkReplacement(t *testing.T) {
 	var prevented *PlatonusDispatchPrevented
 	if _, err := conn.Do(req); !errors.As(err, &prevented) || !errors.Is(err, ErrSessionExpired) || f.certWrites.Load() != 0 || f.logins.Load() != logins {
 		t.Fatalf("stale link dispatched a request: writes %d, relogins %d, err %v", f.certWrites.Load(), f.logins.Load()-logins, err)
+	}
+}
+
+func TestPlatonusRoutineRefreshCannotUseReplacementCredentials(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	ck, uid, _ := connected(t, f)
+	ctx := context.Background()
+	old, err := OpenPlatonusConn(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := platonusCall(t, "DELETE", "/api/me/platonus", nil, ck); code != 200 {
+		t.Fatalf("unlink: HTTP %d", code)
+	}
+	if code, _ := platonusCall(t, "POST", "/api/me/platonus", connBody("Replacement.Provider", testPlatonusPass), ck); code != 200 {
+		t.Fatalf("relink: HTTP %d", code)
+	}
+	logins := f.logins.Load()
+	if err := old.Refresh(ctx); !errors.Is(err, ErrSessionExpired) || f.logins.Load() != logins {
+		t.Fatalf("stale connection attempted refresh: %v", err)
+	}
+	current, err := OpenPinnedPlatonusConn(ctx, uid)
+	if err != nil || current.LinkGeneration() == old.generation {
+		t.Fatalf("stale refresh replaced or expired the new link: %v", err)
+	}
+}
+
+func TestPlatonusRoutineRefreshCannotOverwriteLinkChangedDuringLogin(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	_, uid, _ := connected(t, f)
+	ctx := context.Background()
+	old, err := OpenPlatonusConn(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const replacement = "v1:replacement:fixture"
+	f.mu.Lock()
+	f.onLogin = func() {
+		exec(t, `update platonus_links set link_generation=gen_random_uuid(), session_ciphertext=$2 where user_id=$1`, uid, replacement)
+	}
+	f.mu.Unlock()
+	if err := old.Refresh(ctx); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("stale refresh must lose the generation race: %v", err)
+	}
+	var ct string
+	if err := db.QueryRow(ctx, `select session_ciphertext from platonus_links where user_id=$1`, uid).Scan(&ct); err != nil || ct != replacement {
+		t.Fatalf("stale refresh wrote over the replacement session: %v", err)
 	}
 }
 

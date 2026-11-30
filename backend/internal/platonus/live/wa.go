@@ -24,9 +24,10 @@ func WAReady() bool { return On() && auth.PlatonusSessionKey() != nil }
 
 // WAResult is one in-process call: the HTTP status and body the web form would have received.
 type WAResult struct {
-	Status int
-	Body   []byte
-	Type   string
+	Status         int
+	Body           []byte
+	Type           string
+	LinkGeneration string // only set for a certificate read bound to the provider account
 }
 
 // WACert is the body of POST /api/me/platonus/certificates as the bot sends it.
@@ -71,15 +72,20 @@ func WASubmitCertificate(ctx context.Context, u *auth.User, b WACert, idem, lang
 	return waRun(createCertificate, r, u)
 }
 
-// WACertificatePDF downloads the ready PDF of the student's own application id (lang "" = its first language).
-func WACertificatePDF(ctx context.Context, u *auth.User, id int, lang string) WAResult {
+// WACertificatePDF downloads the ready PDF only from the provider account that issued the tracking reference.
+func WACertificatePDF(ctx context.Context, u *auth.User, id int, lang, trackingRef string) WAResult {
 	q := url.Values{}
 	if lang != "" {
 		q.Set("lang", lang)
 	}
 	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/api/me/platonus/certificates/"+strconv.Itoa(id)+"/pdf?"+q.Encode(), nil)
 	r.SetPathValue("id", strconv.Itoa(id))
-	return waRun(certificatePDF, r, u)
+	var generation string
+	out := waRun(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
+		serveCertificatePDF(w, r, u, trackingRef, &generation)
+	}, r, u)
+	out.LinkGeneration = generation
+	return out
 }
 
 // WARegions is the CATO place search of the form (2–60 characters).

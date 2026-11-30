@@ -481,7 +481,8 @@ func TestAgentPrivateCertificateAndReminderDeliveryBindings(t *testing.T) {
 	}
 	f := useTools(t)
 	f.pdfStatus = 200
-	if err := addPending(ctx, uid, 17, ""); err != nil {
+	f.pdfGeneration = certDeliveryLink(t, uid)
+	if err := addPending(ctx, uid, 17, "", testCertificateTrackingRef); err != nil {
 		t.Fatal(err)
 	}
 	agentFixtureExec(t, `update wa_cert_pending set next_at=now()-interval '1 second' where user_id=$1 and application_id=17`, uid)
@@ -598,7 +599,8 @@ func TestAgentPrivateCertificateAndReminderDeliveryBindings(t *testing.T) {
 	if err := Ack(ctx, []string{got[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := enqueue(ctx, s, []OutMsg{{privateUserID: successor, privateKind: "certificate", Chat: address, Document: messages[1].Document}}); err != nil {
+	if err := enqueue(ctx, s, []OutMsg{{privateUserID: successor, privateKind: "certificate", certificateLinkGeneration: certDeliveryLink(t, successor),
+		Chat: address, Document: messages[1].Document}}); err != nil {
 		t.Fatal(err)
 	}
 	if privateCount(successor) != 1 {

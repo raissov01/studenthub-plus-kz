@@ -150,12 +150,12 @@ func (waCerts) Submit(ctx context.Context, u *auth.User, r wabot.CertRequest, id
 	return wabot.ReadSubmit(res.Status, res.Body)
 }
 
-func (waCerts) PDF(ctx context.Context, u *auth.User, appID int, langCode string) ([]byte, int) {
-	res := live.WACertificatePDF(ctx, u, appID, langCode)
+func (waCerts) PDF(ctx context.Context, u *auth.User, appID int, langCode, trackingRef string) ([]byte, string, int) {
+	res := live.WACertificatePDF(ctx, u, appID, langCode, trackingRef)
 	if res.Status != 200 || res.Type != "application/pdf" {
-		return nil, res.Status
+		return nil, res.LinkGeneration, res.Status
 	}
-	return res.Body, 200
+	return res.Body, res.LinkGeneration, 200
 }
 
 var errWA = errors.New("wabot: platonus call failed")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -200,13 +201,26 @@ func loadUser(ctx context.Context, userID int64) (*auth.User, bool, error) {
 	return u, blocked, err
 }
 
-// addPending remembers a submitted certificate whose PDF is not issued yet.
-func addPending(ctx context.Context, userID int64, appID int, langs string) error {
+var reCertificateTrackingRef = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// addPending remembers a provider application whose PDF is not issued yet.
+func addPending(ctx context.Context, userID int64, appID int, langs, trackingRef string) error {
 	return db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into wa_cert_pending (user_id, application_id, languages, next_at) values ($1, $2, $3, $4)
-			on conflict (user_id, application_id) do nothing`, userID, appID, langs, Now().Add(time.Minute))
+		_, err := tx.Exec(ctx, `insert into wa_cert_pending (user_id, application_id, languages, next_at, tracking_ref)
+			values ($1, $2, $3, $4, $5) on conflict (user_id, application_id, tracking_ref) do nothing`,
+			userID, appID, langs, Now().Add(time.Minute), trackingRef)
 		return err
 	})
+}
+
+func certificateLinkCurrent(ctx context.Context, userID int64, generation string) bool {
+	if !reUUID.MatchString(generation) {
+		return false
+	}
+	var current bool
+	err := db.QueryRow(ctx, `select exists(select 1 from platonus_links where user_id = $1 and link_generation = $2::uuid)`,
+		userID, generation).Scan(&current)
+	return err == nil && current
 }
 
 // chatOf is the bound chat id of the student ("" when not linked).

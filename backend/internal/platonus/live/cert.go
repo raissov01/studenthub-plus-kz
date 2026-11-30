@@ -426,6 +426,12 @@ func openApplication(apps []ssc.Application, service int) (ssc.Application, bool
 /* ---------- PDF ---------- */
 
 func certificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	serveCertificatePDF(w, r, u, "", nil)
+}
+
+// A WA delivery must verify the original application reference through a
+// pinned session. Interactive reads still address the currently linked account.
+func serveCertificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User, trackingRef string, generation *string) {
 	ctx := r.Context()
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id <= 0 {
@@ -444,16 +450,49 @@ func certificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
 		return
 	}
-	t, err := open(ctx, u.ID)
+	opener := open
+	if generation != nil {
+		if trackingRef == "" {
+			httpx.Error(w, r, http.StatusGone, "cert_account_changed", msgCertAccount)
+			return
+		}
+		opener = openCertificate
+	}
+	t, err := opener(ctx, u.ID)
 	if err != nil {
 		fail(w, r, "pdf open", err)
 		return
 	}
 	cl := t.sscClient(platonusLang)
-	// the id must be one of the caller's own certificate applications (stored list, else the live one)
-	if mine, err := ownsCertificate(ctx, u.ID, cl, id); err != nil {
+	var mine bool
+	if generation != nil {
+		owner, err := certificateOwner(ctx, u.ID, t)
+		if err != nil {
+			if t.isExpired(err) {
+				err = ErrExpired
+			}
+			fail(w, r, "pdf owner", err)
+			return
+		}
+		if certTrackingReference(owner, id) != trackingRef {
+			httpx.Error(w, r, http.StatusGone, "cert_account_changed", msgCertAccount)
+			return
+		}
+		link, ok := t.s.(interface{ LinkGeneration() string })
+		if !ok || link.LinkGeneration() == "" {
+			fail(w, r, "pdf owner", errors.New("missing Platonus link generation"))
+			return
+		}
+		*generation = link.LinkGeneration()
+		mine, err = liveCertificateOwnership(ctx, cl, id)
+	} else {
+		mine, err = ownsCertificate(ctx, u.ID, cl, id)
+	}
+	if err != nil {
 		if t.isExpired(err) {
-			markExpired(ctx, u.ID)
+			if generation == nil {
+				markExpired(ctx, u.ID)
+			}
 			err = ErrExpired
 		}
 		fail(w, r, "pdf list", err)
@@ -467,7 +506,9 @@ func certificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		var he *ssc.HTTPError
 		switch {
 		case t.isExpired(err):
-			markExpired(ctx, u.ID)
+			if generation == nil {
+				markExpired(ctx, u.ID)
+			}
 			fail(w, r, "pdf", ErrExpired)
 		case errors.As(err, &he) && (he.Status == 404 || he.Status == 403 || he.Status == 400):
 			httpx.Error(w, r, http.StatusNotFound, "not_found", msgNotFound)
@@ -497,7 +538,9 @@ func certificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	case err != nil:
 		if t.isExpired(err) {
-			markExpired(ctx, u.ID)
+			if generation == nil {
+				markExpired(ctx, u.ID)
+			}
 			err = ErrExpired
 		}
 		fail(w, r, "pdf download", err)
@@ -510,6 +553,19 @@ func certificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(doc.Data)
 	clear(doc.Data)
+}
+
+func liveCertificateOwnership(ctx context.Context, cl *ssc.Client, id int) (bool, error) {
+	apps, err := cl.ListApplications(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range apps {
+		if a.ID == id && PDFService(a.ServiceID) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ownsCertificate: the application id is in the student's own list and is a certificate service (72-78).

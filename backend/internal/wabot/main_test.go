@@ -93,6 +93,8 @@ type tools struct {
 	timetable, grades, certs int
 	submits                  []CertRequest
 	pdfStatus                int
+	pdfGeneration            string
+	pdfRefs                  []string
 	submit                   SubmitResult
 	services                 []CertService
 }
@@ -113,12 +115,13 @@ func (f *tools) Submit(_ context.Context, _ *auth.User, r CertRequest, _, _ stri
 	f.submits = append(f.submits, r)
 	return f.submit
 }
-func (f *tools) PDF(context.Context, *auth.User, int, string) ([]byte, int) {
+func (f *tools) PDF(_ context.Context, _ *auth.User, _ int, _, trackingRef string) ([]byte, string, int) {
 	f.certs++
+	f.pdfRefs = append(f.pdfRefs, trackingRef)
 	if f.pdfStatus == 200 {
-		return []byte("%PDF-1.4 test"), 200
+		return []byte("%PDF-1.4 test"), f.pdfGeneration, 200
 	}
-	return nil, f.pdfStatus
+	return nil, f.pdfGeneration, f.pdfStatus
 }
 
 var testServices = []CertService{

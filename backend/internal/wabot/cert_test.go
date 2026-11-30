@@ -125,10 +125,11 @@ func TestCertStateMachine(t *testing.T) {
 }
 
 func TestCertReadyPDFAndList(t *testing.T) {
-	user := &auth.User{ID: 1, Lang: "kk"}
+	user := &auth.User{ID: newUser(t, "kk"), Lang: "kk"}
 	tl := useTools(t)
 	tl.pdfStatus = 200
-	tl.submit = SubmitResult{Status: 201, AppID: 77, State: "ready", Downloadable: true}
+	tl.pdfGeneration = certDeliveryLink(t, user.ID)
+	tl.submit = SubmitResult{Status: 201, AppID: 77, State: "ready", Downloadable: true, TrackingRef: testCertificateTrackingRef}
 	s := confirmSession(1)
 	s.Langs = []int{2, 1}
 	replies, next := stepCert(context.Background(), user, "kk", s, "иә")
@@ -151,7 +152,7 @@ func TestCertReadyPDFAndList(t *testing.T) {
 
 func TestCertPendingVerificationKeepsKnownReference(t *testing.T) {
 	tl := useTools(t)
-	tl.submit = ReadSubmit(202, []byte(`{"state":"unknown","applicationId":77}`))
+	tl.submit = ReadSubmit(202, []byte(`{"state":"unknown","applicationId":77,"trackingRef":"`+testCertificateTrackingRef+`"}`))
 	ctx := context.Background()
 	uid := newUser(t, "ru")
 	session := confirmSession(1)
@@ -163,7 +164,8 @@ func TestCertPendingVerificationKeepsKnownReference(t *testing.T) {
 		}
 	}
 	var pending int
-	if err := db.QueryRow(ctx, `select count(*) from wa_cert_pending where user_id = $1 and application_id = 77`, uid).Scan(&pending); err != nil || pending != 1 {
+	if err := db.QueryRow(ctx, `select count(*) from wa_cert_pending where user_id = $1 and application_id = 77
+		and tracking_ref = $2`, uid, testCertificateTrackingRef).Scan(&pending); err != nil || pending != 1 {
 		t.Fatalf("pending PDF checks = %d, err = %v", pending, err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,6 +54,7 @@ type CertRequest struct {
 type SubmitResult struct {
 	Status       int
 	AppID        int
+	TrackingRef  string
 	State        string // ready | pending | unknown | failed
 	Downloadable bool
 	Message      string // the error text for the student (with Platonus' own words when it gave them)
@@ -66,7 +68,7 @@ type CertAPI interface {
 	PlatonusURL() string
 	Regions(ctx context.Context, u *auth.User, q, lang string) ([]Region, error)
 	Submit(ctx context.Context, u *auth.User, r CertRequest, idem, lang string) SubmitResult
-	PDF(ctx context.Context, u *auth.User, appID int, langCode string) ([]byte, int)
+	PDF(ctx context.Context, u *auth.User, appID int, langCode, trackingRef string) (data []byte, generation string, status int)
 }
 
 // Certs is set by server glue; nil = «справка» unavailable.
@@ -431,14 +433,17 @@ func submit(ctx context.Context, u *auth.User, lang string, s *Session, importan
 	svc, _ := service(api, s.ServiceID)
 	if res.State == "ready" && res.Downloadable {
 		out := text(tr(lang, fmt.Sprintf("Дайын: №%d.", res.AppID), fmt.Sprintf("Готово: №%d.", res.AppID), fmt.Sprintf("Ready: #%d.", res.AppID)))
-		docs, _ := pdfs(ctx, u, res.AppID, langs)
-		if len(docs) > 0 {
-			return append(out, docs...), nil
+		pdf := pdfs(ctx, u, res.AppID, langs, res.TrackingRef)
+		if len(pdf.docs) > 0 && certificateLinkCurrent(ctx, u.ID, pdf.generation) {
+			return append(out, pdf.docs...), nil
 		}
 	}
-	if svc.ID == 0 || svc.NeedRegion {
-		if err := addPending(ctx, u.ID, res.AppID, strings.Join(langs, ",")); err != nil {
+	queued := false
+	if (svc.ID == 0 || svc.NeedRegion) && reCertificateTrackingRef.MatchString(res.TrackingRef) {
+		if err := addPending(ctx, u.ID, res.AppID, strings.Join(langs, ","), res.TrackingRef); err != nil {
 			log.Printf("wabot: pending: %v", err)
+		} else {
+			queued = true
 		}
 	}
 	if res.State == "unknown" {
@@ -446,7 +451,7 @@ func submit(ctx context.Context, u *auth.User, lang string, s *Session, importan
 			fmt.Sprintf("Отправка заявки №%d пока не подтверждена. Проверьте статус в разделе «Справка» в SIVA.", res.AppID),
 			fmt.Sprintf("Submission of application #%d is awaiting confirmation. Check its status under «Certificates» in SIVA.", res.AppID))), nil
 	}
-	if svc.ID == 0 || svc.NeedRegion {
+	if queued {
 		return text(tr(lang, fmt.Sprintf("Өтінім жіберілді (№%d). ҚАТУ әдетте 2 минутта береді: PDF дайын болғанда осында келеді.", res.AppID),
 			fmt.Sprintf("Заявка отправлена (№%d). КАТУ обычно выдаёт за 2 минуты: PDF придёт сюда, когда будет готов.", res.AppID),
 			fmt.Sprintf("Sent (#%d). KATU usually issues it in 2 minutes. The PDF will come here when ready.", res.AppID))), nil
@@ -456,26 +461,42 @@ func submit(ctx context.Context, u *auth.User, lang string, s *Session, importan
 		fmt.Sprintf("Sent (#%d). See its status under «Certificates» in SIVA.", res.AppID))), nil
 }
 
-// pdfs downloads the ready document in each language; ready false while Platonus has not issued it.
-func pdfs(ctx context.Context, u *auth.User, appID int, langs []string) ([]Reply, bool) {
+type certificatePDFs struct {
+	docs         []Reply
+	generation   string
+	wait         bool
+	wrongAccount bool
+}
+
+// pdfs returns documents only when every download used the same verified link.
+func pdfs(ctx context.Context, u *auth.User, appID int, langs []string, trackingRef string) certificatePDFs {
+	if !reCertificateTrackingRef.MatchString(trackingRef) {
+		return certificatePDFs{wrongAccount: true}
+	}
 	if len(langs) == 0 {
 		langs = []string{""}
 	}
-	var out []Reply
+	var out certificatePDFs
 	for _, l := range langs {
-		data, status := Certs.PDF(ctx, u, appID, l)
-		switch {
-		case status == 200 && len(data) > 0:
-			name := fmt.Sprintf("spravka-%d", appID)
-			if l != "" {
-				name += "-" + l
+		data, generation, status := Certs.PDF(ctx, u, appID, l, trackingRef)
+		if status == http.StatusGone {
+			return certificatePDFs{wrongAccount: true}
+		}
+		if generation != "" {
+			if out.generation != "" && generation != out.generation {
+				return certificatePDFs{wait: true}
 			}
-			out = append(out, Reply{Document: &Document{FileName: name + ".pdf", Mime: "application/pdf", Data: data}})
-		case status == 409:
-			return nil, false
+			out.generation = generation
+		}
+		switch {
+		case status == http.StatusOK && len(data) > 0 && generation != "":
+			out.docs = append(out.docs, Reply{Document: &Document{FileName: fmt.Sprintf("spravka-%d-%s.pdf", appID, l),
+				Mime: "application/pdf", Data: data}})
+		case status != http.StatusBadRequest:
+			return certificatePDFs{generation: out.generation, wait: true}
 		}
 	}
-	return out, true
+	return out
 }
 
 // readSubmit turns the web handler's response into a SubmitResult (used by server glue).
@@ -484,6 +505,7 @@ func ReadSubmit(status int, body []byte) SubmitResult {
 	var v struct {
 		State       string `json:"state"`
 		AppID       int    `json:"applicationId"`
+		TrackingRef string `json:"trackingRef"`
 		Application *struct {
 			ID           int    `json:"id"`
 			State        string `json:"state"`
@@ -497,7 +519,7 @@ func ReadSubmit(status int, body []byte) SubmitResult {
 	if json.Unmarshal(body, &v) != nil {
 		return res
 	}
-	res.State, res.AppID = v.State, v.AppID
+	res.State, res.AppID, res.TrackingRef = v.State, v.AppID, v.TrackingRef
 	if v.Application != nil {
 		res.AppID, res.Downloadable = v.Application.ID, v.Application.Downloadable
 		if v.Application.State != "" {
