@@ -668,6 +668,10 @@ func adminStaffRevoke(w http.ResponseWriter, r *http.Request, admin *auth.User) 
 	}
 	found := false
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
+		// Match the grant handler's lock order and serialize with recipient assignments.
+		if _, err := tx.Exec(r.Context(), `select id from users where id = $1 for update`, id); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(r.Context(), `delete from university_staff where user_id = $1`, id)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err

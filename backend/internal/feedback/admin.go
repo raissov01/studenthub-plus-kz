@@ -42,8 +42,8 @@ func adminRecipients(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 			return err
 		}
 		for i := range out {
-			rows, err := tx.Query(r.Context(), `select u.id, u.name, u.role::text from feedback_recipient_staff s join users u on u.id = s.user_id
-				where s.recipient_id = $1 order by u.id`, out[i].ID)
+			rows, err := tx.Query(r.Context(), `select staff.id, staff.name, staff.role from feedback_recipients r
+				cross join lateral (select u.id, u.name, u.role::text as role `+recipientStaff+`) staff where r.id = $1 order by staff.id`, out[i].ID)
 			if err != nil {
 				return err
 			}
@@ -179,30 +179,32 @@ func adminStaff(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 		return
 	}
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
-		var univ string
-		if err := tx.QueryRow(r.Context(), `select university from feedback_recipients where id = $1 for update`, id).Scan(&univ); err != nil {
+		ctx := r.Context()
+		var recipientID int64
+		if err := tx.QueryRow(ctx, `select id from feedback_recipients where id = $1 for update`, id).Scan(&recipientID); err != nil {
 			return err
 		}
-		for _, uid := range in.UserIDs {
-			var fine bool
-			if err := tx.QueryRow(r.Context(), `select exists (select 1 from users u where u.id = $1 and u.deleted_at is null and
-				(u.role = 'admin' or (u.role = 'university_staff' and exists (select 1 from university_staff s where s.user_id = u.id and s.university = $2))))`,
-				uid, univ).Scan(&fine); err != nil {
-				return err
-			}
-			if !fine {
-				return errInvalid
-			}
-		}
-		if _, err := tx.Exec(r.Context(), `delete from feedback_recipient_staff where recipient_id = $1`, id); err != nil {
+		// Validate after locking the requested users so a transfer cannot
+		// slip between the university check and the assignment.
+		if _, err := tx.Exec(ctx, `select id from users where id = any($1::bigint[]) order by id for share`, in.UserIDs); err != nil {
 			return err
 		}
-		for _, uid := range in.UserIDs {
-			if _, err := tx.Exec(r.Context(), `insert into feedback_recipient_staff (recipient_id, user_id) values ($1, $2) on conflict do nothing`, id, uid); err != nil {
-				return err
-			}
+		var valid bool
+		if err := tx.QueryRow(ctx, `select not exists (
+			select 1 from unnest($2::bigint[]) requested(user_id)
+			where not exists (select 1 from users u cross join feedback_recipients r
+				where u.id = requested.user_id and r.id = $1 and `+eligibleRecipientStaff+`))`, recipientID, in.UserIDs).Scan(&valid); err != nil {
+			return err
 		}
-		return nil
+		if !valid {
+			return errInvalid
+		}
+		if _, err := tx.Exec(ctx, `delete from feedback_recipient_staff where recipient_id = $1`, recipientID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into feedback_recipient_staff (recipient_id, user_id)
+			select $1, user_id from unnest($2::bigint[]) requested(user_id) on conflict do nothing`, recipientID, in.UserIDs)
+		return err
 	})
 	var pg *pgconn.PgError
 	switch {

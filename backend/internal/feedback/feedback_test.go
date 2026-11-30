@@ -355,6 +355,178 @@ func TestRateLimitAndRoles(t *testing.T) {
 	}
 }
 
+func TestStaffTransferAndReappointment(t *testing.T) {
+	env(t)
+	t.Setenv("FEATURE_B2B", "true")
+	a := setup(t, "FB-TRANSFER-A")
+	b := setup(t, "FB-TRANSFER-B")
+
+	notifyStaff, notifyStudent := feedback.NotifyStaff, feedback.NotifyStudent
+	t.Cleanup(func() { feedback.NotifyStaff, feedback.NotifyStudent = notifyStaff, notifyStudent })
+	delivered := map[int64]int{}
+	feedback.NotifyStaff = func(_ context.Context, uid int64, _ string) error {
+		delivered[uid]++
+		return nil
+	}
+	feedback.NotifyStudent = func(context.Context, int64, string) error { return nil }
+
+	request := func(method, path string, body any, uid int64, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		w := call(t, method, path, body, uid)
+		if w.Code != want {
+			t.Fatalf("%s %s as %d: got %d, want %d, body: %s", method, path, uid, w.Code, want, w.Body)
+		}
+		return w
+	}
+	appointment := func(university string) {
+		t.Helper()
+		request("POST", "/api/admin/university-staff", map[string]any{"userId": a.staff, "university": university}, a.admin, 200)
+	}
+	assign := func(f fixture, want int, uids ...int64) {
+		t.Helper()
+		request("PUT", fmt.Sprintf("/api/admin/feedback/recipients/%d/staff", f.rec), map[string]any{"userIds": uids}, a.admin, want)
+	}
+	checkGrants := func(want int) {
+		t.Helper()
+		if n := count(t, `select count(*) from feedback_recipient_staff where user_id = $1`, a.staff); n != want {
+			t.Fatalf("recipient grants after appointment change: got %d, want %d", n, want)
+		}
+	}
+
+	const bodyA = "Synthetic complaint for university A."
+	const bodyB = "Synthetic complaint for university B."
+	oldTicket, w := ticket(t, a, bodyA, false, false)
+	if w.Code != 201 || delivered[a.staff] != 1 {
+		t.Fatalf("original ticket and notification: %d %s, recipients %v", w.Code, w.Body, delivered)
+	}
+	nextTicket, w := ticket(t, b, bodyB, false, false)
+	if w.Code != 201 || delivered[b.staff] != 1 {
+		t.Fatalf("destination ticket and notification: %d %s, recipients %v", w.Code, w.Body, delivered)
+	}
+
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(feedback.PhotoDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{oldTicket.ID, nextTicket.ID} {
+		name := fmt.Sprintf("%032x.jpg", id)
+		if err := os.WriteFile(filepath.Join(feedback.PhotoDir(), name), jpg.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, `update feedback_tickets set photo = $2 where id = $1`, id, name)
+	}
+	checkScope := func(f fixture, id int64, body string, allowed bool) {
+		t.Helper()
+		inbox := request("GET", "/api/staff/feedback?status=all", nil, a.staff, 200)
+		var res struct {
+			Tickets    []feedback.Ticket
+			Recipients []feedback.Recipient
+		}
+		if err := json.Unmarshal(inbox.Body.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		foundTicket, foundRecipient := false, false
+		for _, tk := range res.Tickets {
+			foundTicket = foundTicket || tk.ID == id
+		}
+		for _, rec := range res.Recipients {
+			foundRecipient = foundRecipient || rec.ID == f.rec
+		}
+		if foundTicket != allowed || foundRecipient != allowed {
+			t.Fatalf("inbox scope for ticket %d, allowed=%t: %s", id, allowed, inbox.Body)
+		}
+		path := fmt.Sprintf("/api/staff/feedback/%d", id)
+		photo := fmt.Sprintf("/api/feedback/photos/%032x.jpg", id)
+		reply := map[string]string{"body": "Synthetic staff reply."}
+		if allowed {
+			detail := request("GET", path, nil, a.staff, 200).Body.String()
+			if !strings.Contains(detail, body) || !strings.Contains(detail, `"author":{`) {
+				t.Fatalf("expected a signed complaint: %s", detail)
+			}
+			w := request("GET", photo, nil, a.staff, 200)
+			if !bytes.Equal(w.Body.Bytes(), jpg.Bytes()) {
+				t.Fatal("photo data differs")
+			}
+			request("POST", path+"/reply", reply, a.staff, 201)
+			request("POST", path+"/status", map[string]string{"status": "in_progress"}, a.staff, 200)
+			return
+		}
+		request("GET", path, nil, a.staff, 404)
+		request("GET", photo, nil, a.staff, 404)
+		request("POST", path+"/reply", reply, a.staff, 404)
+		request("POST", path+"/status", map[string]string{"status": "closed"}, a.staff, 404)
+	}
+
+	appointment("FB-TRANSFER-A")
+	checkGrants(1)
+	checkScope(a, oldTicket.ID, bodyA, true)
+	appointment("FB-TRANSFER-B")
+	checkGrants(0)
+	checkScope(b, nextTicket.ID, bodyB, false)
+	assign(a, 400, a.staff)
+
+	// Simulate a legacy cross-university grant that survived an earlier transfer.
+	exec(t, `insert into feedback_recipient_staff (recipient_id, user_id) values ($1, $2)`, a.rec, a.staff)
+	checkScope(a, oldTicket.ID, bodyA, false)
+	request("GET", fmt.Sprintf("/api/staff/feedback/%d", oldTicket.ID), nil, a.admin, 200)
+	request("GET", fmt.Sprintf("/api/feedback/photos/%032x.jpg", oldTicket.ID), nil, a.admin, 200)
+	adminRecipients := request("GET", "/api/admin/feedback/recipients?university=FB-TRANSFER-A", nil, a.admin, 200)
+	if strings.Contains(adminRecipients.Body.String(), fmt.Sprintf(`"userId":%d`, a.staff)) {
+		t.Fatalf("admin recipient list shows a stale assignee: %s", adminRecipients.Body)
+	}
+	if count(t, `select count(*) from feedback_messages where ticket_id = $1 and from_staff`, oldTicket.ID) != 1 {
+		t.Fatal("an unauthorized staff reply was stored")
+	}
+	if count(t, `select count(*) from feedback_tickets where id = $1 and status = 'in_progress'`, oldTicket.ID) != 1 {
+		t.Fatal("an unauthorized status change was stored")
+	}
+	if w := request("GET", "/api/feedback/recipients", nil, a.stud, 200); !strings.Contains(w.Body.String(), `"recipients":[]`) {
+		t.Fatalf("recipient with only a stale grant listed: %s", w.Body)
+	}
+	if _, w := ticket(t, a, bodyA, false, false); w.Code != 404 {
+		t.Fatalf("filed to recipient with only a stale grant: %d %s", w.Code, w.Body)
+	}
+	previous := delivered[a.staff]
+	request("POST", fmt.Sprintf("/api/feedback/tickets/%d/messages", oldTicket.ID),
+		map[string]string{"body": "Synthetic student follow-up."}, a.stud, 201)
+	if delivered[a.staff] != previous {
+		t.Fatal("former university notified the transferred assignee")
+	}
+	assign(b, 200, b.staff, a.staff, a.admin)
+	checkScope(b, nextTicket.ID, bodyB, true)
+	request("POST", fmt.Sprintf("/api/feedback/tickets/%d/messages", nextTicket.ID),
+		map[string]string{"body": "Synthetic student follow-up."}, b.stud, 201)
+	if delivered[a.staff] != previous+1 || delivered[a.admin] != 1 {
+		t.Fatalf("destination staff or explicitly assigned admin did not receive a notice: %v", delivered)
+	}
+	exec(t, `update feedback_tickets set sla_due_at = now() - interval '1 hour' where id in ($1, $2)`, oldTicket.ID, nextTicket.ID)
+	if stats, err := feedback.RemindOverdue(bg, time.Now()); err != nil || stats.Overdue != 2 || stats.Reminded != 3 || delivered[a.staff] != previous+2 {
+		t.Fatalf("SLA notified the wrong recipients: %+v, %v, recipients %v", stats, err, delivered)
+	}
+
+	request("DELETE", fmt.Sprintf("/api/admin/university-staff/%d", a.staff), nil, a.admin, 200)
+	checkGrants(0)
+	request("GET", "/api/staff/feedback", nil, a.staff, 403)
+	appointment("FB-TRANSFER-B")
+	checkScope(b, nextTicket.ID, bodyB, false)
+	assign(b, 200, a.staff)
+	for _, role := range []string{"student", "university_staff"} {
+		request("POST", "/api/admin/role", map[string]any{"userId": a.staff, "role": role, "reason": "Synthetic role transition"}, a.admin, 200)
+		checkGrants(0)
+	}
+	checkScope(b, nextTicket.ID, bodyB, false)
+	exec(t, `insert into feedback_recipient_staff (recipient_id, user_id) values ($1, $2)`, a.rec, a.staff)
+	appointment("FB-TRANSFER-A")
+	checkGrants(0)
+	checkScope(a, oldTicket.ID, bodyA, false)
+	assign(a, 200, a.staff)
+	request("DELETE", "/api/me", map[string]string{"confirm": "DELETE"}, a.staff, 200)
+	checkGrants(0)
+}
+
 func TestSLAReminder(t *testing.T) {
 	env(t)
 	f := setup(t, "FB-SLA")

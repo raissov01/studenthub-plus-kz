@@ -20,7 +20,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/univoice"
 )
 
-// Staff: admins see every inbox; university_staff see the recipients an admin assigned them to.
+// Admins see every inbox. University staff see assigned recipients at their current university.
 // Held (flagged) tickets stay out of every inbox until an admin approves them in the queue.
 
 func staffRole(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
@@ -31,7 +31,19 @@ func staffRole(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
 	return true
 }
 
-const visible = `t.status <> 'held' and ($2 or exists (select 1 from feedback_recipient_staff s where s.recipient_id = t.recipient_id and s.user_id = $1))`
+// The predicates share the recipient alias r and the user alias u. Admins only
+// need a recipient assignment for routine staff notifications.
+const eligibleRecipientStaff = `u.deleted_at is null and (u.role = 'admin' or
+	(u.role = 'university_staff' and exists (select 1 from university_staff b where b.user_id = u.id and b.university = r.university)))`
+
+const recipientStaff = `from feedback_recipient_staff s join users u on u.id = s.user_id
+	where s.recipient_id = r.id and ` + eligibleRecipientStaff
+
+const staffScope = `from users u where u.id = $1 and ` + eligibleRecipientStaff + `
+	and (u.role = 'admin' or exists (select 1 from feedback_recipient_staff s where s.recipient_id = r.id and s.user_id = u.id))`
+
+const staffAccess = `exists (select 1 ` + staffScope + `)`
+const visible = `t.status <> 'held' and ` + staffAccess
 
 func withAuthor(ctx context.Context, tx pgx.Tx, t *Ticket) error {
 	if t.Anonymous || t.authorID == nil {
@@ -57,13 +69,12 @@ func staffInbox(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		univoice.Bad(w, r, "bad_request", httpx.MsgBad)
 		return
 	}
-	admin := u.Role == "admin"
 	out := []*Ticket{}
 	recs := []Recipient{}
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `select `+ticketCols+` from feedback_tickets t join feedback_recipients r on r.id = t.recipient_id
-			where `+visible+` and ($3 = 'all' or ($3 = 'open' and t.status in ('new', 'in_progress')) or t.status = $3)
-			order by (t.status in ('new', 'in_progress')) desc, t.sla_due_at, t.id desc limit 200`, u.ID, admin, status)
+			where `+visible+` and ($2 = 'all' or ($2 = 'open' and t.status in ('new', 'in_progress')) or t.status = $2)
+			order by (t.status in ('new', 'in_progress')) desc, t.sla_due_at, t.id desc limit 200`, u.ID, status)
 		if err != nil {
 			return err
 		}
@@ -79,7 +90,7 @@ func staffInbox(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			}
 		}
 		rows, err = tx.Query(r.Context(), `select r.id, r.university, r.key, r.name_kk, r.name_ru, r.sla_hours, r.active from feedback_recipients r
-			where $2 or exists (select 1 from feedback_recipient_staff s where s.recipient_id = r.id and s.user_id = $1) order by r.university, r.id`, u.ID, admin)
+			where `+staffAccess+` order by r.university, r.id`, u.ID)
 		if err != nil {
 			return err
 		}
@@ -97,11 +108,16 @@ func staffInbox(w http.ResponseWriter, r *http.Request, u *auth.User) {
 }
 
 func staffLoad(ctx context.Context, tx pgx.Tx, u *auth.User, id int64, lock bool) (*Ticket, error) {
-	q := `select ` + ticketCols + ` from feedback_tickets t join feedback_recipients r on r.id = t.recipient_id where t.id = $3 and ` + visible
+	q := `select ` + ticketCols + ` from feedback_tickets t join feedback_recipients r on r.id = t.recipient_id where t.id = $2 and ` + visible
 	if lock {
+		// Staff transfers and role revocations also lock this account. Read the
+		// current scope in the next statement after obtaining the lock.
+		if _, err := tx.Exec(ctx, `select id from users where id = $1 for share`, u.ID); err != nil {
+			return nil, err
+		}
 		q += ` for update of t`
 	}
-	t, err := scanTicket(tx.QueryRow(ctx, q, u.ID, u.Role == "admin", id))
+	t, err := scanTicket(tx.QueryRow(ctx, q, u.ID, id))
 	if err != nil {
 		return nil, err
 	}
@@ -234,9 +250,9 @@ func photo(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	var ok bool
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `select exists (select 1 from feedback_tickets t where t.photo = $3 and
-			($2 or (t.status <> 'held' and exists (select 1 from feedback_recipient_staff s where s.recipient_id = t.recipient_id and s.user_id = $1))))`,
-			u.ID, u.Role == "admin", name).Scan(&ok)
+		return tx.QueryRow(r.Context(), `select exists (select 1 from feedback_tickets t join feedback_recipients r on r.id = t.recipient_id
+			where t.photo = $2 and exists (select 1 `+staffScope+` and (u.role = 'admin' or t.status <> 'held')))`,
+			u.ID, name).Scan(&ok)
 	})
 	if err != nil {
 		univoice.Internal(w, r, "photo", err)

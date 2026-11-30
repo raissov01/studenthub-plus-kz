@@ -361,7 +361,7 @@ func recipients(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `select r.id, r.key, r.name_kk, r.name_ru, r.sla_hours from feedback_recipients r
-			where r.university = $1 and r.active and exists (select 1 from feedback_recipient_staff s where s.recipient_id = r.id)
+			where r.university = $1 and r.active and exists (select 1 `+recipientStaff+`)
 			order by r.id`, univ)
 		if err != nil {
 			return err
@@ -461,7 +461,7 @@ func create(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var rec Recipient
 	err = db.Tx(r.Context(), func(tx pgx.Tx) error {
 		return tx.QueryRow(r.Context(), `select r.id, r.name_kk, r.name_ru, r.sla_hours from feedback_recipients r
-			where r.id = $1 and r.university = $2 and r.active and exists (select 1 from feedback_recipient_staff s where s.recipient_id = r.id)`,
+			where r.id = $1 and r.university = $2 and r.active and exists (select 1 `+recipientStaff+`)`,
 			in.RecipientID, univ).Scan(&rec.ID, &rec.NameKK, &rec.NameRU, &rec.SLAHours)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -726,8 +726,8 @@ func staffOf(ctx context.Context, recipientID int64) ([]int64, string, error) {
 		if err := tx.QueryRow(ctx, `select name_kk from feedback_recipients where id = $1`, recipientID).Scan(&name); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `select s.user_id from feedback_recipient_staff s join users u on u.id = s.user_id
-			where s.recipient_id = $1 and u.deleted_at is null and u.role in ('university_staff', 'admin')`, recipientID)
+		rows, err := tx.Query(ctx, `select staff.id from feedback_recipients r
+			cross join lateral (select u.id `+recipientStaff+`) staff where r.id = $1`, recipientID)
 		if err != nil {
 			return err
 		}
