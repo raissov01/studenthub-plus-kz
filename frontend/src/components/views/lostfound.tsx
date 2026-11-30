@@ -56,12 +56,13 @@ function LFListView() {
   const [kind, setKind] = useState<'all' | LFKind>('all');
   const [cat, setCat] = useState('all');
   const [uni, setUni] = useState<'own' | 'all'>('own');
-  const own = !!acc.user?.university;
+  const own = acc.user?.university;
   const qs = new URLSearchParams();
   if (kind !== 'all') qs.set('kind', kind);
   if (cat !== 'all') qs.set('category', cat);
-  if (!own || uni === 'all') qs.set('university', 'all');
+  qs.set('university', uni === 'own' && own ? own : 'all');
   const { data, err, kind: failure, loading, reload } = useLoad<LFList>(acc.loaded ? '/api/lostfound/posts?' + qs.toString() : null);
+  const visible = loading || err ? null : data;
   const filters = (
     <>
       <div className="btn-row">
@@ -85,9 +86,9 @@ function LFListView() {
     <>
       {err ? <ErrorState kind={failure} err={err} retry={reload} /> : null}
       {loading || (!data && !err) ? <Loading /> : null}
-      {data?.posts.length ? (
-        <div className={`group${desktop ? ' desk-cards' : ''}`} aria-label={tt('Хабарландырулар', 'Объявления')}>{data.posts.map(p => <LFCard key={p.id} p={p} />)}</div>
-      ) : data ? (
+      {visible?.posts.length ? (
+        <div className={`group${desktop ? ' desk-cards' : ''}`} aria-label={tt('Хабарландырулар', 'Объявления')}>{visible.posts.map(p => <LFCard key={p.id} p={p} />)}</div>
+      ) : visible ? (
         <Empty icon="lostfound">{tt('Әзірге ештеңе жоқ. Бір нәрсе жоғалтсаңыз не тапсаңыз — бірінші болып жазыңыз.', 'Пока ничего нет. Если что-то потеряли или нашли — напишите первым.')}</Empty>
       ) : null}
       <p className="note">{tt('Құжат пен картаны тапсаңыз: фотосын салмаңыз, нөмірін жазбаңыз, деканатқа не күзетке тапсырыңыз. Иесі өзі белгісін айтады.',

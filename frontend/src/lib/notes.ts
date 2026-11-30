@@ -232,7 +232,7 @@ export function cleanNote(raw: unknown): Note | null {
     if (!r || typeof r !== 'object') continue;
     const b = r as Partial<Block>;
     if (typeof b.id !== 'string' || !BLOCK_TYPES.includes(b.t as BlockType)) continue;
-    const out: Block = { id: b.id, t: b.t as BlockType, text: typeof b.text === 'string' ? b.text.slice(0, 20000) : '' };
+    const out: Block = { id: b.id, t: b.t as BlockType, text: typeof b.text === 'string' ? b.text : '' };
     if (b.checked) out.checked = true;
     if (b.indent === 1 && (b.t === 'li' || b.t === 'todo')) out.indent = 1;
     if (isZone(b.zone)) out.zone = b.zone;

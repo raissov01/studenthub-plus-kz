@@ -8,8 +8,9 @@
               FSRS; rows of the old SM-2 shape are migrated on load and written back, device-only: no account sync)
    Write-ahead: every edit of a note is first written synchronously to localStorage "studenthub.notes.wal"
    (text only, small), then to IndexedDB after a short debounce; the WAL entry is dropped once IndexedDB has it.
-   On start, a WAL entry newer than the IndexedDB copy wins and is written through. Where IndexedDB is unavailable
-   the WAL itself keeps the notes. If neither write succeeds, the note stays in memory for retry or export.
+   On start, the higher storage revision wins. Older records without a revision are ordered by edit time.
+   Where IndexedDB is unavailable the WAL itself keeps the notes. If neither write succeeds, the note stays in
+   memory for retry or export.
    Everything loads into memory once; screens read it with useStudy(). */
 import { useEffect, useSyncExternalStore } from 'react';
 import { cleanNote, type Note } from '@/lib/notes';
@@ -21,6 +22,10 @@ const DB_VERSION = 1;
 export const WAL_KEY = 'studenthub.notes.wal';
 type StoreName = 'notes' | 'images' | 'subjects' | 'srs';
 type NoteWrite = 'saving' | 'error';
+interface NoteRevision { order: number; token: string }
+interface NoteRecord { note: Note; revision?: NoteRevision }
+const noteOrders = new Map<string, number>();
+const stagedNotes = new WeakMap<Note, NoteRecord>();
 
 export interface StudySnap {
   /** the first load finished */
@@ -84,27 +89,77 @@ const getAll = <T,>(store: StoreName) => tx<T[]>(store, 'readonly', s => s.getAl
 function readWal(): Record<string, unknown> {
   try { const v = JSON.parse(window.localStorage.getItem(WAL_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
-function writeWal(m: Record<string, unknown>): boolean {
+function writeWal(m: Record<string, unknown>) {
   try {
     if (Object.keys(m).length) window.localStorage.setItem(WAL_KEY, JSON.stringify(m));
     else window.localStorage.removeItem(WAL_KEY);
-    return true;
-  } catch { return false; }
+  } catch { /* the current copy is checked if IndexedDB cannot commit */ }
 }
-/** Synchronous on every edit. An existing copy of this exact version also counts. */
-export function walPut(n: Note): boolean {
-  const m = readWal();
-  if (JSON.stringify(m[n.id]) === JSON.stringify(n)) return true;
-  m[n.id] = n;
-  return writeWal(m);
+function readNoteRecord(raw: unknown): NoteRecord | null {
+  const note = cleanNote(raw);
+  if (!note) return null;
+  const revision = (raw as { revision?: NoteRevision }).revision;
+  if (revision && Number.isSafeInteger(revision.order) && revision.order > 0 && typeof revision.token === 'string' && revision.token) {
+    noteOrders.set(note.id, Math.max(noteOrders.get(note.id) ?? 0, revision.order));
+    return { note, revision };
+  }
+  return { note };
 }
-function walDrop(n: Note) {
+function compareNoteRecords(a: NoteRecord, b: NoteRecord): number {
+  if (!a.revision && !b.revision) return a.note.updated - b.note.updated;
+  if (!a.revision || !b.revision) return a.revision ? 1 : -1;
+  return a.revision.order - b.revision.order || (a.revision.token > b.revision.token ? 1 : a.revision.token < b.revision.token ? -1 : 0);
+}
+function matchesNoteRecord(a: NoteRecord | null, b: NoteRecord): boolean {
+  return !!a && compareNoteRecords(a, b) === 0 && JSON.stringify(a.note) === JSON.stringify(cleanNote(b.note));
+}
+function packNoteRecord({ note, revision }: NoteRecord) {
+  return revision ? { ...note, revision } : note;
+}
+function stageNote(n: Note): NoteRecord {
   const m = readWal();
-  const cur = cleanNote(m[n.id]);
-  if (cur && (cur.updated < n.updated || JSON.stringify(cur) === JSON.stringify(cleanNote(n)))) {
-    delete m[n.id];
+  const previous = readNoteRecord(m[n.id]);
+  let record = stagedNotes.get(n);
+  if (!record) {
+    const order = (noteOrders.get(n.id) ?? 0) + 1;
+    const token = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+    record = { note: n, revision: { order, token } };
+    stagedNotes.set(n, record);
+    noteOrders.set(n.id, order);
+  }
+  if (!previous || compareNoteRecords(previous, record) < 0) {
+    m[n.id] = packNoteRecord(record);
     writeWal(m);
   }
+  return record;
+}
+/** Stage the draft synchronously on every edit, then use the same revision for the IndexedDB write. */
+export function walPut(n: Note): void { stageNote(n); }
+
+function walDrop(record: NoteRecord) {
+  const { id } = record.note;
+  const m = readWal();
+  if (matchesNoteRecord(readNoteRecord(m[id]), record)) {
+    delete m[id];
+    writeWal(m);
+  }
+}
+
+/** Compare and write in one transaction so a delayed write cannot replace a higher revision. */
+async function commitNote(record: NoteRecord): Promise<boolean> {
+  let written = false;
+  await tx('notes', 'readwrite', store => {
+    const req = store.get(record.note.id);
+    req.onsuccess = () => {
+      const current = readNoteRecord(req.result);
+      if (current && compareNoteRecords(current, record) > 0) return;
+      try {
+        store.put(packNoteRecord(record));
+        written = true;
+      } catch { store.transaction.abort(); }
+    };
+  });
+  return written;
 }
 
 /* ---------- load ---------- */
@@ -112,11 +167,11 @@ let loading: Promise<void> | null = null;
 export function loadStudy(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
-    let notes: Note[] = [], subjects: SubjectMeta[] = [], durable = true;
+    let notes: NoteRecord[] = [], subjects: SubjectMeta[] = [], durable = true;
     const srs: Record<string, SrState> = {};
     try {
       const [n, s, r] = await Promise.all([getAll<unknown>('notes'), getAll<unknown>('subjects'), getAll<{ key?: unknown }>('srs')]);
-      notes = n.map(cleanNote).filter((x): x is Note => !!x);
+      notes = n.map(readNoteRecord).filter((x): x is NoteRecord => !!x);
       subjects = cleanMeta(s);
       const upgraded: { key: string; st: SrState }[] = [];
       for (const x of r) {
@@ -131,16 +186,18 @@ export function loadStudy(): Promise<void> {
     }
     // replay the write-ahead copy
     const wal = readWal();
-    const byId = new Map(notes.map(n => [n.id, n]));
+    const records = new Map(notes.map(n => [n.note.id, n]));
     for (const raw of Object.values(wal)) {
-      const w = cleanNote(raw);
+      const w = readNoteRecord(raw);
       if (!w) continue;
-      const cur = byId.get(w.id);
-      if (snap.notes.some(n => n.id === w.id)) continue; // an in-session write already owns this draft
-      if (cur && (cur.updated > w.updated || JSON.stringify(cur) === JSON.stringify(w))) { if (durable) walDrop(cur); continue; }
-      byId.set(w.id, w);
-      if (durable) void tx('notes', 'readwrite', s => s.put(w)).then(() => walDrop(w), () => {});
+      const id = w.note.id;
+      const cur = records.get(id);
+      if (snap.notes.some(n => n.id === id)) continue; // an in-session write already owns this draft
+      if (cur && compareNoteRecords(cur, w) >= 0) { if (durable) walDrop(w); continue; }
+      records.set(id, w);
+      if (durable) void commitNote(w).then(ok => { if (ok) walDrop(w); }, () => {});
     }
+    const byId = new Map([...records].map(([id, record]) => [id, record.note]));
     for (const n of snap.notes) byId.set(n.id, n); // a note can be created while the first load is pending
     set({ ready: true, durable, notes: [...byId.values()], subjects, srs });
   })();
@@ -157,18 +214,21 @@ export const getStudy = () => snap;
 /* ---------- notes ---------- */
 /** Keep the draft in memory and resolve true when either store has this version. */
 export async function saveNote(n: Note): Promise<boolean> {
-  const walSaved = walPut(n);
+  const record = stageNote(n);
   const i = snap.notes.findIndex(x => x.id === n.id);
   const notes = snap.notes.slice();
   if (i < 0) notes.push(n); else notes[i] = n;
   set({ notes, noteWrites: new Map(snap.noteWrites).set(n.id, 'saving') });
   let committed = false;
+  let saved = false;
   try {
-    await tx('notes', 'readwrite', s => s.put(n));
-    committed = true;
-    walDrop(n);
-  } catch { /* the WAL can keep the draft if IndexedDB is unavailable */ }
-  const saved = committed || walSaved;
+    committed = await commitNote(record);
+    saved = committed;
+    walDrop(record);
+    if (!committed) stagedNotes.delete(n); // an explicit retry can use the higher known revision
+  } catch {
+    saved = matchesNoteRecord(readNoteRecord(readWal()[n.id]), record);
+  }
   if (snap.notes.find(x => x.id === n.id) === n) {
     const noteWrites = new Map(snap.noteWrites);
     if (saved) noteWrites.delete(n.id); else noteWrites.set(n.id, 'error');
@@ -230,6 +290,7 @@ export async function clearStudyData(): Promise<void> {
   try { window.localStorage.removeItem(WAL_KEY); } catch { /* ignore */ }
   urls.forEach(u => URL.revokeObjectURL(u));
   urls.clear();
+  noteOrders.clear();
   set({ notes: [], noteWrites: new Map(), subjects: [], srs: {} });
   try {
     const d = await dbp?.catch(() => null);

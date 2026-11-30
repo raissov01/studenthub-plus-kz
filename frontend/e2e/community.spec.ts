@@ -10,9 +10,10 @@ type Call = { method: string; path: string; body: unknown };
 const on = { lostfound: true, courseqa: true, roommates: true };
 
 async function setup(page: Page, lang: Lang, signedIn: boolean) {
+  let university = 'KATU';
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, ...on } } }));
   if (signedIn) {
-    await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
+    await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university, faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
   }
   const calls: Call[] = [];
   const record = (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
@@ -21,7 +22,7 @@ async function setup(page: Page, lang: Lang, signedIn: boolean) {
     calls.push({ method: req.method(), path: url.pathname + url.search, body: req.postData() ? req.postDataJSON() : null });
     return { method: req.method(), path: url.pathname, url };
   };
-  return { calls, record };
+  return { calls, record, setUniversity: (value: string) => { university = value; } };
 }
 
 const post = (over: Record<string, unknown> = {}) => ({
@@ -31,13 +32,20 @@ const post = (over: Record<string, unknown> = {}) => ({
 
 test('lost & found: delayed, failed and superseded filters cannot expose the previous rows', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
-  const { calls, record } = await setup(page, lang, true);
+  const { calls, record, setUniversity } = await setup(page, lang, true);
   const pendingFound = Promise.withResolvers<void>();
   const pendingAll = Promise.withResolvers<void>();
+  const pendingCampus = Promise.withResolvers<void>();
+  let campusRequested = false;
   let reachedLost = false;
   let foundAttempts = 0;
   await page.route(/\/api\/lostfound\/posts(?:\?.*)?$/, async route => {
     const { url } = record(route);
+    if (url.searchParams.get('university') === 'ENU') {
+      campusRequested = true;
+      await pendingCampus.promise;
+      return route.fulfill({ json: { posts: [post({ id: 84, kind: 'lost', university: 'ENU', title: 'Synthetic ENU notebook' })] } });
+    }
     switch (url.searchParams.get('kind')) {
       case 'lost':
         reachedLost = true;
@@ -91,6 +99,15 @@ test('lost & found: delayed, failed and superseded filters cannot expose the pre
   await page.evaluate(() => new Promise(requestAnimationFrame));
   await expect(umbrella).toBeVisible();
   await expect(all).toHaveCount(0);
+
+  setUniversity('ENU');
+  await page.clock.setFixedTime(await page.evaluate(() => Date.now() + 16_000));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => campusRequested).toBe(true);
+  await expect(loading).toBeVisible();
+  await expect(umbrella).toHaveCount(0);
+  pendingCampus.resolve();
+  await expect(page.getByRole('button', { name: /Synthetic ENU notebook/ })).toBeVisible();
 });
 
 test('lost & found: found card goes to the dean, poster confirms a claim, contacts open', async ({ page, lang }) => {

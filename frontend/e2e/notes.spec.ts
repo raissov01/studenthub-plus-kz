@@ -24,7 +24,7 @@ const AI_ANSWER = [
 ].join('\n');
 
 const walKey = 'studenthub.notes.wal';
-type StorageFixture = { db: 'normal' | 'unavailable' | 'abort'; wal: 'normal' | 'quota' | 'unavailable' };
+type StorageFixture = { db: 'normal' | 'unavailable' | 'abort'; wal: 'normal' | 'quota' | 'unavailable'; abortTitle?: string };
 
 async function mockNoteStorage(page: Page, policy: StorageFixture) {
   await page.addInitScript(({ policy, walKey }) => {
@@ -43,12 +43,13 @@ async function mockNoteStorage(page: Page, policy: StorageFixture) {
     };
     window.addEventListener('note-wal-quota', () => { policy.wal = 'quota'; });
     window.addEventListener('note-wal-recover', () => { policy.wal = 'normal'; sessionStorage.setItem('note-wal-recovered', '1'); });
+    window.addEventListener('note-idb-recover', () => { policy.db = 'normal'; });
     if (policy.db === 'unavailable') Object.defineProperty(window, 'indexedDB', { value: undefined });
     if (policy.db === 'abort') {
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function (value, key) {
         const request = key === undefined ? put.call(this, value) : put.call(this, value, key);
-        if (this.name === 'notes') request.addEventListener('success', () => {
+        if (policy.db === 'abort' && this.name === 'notes' && (!policy.abortTitle || value.title === policy.abortTitle)) request.addEventListener('success', () => {
           sessionStorage.setItem('note-put-succeeded', '1');
           this.transaction.abort();
         });
@@ -97,18 +98,22 @@ for (const wal of ['quota', 'unavailable'] as const) {
   });
 }
 
-test('notes: WAL quota does not prevent a committed IndexedDB save', async ({ page, lang }) => {
+test('notes: WAL quota does not prevent IndexedDB from saving a long block verbatim', async ({ page, lang }) => {
   await mockNoteStorage(page, { db: 'normal', wal: 'quota' });
   const title = await openNewLecture(page, lang);
+  const body = page.getByRole('region', { name: label(lang, 'Конспект мәтіні', 'Текст конспекта'), exact: true }).getByRole('textbox').nth(1);
+  const longBlock = 'a'.repeat(19_999) + '📚 preserved tail';
   await title.fill('Synthetic IndexedDB draft');
+  await body.fill(longBlock);
   await expect(page.locator('#noteStatus')).toHaveText(new RegExp('^' + label(lang, 'Сақталды', 'Сохранено')));
   expect(await idbAll(page, 'notes')).toMatchObject([{ title: 'Synthetic IndexedDB draft' }]);
   expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toBeNull();
   await page.reload();
   await expect(title).toHaveValue('Synthetic IndexedDB draft');
+  await expect(body).toHaveValue(longBlock);
 });
 
-test('notes: a transaction abort keeps a valid WAL draft; an older WAL copy is insufficient', async ({ page, lang }) => {
+test('notes: abort uses the current WAL, and a stale WAL cannot replace a committed edit', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await mockNoteStorage(page, { db: 'abort', wal: 'normal' });
   await page.clock.setFixedTime(new Date('2026-12-01T09:00:00Z'));
@@ -128,6 +133,42 @@ test('notes: a transaction abort keeps a valid WAL draft; an older WAL copy is i
   await expect(title).toHaveValue('Synthetic newer draft');
   expect(await idbAll(page, 'notes')).toEqual([]);
   expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toContain('Synthetic WAL draft');
+
+  // Both edits have the same timestamp. The old WAL cannot be replaced under quota pressure.
+  await page.evaluate(() => window.dispatchEvent(new Event('note-idb-recover')));
+  await page.getByRole('button', { name: t('Қайта сақтау', 'Повторить сохранение'), exact: true }).click();
+  await expect(status).toHaveText(saved);
+  expect(await idbAll(page, 'notes')).toMatchObject([{ title: 'Synthetic newer draft' }]);
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toContain('Synthetic WAL draft');
+  await page.reload();
+  await expect(title).toHaveValue('Synthetic newer draft');
+});
+
+test('notes: an earlier IndexedDB commit leaves the newer WAL after the clock goes backwards', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mockNoteStorage(page, { db: 'abort', wal: 'normal', abortTitle: 'Synthetic second edit' });
+  const title = await openNewLecture(page, lang);
+  await title.evaluate(input => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const nativeNow = Date.now;
+    const editAndFlush = (value: string, at: number) => {
+      Date.now = () => at;
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      window.dispatchEvent(new Event('pagehide'));
+    };
+    try {
+      const now = Date.now();
+      editAndFlush('Synthetic first edit', now);
+      editAndFlush('Synthetic second edit', now - 1);
+    } finally { Date.now = nativeNow; }
+  });
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('note-put-succeeded'))).toBe('1');
+  await expect(page.locator('#noteStatus')).toHaveText(new RegExp('^' + t('Сақталды', 'Сохранено')));
+  expect(await idbAll(page, 'notes')).toMatchObject([{ title: 'Synthetic first edit' }]);
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toContain('Synthetic second edit');
+  await page.reload();
+  await expect(title).toHaveValue('Synthetic second edit');
 });
 
 test('study core: subject page from the menu, Cornell note survives reload, export, AI cards, spaced repetition', async ({ page, lang }) => {

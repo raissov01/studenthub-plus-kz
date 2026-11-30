@@ -79,6 +79,12 @@ test("stored notes are validated", () => {
   assert.equal(n.date, "");
 });
 
+test("stored note blocks preserve text past the old truncation boundary", () => {
+  const text = "a".repeat(19_999) + "📚 preserved tail";
+  const n = note({ blocks: [block("p", text), block("img", text, { img: "fixture-image" })] });
+  assert.deepEqual(cleanNote(JSON.parse(JSON.stringify(n))), n);
+});
+
 test("AI prompt fits the chat limit and says when the note was cut", () => {
   const short = aiPrompt("Медиана — орта мән", "Статистика", "kk");
   assert.equal(short.cut, false);
