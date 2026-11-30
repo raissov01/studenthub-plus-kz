@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
@@ -204,7 +205,8 @@ func cron(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusUnauthorized, map[string]bool{"ok": false})
 		return
 	}
-	res, err := Flush(context.WithoutCancel(r.Context()), Now())
+	ctx := context.WithoutCancel(r.Context())
+	res, err := Flush(ctx, Now())
 	if err != nil {
 		log.Printf("notify cron failed: %v", err)
 		httpx.JSON(w, http.StatusInternalServerError, map[string]bool{"ok": false})
@@ -212,6 +214,13 @@ func cron(w http.ResponseWriter, r *http.Request) {
 	}
 	line, _ := json.Marshal(res)
 	log.Printf("notify cron %s", line)
+	if res.Failed == 0 && res.Uncertain == 0 {
+		recordCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if !cronrun.Record(recordCtx, w, r, "/api/cron/notify") {
+			return
+		}
+	}
 	httpx.JSON(w, http.StatusOK, struct {
 		OK bool `json:"ok"`
 		*FlushResult

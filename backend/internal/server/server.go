@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/launch"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/reqstats"
 )
 
@@ -63,14 +64,17 @@ func recoverer(next http.Handler) http.Handler {
 	})
 }
 
-func registerAll(mux httpx.Router) {
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+func registerAll(mux *http.ServeMux) []Route {
+	registered := &collector{mux: mux}
+	registered.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	for _, fn := range routes {
-		fn(mux)
+		fn(registered)
 	}
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+	launch.Routes(registered, cronJobs(registered.routes))
+	registered.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", httpx.MsgNotFound)
 	})
+	return registered.routes
 }

@@ -30,10 +30,9 @@ func (c *collector) HandleFunc(pattern string, h func(http.ResponseWriter, *http
 
 // Inventory walks the same registrations used to construct Handler, including fallback.
 func Inventory() []Route {
-	c := &collector{mux: http.NewServeMux()}
-	registerAll(c)
-	sort.Slice(c.routes, func(i, j int) bool { return c.routes[i].Pattern < c.routes[j].Pattern })
-	return c.routes
+	routes := registerAll(http.NewServeMux())
+	sort.Slice(routes, func(i, j int) bool { return routes[i].Pattern < routes[j].Pattern })
+	return routes
 }
 
 func SecurityDocument() (string, error) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
@@ -28,12 +29,13 @@ func enqueue(ctx context.Context, tx pgx.Tx, kind string, ref int64) error {
 
 // CronStats is what GET /api/cron/exam reports.
 type CronStats struct {
-	Expired   int `json:"expired"`
-	Finalized int `json:"finalized"`
-	Jobs      int `json:"jobs"`
-	JobErrors int `json:"job_errors"`
-	Abandoned int `json:"abandoned"`
-	Errors    int `json:"errors"` // attempts that failed this sweep (logged; the next sweep retries them)
+	Expired   int  `json:"expired"`
+	Finalized int  `json:"finalized"`
+	Jobs      int  `json:"jobs"`
+	JobErrors int  `json:"job_errors"`
+	Abandoned int  `json:"abandoned"`
+	Errors    int  `json:"errors"`            // attempts that failed this sweep (logged; the next sweep retries them)
+	Stopped   bool `json:"stopped,omitempty"` // the time budget elapsed during the sweep
 }
 
 // IdleAbandon is how long an untouched in-progress attempt waits before it is closed with a partial score.
@@ -153,6 +155,7 @@ func RunCron(ctx context.Context) (CronStats, error) {
 			st.Abandoned++
 		}
 	}
+	st.Stopped = !time.Now().Before(deadline)
 	return st, nil
 }
 
@@ -284,6 +287,10 @@ func cron(w http.ResponseWriter, r *http.Request) {
 	st, err := RunCron(r.Context())
 	if err != nil && !errors.Is(err, context.Canceled) {
 		internal(w, r, "cron", err)
+		return
+	}
+	if err == nil && r.Context().Err() == nil && !st.Stopped && st.Errors == 0 && st.JobErrors == 0 &&
+		!cronrun.Record(r.Context(), w, r, "/api/cron/exam") {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, st)

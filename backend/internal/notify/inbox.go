@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
@@ -109,6 +110,10 @@ func PruneInbox(ctx context.Context, q Querier, now time.Time) (int64, error) {
 }
 
 func init() {
+	cronrun.OnDaily(func(ctx context.Context, tx pgx.Tx) error {
+		_, err := PruneInbox(ctx, tx, time.Now())
+		return err
+	})
 	me.RegisterExport("notifications", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return me.Rows(ctx, tx, "select id, category, text, link, created_at, read_at from notifications where user_id = app_user_id() order by id")
 	})

@@ -35,6 +35,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/events"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
@@ -641,6 +642,7 @@ type SummaryStats struct {
 	Fairs     int `json:"fairs"`
 	Students  int `json:"students"`
 	Employers int `json:"employers"`
+	Failed    int `json:"failed,omitempty"`
 }
 
 func almatyDay(t time.Time) string { return t.UTC().Add(5 * time.Hour).Format("2006-01-02") }
@@ -751,6 +753,7 @@ func Summaries(ctx context.Context, now time.Time) (SummaryStats, error) {
 				text = fmt.Sprintf("Кеше «%s» жәрмеңкесінде барған стендтеріңіз: %s. Жақшада — ашық вакансиялар саны. Тізім мен сілтемелер: %s", title("kk"), strings.Join(names, ", "), link(f.id))
 			}
 			if err := Send(ctx, v.user, fmt.Sprintf("fair:%d:%d", f.id, v.user), text, link(f.id)); err != nil {
+				st.Failed++
 				log.Printf("fairs: summary %d/%d: %v", f.id, v.user, err)
 			} else {
 				st.Students++
@@ -769,6 +772,7 @@ func Summaries(ctx context.Context, now time.Time) (SummaryStats, error) {
 				text = fmt.Sprintf("«%s» қорытындысы: стендіңізде %d студент тіркелді, %d байланысын бөлісті. Тізім кабинетте: %s", title("kk"), b.total, b.shared, cab)
 			}
 			if err := Send(ctx, b.owner, fmt.Sprintf("fair:%d:booth:%d", f.id, b.employer), text, cab); err != nil {
+				st.Failed++
 				log.Printf("fairs: employer summary %d/%d: %v", f.id, b.employer, err)
 			} else {
 				st.Employers++
@@ -786,6 +790,9 @@ func cronHandler(w http.ResponseWriter, r *http.Request) {
 	st, err := Summaries(r.Context(), Now())
 	if err != nil {
 		fail(w, r, "cron", err)
+		return
+	}
+	if st.Failed == 0 && !cronrun.Record(r.Context(), w, r, "/api/cron/fairs") {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, st)

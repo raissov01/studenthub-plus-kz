@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/groups"
@@ -305,6 +306,7 @@ func Run(ctx context.Context, now time.Time) (Stats, error) {
 		st.Students++
 		due, holiday, err := dueFor(ctx, s, day, now)
 		if err != nil {
+			st.Failed++
 			log.Printf("lessonremind: user %d: %v", s.id, err)
 			continue
 		}
@@ -316,12 +318,11 @@ func Run(ctx context.Context, now time.Time) (Stats, error) {
 			st.Due++
 			sent, err := send(ctx, sender, s, r, now)
 			if err != nil {
+				st.Failed++
 				log.Printf("lessonremind: user %d %s %s: %v", s.id, r.Date, r.Starts, err)
 			}
 			if sent {
 				st.Sent++
-			} else if err != nil {
-				st.Failed++
 			}
 		}
 	}
@@ -442,36 +443,31 @@ func send(ctx context.Context, sender *webpush.Sender, s student, r Reminder, no
 	if err != nil {
 		return false, err
 	}
-	finish := func(state string) {
-		if _, err := pool.Exec(ctx, `update lesson_remind_sends set state = $4 where user_id = $1 and on_date = $2::date and starts = $3::time`, s.id, r.Date, r.Starts, state); err != nil {
-			log.Printf("lessonremind: mark %d: %v", s.id, err)
-		}
+	finish := func(state string) error {
+		_, err := pool.Exec(ctx, `update lesson_remind_sends set state = $4 where user_id = $1 and on_date = $2::date and starts = $3::time`, s.id, r.Date, r.Starts, state)
+		return err
 	}
 	subs, err := webpush.List(ctx, pool, s.id)
 	if err != nil || len(subs) == 0 {
-		finish("failed")
-		return false, err
+		return false, errors.Join(err, finish("failed"))
 	}
 	title, body := Text(s.lang, r)
 	payload, err := webpush.Message{Title: title, Body: body, URL: "/timetable", Tag: "lesson-" + r.Date + "-" + strings.ReplaceAll(r.Starts, ":", "")}.Payload()
 	if err != nil {
-		finish("failed")
-		return false, err
+		return false, errors.Join(err, finish("failed"))
 	}
 	// an undelivered reminder is useless once the class began: the push service drops it then
 	sd := *sender
 	sd.TTL = max(time.Minute, r.At.Sub(now))
 	res := sd.SendTimed(ctx, pool, subs, payload, "high")
 	if res.Delivered > 0 {
-		finish("sent")
-		return true, nil
+		return true, finish("sent")
 	}
+	state := "failed"
 	if res.Retryable && attempt < MaxAttempts {
-		finish("retry")
-	} else {
-		finish("failed")
+		state = "retry"
 	}
-	return false, fmt.Errorf("push (attempt %d): %d gone, %d failed", attempt, res.Gone, res.Failed)
+	return false, errors.Join(fmt.Errorf("push (attempt %d): %d gone, %d failed", attempt, res.Gone, res.Failed), finish(state))
 }
 
 func cron(w http.ResponseWriter, r *http.Request) {
@@ -486,6 +482,10 @@ func cron(w http.ResponseWriter, r *http.Request) {
 	st, err := Run(ctx, Now())
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		fail(w, r, "cron", err)
+		return
+	}
+	if err == nil && ctx.Err() == nil && !st.Capped && !st.Stopped && st.Failed == 0 &&
+		!cronrun.Record(ctx, w, r, "/api/cron/lessons") {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, st)

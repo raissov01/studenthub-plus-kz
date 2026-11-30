@@ -12,16 +12,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/reqstats"
 )
 
-func Routes(mux httpx.Router) {
+func Routes(mux httpx.Router, jobs []CronJob) {
 	mux.HandleFunc("POST /api/client-errors", auth.Write(ingest))
-	mux.HandleFunc("GET /api/admin/health", auth.NeedRole(health, "admin"))
+	mux.HandleFunc("GET /api/admin/health", auth.NeedRole(func(w http.ResponseWriter, r *http.Request, _ *auth.User) {
+		health(w, r, jobs)
+	}, "admin"))
 }
 
 func internal(w http.ResponseWriter, r *http.Request) {
@@ -75,10 +76,6 @@ type errorGroup struct {
 	Count    int       `json:"count"`
 	LastSeen time.Time `json:"lastSeen"`
 }
-type cronStatus struct {
-	Endpoint    string     `json:"endpoint"`
-	LastSuccess *time.Time `json:"lastSuccessAt"`
-}
 type healthReport struct {
 	DBReachable     bool          `json:"dbReachable"`
 	Errors          []errorGroup  `json:"errors"`
@@ -91,11 +88,8 @@ type healthReport struct {
 	API reqstats.Summary `json:"api"`
 }
 
-func health(w http.ResponseWriter, r *http.Request, _ *auth.User) {
-	out := healthReport{Errors: []errorGroup{}, CronRuns: []cronStatus{}}
-	for _, path := range cronrun.Endpoints {
-		out.CronRuns = append(out.CronRuns, cronStatus{Endpoint: path})
-	}
+func health(w http.ResponseWriter, r *http.Request, jobs []CronJob) {
+	out := healthReport{Errors: []errorGroup{}, CronRuns: cronStatuses(jobs)}
 	out.API = reqstats.Snapshot()
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	if p, perr := db.Pool(ctx); perr == nil {
@@ -124,17 +118,12 @@ func health(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 			return err
 		}
 		out.Errors = groups
-		for i := range out.CronRuns {
-			if err := tx.QueryRow(ctx, `select max(last_success_at) from cron_runs where endpoint=$1`, out.CronRuns[i].Endpoint).Scan(&out.CronRuns[i].LastSuccess); err != nil {
-				return err
-			}
-		}
 		var n int
 		if err := tx.QueryRow(ctx, `select count(*) from submissions where status='pending'`).Scan(&n); err != nil {
 			return err
 		}
 		out.ModerationQueue = &n
-		return nil
+		return readCronHistory(ctx, tx, jobs, out.CronRuns, time.Now())
 	})
 	cancel()
 	out.Telegram = webhook(r.Context())

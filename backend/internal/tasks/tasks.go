@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
@@ -212,6 +213,7 @@ type Stats struct {
 	Quiet      int `json:"quiet"`
 	Off        int `json:"off"`
 	Pruned     int `json:"pruned"`
+	Failed     int `json:"failed,omitempty"`
 }
 
 type due struct {
@@ -273,6 +275,7 @@ func RunReminders(ctx context.Context, now time.Time) (Stats, error) {
 		text := Text(d.lang, d.title, d.at, d.allDay, now)
 		if _, err := notify.Send(ctx, d.user, Category, text, notify.Opts{Now: now, Link: "/calendar",
 			Key: fmt.Sprintf("task:%d:%d:%s", d.id, d.at.Unix(), kind)}); err != nil {
+			st.Failed++
 			log.Printf("tasks: reminder %d: %v", d.id, err)
 			continue
 		}
@@ -327,6 +330,9 @@ func cron(w http.ResponseWriter, r *http.Request) {
 	st, err := RunReminders(r.Context(), Now())
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fail(w, r, "cron", err)
+		return
+	}
+	if err == nil && r.Context().Err() == nil && st.Failed == 0 && !cronrun.Record(r.Context(), w, r, "/api/cron/tasks") {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, st)

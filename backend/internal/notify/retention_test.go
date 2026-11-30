@@ -1,4 +1,4 @@
-package notify_test
+package notify
 
 import (
 	"context"
@@ -11,7 +11,6 @@ import (
 )
 
 // Read rows older than 90 days go in the daily /api/cron run; unread and recent ones stay.
-// (External test package: cronrun imports notify.)
 func TestInboxRetentionInDailyCron(t *testing.T) {
 	testdb.Need(t)
 	ctx := context.Background()

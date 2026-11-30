@@ -14,8 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/content"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/points"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
 
@@ -194,6 +194,12 @@ func TestCronMonitoringHealthAndRetention(t *testing.T) {
 	t.Setenv("CRON_SECRET", "launch-cron-secret")
 	t.Setenv("WEBHOOK_SECRET", "launch-webhook-secret")
 	t.Setenv("MARKET_SEASON", "")
+	t.Setenv("PLATONUS_UNIVERSITIES", "kazatu")
+	t.Setenv("PLATONUS_SESSION_KEY", "")
+	streakTime := time.Date(2026, 11, 30, 19, 0, 0, 0, time.FixedZone("Almaty", 5*3600))
+	streakClock := points.Now
+	points.Now = func() time.Time { return streakTime }
+	t.Cleanup(func() { points.Now = streakClock })
 	cron := func(path, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
 		if token != "" {
@@ -203,12 +209,21 @@ func TestCronMonitoringHealthAndRetention(t *testing.T) {
 		Handler().ServeHTTP(w, r)
 		return w
 	}
-	for _, path := range cronrun.Endpoints {
+	registered := map[string]bool{}
+	for _, route := range Inventory() {
+		if !strings.HasPrefix(route.Policy.Callers, "cron (CRON_SECRET)") {
+			continue
+		}
+		_, path, _ := strings.Cut(route.Pattern, " ")
+		registered[path] = true
 		for _, tok := range []string{"", "wrong"} {
 			if w := cron(path, tok); w.Code != 401 {
 				t.Fatalf("%s unauthorized: %d", path, w.Code)
 			}
 		}
+	}
+	if w := cron("/api/cron/platonus", "launch-cron-secret"); w.Code != 503 || !strings.Contains(w.Body.String(), "platonus_not_configured") {
+		t.Fatalf("enabled Platonus without a key: %d %s", w.Code, w.Body)
 	}
 	if launchCount(t, `select count(*) from cron_runs`) != 0 {
 		t.Fatal("unauthorized cron recorded")
@@ -227,36 +242,65 @@ func TestCronMonitoringHealthAndRetention(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	var health struct {
+	type cronStatus struct {
+		Endpoint string     `json:"endpoint"`
+		State    string     `json:"state"`
+		Last     *time.Time `json:"lastSuccessAt"`
+		Attempt  *struct {
+			State string    `json:"state"`
+			At    time.Time `json:"at"`
+		} `json:"lastAttempt"`
+	}
+	type healthStatus struct {
 		DB     bool `json:"dbReachable"`
 		Errors []struct {
 			Message string `json:"message"`
 			Count   int    `json:"count"`
 		} `json:"errors"`
-		Cron []struct {
-			Last *time.Time `json:"lastSuccessAt"`
-		} `json:"cronRuns"`
-		Queue    *int `json:"moderationQueue"`
+		Cron     []cronStatus `json:"cronRuns"`
+		Queue    *int         `json:"moderationQueue"`
 		Telegram struct {
 			Configured, Reachable, Installed bool
 			Pending                          int `json:"pendingUpdates"`
 		} `json:"telegram"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &health); err != nil {
-		t.Fatal(err)
+	decodeHealth := func(w *httptest.ResponseRecorder) healthStatus {
+		t.Helper()
+		var health healthStatus
+		if err := json.Unmarshal(w.Body.Bytes(), &health); err != nil {
+			t.Fatal(err)
+		}
+		return health
 	}
-	if !health.DB || len(health.Errors) != 1 || health.Errors[0].Count != 2 || health.Queue == nil || len(health.Cron) != len(cronrun.Endpoints) || !health.Telegram.Reachable || !health.Telegram.Installed || health.Telegram.Pending != 3 {
+	health := decodeHealth(w)
+	if !health.DB || len(health.Errors) != 1 || health.Errors[0].Count != 2 || health.Queue == nil || len(health.Cron) != len(registered) || !health.Telegram.Reachable || !health.Telegram.Installed || health.Telegram.Pending != 3 {
 		t.Fatal(w.Body)
 	}
+	seen := map[string]bool{}
 	for _, c := range health.Cron {
+		if seen[c.Endpoint] || !registered[c.Endpoint] {
+			t.Fatalf("unexpected cron in health: %+v", c)
+		}
+		seen[c.Endpoint] = true
 		if c.Last != nil {
 			t.Fatal("unrun cron has timestamp")
+		}
+		want := "no_success"
+		if c.Endpoint == "/api/cron/platonus" {
+			want = "misconfigured"
+		}
+		if c.State != want {
+			t.Fatalf("%s: got %s, want %s", c.Endpoint, c.State, want)
 		}
 	}
 	if strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "secret.example") || strings.Contains(w.Body.String(), "TEST_ONLY") {
 		t.Fatal("webhook secrets exposed")
 	}
-	for _, path := range cronrun.Endpoints {
+	for path := range registered {
+		// Exercise the university jobs through synthetic persisted rows below.
+		if path == "/api/cron/platonus" || path == "/api/cron/katu-timetable" {
+			continue
+		}
 		w := cron(path, "launch-cron-secret")
 		if w.Code != 200 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
@@ -264,6 +308,66 @@ func TestCronMonitoringHealthAndRetention(t *testing.T) {
 		if launchCount(t, `select count(*) from cron_runs where endpoint=$1 and last_success_at>now()-interval '1 minute'`, path) != 1 {
 			t.Fatal("cron not recorded", path)
 		}
+	}
+	previousStreak := time.Now().Truncate(time.Second).Add(-time.Hour)
+	launchExec(t, `update cron_runs set last_success_at = $1 where endpoint = '/api/cron/streak'`, previousStreak)
+	streakTime = streakTime.Add(3 * time.Hour)
+	if w := cron("/api/cron/streak", "launch-cron-secret"); w.Code != 200 {
+		t.Fatal("off-hours streak cron", w.Code, w.Body)
+	}
+	if launchCount(t, `select count(*) from cron_runs where endpoint = '/api/cron/streak' and last_success_at = $1`, previousStreak) != 1 {
+		t.Fatal("off-hours streak no-op advanced last success")
+	}
+	// A partial timer import is the latest attempt. An even newer manual success must
+	// not become the scheduled worker's last success or latest attempt.
+	now := time.Now().Truncate(time.Second)
+	oldSuccess := now.Add(-30 * time.Hour)
+	partialAt := now.Add(-time.Minute)
+	launchExec(t, `insert into katu_tt_runs (trigger, by_user, status, started_at, finished_at) values
+		('timer', $1, 'ok', $2::timestamptz - interval '1 minute', $2),
+		('timer', $1, 'partial', $3::timestamptz - interval '1 minute', $3),
+		('admin', $1, 'ok', $4::timestamptz, $4)`, admin, oldSuccess, partialAt, now)
+	t.Cleanup(func() { launchExec(t, `delete from katu_tt_runs where by_user = $1`, admin) })
+	launchExec(t, `insert into cron_runs (endpoint, last_success_at) values ('/api/cron/platonus', $1)`, now)
+	t.Setenv("PLATONUS_SESSION_KEY", strings.Repeat("ab", 32))
+	t.Setenv("FEATURE_EVENTS", "false")
+	t.Setenv("FEATURE_POINTS", "false")
+	readRuns := func(w *httptest.ResponseRecorder) map[string]cronStatus {
+		t.Helper()
+		runs := map[string]cronStatus{}
+		for _, run := range decodeHealth(w).Cron {
+			runs[run.Endpoint] = run
+		}
+		return runs
+	}
+	w = launchRequest(t, "GET", "/api/admin/health", "", admin)
+	runs := readRuns(w)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if run := runs["/api/cron/katu-timetable"]; run.State != "stale" || run.Last == nil || !run.Last.Equal(oldSuccess) ||
+		run.Attempt == nil || run.Attempt.State != "partial" || !run.Attempt.At.Equal(partialAt) {
+		t.Fatalf("wrong timetable history: %+v", run)
+	}
+	if run := runs["/api/cron/platonus"]; run.State != "recent" || run.Last == nil || !run.Last.Equal(now) {
+		t.Fatalf("wrong Platonus history: %+v", run)
+	}
+	if run := runs["/api/cron/exam"]; run.State != "recorded" || run.Last == nil {
+		t.Fatalf("wrong exam history: %+v", run)
+	}
+	for _, path := range []string{"/api/cron/events", "/api/cron/fairs", "/api/cron/streak"} {
+		if run := runs[path]; run.State != "disabled" || run.Last == nil {
+			t.Fatalf("%s: disabled feature did not keep its history: %+v", path, run)
+		}
+		if w := cron(path, "launch-cron-secret"); w.Code != 404 {
+			t.Fatal(path, w.Code, w.Body)
+		}
+	}
+	t.Setenv("FEATURE_EVENTS", "true")
+	t.Setenv("FEATURE_POINTS", "true")
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "false")
+	if w := cron("/api/cron/platonus", "launch-cron-secret"); w.Code != 404 {
+		t.Fatal("disabled Platonus", w.Code, w.Body)
 	}
 	if launchCount(t, `select count(*) from client_errors`) != 3 {
 		t.Fatal("30-day retention did not keep only recent errors")
@@ -292,6 +396,11 @@ func TestCronMonitoringHealthAndRetention(t *testing.T) {
 		defer launchExec(t, `alter table launch_cron_runs_unavailable rename to cron_runs`)
 		if w := cron("/api/cron/ambassador", "launch-cron-secret"); w.Code != 500 {
 			t.Fatal("failed storage counted as success", w.Code)
+		}
+		w := launchRequest(t, "GET", "/api/admin/health", "", admin)
+		runs := readRuns(w)
+		if w.Code != 503 || runs["/api/cron/notify"].State != "unknown" || runs["/api/cron/platonus"].State != "disabled" {
+			t.Fatal("an unavailable ledger looked like an empty ledger", w.Code, w.Body)
 		}
 	}()
 	t.Setenv("BOT_TOKEN", "")

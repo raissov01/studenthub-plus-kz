@@ -1,7 +1,6 @@
 package exam
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -392,15 +391,18 @@ func TestCronContinuesPastAFailingAttempt(t *testing.T) {
 		begin if new.attempt_id = %d then raise exception 'probe failure'; end if; return new; end $$`, bad))
 	exec(t, "create trigger exam_probe_fail before update on exam_module_runs for each row execute function exam_probe_fail()")
 	defer exec(t, "drop trigger exam_probe_fail on exam_module_runs; drop function exam_probe_fail()")
-	st, err := RunCron(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	lastSuccess := time.Now().Truncate(time.Second).Add(-time.Hour)
+	exec(t, `insert into cron_runs (endpoint, last_success_at) values ('/api/cron/exam', $1)
+		on conflict (endpoint) do update set last_success_at = excluded.last_success_at`, lastSuccess)
+	st := decode[CronStats](t, doCron(t))
 	if st.Errors < 1 {
 		t.Fatalf("stats: %+v", st)
 	}
 	if got := scalar[string](t, "select status from exam_module_runs where id = $1", runs[1]); got != "expired" {
 		t.Fatalf("second attempt not swept: %s (%+v)", got, st)
+	}
+	if got := scalar[time.Time](t, "select last_success_at from cron_runs where endpoint = '/api/cron/exam'"); !got.Equal(lastSuccess) {
+		t.Fatalf("partial exam sweep advanced last success to %s", got)
 	}
 }
 

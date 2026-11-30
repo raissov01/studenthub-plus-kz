@@ -5,13 +5,20 @@ import { Row, SectionHead } from '@/components/ui';
 import { AdminOnly, Loading, NotFound, useLoad } from '@/components/views/common';
 import { Stat } from '@/components/views/admin';
 import { api, ApiError } from '@/lib/account';
-import type { Config, FeatureName } from '@/lib/config';
 import { locale } from '@/lib/i18n';
 
+type CronState = 'unknown' | 'disabled' | 'misconfigured' | 'no_success' | 'stale' | 'recent' | 'recorded';
+type CronAttemptState = 'ok' | 'partial' | 'failed' | 'running';
+interface CronRun {
+  endpoint: string;
+  lastSuccessAt: string | null;
+  state?: CronState;
+  lastAttempt?: { state: CronAttemptState; at: string };
+}
 interface Health {
   dbReachable: boolean;
   errors: { message: string; count: number; lastSeen: string }[] | null;
-  cronRuns: { endpoint: string; lastSuccessAt: string | null }[];
+  cronRuns: CronRun[];
   moderationQueue: number | null;
   telegram: { configured: boolean; reachable: boolean; installed: boolean; pendingUpdates: number; lastErrorAt: string | null };
   /** one «select 1» round trip from the API process; absent from older servers */
@@ -19,14 +26,6 @@ interface Health {
   /** the API process's answers over the last 15 minutes (backend/internal/reqstats) */
   api?: { windowMinutes: number; requests: number; errors5xx: number; errorRate: number; slow: number; avgMs: number };
 }
-const JOBS: [string, FeatureName | null, string, string][] = [
-  ['/api/cron', null, 'Еске салулар және тазалау', 'Напоминания и очистка'],
-  ['/api/cron/events', 'events', 'Іс-шаралар', 'Мероприятия'],
-  ['/api/cron/ambassador', 'ambassador', 'Амбассадорлар', 'Амбассадоры'],
-  ['/api/cron/mentors', 'mentors', 'Менторлар', 'Менторы'],
-  ['/api/cron/market', 'market', 'Тегін заттар', 'Бесплатные вещи'],
-  ['/api/cron/b2b', 'b2b', 'Жұмыс берушілер', 'Работодатели'],
-];
 function isHealth(v: unknown): v is Health {
   return !!v && typeof v === 'object' && typeof (v as Health).dbReachable === 'boolean'
     && Array.isArray((v as Health).cronRuns) && !!(v as Health).telegram;
@@ -34,7 +33,7 @@ function isHealth(v: unknown): v is Health {
 
 function HealthDashboard() {
   const { tt, lang } = useApp();
-  const [state, setState] = useState<{ health: Health | null; config: Config | null; partial: boolean; failed: boolean; denied: boolean; at: number }>({ health: null, config: null, partial: false, failed: false, denied: false, at: 0 });
+  const [state, setState] = useState<{ health: Health | null; partial: boolean; failed: boolean; denied: boolean; at: number }>({ health: null, partial: false, failed: false, denied: false, at: 0 });
   const [revision, refresh] = useState(0);
   const [busy, setBusy] = useState(true);
   useEffect(() => {
@@ -43,17 +42,18 @@ function HealthDashboard() {
       if (running) return;
       running = true;
       setBusy(true);
-      const [h, c] = await Promise.allSettled([
-        api<Health>('/api/admin/health', { lang, cache: 'no-store', signal: AbortSignal.timeout(12_000) }),
-        api<Config>('/api/config', { cache: 'no-store', signal: AbortSignal.timeout(12_000) }),
-      ]);
+      let response: unknown, error: unknown;
+      try {
+        response = await api<Health>('/api/admin/health', { lang, cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+      } catch (err) {
+        error = err;
+      }
       if (!live) return;
-      const error = h.status === 'rejected' ? h.reason : null;
-      const partial = error instanceof ApiError && error.status === 503 && isHealth(error.data);
-      const health = h.status === 'fulfilled' && isHealth(h.value) ? h.value : partial ? error.data as Health : null;
+      const partialHealth = error instanceof ApiError && error.status === 503 && isHealth(error.data) ? error.data : null;
+      const health = isHealth(response) ? response : partialHealth;
       setState(old => ({
-        health: health ?? old.health, config: c.status === 'fulfilled' ? c.value : null,
-        partial, failed: !health, denied: error instanceof ApiError && [401, 403].includes(error.status),
+        health: health ?? old.health,
+        partial: partialHealth !== null, failed: !health, denied: error instanceof ApiError && [401, 403].includes(error.status),
         at: health ? Date.now() : old.at,
       }));
       running = false;
@@ -65,7 +65,7 @@ function HealthDashboard() {
   }, [lang, revision]);
 
   if (state.denied) return <NotFound />;
-  const { health: h, config, partial, failed, at } = state;
+  const { health: h, partial, failed, at } = state;
   const unknown = tt('Дерек қолжетімсіз', 'Данные недоступны');
   const date = (v: string | number) => new Intl.DateTimeFormat(locale(lang), { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Almaty' }).format(new Date(v));
   const unavailable = partial || failed;
@@ -96,17 +96,7 @@ function HealthDashboard() {
           <Row title={tt('Соңғы жеткізу қатесі', 'Последняя ошибка доставки')} sub={!h.telegram.reachable ? unknown : h.telegram.lastErrorAt ? date(h.telegram.lastErrorAt) : tt('Тіркелмеген', 'Не зарегистрирована')} chev={false} />
         </div>
       </section>
-      <section className="section">
-        <SectionHead title={tt('Күнделікті тапсырмалар', 'Ежедневные задачи')} />
-        <p className="tiny muted">{tt('Соңғы сәтті орындалудан 26 сағат өтсе, тапсырма кешіккен деп белгіленеді. Өшірулі бөлімдер бөлек көрсетіледі.', 'Задача отмечается как просроченная через 26 часов после успешного выполнения. Отключённые разделы отмечены отдельно.')}</p>
-        <div className="group">{JOBS.map(([endpoint, feature, kk, ru]) => {
-          const run = h.cronRuns.find(r => r.endpoint === endpoint);
-          const enabled = feature === null ? true : config ? config.features[feature] : null;
-          const stale = !!run?.lastSuccessAt && at - Date.parse(run.lastSuccessAt) > 26 * 3600_000;
-          const status = enabled === false ? tt('Бөлім өшірулі', 'Раздел отключён') : enabled === null ? tt('Бөлім күйі белгісіз', 'Состояние раздела неизвестно') : unavailable ? unknown : !run?.lastSuccessAt ? tt('Әлі орындалмаған', 'Ещё не выполнялась') : stale ? tt('Кешіккен', 'Просрочена') : tt('Уақытында орындалған', 'Выполнена вовремя');
-          return <Row key={endpoint} title={tt(kk, ru)} sub={<><span className={enabled && !unavailable && (stale || !run?.lastSuccessAt) ? 'urgent' : ''}>{status}</span><br />{tt('Соңғы сәтті орындалуы: ', 'Последнее успешное выполнение: ')}{run?.lastSuccessAt ? date(run.lastSuccessAt) : unavailable ? unknown : tt('Әлі тіркелмеген', 'Ещё не зарегистрировано')}</>} chev={false} />;
-        })}</div>
-      </section>
+      <CronRuns runs={h.cronRuns} partial={partial} failed={failed} date={date} />
       <section className="section">
         <SectionHead title={tt('Соңғы 24 сағаттағы браузер қателері', 'Ошибки браузера за последние 24 часа')} />
         <p className="tiny muted">{tt('Бірдей хабарлар біріктірілген. Жеке деректер жіберілмейді; белгісіз қате мәліметтерін API әдейі алып тастайды.', 'Одинаковые сообщения объединены. Личные данные не отправляются; API намеренно удаляет неизвестные подробности ошибок.')}</p>
@@ -115,6 +105,60 @@ function HealthDashboard() {
     </> : null}
     <SystemFacts key={revision} />
   </div>;
+}
+
+function CronRuns({ runs, partial, failed, date }: { runs: CronRun[]; partial: boolean; failed: boolean; date: (at: string) => string }) {
+  const { tt } = useApp();
+  const unknown = tt('Дерек қолжетімсіз', 'Данные недоступны');
+  const titles: Record<string, string> = {
+    '/api/cron': tt('Еске салулар және тазалау', 'Напоминания и очистка'),
+    '/api/cron/ambassador': tt('Амбассадорлар', 'Амбассадоры'),
+    '/api/cron/b2b': tt('Жұмыс берушілер', 'Работодатели'),
+    '/api/cron/events': tt('Іс-шаралар', 'Мероприятия'),
+    '/api/cron/exam': tt('Емтихан симуляторы', 'Симулятор экзаменов'),
+    '/api/cron/fairs': tt('Жәрмеңке қорытындылары', 'Итоги ярмарок'),
+    '/api/cron/feedback': tt('Кері байланыс', 'Обратная связь'),
+    '/api/cron/katu-timetable': tt('ҚАТУ кестесін импорттау', 'Импорт расписания КАТУ'),
+    '/api/cron/lessons': tt('Сабақ туралы еске салулар', 'Напоминания о занятиях'),
+    '/api/cron/market': tt('Тегін заттар', 'Бесплатные вещи'),
+    '/api/cron/mentors': tt('Менторлар', 'Менторы'),
+    '/api/cron/notify': tt('Хабарламаларды жеткізу', 'Доставка уведомлений'),
+    '/api/cron/platonus': tt('Platonus синхрондауы', 'Синхронизация Platonus'),
+    '/api/cron/streak': tt('Серия туралы еске салулар', 'Напоминания о серии'),
+    '/api/cron/tasks': tt('Тапсырмалар туралы еске салулар', 'Напоминания о заданиях'),
+  };
+  const states: Record<CronState, string> = {
+    unknown,
+    disabled: tt('Бөлім өшірулі', 'Раздел отключён'),
+    misconfigured: tt('Баптау қажет', 'Требуется настройка'),
+    no_success: tt('Сәтті орындалуы тіркелмеген', 'Успешное выполнение ещё не зарегистрировано'),
+    stale: tt('Көптен бері сәтті орындалмаған', 'Давно не было успешного выполнения'),
+    recent: tt('Жақында сәтті орындалды', 'Недавно выполнена успешно'),
+    recorded: tt('Сәтті орындалуы тіркелген', 'Успешное выполнение зарегистрировано'),
+  };
+  const attempts: Record<CronAttemptState, string> = {
+    ok: tt('Сәтті аяқталды', 'Успешно завершена'),
+    partial: tt('Ішінара орындалды', 'Завершена частично'),
+    failed: tt('Сәтсіз аяқталды', 'Завершилась ошибкой'),
+    running: tt('Орындалып жатыр', 'Выполняется'),
+  };
+  return <section className="section">
+    <SectionHead title={tt('Жоспарлы тапсырмалар', 'Плановые задачи')} />
+    <ul className="group cron-health-list" role="list">{runs.map(run => {
+      const state = failed ? 'unknown' : run.state ?? (partial || !run.lastSuccessAt ? 'unknown' : 'recorded');
+      const urgent = state === 'stale' || state === 'misconfigured' || state === 'no_success';
+      const attempt = run.lastAttempt;
+      return <li key={run.endpoint}>
+        <Row title={titles[run.endpoint] ?? run.endpoint} sub={<>
+          <span className={urgent ? 'urgent' : undefined}>{states[state]}</span>
+          {run.lastSuccessAt ? <><br />{tt('Соңғы сәтті орындалуы: ', 'Последнее успешное выполнение: ')}<time dateTime={run.lastSuccessAt}>{date(run.lastSuccessAt)}</time></> : null}
+          {attempt ? <><br /><span className={attempt.state === 'failed' || attempt.state === 'partial' ? 'urgent' : undefined}>
+            {tt('Соңғы талпыныс: ', 'Последняя попытка: ')}{attempts[attempt.state]} · <time dateTime={attempt.at}>{date(attempt.at)}</time>
+          </span></> : null}
+        </>} chev={false} />
+      </li>;
+    })}</ul>
+  </section>;
 }
 
 interface System {

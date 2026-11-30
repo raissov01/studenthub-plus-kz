@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/cronrun"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
@@ -309,6 +310,7 @@ type ReminderStats struct {
 	Candidates int `json:"candidates"`
 	Sent       int `json:"sent"`
 	Skipped    int `json:"skipped"`
+	Failed     int `json:"failed,omitempty"`
 }
 
 func almatyMinutes(t time.Time) int {
@@ -366,6 +368,7 @@ func RunReminders(ctx context.Context, now time.Time) (ReminderStats, error) {
 		r.Text = ReminderText(c.lang, days)
 		ok, err := SendReminder(ctx, r, now)
 		if err != nil {
+			st.Failed++
 			log.Printf("points: reminder %d: %v", c.id, err)
 			continue
 		}
@@ -399,9 +402,13 @@ func streakCron(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
 		return
 	}
-	st, err := RunReminders(r.Context(), Now())
+	now := Now()
+	st, err := RunReminders(r.Context(), now)
 	if err != nil {
 		fail(w, r, "streak cron", err)
+		return
+	}
+	if almatyMinutes(now) < reminderCutoff && st.Failed == 0 && !cronrun.Record(r.Context(), w, r, "/api/cron/streak") {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, st)
