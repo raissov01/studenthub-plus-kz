@@ -60,6 +60,13 @@ export function QuizPlayScreen({
     heading.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [result]);
+  useEffect(() => {
+    if (index === 0) return;
+    const current = heading.current;
+    const scrollArea = current?.closest<HTMLElement>('.quiz-stage-scroll');
+    if (scrollArea) scrollArea.scrollTop = 0;
+    current?.focus({ preventScroll: true });
+  }, [index]);
   const expire = useCallback(() => setExpired(true), []);
   const retry = () =>
     void task.run(async () => {
@@ -166,7 +173,6 @@ export function QuizPlayScreen({
       setExpired(false);
       start.current = Date.now();
       setDeadline(Date.now() + (data.questions[index + 1].timeLimit || data.quiz.timePerQuestion) * 1000);
-      heading.current?.focus({ preventScroll: true });
     });
   return <QuizStage active>
     <div className="quiz-stage-layout quiz-practice-stage">
@@ -184,9 +190,9 @@ export function QuizPlayScreen({
         {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
         <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} disabled={task.busy} shuffle={data.quiz.shuffle} />
         {expired && <p role="status">{tt('Уақыт бітті. Жаттығуда жауап беруді жалғастыра аласыз.', 'Время вышло. В тренировке можно продолжить отвечать.')}</p>}
-        {answer === null && <p className="note">{tt('Жауапсыз жалғастырсаңыз, сұрақ өткізіледі.', 'Если продолжить без ответа, вопрос будет пропущен.')}</p>}
       </div>
-      <footer className="quiz-stage-footer">
+      <footer className={`quiz-stage-footer${answer === null ? ' quiz-practice-footer--skip' : ''}`}>
+        {answer === null && <p className="quiz-practice-skip-note">{tt('Жауапсыз жалғастырсаңыз, сұрақ өткізіледі.', 'Если продолжить без ответа, вопрос будет пропущен.')}</p>}
         <button type="button" className="btn quiz-stage-primary" disabled={task.busy} onClick={next}>
           {index + 1 === data.questions.length ? tt('Аяқтау', 'Завершить') : tt('Келесі', 'Далее')}
         </button>

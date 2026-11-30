@@ -167,9 +167,17 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
     [progress, setProgress] = useState(0),
     [url, setUrl] = useState('');
   const [game, setGame] = useState(emptyGame);
+  const stageQuestionId = question?.id;
   const audio = useGameAudio(deadline, phase === 'question' && !acked);
   const sounds = useRef(audio);
+  const stageQuestionPane = useRef<HTMLElement | null>(null);
   useEffect(() => { sounds.current = audio; }, [audio]);
+  useEffect(() => {
+    if (host || stageQuestionId == null) return;
+    const pane = stageQuestionPane.current;
+    if (pane) pane.scrollTop = 0;
+    pane?.querySelector<HTMLElement>('[data-live-question-focus]')?.focus({ preventScroll: true });
+  }, [host, index, stageQuestionId]);
   const socket = useRef<ReturnType<typeof connectQuizLive> | null>(null);
   useEffect(() => {
     queueMicrotask(() => setUrl(new URL(`/quiz/join?code=${identity.code}`, window.location.origin).href));
@@ -295,15 +303,16 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
               <p><strong>{game.score}</strong><span>{tt('Ойын ұпайы', 'Игровые баллы')}</span></p>
               <p><strong>{game.streak}</strong><span>{tt('Дұрыс жауап сериясы', 'Серия верных ответов')}</span></p>
             </div>
+            <div className="quiz-live-stage__header-audio"><GameAudioControls audio={audio} compact /></div>
           </header>
 
           {question ? (
-            <section className="quiz-live-stage__content quiz-stage-scroll" aria-label={tt('Сұрақ', 'Вопрос')}>
+            <section ref={stageQuestionPane} className="quiz-live-stage__content quiz-stage-scroll" aria-label={tt('Сұрақ', 'Вопрос')}>
               <div className="quiz-live-stage__question-meta">
                 <p>{tt('Сұрақ', 'Вопрос')} {index + 1} / {total}</p>
                 {phase === 'question' && <Timer key={`${index}-${deadline}`} deadline={deadline} />}
               </div>
-              <h2>{question.prompt}</h2>
+              <h2 tabIndex={-1} data-live-question-focus>{question.prompt}</h2>
               {!['hotspot', 'labeling'].includes(question.type) && <QuestionMedia q={question} />}
               {question.passage && question.type !== 'comprehension' && <p className="quiz-passage">{question.passage}</p>}
               {phase === 'question' ? (

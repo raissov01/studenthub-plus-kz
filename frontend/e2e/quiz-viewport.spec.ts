@@ -9,16 +9,16 @@ const questions = [
   { id: 103, position: 4, type: 'mcq', prompt: 'Question 4?', options: ['One', 'Two', 'Three', 'Four'], timeLimit: 30 },
 ];
 
-async function mockQuiz(page: import('@playwright/test').Page) {
+async function mockQuiz(page: import('@playwright/test').Page, fixtureQuestions = questions) {
   const submitted: { answers: { questionId: number; answer: number }[] }[] = [];
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, quiz: true } } }));
   await page.route('**/api/quiz/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/play')) return route.fulfill({ json: { quiz: meta, questions } });
+    if (path.endsWith('/play')) return route.fulfill({ json: { quiz: meta, questions: fixtureQuestions } });
     const body = route.request().postDataJSON();
     if (path.endsWith('/feedback')) return route.fulfill({ json: { answer: {
-      questionId: body.questionId, position: body.questionId - 99, type: 'mcq', prompt: questions.find(q => q.id === body.questionId)?.prompt,
-      view: { options: questions.find(q => q.id === body.questionId)?.options }, given: body.answer, correct: 1,
+      questionId: body.questionId, position: body.questionId - 99, type: 'mcq', prompt: fixtureQuestions.find(q => q.id === body.questionId)?.prompt,
+      view: { options: fixtureQuestions.find(q => q.id === body.questionId)?.options }, given: body.answer, correct: 1,
       credit: body.answer === 1 ? 1 : 0, isCorrect: body.answer === 1, graded: true, explanation: 'Explanation', timeSpent: 0,
     } } });
     submitted.push(body);
@@ -133,4 +133,94 @@ test('selected question range is exact, gameplay advances and keyboard focus ret
     bodyOverflow: document.body.style.overflow,
     rootOverflow: document.documentElement.style.overflow,
   }))).toEqual({ mainInert: false, bodyOverflow: '', rootOverflow: '' });
+});
+
+test('practice advances from internal scroll to the next question at its top and focuses the new prompt', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const practiceQuestions = [...questions];
+  practiceQuestions[1] = {
+    ...questions[1],
+    prompt: `${questions[1].prompt} The evidence and assumptions in the passage must also be compared before making a decision.`,
+    options: ['A deliberately long choice that remains readable and contains enough detail to require internal scrolling after an answer is selected. '.repeat(2), 'Two', 'Three', 'Four', 'Five'],
+  };
+  practiceQuestions[2] = {
+    ...questions[2],
+    prompt: 'A second long prompt confirms that the practice pane resets scroll when the next question is committed. '.repeat(6),
+    options: ['A long option to ensure the second question also has an internal scroll area before its content ends. '.repeat(6), 'Two', 'Three', 'Four', 'Five'],
+  };
+  await mockQuiz(page, practiceQuestions);
+  await onboard(page, lang);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/quiz/71/play?from=2&limit=2');
+  const firstPrompt = page.getByRole('heading', { name: practiceQuestions[1].prompt, exact: true });
+  await expect(firstPrompt).toBeFocused();
+  const scroll = page.locator('.quiz-stage-scroll');
+  await page.getByRole('radio', { name: 'Two', exact: true }).check();
+  await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  expect(await scroll.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: t('Келесі', 'Далее'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: practiceQuestions[2].prompt, exact: true })).toBeFocused();
+  expect(await scroll.evaluate(element => element.scrollTop), 'the next question starts at the top of the contained scroller').toBe(0);
+  expect(await scroll.evaluate(element => element.scrollHeight > element.clientHeight + 1), 'the new question still has content to scroll, so a zero offset confirms reset rather than clamping').toBe(true);
+  const viewport = page.viewportSize()!;
+  await inViewport(page.getByRole('button', { name: t('Аяқтау', 'Завершить'), exact: true }), viewport.width, viewport.height);
+});
+
+test('practice keeps an ordinary five-choice question and completion action visible in landscape', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mockQuiz(page);
+  await onboard(page, lang);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/quiz/71/play?from=1&limit=1');
+  await expect(page.getByRole('heading', { name: questions[0].prompt, exact: true })).toBeFocused();
+  const choices = page.locator('.quiz-stage-scroll fieldset.quiz-answers > .quiz-choice');
+  await expect(choices).toHaveCount(5);
+  const area = await page.locator('.quiz-stage-scroll').boundingBox();
+  expect(area).not.toBeNull();
+  const rows = await choices.evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect();
+    return { top: box.top, bottom: box.bottom, height: box.height };
+  }));
+  expect(rows.every(row => row.top >= area!.y && row.bottom <= area!.y + area!.height), `practice answer rows fit in landscape: ${JSON.stringify(rows)}`).toBe(true);
+  expect(rows.every(row => row.height >= 44), 'practice answer targets remain at least 44px tall').toBe(true);
+  const skipNote = page.getByText(t('Жауапсыз жалғастырсаңыз, сұрақ өткізіледі.', 'Если продолжить без ответа, вопрос будет пропущен.'), { exact: true });
+  await expect(skipNote).toBeVisible();
+  await inViewport(skipNote, 844, 390);
+  await inViewport(page.getByRole('button', { name: t('Аяқтау', 'Завершить'), exact: true }), 844, 390);
+});
+
+test('live player keeps a normal five-choice question and actions visible in portrait and landscape', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, quiz: true } } }));
+  await page.route('**/api/quiz/live/join', route => route.fulfill({ json: { token: 'mock-token', rejoinKey: 'test', wsUrl: 'ws://127.0.0.1:3100/api/quiz/live/ws' } }));
+  await onboard(page, lang);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('studenthub.quiz.live.player.123456', JSON.stringify({ role: 'player', code: '123456', nickname: 'Player', rejoinKey: 'test' }));
+  });
+  await page.routeWebSocket('**/api/quiz/live/ws**', socket => {
+    const now = Date.now();
+    socket.send(JSON.stringify({ type: 'hello', data: { code: '123456', title: 'Language game', status: 'question', total: 3, index: 0, you: { answered: false, score: 0, rank: 1 } } }));
+    socket.send(JSON.stringify({ type: 'question', data: { index: 0, total: 3, question: questions[0], deadline: now + 30000, serverTime: now, timeLimitMs: 30000 } }));
+    socket.send(JSON.stringify({ type: 'power_state', data: { score: 0, streak: 0, used: [], hidden: [], double: false, shield: false } }));
+  });
+  await page.goto('/quiz/live/123456');
+  const dialog = page.getByRole('dialog', { name: t('Сұрақ кезеңі', 'Этап вопроса') });
+  await expect(dialog).toBeVisible();
+  const choices = dialog.locator('fieldset.quiz-answers > .quiz-choice');
+  await expect(choices).toHaveCount(5);
+
+  for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    const area = await dialog.locator('.quiz-live-stage__content').boundingBox();
+    expect(area, 'live question area has a rendered box').not.toBeNull();
+    const rows = await choices.evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, height: box.height };
+    }));
+    expect(rows.every(row => row.top >= area!.y && row.bottom <= area!.y + area!.height), `all live answer rows fit in ${viewport.width}x${viewport.height}: ${JSON.stringify(rows)}`).toBe(true);
+    expect(rows.every(row => row.height >= 44), 'live answer targets stay at least 44px tall').toBe(true);
+    await inViewport(dialog.getByRole('button', { name: t('Жауап беру', 'Ответить'), exact: true }), viewport.width, viewport.height);
+    await inViewport(dialog.getByRole('button', { name: /50\/50/ }), viewport.width, viewport.height);
+  }
 });
