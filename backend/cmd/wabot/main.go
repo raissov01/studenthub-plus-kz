@@ -154,11 +154,11 @@ func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in In
 		return
 	}
 	for _, r := range replies {
-		out := Outgoing{Text: r.Text, Document: r.Document}
+		out := Outgoing{Text: r.Text, Document: r.Document, Audio: r.Audio}
 		if r.Quote {
 			out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
 		}
-		if out.Text == "" && out.Document == nil {
+		if out.Text == "" && out.Document == nil && out.Audio == nil {
 			continue
 		}
 		if err := tr.Send(ctx, in.Chat, out); err != nil {

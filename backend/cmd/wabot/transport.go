@@ -30,8 +30,15 @@ type Document struct {
 	Data     []byte `json:"data"`
 }
 
+type Audio struct {
+	Mime    string `json:"mime"`
+	Data    []byte `json:"data"`
+	Seconds uint32 `json:"seconds"`
+}
+
 // Outgoing is one message to send to a chat.
 type Outgoing struct {
+	Audio       *Audio
 	ID          string // stable outbox delivery id across retries
 	Text        string
 	Document    *Document

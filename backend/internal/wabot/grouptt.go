@@ -44,10 +44,11 @@ const (
 	gtStatus
 	gtRemindOn
 	gtRemindOff
+	gtHelp
 )
 
 var (
-	reGTEnable  = regexp.MustCompile(`(?i)(кесте\S*\s+(жазып|жіберіп|салып|еске\s+сал\S*|тастап)\s*(тұр|отыр|тур)?|кестені?\s+қос|кесте\s+қос|(пиши|присылай|кидай|отправляй|публикуй|напоминай)\S*\s+.{0,12}расписани|расписани\S*\s+групп|(post|send|keep)\s+(the\s+|our\s+)?timetable)`)
+	reGTEnable  = regexp.MustCompile(`(?i)(кесте\S*\s+(жазып|жіберіп|салып|еске\s+сал\S*|тастап)\s*(тұр|отыр|тур)?|кестені?\s+қос|кесте\s+қос|(пиши|присылай|кидай|отправляй|публикуй|напоминай)\S*\s+.{0,12}расписани|(post|send|keep)\s+(the\s+|our\s+)?timetable)`)
 	reGTDisable = regexp.MustCompile(`(?i)(кесте\S*\s+(тоқтат|токтат|жазба|жіберме)|(останови|прекрати|перестань|не\s+присылай|выключи)\S*\s+.{0,20}расписани|stop\s+(the\s+)?timetable)`)
 	reGTStatus  = regexp.MustCompile(`(?i)(кесте\s+баптау|кесте\s+күйі|настройк\S*\s+расписани|timetable\s+settings|timetable\s+status)`)
 	reGTRemind  = regexp.MustCompile(`(?i)(еске\s+сал\S*|напомина\S*|reminders?)\s+(қос|косу|қосу|өшір|ошир|вкл\S*|выкл\S*|on|off)`)
@@ -65,6 +66,9 @@ func ParseGroupCmd(q string) (cmd int, code string) {
 	}
 	// The per-lesson reminder toggle «еске сал қос/өшір» has no group code;
 	// enabling the daily timetable uses its own explicit command verbs.
+	if scheduleHelpQuestion(t) {
+		return gtHelp, code
+	}
 	hasCode := code != ""
 	remindToggle := reGTRemind.MatchString(t) && !hasCode
 	switch {
@@ -78,11 +82,14 @@ func ParseGroupCmd(q string) (cmd int, code string) {
 		}
 		return gtRemindOn, code
 	case reGTEnable.MatchString(t):
+		if fuzzyScheduleCommand(t) == gtHelp {
+			return gtHelp, code
+		}
 		return gtEnable, code
 	case reGTStatus.MatchString(t):
 		return gtStatus, code
 	}
-	return gtNone, code
+	return fuzzyScheduleCommand(t), code
 }
 
 // findTTGroups: the official groups of a code («06-057-25-02», optionally with the language / letter suffix);
@@ -194,6 +201,14 @@ func groupTimetableCmd(ctx context.Context, s Settings, in Incoming, q, lang str
 	}
 	if ok, _ := allow(ctx, "wa:gtcmd:"+hash, 20, time.Hour); !ok {
 		return gtError(lang), true
+	}
+	if cmd == gtHelp {
+		if code == "" {
+			code = "06-057-25-02"
+		}
+		return tr(lang, "Кестені топ әкімшісі қосады. Осы топта «Сива, расписание қос "+code+"» деп жазыңыз. Топ кодын растауды сұрасам, «Сива, иә» деңіз. Кесте оқу күндері 07:30-да келеді. Сабақ алдында еске салу: «Сива, еске сал қос».",
+			"Расписание включает админ группы: напишите здесь «Сива, включи расписание "+code+"», затем подтвердите «Сива, да». Расписание приходит в учебные дни в 07:30. Перед парой: «Сива, напоминания вкл».",
+			"A group admin can enable the timetable: write «Siva, enable timetable "+code+"» here, then confirm «Siva, yes». It arrives at 07:30 on study days. Class reminders: «Siva, reminders on»."), true
 	}
 	if cmd == gtStatus {
 		row, err := loadGT(ctx, hash)
