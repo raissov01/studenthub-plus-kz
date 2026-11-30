@@ -22,6 +22,30 @@ var outgoingSecret = regexp.MustCompile(`(?i)(?:\bsk[-_][a-z0-9_-]{20,}\b|\bBS[a
 var outgoingPhone = regexp.MustCompile(`(?:\+7|8)[ ()-]*7(?:[ ()-]*\d){9}`)
 var errContentCheck = errors.New("content check unavailable")
 
+// Check the actual values of the WhatsApp and answer-provider credentials.
+// The format checks also cover common keys when no credential is configured.
+func disclosesSecret(text string) bool {
+	if Leaks(text) || outgoingSecret.MatchString(text) {
+		return true
+	}
+	for _, name := range [...]string{
+		"WA_BOT_SECRET", "WA_DATA_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "BRAVE_API_KEY", "GOOGLE_API_KEY",
+	} {
+		value := Normalize(config.Str(name, ""))
+		if len(value) < 16 {
+			continue
+		}
+		if name == "WA_DATA_KEY" {
+			if strings.Contains(strings.ToLower(text), strings.ToLower(value)) {
+				return true
+			}
+		} else if strings.Contains(text, value) {
+			return true
+		}
+	}
+	return false
+}
+
 type contentDecision struct {
 	allowed bool
 	at      time.Time
@@ -35,7 +59,8 @@ var contentDecisions = struct {
 // Only general generated text and speech are sent here. Trusted personal-record
 // replies (grades/certificates) keep their existing authenticated data paths.
 func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, error) {
-	if speechAbusive(text) || Leaks(text) || outgoingSecret.MatchString(text) || outgoingPhone.MatchString(text) {
+	normalized := Normalize(text)
+	if speechAbusive(text) || disclosesSecret(normalized) || outgoingPhone.MatchString(normalized) {
 		return false, nil
 	}
 	if !config.Bool("WA_CONTENT_FILTER", true) {

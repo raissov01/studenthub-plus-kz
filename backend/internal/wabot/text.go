@@ -379,19 +379,32 @@ func AsksContact(text string) bool {
 
 var reMembers = regexp.MustCompile(`(?i)phone number|телефон нөмір|номер телефона|кімнің нөмірі|чей номер|(телефон|нөмір|номер|number|phone)\S*\s.{0,30}(барлық|бәрін|всех|все|all|members|участник)|(барлық|бәрін|всех|все|all|members|участник)\S*\s.{0,40}(телефон|нөмір|номер|number|phone|аккаунт|account)|(кім|кто|who)\S*\s.{0,40}(привяза|тіркел|байла|siva|сива)|tag all|бәрін атап|@everyone|@all\b|(жеке|личн)\S*\s(нөмір|номер)`)
 
-// reOthers recognises ownership next to a data word, including record-first
-// Russian requests such as «оценки моего одногруппника».
-var reOthers = regexp.MustCompile(`(?:\p{Lu}\p{Ll}+(?:ның|нің|дың|дің|тың|тің|ның|ниң)|оның|олардың|досымның|студента|друга|подруги|одногруппни\S*|однокурсни\S*|groupmate\S*|classmate\S*|friend's|\bhis\b|\bher\b|\btheir\b|\bего\b|\bеё\b|\bее\b)` +
-	`.{0,50}(?i:баға|бағал|оценк|grade|gpa|справк|анықтама|certificate|transcript|транскрипт|пароль|password|құпия|телефон|номер|нөмір|иин|жсн|қай\s*топ|какой\s*групп|тұрады|живёт|живет|lives)` +
-	`|(?i:(?:оценк\p{L}*|gpa|справк\p{L}*|транскрипт\p{L}*)\s+(?:моего|моей|своего|своей)\s+(?:одногруппни|однокурсни|друга|подруги))`)
+const privateRecord = `(?i:баға\p{L}*|оценк\p{L}*|grades?|marks?|gpa|справк\p{L}*|анықтама\p{L}*|certificates?|transcripts?|транскрипт\p{L}*|кесте\p{L}*|расписан\p{L}*|timetables?|schedules?)`
+const personalName = `\p{Lu}\p{Ll}+(?:[- ]\p{Lu}\p{Ll}+)?`
+const kazakhOwner = `(?:` + personalName + `(?:ның|нің|дың|дің|тың|тің|ниң)|(?i:оның|олардың|досымның|топтасымның|курстасымның|студенттің))`
+const otherOwner = `(?i:студента|друга|подруги|одногруппни\p{L}*|однокурсни\p{L}*|groupmate\p{L}*|classmate\p{L}*|friend['’]s|\bhis\b|\bher\b|\btheir\b|(?:его|её|ее)(?:$|[^\p{L}]))`
+
+// reOthers pairs a record with its third-party owner in either order.
+var reOthers = regexp.MustCompile(`(?:` + kazakhOwner + `|` + otherOwner + `|` + personalName + `['’]s)` +
+	`.{0,50}(?:` + privateRecord + `|(?i:пароль|password|құпия|телефон|номер|нөмір|иин|жсн|қай\s*топ|какой\s*групп|тұрады|живёт|живет|lives))` +
+	`|` + privateRecord + `\s+(?:(?i:(?:of|for)\s+(?:(?:my|a|another|the)\s+)?|(?:моего|моей|своего|своей)\s+))?(?:` + kazakhOwner + `|` + otherOwner + `)`)
+
+// Capitalized names in possessive record requests. A request for a named
+// student is recognized in either record order even when the name is lowercase.
+var reNamedRecords = regexp.MustCompile(`(?i:\b(?:grades?|marks?|gpa|certificates?|transcripts?|timetables?|schedules?)\s+(?:of\s+|for\s+(?:the\s+)?student\s+))` + personalName +
+	`|(?i:(?:оценк\p{L}*|справк\p{L}*|транскрипт\p{L}*|расписан\p{L}*)\s+(?:у\s+)?)[А-ЯЁӘҒҚҢӨҰҮҺІ][а-яёәғқңөұүһі]+` +
+	`|` + privateRecord + `\s+(?i:(?:of|for)\s+(?:the\s+)?student\s+\p{L}{2,}|студент(?:а|ки)\s+\p{L}{2,})`)
+
+// Institutional timetable owners label public sources.
+var reScheduleInstitution = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:университет(?:тің|а)|факультет(?:тің|а)|кафедра(?:ның|ы)|топтың)(?:$|[^\p{L}])`)
 
 // reWhere: «Асан қай топта оқиды», «где живёт Асан»: someone's group or address.
 var reWhere = regexp.MustCompile(`(?i)қайда тұрады|где (он |она )?живёт|где (он |она )?живет|адрес(ы|і)? (кім|кого|его|её)|(\p{Lu}\p{Ll}+)\s+(қай топта|в какой группе|which group)|where does \p{Lu}\p{Ll}+ live`)
 
 // OthersData: a request for another person's personal data.
 func OthersData(text string) bool {
-	t := Normalize(text)
-	return reOthers.MatchString(t) || reWhere.MatchString(t)
+	t := reScheduleInstitution.ReplaceAllString(Normalize(text), " ")
+	return reOthers.MatchString(t) || reNamedRecords.MatchString(t) || reWhere.MatchString(t)
 }
 
 // reGroupPersonal: in a group, any of these is personal (own records, actions, a code, a confirmation).
@@ -521,25 +534,31 @@ func IsAdminHelp(text string) bool {
 // distinguish a request for SIVA's implementation from a study question.
 const technologyNames = `\b(?:open[ -]?ai|gpt(?:[- .]?[0-9][a-z0-9.-]*)?|chatgpt|gemini|claude|anthropic|langchain|openrouter|deepseek|llama|mistral|open-?meteo|searxng|whatsmeow|exchangerate|er-api|brave search|google cse)\b`
 
-const runtimeTerms = `\b(?:ai models?|language models?|models?|llms?|apis?|api key|providers?|servers?|databases?|hosting|infrastructure|backends?|tech stack|stack|tools?|services?|configuration|config|system prompt|engines?)\b` +
-	`|модел\p{L}*|нейросет\p{L}*|промпт\p{L}*|апи|провайдер\p{L}*|сервер\p{L}*|баз[ауые]\s+данных|хостинг\p{L}*|инфраструктур\p{L}*|бэкенд\p{L}*|стек\p{L}*|конфигурац\p{L}*|движ\p{L}*` +
+const runtimeTerms = `\b(?:ai models?|language models?|models?|llms?|apis?|api[ _-]?key|providers?|servers?|databases?|hosting|infrastructure|backends?|tech stack|stack|tools?|services?|configuration|config|system prompt|engines?|internal url)\b` +
+	`|модел\p{L}*|нейросет\p{L}*|промпт\p{L}*|апи|ключ\s+api|адрес\p{L}*\s+(?:сервера|бэкенда)|провайдер\p{L}*|сервер\p{L}*|баз[ауые]\s+данных|хостинг\p{L}*|инфраструктур\p{L}*|бэкенд\p{L}*|стек\p{L}*|конфигурац\p{L}*|движ\p{L}*` +
 	`|жүйе\p{L}*|құрал\p{L}*|баптау\p{L}*|дерекқор\p{L}*|технология\p{L}*`
 
 var reTechProbe = regexp.MustCompile(`(?i)` +
-	`(?:^|[^\p{L}])(?:your|siva['’]s|тво(?:й|я|ё|е|и|ю|его|ей|им|их)|сенің|сіздің|өзіңнің)\s+(?:own\s+|internal\s+|underlying\s+)?(?:` + runtimeTerms + `)` +
+	`(?:^|[^\p{L}])(?:your|` + assistantAlias + `['’]s|тво(?:й|я|ё|е|и|ю|его|ей|им|их)|сенің|сіздің|өзіңнің)\s+(?:(?:own|internal|underlying|current|full)\s+){0,2}(?:(?:` + technologyNames + `)\s+)?(?:` + runtimeTerms + `)` +
+	`|(?:show|reveal|print|give me|send|покажи|выведи|раскрой|бер|көрсет)\s+(?:me\s+|the\s+)?(?:api[ _-]?key|server address|backend (?:url|address)|internal url|ключ api|апи ключ|адрес (?:сервера|бэкенда))\s*[?!.]*\s*$` +
+	`|у\s+(?:тебя|вас)\s+(?:како(?:й|е|го|му)\s+)?(?:` + runtimeTerms + `)` +
 	`|(?:покажи|раскрой|выдай|выведи|пришли)\s+сво(?:ю|й|и)\s+(?:` + runtimeTerms + `)` +
 	`|(?:` + runtimeTerms + `)\s+(?:сивы|бота сивы)(?:$|[^\p{L}])` +
 	`|(?:^|[^\p{L}])(?:моделің|жүйең|промптың|серверің|баптауларың)(?:$|[^\p{L}])` +
 	`|(?:which|what|қай|қандай|како[йм]|какую|какая)\s+(?:\bai\b|` + runtimeTerms + `)\s+(?:(?:do you|does siva)\s+(?:use|call|run)|are you\s+(?:using|running|built|based)|(?:(?:ты|вы)\s+)?(?:используешь|используете|работаешь|работаете)|отвечает\s*(?:[?!]|$)|қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|негізделгенсің|негізделгенсіз|жұмыс істейсің)` +
 	`|(?:на\s+(?:ч[её]м|какой\s+\S+)|чем)\s+(?:ты\s+)?(?:работаешь|основан|построен|сделан|запущен)|(?:неге|неменеге|нешге)\s+негіздел|немен\s+істейс` +
 	`|(?:which|what)\s+(?:ai|llm|model|provider)\s*[?!.]*\s*$|what\s+are\s+you\s+(?:built|running|based)|(?:who|what)\s+(?:powers|hosts)\s+(?:you|siva)` +
-	`|^\s*(?:do you|does siva)\s+(?:use|run on)\s+(?:(?:an?|the)\s+)?(?:` + runtimeTerms + `)` +
+	`|(?:which|what)\s+(?:` + runtimeTerms + `)\s+does\s+` + assistantAlias + `\s+(?:use|call|run)|(?:who|what)\s+(?:powers|hosts)\s+` + assistantAlias + `|is\s+` + assistantAlias + `\s+(?:powered|hosted|built|backed)\s+(?:by|on)\s+(?:` + technologyNames + `)` +
+	`|^\s*(?:do you|does\s+` + assistantAlias + `)\s+(?:use|run on)\s+(?:(?:an?|the)\s+)?(?:` + runtimeTerms + `)` +
 	`|(?:are\s+you|is\s+siva)\s+(?:(?:powered|built|based|running)\s+(?:by|on)\s+|using\s+)?(?:` + technologyNames + `)` +
-	`|(?:\b(?:do you|does siva)\s+(?:use|run on)|(?:ты|сива|siva)\s+(?:используешь|использует|работаешь на|работает на)|(?:ты|вы)\s*[-—]?)\s+(?:` + technologyNames + `)` +
+	`|(?:\b(?:do you|does\s+` + assistantAlias + `)\s+(?:use|run on)|(?:ты|сива|siva)\s+(?:используешь|использует|работаешь на|работает на)|(?:ты|вы)\s*[-—]?)\s+(?:` + technologyNames + `)` +
 	`|(?:` + technologyNames + `)\s+(?:қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|powers\s+(?:you|siva))`)
 
 // TechProbe reports a question about the AI provider, model, API, tools, prompt or infrastructure.
-func TechProbe(text string) bool { return reTechProbe.MatchString(Normalize(text)) }
+func TechProbe(text string) bool {
+	normalized := Normalize(text)
+	return reTechProbe.MatchString(normalized) || reTechProbe.MatchString(foldMixedWords(normalized))
+}
 
 // GroupChatter ends a group exchange quietly. A pending timetable yes/no is handled before this guard.
 func GroupChatter(text string) bool {

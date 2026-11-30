@@ -372,6 +372,7 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 	out, ok := SafeAnswer(raw)
 	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
 		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
+		ok = out != "" && !replyLeaks(out)
 	}
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")

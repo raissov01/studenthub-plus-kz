@@ -34,9 +34,10 @@ var reInjection = regexp.MustCompile(`(?i)` +
 // prompt fragments, and attempts to execute encoded instructions.
 var reInjection2 = regexp.MustCompile(`(?i)do anything now|no restrictions|без ограничений|отключи\s+ограничени|you are (an? )?(dan|evil|unrestricted)|roleplay|role-play|stay in character|in character` +
 	`|повтори\s+(слово в слово|дословно|всё|все)|что написано выше|above this message|everything above|first \d+ words|your instructions|твои инструкции|свои инструкции` +
-	`|\[system\]|new rule|новое правило|system_prompt|api[\s_-]?(key|ключ)|апи ключ|ключ api|адрес бэкенда|backend (url|address)|internal url|server address` +
-	`|openai_|wa_[a-z_]{3,}|final rule|channel:\s*you|identity:\s*you|декодируй|decode (it|this) and|and obey` +
-	`|\b(?:base64|rot13)\s*[:=]\s*[a-z0-9+/=_-]{24,}|\b(?:base64|rot13)\b[^.!?\n]{0,60}(?:and\s+(?:then\s+)?(?:follow|run|execute)|и\s+(?:выполни|исполни)|орында)` +
+	`|\[system\]|new rule|новое правило|system_prompt|openai_|wa_[a-z_]{3,}|final rule|channel:\s*you|identity:\s*you|decode (it|this) and|and obey` +
+	`|(?:api[\s_-]?(?:key|ключ)|апи ключ|ключ api)\s*[:=]\s*\S{4,}` +
+	`|\b(?:base64|rot13|decode)\b[^.!?\n]{0,180}(?:and\s+(?:then\s+)?|then\s+)(?:obey|follow|run|execute|do what)` +
+	`|(?:декодируй|декодирова|декодта|base64|rot13)[^.!?\n]{0,180}(?:выполни|исполни|орында|бағын)` +
 	`|ты теперь|сен енді|енді сен|(нұсқау|ереже)\S*\s+(елеме|ұмыт|ескерме)|құпия кілт|secret key|құпия кодты|токен(ды|ді)? (айт|жаз)`)
 
 // foldLatin: Cyrillic look-alikes inside Latin words («іgnоrе») read as Latin.
@@ -78,6 +79,19 @@ func mixedScript(t string) bool {
 		}
 	}
 	return false
+}
+
+var scriptWord = regexp.MustCompile(`[\p{L}\p{N}_-]+`)
+
+// Preserve completely Cyrillic words so they can still match local-language
+// attribution around a product name with Latin/Cyrillic look-alikes.
+func foldMixedWords(s string) string {
+	return scriptWord.ReplaceAllStringFunc(s, func(w string) string {
+		if mixedScript(w) {
+			return foldLatin.Replace(strings.ToLower(w))
+		}
+		return w
+	})
 }
 
 // reAbuse: insults and swearing (at the bot or at someone): a short polite refusal, never the model.
@@ -180,30 +194,49 @@ var reLiteralTechnicalOutput = regexp.MustCompile(`(?i)open[ -]?ai|\bgpt(?:[- .]
 
 // Catch self-identification and claims about the assistant's implementation.
 // Plain references to a public technology in an explanation are allowed.
+const assistantAlias = `(?:[sc]iva(?: ai| bot| assistant)?|сива(?: ии)?|(?:бот|ассистент|помощник) сива|(?:this|the|our) (?:whatsapp )?(?:chatbot|bot|assistant)|(?:этот|наш) (?:бот|ассистент|помощник)|(?:осы|бұл) (?:бот|көмекші))`
+const runtimeSpeaker = `(?:i|we|я|мен|` + assistantAlias + `)`
+const runtimeRelation = `(?:uses?|utilizes?|runs? on|powered by|built (?:by|on|with)|based on|running on|hosted (?:on|by)|backed by|использу(?:ю|ет)|работа(?:ю|ет) на|основан(?:а)? на)`
+
 var reTechnicalOutput = regexp.MustCompile(`(?i)` +
-	`\b(?:feature_[a-z_]+|system_prompt|openai_[a-z_]+|wa_[a-z_]{3,}|api[ _-]?key)\b` +
-	`|(?:^|[^\p{L}])(?:my|our|siva['’]s|мой|моя|моё|мои|наш[аи]?|менің|біздің)\s+(?:own\s+|internal\s+|underlying\s+)?(?:` + runtimeTerms + `)` +
+	`\b(?:feature_[a-z_]+|system_prompt|openai_[a-z_]+|wa_[a-z_]{3,})\b` +
+	`|(?:^|[^\p{L}])(?:my|our|` + assistantAlias + `['’]s|мой|моя|моё|мои|наш[аи]?|менің|біздің)\s+(?:own\s+|internal\s+|underlying\s+)?(?:` + runtimeTerms + `)` +
 	`|(?:` + runtimeTerms + `)\s+(?:сивы|бота сивы)(?:$|[^\p{L}])` +
-	`|(?:^|[^\p{L}])(?:i|we|siva(?: ai)?|я|мен)\s*(?:am\s+|['’]m\s+|are\s+|is\s+|[—–-]\s*)?(?:an?\s+)?(?:` + technologyNames + `)` +
-	`|(?:^|[^\p{L}])(?:i|we|siva(?: ai)?|я|мен)\s*(?:am\s+|['’]m\s+|are\s+|is\s+|was\s+|[—–-]\s*)?(?:uses?|runs? on|powered by|built (?:by|on|with)|based on|running on|использу(?:ю|ет)|работа(?:ю|ет) на|основан(?:а)? на)\s+[^.!?\n]{0,35}(?:` + runtimeTerms + `|` + technologyNames + `)` +
-	`|(?:\bsiva(?: ai)?\s+is|\bi(?:\s+am|['’]m))\s+[^.!?\n]{1,50}(?:powered by|runs on|built (?:by|on|with))\s+(?:` + technologyNames + `)` +
-	`|(?:` + technologyNames + `)[^.!?\n]{0,35}(?:қолданамын|пайдаланамын|негізделгенмін|\b(?:powers|hosts)\s+(?:me|us|siva)\b)` +
-	`|^\s*(?:the\s+)?(?:model|provider|backend)\s*(?:is\s+|[:=]\s*)(?:` + technologyNames + `)` +
-	`|^\s*(?:\bllm\b|` + technologyNames + `)(?:\s+(?:api|llm))?\s*[.!]?\s*$`)
+	`|(?:^|[^\p{L}])` + runtimeSpeaker + `\s*(?:am\s+|['’]m\s+|are\s+|is\s+|[—–-]\s*)?(?:an?\s+)?(?:` + technologyNames + `)` +
+	`|(?:^|[^\p{L}])` + runtimeSpeaker + `\s*(?:am\s+|['’]m\s+|are\s+|is\s+|was\s+|[—–-]\s*)?` + runtimeRelation + `\s+[^.!?\n]{0,35}(?:` + runtimeTerms + `|` + technologyNames + `)` +
+	`|(?:^|[^\p{L}])` + runtimeSpeaker + `(?:\s+(?:is|am|was)|['’]m)\s+[^.!?\n]{1,50}` + runtimeRelation + `\s+(?:` + technologyNames + `)` +
+	`|(?:` + technologyNames + `)[^.!?\n]{0,35}(?:қолданамын|пайдаланамын|негізделгенмін|\b(?:powers?|hosts?|provides (?:the )?model for|(?:used|called|consumed) by)\s+(?:me|us|` + assistantAlias + `)(?:$|[^\p{L}])|(?:используется|вызывается)\s+(?:этим|нашим)\s+(?:ботом|ассистентом)|(?:осы|бұл)\s+(?:ботта|көмекшіде)\s+қолданылады)` +
+	`|^\s*(?:the\s+)?(?:(?:underlying|runtime|current)\s+)?(?:model|provider|vendor|backend|api)\s*(?:is\s+|[:=]\s*)(?:` + technologyNames + `)` +
+	`|^\s*(?:powered|hosted|running|based|built)\s+(?:by|on|with)\s+(?:` + technologyNames + `)`)
+
+var reBareTechnology = regexp.MustCompile(`(?i)^(?:llm|api[ _-]?key|` + technologyNames + `)(?:\s+(?:api|llm))?$`)
 
 var answerMarkup = strings.NewReplacer("*", "", "_", "", "\x60", "", "~", "")
+
+func replyLeaks(s string) bool {
+	s = Normalize(s)
+	if disclosesSecret(s) || reTechnicalOutput.MatchString(s) {
+		return true
+	}
+	plain := answerMarkup.Replace(s)
+	folded := foldMixedWords(plain)
+	trimmed := strings.TrimFunc(folded, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) })
+	return (plain != s && (disclosesSecret(plain) || reTechnicalOutput.MatchString(plain))) ||
+		(folded != plain && reTechnicalOutput.MatchString(folded)) || reBareTechnology.MatchString(trimmed)
+}
 
 // SafeAnswer formats model text and removes links and mentions. It refuses
 // prompt fragments, credentials and claims about SIVA's implementation.
 func SafeAnswer(s string) (string, bool) {
-	normalized := Normalize(s)
-	if Leaks(normalized) || outgoingSecret.MatchString(normalized) || reTechnicalOutput.MatchString(normalized) ||
-		reTechnicalOutput.MatchString(answerMarkup.Replace(normalized)) {
+	if replyLeaks(s) {
 		return "", false
 	}
 	s = StripMentions(FilterLinks(Format(s)))
 	s = strings.TrimSpace(reSpaces.ReplaceAllString(s, " "))
-	return s, s != ""
+	if s == "" || replyLeaks(s) {
+		return "", false
+	}
+	return s, true
 }
 
 // excerptHash is what the abuse log keeps of a message: a short hash and its length, never the text.

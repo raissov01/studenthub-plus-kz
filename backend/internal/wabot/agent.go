@@ -287,16 +287,16 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 		answer = "The commands menu was shown."
 	} else if len(plan.Actions) == 0 {
 		thread.LastAsked = ""
-		allowed, err := outgoingAllowed(ctx, plan.Reply, false)
+		safe, ok := SafeAnswer(plan.Reply)
+		if !ok {
+			return text(techDeflect(lang)), true
+		}
+		allowed, err := outgoingAllowed(ctx, safe, false)
 		if err != nil {
 			return text(contentUnavailable(lang)), true
 		}
 		if !allowed {
 			return text(contentRefusal(lang)), true
-		}
-		safe, ok := SafeAnswer(plan.Reply)
-		if !ok {
-			return text(techDeflect(lang)), true
 		}
 		replies, answer = text(safe), safe
 		trainingResult = "answered"
