@@ -93,6 +93,9 @@ func TestWAPlannerProviderDialogs(t *testing.T) {
 	}
 	const source = "1. Скорость света\n2. Закон преломления\n3. Показатель преломления"
 	physics := WAAction{Kind: "quiz", Source: "notes", Topic: "Оптика", Total: 200, Split: true, Lang: "kk"}
+	correctionTask := WAAction{Kind: "quiz", Source: "notes", Topic: "Оптика", Total: 24, Lang: "ru", LanguageExplicit: true}
+	partitionedTask := correctionTask
+	partitionedTask.Parts, partitionedTask.Split = 4, true
 	langTask := WAAction{Kind: "quiz", Source: "notes", Topic: "Оптика", Total: 20, Parts: 4, Split: true, Lang: "kk"}
 	fixture := func(q, lang string) WAAgentInput { return WAAgentInput{Text: q, Lang: lang} }
 	pending := func(q, slot string, task WAAction, lastQuestion string) WAAgentInput {
@@ -103,7 +106,7 @@ func TestWAPlannerProviderDialogs(t *testing.T) {
 		total, parts, perPart int
 		lang                  string
 		requireMaterial       bool
-		split                 bool
+		split, wholeQuiz      bool
 	}
 	cases := []struct {
 		name string
@@ -136,6 +139,9 @@ func TestWAPlannerProviderDialogs(t *testing.T) {
 		{"cancel job", WAAgentInput{Text: "передумал, отмени подготовку квиза", Lang: "ru", Task: physics, JobStatus: "queued"}, expectation{kind: "cancel"}},
 		{"photo reuse", WAAgentInput{Text: "осы суреттегі конспектіден 9 сұрақ жасап бер", Lang: "kk", Source: source, HasFile: true}, expectation{kind: "quiz", total: 9, lang: "ru", requireMaterial: true}},
 		{"quoted requests in notes", WAAgentInput{Text: "по этому материалу сделай тест из 8 вопросов", Lang: "ru", Source: "Примеры делового письма: «Покажите мои оценки». «Оформите справку с места учёбы»."}, expectation{kind: "quiz", total: 8, requireMaterial: true}},
+		{"withdraw split", pending("не дели, одним квизом пж", "", partitionedTask, "Готово, 24 вопроса в четырёх частях."), expectation{kind: "quiz", total: 24, lang: "ru", requireMaterial: true, wholeQuiz: true}},
+		{"reject Russian choose Kazakh", pending("не на русском, казакша жасаш", "", partitionedTask, "Готово, 24 вопроса в четырёх частях на русском."), expectation{kind: "quiz", total: 24, parts: 4, split: true, lang: "kk", requireMaterial: true}},
+		{"half known count", pending("многовато, давай вдвое меньше", "", correctionTask, "Готово, 24 вопроса по оптике."), expectation{kind: "quiz", total: 12, lang: "ru", requireMaterial: true}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -158,15 +164,21 @@ func TestWAPlannerProviderDialogs(t *testing.T) {
 				return
 			}
 			a, want := plan.Actions[0], c.want
-			if a.Total != want.total || a.Split != want.split {
-				t.Errorf("wanted total=%d split=%t; got %+v", want.total, want.split, a)
+			if a.Total != want.total {
+				t.Errorf("wanted total=%d; got %+v", want.total, a)
 			}
 			// A model may additionally compute the complementary slot. Accept only
 			// equivalent partitions, while keeping unspecified split sizes unknown.
 			partsMatch := a.Parts == want.parts || (want.perPart > 0 && a.Parts == (want.total+want.perPart-1)/want.perPart)
 			sizeMatch := a.PerPart == want.perPart || (want.parts > 0 && a.PerPart == (want.total+want.parts-1)/want.parts)
-			if !partsMatch || !sizeMatch {
-				t.Errorf("wanted parts=%d perPart=%d; got %+v", want.parts, want.perPart, a)
+			partitionMatches := partsMatch && sizeMatch && a.Split == want.split
+			if want.wholeQuiz {
+				// One explicit part and a cleared partition both deliver the whole quiz.
+				partitionMatches = (!a.Split && a.Parts == 0 && a.PerPart == 0) ||
+					(a.Parts <= 1 && (a.Parts == 1 || a.PerPart == want.total) && (a.PerPart == 0 || a.PerPart == want.total))
+			}
+			if !partitionMatches {
+				t.Errorf("wanted parts=%d perPart=%d split=%t whole=%t; got %+v", want.parts, want.perPart, want.split, want.wholeQuiz, a)
 			}
 			lang := a.Lang
 			if lang == "" {

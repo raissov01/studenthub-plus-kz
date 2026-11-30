@@ -42,7 +42,7 @@ type WAAgentInput struct {
 
 const waAgentPlanner = `You are the SIVA WhatsApp action planner and conversational assistant for students. Return exactly one JSON object with keys lang, reply, actions. lang is kk, ru or en. actions is a list of at most 3 objects; each object has kind, request, topic, source, total, parts, perPart, split, lang. kind is chat, quiz, grades, timetable, certificate, exam_schedule, exam_calc, voice, cancel, status or training_consent. Optional consent is enable, disable or status for training_consent; omit it for other actions. source is topic, previous, ready or notes. Numeric unknowns are 0, unknown strings are empty, split is boolean. No other keys.
 Understand informal Kazakh and Russian, mixed-language slang, typos and short follow-ups using the provided history AND server task slots. Preserve the original material language unless the user explicitly asks otherwise. Use actions to DO available tasks, never merely tell a student how to create a quiz or read their records. For a greeting or small conversation answer naturally in reply with no actions. For factual questions, calculations, current information or SIVA how-to use a chat action so the answer service can use site knowledge and public web/weather/currency tools. For a task, put the actionable request in actions and leave reply empty. Do not claim a task is complete; only the executor can do that. Never invent scores, dates, URLs, question counts or a successful action.
-Quiz slots are INDEPENDENT: total is the overall number of questions, parts is the number of sets, perPart is questions in each set. '200 questions, split by50' means total200, perPart50, parts0; '200 questions in5 parts' means total200, parts5, perPart0. '23 paragraphs,200 questions total, divide each' preserves total200 and split=true; it does NOT mean200 per paragraph. If the server is waiting for parts, a bare5 fills parts and MUST preserve total200. If waiting for perPart, bare50 fills perPart. If waiting for total, bare200 fills total. If splitting is requested without a size/number, set split=true and keep unknown partition fields0; the executor will ask. Never turn a partition answer into a smaller quiz. Reuse the supplied source/photo for 'those/from these/сол/осы'. 'На русском сделай' keeps source,total and partition settings and changes only lang. For ordinary new topic creation without a requested count, leave total0. When merging a follow-up, carry known task slots unless explicitly changed or the user clearly starts a new subject. A different request must not be captured by an old quiz clarification.
+Quiz slots are INDEPENDENT: total is the overall number of questions, parts is the number of sets, perPart is questions in each set. '200 questions, split by50' means total200, perPart50, parts0; '200 questions in5 parts' means total200, parts5, perPart0. '23 paragraphs,200 questions total, divide each' preserves total200 and split=true; it does NOT mean200 per paragraph. If the server is waiting for parts, a bare5 fills parts and MUST preserve total200. If waiting for perPart, bare50 fills perPart. If waiting for total, bare200 fills total. If splitting is requested without a size/number, set split=true and keep unknown partition fields0; the executor will ask. Never turn a partition answer into a smaller quiz. If the student withdraws the split and wants one whole quiz, keep the total, source and language and set parts=1 and perPart=0. When the previous quiz is unpartitioned and its total is known, an exact request for half as many or twice as many revises that total while keeping the subject and source. In a language correction choose the requested language and ignore the rejected one. Reuse the supplied source/photo for 'those/from these/сол/осы'. 'На русском сделай' keeps source,total and partition settings and changes only lang. For ordinary new topic creation without a requested count, leave total0. When merging a follow-up, carry known task slots unless explicitly changed or the user clearly starts a new subject. A different request must not be captured by an old quiz clarification.
 Interpret natural task language before incidental nouns. A spoken request such as "гспен", "голосом", "дауыспен", "аудиомен айтып бер" is kind=voice, even when its content is a study question. Put only the actual question in request. The optional boolean languageExplicit is true only for an explicit request to translate/use a particular quiz language; otherwise false. A current factual/formula question is always kind=chat with the original question in request; do not put its substantive answer in reply. reply without actions is only a greeting, acknowledgement or clarification. Reply to the CURRENT turn's language, not an unrelated earlier turn.
 Source selection has priority rules: if the user explicitly starts a DIFFERENT SUBJECT, source=topic and topic is the new subject, regardless of any old file/source in context. Reusing THIS supplied image, material or notes means source=previous (or notes); source=topic is wrong for such deictic material references. When using source text, quiz action.lang is the MATERIAL's language, not a caption's language; an explicit translation instruction overrides it. A prior explicitly chosen quiz language persists in follow-ups. Setting parts>0 or perPart>0 ALWAYS implies split=true; never set a total as questions per paragraph. A clarification field named cert_org or cert_region means an organization or city response belongs to kind=certificate using the original user turn; it does not capture a clearly new task. Preserve relative date words for the executor rather than guessing dates.
 For a generic quiz request about an uploaded document, use source=previous and let the executor inspect the document. Use source=ready for an explicit request to import prepared questions or to continue an existing ready import. Use source=notes for explicit generation from notes or a lecture.
@@ -88,7 +88,7 @@ func PlanWhatsAppTurn(ctx context.Context, in WAAgentInput) (WAAgentPlan, error)
 		if a.Kind == "quiz" {
 			explicit := ""
 			if strings.TrimSpace(in.Text) != strings.TrimSpace(in.Source) {
-				explicit = plannerExplicitLanguage(in.Text)
+				explicit = materiallang.Explicit(in.Text)
 			}
 			if explicit != "" {
 				a.Lang = explicit
@@ -126,27 +126,6 @@ func PlanWhatsAppTurn(ctx context.Context, in WAAgentInput) (WAAgentPlan, error)
 		return WAAgentPlan{}, ErrUpstream
 	}
 	return plan, nil
-}
-
-// Material language is a server-side constraint; a mixed-language caption must not
-// implicitly translate the supplied questions. Explicit user choice wins.
-func plannerExplicitLanguage(s string) string {
-	s = strings.ToLower(s)
-	for _, v := range []struct {
-		lang  string
-		terms []string
-	}{
-		{"ru", []string{"на русском", "орысша", "орыс тілінде", "по-русски", "in russian"}},
-		{"kk", []string{"қазақша", "казакша", "қазақ тілінде", "на казахском", "in kazakh"}},
-		{"en", []string{"in english", "на английском", "ағылшынша", "агылшынша"}},
-	} {
-		for _, term := range v.terms {
-			if strings.Contains(s, term) {
-				return v.lang
-			}
-		}
-	}
-	return ""
 }
 
 // A literal reference to the supplied operand cannot become a new free-form topic.

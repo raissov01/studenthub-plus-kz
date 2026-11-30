@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 )
 
 type quizContext struct {
@@ -18,15 +20,7 @@ var recentQuizzes = struct {
 }{items: map[string]quizContext{}}
 
 func quizExplicitLang(q string) string {
-	q = strings.ToLower(q)
-	for lang, phrases := range map[string][]string{"ru": {"на русском", "по-русски", "орысша", "орыс тілінде"}, "kk": {"на казахском", "по-казахски", "қазақша", "казакша", "қазақ тілінде"}, "en": {"in english", "ағылшынша", "на английском"}} {
-		for _, phrase := range phrases {
-			if strings.Contains(q, phrase) {
-				return lang
-			}
-		}
-	}
-	return ""
+	return materiallang.Explicit(q)
 }
 func lastQuiz(key string) (QuizRequest, bool) {
 	recentQuizzes.Lock()

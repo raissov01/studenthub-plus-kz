@@ -708,6 +708,7 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		t.Source, t.Attachment, t.AttachmentNotes = "", nil, false
 	}
 	sameTask := t.Task.Kind == "quiz" && !newTopic && (!freshMaterial || t.Waiting == "source")
+	directRevision := sameTask && !freshMaterial && !in.Forwarded && in.Sender == in.Chat
 	if sameTask {
 		if (a.Source == "" || a.Source == "previous") && (t.Task.Source == "notes" || t.Task.Source == "ready") {
 			a.Source = t.Task.Source
@@ -718,7 +719,8 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		if a.Topic == "" {
 			a.Topic = t.Task.Topic
 		}
-		if a.Parts == 0 && a.PerPart == 0 {
+		withdrawsSplit := directRevision && !a.Split && singleQuizRequested(in.Text)
+		if a.Parts == 0 && a.PerPart == 0 && !withdrawsSplit {
 			a.Parts, a.PerPart = t.Task.Parts, t.Task.PerPart
 			a.Split = a.Split || t.Task.Split
 		}
@@ -761,9 +763,16 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		a.Lang = t.Task.Lang
 	}
 	readyText := !t.AttachmentNotes && quiz.IsReadyQuizText(t.Source)
+	var relativeTotal int
+	var specifiesRatio bool
+	if directRevision {
+		relativeTotal, specifiesRatio = relativeQuizTotal(in.Text, t.Task)
+	}
 	if freshMaterial && in.Document == nil && readyText {
 		// The numbers in a pasted ready quiz belong to that quiz.
 		a.Total = 0
+	} else if specifiesRatio {
+		a.Total = relativeTotal
 	} else if a.Total != 0 && !(sameTask && a.Total == t.Task.Total) && !agentQuantityGrounded(in.Text, a) {
 		a.Total = 0
 	}
