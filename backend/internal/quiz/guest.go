@@ -227,7 +227,8 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	if len(in.Data) > readyMaxBytes {
 		return errorResult("Файл 4 МБ-тан аспасын.", "Файл — до 4 МБ.", "Files must be up to 4 MB.")
 	}
-	if isQuizPhoto(in.Data) {
+	photo := isQuizPhoto(in.Data)
+	if photo {
 		text, err := photoQuestions(ctx, in.Data)
 		if err != nil {
 			return errorResult("Фотодағы мәтін анық оқылмады. Анығырақ фото жіберіңіз.", "Текст на фото не удалось прочитать. Пришлите более чёткое фото.", "Unable to read the photo clearly. Send a clearer image.")
@@ -304,6 +305,9 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	}
 	if !in.LanguageExplicit && in.Source != "" {
 		in.Lang = sourceLanguage(in.Source, in.Lang)
+	}
+	if in.Count == 0 && (photo || in.AskCount || in.Notes) {
+		return WAResult{NeedCount: true, Source: in.Source, Count: len(parseReadyLines(readySourceText(in.Source)))}
 	}
 	count := in.Count
 	if count == 0 {

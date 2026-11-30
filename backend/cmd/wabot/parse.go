@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"sync/atomic"
 	"time"
 
@@ -96,7 +97,7 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		return Incoming{}, false
 	}
 	text, ci := extractText(m)
-	if text == "" && ((m.GetDocumentMessage() == nil && m.GetImageMessage() == nil) || e.Info.IsGroup || chat.Server == types.GroupServer) {
+	if text == "" && m.GetDocumentMessage() == nil && m.GetImageMessage() == nil {
 		return Incoming{}, false
 	}
 	group := e.Info.IsGroup || chat.Server == types.GroupServer
@@ -128,11 +129,6 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		in.Document = &Document{FileName: doc.GetFileName(), Mime: doc.GetMimetype()}
 		in.documentMessage = doc
 	}
-	if !group && m.GetImageMessage() != nil {
-		image := m.GetImageMessage()
-		in.imageMessage = image
-		in.Document = &Document{FileName: "photo.jpg", Mime: image.GetMimetype()}
-	}
 	if group {
 		in.Chat = chat.ToNonAD().String()
 		in.Sender = resolve(e.Info.Sender, e.Info.SenderAlt).String()
@@ -158,5 +154,16 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		}
 		in.Forwarded = ci.GetIsForwarded() || ci.GetForwardingScore() > 0
 	}
+	addressed := in.Mentioned || in.ReplyToBot || imageCaptionTrigger.MatchString(text)
+	if image := m.GetImageMessage(); image != nil && (!group || (addressed && !in.Forwarded && !in.FromMe)) {
+		in.imageMessage = image
+		in.Document = &Document{FileName: "photo.jpg", Mime: image.GetMimetype()}
+	}
+	if text == "" && in.Document == nil {
+		return Incoming{}, false
+	}
 	return in, true
 }
+
+// Keep the transport gate narrow; the API repeats the authoritative addressing check.
+var imageCaptionTrigger = regexp.MustCompile(`(?i)^\s*(сива|siva|сіва)(?:[\s,.:;!?—-]|$)`)

@@ -23,6 +23,7 @@ type WARequest struct {
 	Force                 bool
 	FirstAnswerConfirmed  bool
 	LanguageExplicit      bool
+	AskCount              bool
 	Progress              func()
 	Data                  []byte
 	Count                 int
@@ -55,7 +56,8 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	if !needConsent(w, r, u) {
 		return waQuizError(w)
 	}
-	if isQuizPhoto(in.Data) {
+	photo := isQuizPhoto(in.Data)
+	if photo {
 		if !gate(w, r, u) || !chargeOrFail(w, r, u, visionCost()) {
 			return waQuizError(w)
 		}
@@ -124,6 +126,9 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	}
 	if !in.LanguageExplicit && in.Source != "" {
 		in.Lang = sourceLanguage(in.Source, in.Lang)
+	}
+	if in.Count == 0 && (photo || in.AskCount || in.Notes) {
+		return WAResult{NeedCount: true, Source: in.Source, Count: len(parseReadyLines(readySourceText(in.Source)))}
 	}
 	if in.Count == 0 {
 		in.Count = len(parseReadyLines(readySourceText(in.Source)))

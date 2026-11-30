@@ -118,7 +118,7 @@ func DetectLang(text, fallback string) string {
 	case cyr > 0 && cyr >= lat:
 		if fallback == "kk" {
 			for _, w := range strings.Fields(strings.ToLower(text)) {
-				if anyOf(w, "салем", "калай", "калайт", "сурак", "сурактар", "жаса", "жасашы", "берши", "берші", "керек", "кесте", "маган", "бугин", "ертен", "кос", "косшы", "бага", "багалар", "командалар", "командалары", "ал", "лекциядан", "практикадан", "аптада", "ше") {
+				if anyOf(w, "салем", "калай", "калайт", "сурак", "сурактар", "жаса", "жасашы", "берши", "берші", "керек", "кесте", "расписаниясы", "расписаниесі", "маган", "бугин", "ертен", "кос", "косшы", "бага", "багалар", "командалар", "командалары", "ал", "лекциядан", "практикадан", "аптада", "ше") {
 					return "kk"
 				}
 			}
@@ -204,6 +204,9 @@ const (
 
 // ParseCommand reads a menu number or a command word in kk / ru / en.
 func ParseCommand(text string) Command {
+	if publicExamSchedule(text) || generalGradeExplanation(text) {
+		return CmdNone
+	}
 	w := word(text)
 	switch w {
 	case "1":
@@ -396,6 +399,9 @@ var reGroupPersonal = regexp.MustCompile(`(?i)баға|бағал|оценк|gra
 // GroupPersonal: the group question needs the asker's own account (answered only in the private chat).
 func GroupPersonal(q string) bool {
 	t := Normalize(q)
+	if generalGradeExplanation(t) || (publicExamSchedule(t) && !OthersData(t) && !AsksContact(t) && !MentionsPassword(t)) {
+		return false
+	}
 	if Personal(t) || reGroupPersonal.MatchString(t) || IsYes(t) || IsNo(t) || ParseCommand(t) == CmdCert {
 		return true
 	}
@@ -536,6 +542,9 @@ func GroupChatter(text string) bool {
 	if IsYes(t) || IsNo(t) {
 		return true
 	}
+	if reGroupDismissal.MatchString(t) {
+		return true
+	}
 	if strings.IndexFunc(t, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) < 0 {
 		return t != "" // emoji and punctuation only
 	}
@@ -543,3 +552,4 @@ func GroupChatter(text string) bool {
 }
 
 var reGroupChatter = regexp.MustCompile(`(?i)^(рахмет|рақмет|спасибо|спс|thanks|thank you|м+ ок|м+ окей|м+|ок|окей|okay|ok|түсінікті|понятно|ясно|жақсы|ладно|аха[ха]*|[ах]{3,}|[ha]{3,}|lol|lmao)[.!?, ]*$`)
+var reGroupDismissal = regexp.MustCompile(`(?i)^(кое|длб|пашол|пош[её]л|базар\s+(жоқ|жок)|х[эеа]+[ахэе]+|.*(?:шы[ғг]ып\s+кет|шы[ғг]а\s+бер|пайда[ңн]\s+жо[қк]|көң[іи]л(?:ден|[іи]нен).*шы[қк]па|к[оө]ң[іи]л[іи]мд[іи].*т[үу]с[іи]р|с[оө]з\s+т[үу]с[іи]нб|отстань|не\s+пиши|сибал[а-я]*|съеб[а-я]*).*)[.!?, ]*$`)

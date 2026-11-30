@@ -58,12 +58,45 @@ func TestPrivatePhotoMetadataAndDownloadBoundary(t *testing.T) {
 	if got := client.enrichDocument(in); got.Document.Error != "unsupported_or_large" || len(got.Document.Data) != 0 {
 		t.Fatal("oversized photo was not rejected before download")
 	}
-	photo.Caption = proto.String("Сива, осыдан квиз жаса")
+	photo.Caption = proto.String("Осыдан квиз жаса")
 	event.Info.IsGroup = true
 	event.Info.Chat = types.NewJID("123456", types.GroupServer)
 	in, ok = parseMessage(event, self, nil)
 	if !ok || in.Document != nil || in.imageMessage != nil {
 		t.Fatal("group photo attached to private download flow")
+	}
+}
+
+func TestOnlyAddressedGroupPhotosAreDownloaded(t *testing.T) {
+	for _, kind := range []string{"reply", "mention", "caption", "passive", "forwarded"} {
+		t.Run(kind, func(t *testing.T) {
+			ci := &waE2E.ContextInfo{}
+			photo := &waE2E.ImageMessage{Mimetype: proto.String("image/jpeg"), FileLength: proto.Uint64(incomingDocumentLimit + 1), ContextInfo: ci, MediaKey: []byte("private-key")}
+			switch kind {
+			case "reply", "forwarded":
+				ci.Participant = proto.String(botPN.String())
+				ci.IsForwarded = proto.Bool(kind == "forwarded")
+			case "mention":
+				ci.MentionedJID = []string{botLID.String()}
+			case "caption":
+				photo.Caption = proto.String("Сива, түсіндір")
+			}
+			in, ok := parseMessage(group(&waE2E.Message{ImageMessage: photo}), self, nil)
+			want := kind == "reply" || kind == "mention" || kind == "caption"
+			if ok != want || (in.imageMessage != nil) != want {
+				t.Fatalf("ok=%v attached=%v", ok, in.imageMessage != nil)
+			}
+			if want {
+				var client WA
+				if got := client.enrichDocument(in); got.Document.Error != "unsupported_or_large" {
+					t.Fatal("group size guard bypassed")
+				}
+				raw, _ := json.Marshal(in)
+				if strings.Contains(string(raw), "private-key") {
+					t.Fatal("media key serialized")
+				}
+			}
+		})
 	}
 }
 

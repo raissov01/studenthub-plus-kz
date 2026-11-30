@@ -22,6 +22,7 @@ type QuizRequest struct {
 	Force                 bool
 	FirstAnswerConfirmed  bool
 	LanguageExplicit      bool
+	AskCount              bool
 	Progress              func()
 	Data                  []byte
 	Count                 int
@@ -45,6 +46,7 @@ type pendingQuiz struct {
 	first  bool
 	topic  string
 	source string
+	file   bool
 	at     time.Time
 }
 
@@ -187,9 +189,17 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	key := s.HashHex("chat", in.Chat)
 	pending, waiting := quizPending(key)
 	initial := quizQuestion(q)
+	if waiting && pending.file && in.Document == nil {
+		in.Document = recalledPhoto(key)
+	}
 	followup := !waiting && quizFollowup(key, q)
 	if followup {
 		initial = true
+		if quizResizeWithoutCount(q) {
+			previous, _ := lastQuiz(key)
+			quizWait(key, pendingQuiz{topic: previous.Topic, source: previous.Source, notes: previous.Notes, file: previous.FileName != "" && previous.Source == ""})
+			return text(tr(lang, "Шамамен қанша сұрақ керек? Санын жазыңыз.", "Сколько примерно вопросов нужно? Напишите число.", "About how many questions would you like? Send a number.")), true
+		}
 	}
 	confirmedFirst := waiting && pending.first && IsYes(q)
 	if waiting && pending.first && !initial && in.Document == nil {
@@ -262,7 +272,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		request.Count = pending.count
 		request.Notes = pending.notes
 	}
-	if waiting && (pending.topic != "" || pending.source != "") {
+	if waiting && (pending.topic != "" || pending.source != "" || pending.file) {
 		if count, err := strconv.Atoi(strings.TrimSpace(q)); err == nil {
 			request.Topic = pending.topic
 			request.Count = count
@@ -279,6 +289,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	lang = request.Lang
 	folded := commandLetters.Replace(strings.ToLower(q))
+	request.AskCount = strings.Contains(folded, "параграф") || strings.Contains(folded, "осы такырыптардан") || strings.Contains(folded, "по этим темам") || strings.Contains(folded, "из этих тем")
 	readyRequest := initial && ((strings.Contains(folded, "дайын") && (strings.Contains(folded, "сурак") || strings.Contains(folded, "тест") || strings.Contains(folded, "квиз"))) || (strings.Contains(folded, "готов") && (strings.Contains(folded, "вопрос") || strings.Contains(folded, "тест"))) || strings.Contains(folded, "ready-made"))
 	if in.Document == nil && request.Source == "" && (readyRequest || (waiting && pending.ready && !initial)) {
 		quizWait(key, pendingQuiz{count: request.Count, ready: true})
@@ -334,8 +345,12 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	result := CreateQuiz(cctx, u, request)
 	if result.NeedCount {
-		quizWait(key, pendingQuiz{source: result.Source, notes: request.Notes})
-		return text(tr(lang, "Тақырыптарды оқыдым. Квиз неше сұрақтан тұрсын? Қажетті санын жазыңыз.", "Темы прочитаны. Сколько вопросов должно быть в квизе? Укажите количество.", "I read the topics. How many questions should the quiz contain?")), true
+		rememberAttachment(key, in.Document)
+		quizWait(key, pendingQuiz{source: result.Source, notes: request.Notes, file: result.Source == "" && in.Document != nil})
+		if result.Count > 0 {
+			return text(tr(lang, fmt.Sprintf("%d тақырып оқылды. Жалпы шамамен қанша сұрақ керек? Санын жазыңыз.", result.Count), fmt.Sprintf("Прочитано тем: %d. Сколько примерно вопросов нужно всего? Напишите число.", result.Count), fmt.Sprintf("Read %d topics. About how many questions would you like in total?", result.Count))), true
+		}
+		return text(tr(lang, "Тақырыптарды оқыдым. Жалпы шамамен қанша сұрақ керек?", "Темы прочитаны. Сколько примерно вопросов нужно всего?", "I read the topics. About how many questions would you like in total?")), true
 	}
 	if result.ConfirmFirst {
 		rememberAttachment(key, in.Document)

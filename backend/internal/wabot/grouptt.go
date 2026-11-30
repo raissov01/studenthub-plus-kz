@@ -64,6 +64,9 @@ func ParseGroupCmd(q string) (cmd int, code string) {
 			code += " " + m[5]
 		}
 	}
+	if publicExamSchedule(t) {
+		return gtNone, code
+	}
 	// The per-lesson reminder toggle «еске сал қос/өшір» has no group code;
 	// enabling the daily timetable uses its own explicit command verbs.
 	if scheduleHelpQuestion(t) {

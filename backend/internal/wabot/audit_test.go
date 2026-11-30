@@ -77,3 +77,58 @@ func TestAuditInternalBoundariesRejectMalformedInputsWithoutLeaks(t *testing.T) 
 		}
 	}
 }
+
+func TestParagraphPhotoClarifiesCountThenReusesReadSource(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	who := nextChat(false)
+	old := CreateQuiz
+	t.Cleanup(func() { CreateQuiz = old })
+	calls := 0
+	CreateQuiz = func(_ context.Context, _ *auth.User, q QuizRequest) QuizResult {
+		calls++
+		if calls == 1 {
+			if q.Count != 0 || len(q.Data) == 0 {
+				t.Fatal("photo count invented")
+			}
+			return QuizResult{NeedCount: true, Count: 23, Source: "1. Механика негіздері\n2. Электр өрісі\n3. Геометриялық оптика"}
+		}
+		if q.Count != 50 || q.Source == "" || len(q.Data) != 0 {
+			t.Fatal("count/source follow-up lost", q)
+		}
+		return QuizResult{URL: "/quiz/guest/paragraphs", Count: 50}
+	}
+	r := Handle(context.Background(), s, Incoming{ID: "outline", Chat: who, Sender: who, Text: "Осы тақырыптардан квиз жаса", Document: &Document{FileName: "topics.jpg", Data: []byte("photo")}})
+	if !strings.Contains(joined(r), "23 тақырып") || !strings.Contains(joined(r), "қанша") {
+		t.Fatal("did not ask for total extent", joined(r))
+	}
+	r = Handle(context.Background(), s, Incoming{ID: "wanted-count", Chat: who, Sender: who, Text: "50"})
+	if calls != 2 || !strings.Contains(joined(r), "paragraphs") {
+		t.Fatal("numeric reply not acted on", joined(r))
+	}
+}
+
+func TestDecreaseWithoutQuantityDoesNotInventFive(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	who := nextChat(false)
+	old := CreateQuiz
+	t.Cleanup(func() { CreateQuiz = old })
+	calls := 0
+	CreateQuiz = func(_ context.Context, _ *auth.User, q QuizRequest) QuizResult {
+		calls++
+		return QuizResult{URL: "/quiz/guest/resize", Count: q.Count}
+	}
+	send := func(q string) string {
+		return joined(Handle(context.Background(), s, Incoming{ID: q, Chat: who, Sender: who, Text: q}))
+	}
+	send("Сделай квиз по русскому языку на 20 вопросов")
+	out := send("Тогда уменьши")
+	if calls != 1 || !strings.Contains(out, "Сколько примерно") {
+		t.Fatal("vague resize invented a count", out, calls)
+	}
+	send("15")
+	if calls != 2 {
+		t.Fatal("specified resize not processed", calls)
+	}
+}

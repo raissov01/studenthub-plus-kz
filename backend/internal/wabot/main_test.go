@@ -23,6 +23,7 @@ const testSecret = "test-secret-test-secret-test-secret-1234"
 func env(t *testing.T, private bool) Settings {
 	t.Helper()
 	t.Setenv("FEATURE_WHATSAPP", "true")
+	t.Setenv("WA_CONTENT_FILTER", "false")
 	if private {
 		t.Setenv("FEATURE_WHATSAPP_PRIVATE", "true")
 	} else {

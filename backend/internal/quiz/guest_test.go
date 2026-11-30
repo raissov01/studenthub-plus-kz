@@ -105,3 +105,16 @@ func TestPhotoContentsKeepsEverySectionAndOmitsPages(t *testing.T) {
 		t.Fatal("contents lost or added topics", got)
 	}
 }
+
+func TestPhotoWithoutCountAsksBeforeGenerating(t *testing.T) {
+	newUser(t)
+	calls := 0
+	newFakeAI(t, func(body string) (int, string) {
+		calls++
+		return 200, "1. Language functions.\n2. Text structure.\n3. Language and speech."
+	})
+	result := WAQuiz(ctxb(), nil, WARequest{OwnerKey: strings.Repeat("t", 24), Data: testJPEG(t, 300, 200, ""), FileName: "topics.jpg", Lang: "ru"})
+	if !result.NeedCount || result.Count != 3 || result.Source == "" || result.URL != "" || calls != 1 {
+		t.Fatal("photo generated an invented count", result, calls)
+	}
+}

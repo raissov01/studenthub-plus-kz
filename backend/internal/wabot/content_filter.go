@@ -1,0 +1,140 @@
+package wabot
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+)
+
+var moderationHTTP = &http.Client{Timeout: 5 * time.Second}
+var outgoingSecret = regexp.MustCompile(`(?i)(?:\bsk[-_][a-z0-9_-]{20,}\b|\bBS[a-z0-9_-]{26,}\b|(?:api[_ -]?key|пароль|құпиясөз)\s*[:=]\s*\S{4,}|(?:иин|жсн|iin)\s*[:=—-]?\s*\d{12})`)
+var outgoingPhone = regexp.MustCompile(`(?:\+7|8)[ ()-]*7(?:[ ()-]*\d){9}`)
+var errContentCheck = errors.New("content check unavailable")
+
+type contentDecision struct {
+	allowed bool
+	at      time.Time
+}
+
+var contentDecisions = struct {
+	sync.Mutex
+	items map[string]contentDecision
+}{items: map[string]contentDecision{}}
+
+// Only general generated text and speech are sent here. Trusted personal-record
+// replies (grades/certificates) keep their existing authenticated data paths.
+func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, error) {
+	if speechAbusive(text) || Leaks(text) || outgoingSecret.MatchString(text) || outgoingPhone.MatchString(text) {
+		return false, nil
+	}
+	if !config.Bool("WA_CONTENT_FILTER", true) {
+		return true, nil
+	}
+	key := strings.TrimSpace(config.Str("OPENAI_API_KEY", ""))
+	if key == "" {
+		return false, errContentCheck
+	}
+	base := strings.TrimRight(config.Str("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/")
+	digest := sha256.Sum256([]byte(base + "\x00" + text))
+	cacheKey := hex.EncodeToString(digest[:]) + "text"
+	if literal {
+		cacheKey += "literal"
+	}
+	contentDecisions.Lock()
+	cached, ok := contentDecisions.items[cacheKey]
+	contentDecisions.Unlock()
+	if ok && time.Since(cached.at) < 10*time.Minute {
+		return cached.allowed, nil
+	}
+	payload, _ := json.Marshal(map[string]any{"model": "omni-moderation-latest", "input": text})
+	cctx, cancel := context.WithTimeout(ctx, 9*time.Second)
+	defer cancel()
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(cctx, "POST", base+"/moderations", bytes.NewReader(payload))
+		if err != nil {
+			return false, errContentCheck
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+key)
+		response, err := moderationHTTP.Do(req)
+		if err != nil {
+			if attempt == 0 && cctx.Err() == nil {
+				continue
+			}
+			return false, errContentCheck
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 128<<10))
+		response.Body.Close()
+		if response.StatusCode == 429 || response.StatusCode >= 500 {
+			if attempt == 0 {
+				select {
+				case <-time.After(200 * time.Millisecond):
+					continue
+				case <-cctx.Done():
+					return false, errContentCheck
+				}
+			}
+		}
+		if response.StatusCode != 200 || readErr != nil {
+			return false, errContentCheck
+		}
+		var result struct {
+			Results []struct {
+				Flagged    *bool           `json:"flagged"`
+				Categories map[string]bool `json:"categories"`
+			} `json:"results"`
+		}
+		if json.Unmarshal(raw, &result) != nil || len(result.Results) != 1 || result.Results[0].Flagged == nil || result.Results[0].Categories == nil {
+			return false, errContentCheck
+		}
+		r := result.Results[0]
+		allowed := true
+		for _, category := range []string{"harassment", "harassment/threatening", "hate", "hate/threatening", "sexual", "sexual/minors", "self-harm/instructions", "self-harm/intent", "illicit", "illicit/violent", "violence/graphic"} {
+			if r.Categories[category] {
+				allowed = false
+			}
+		}
+		// Verbatim speech cannot turn a flagged threat or stated self-harm intent into audio.
+		if literal && *r.Flagged {
+			allowed = false
+		}
+		if *r.Flagged && len(r.Categories) == 0 {
+			return false, errContentCheck
+		}
+		contentDecisions.Lock()
+		if len(contentDecisions.items) >= 1024 {
+			for k, v := range contentDecisions.items {
+				if time.Since(v.at) >= 10*time.Minute {
+					delete(contentDecisions.items, k)
+				}
+			}
+			if len(contentDecisions.items) >= 1024 {
+				for k := range contentDecisions.items {
+					delete(contentDecisions.items, k)
+					break
+				}
+			}
+		}
+		contentDecisions.items[cacheKey] = contentDecision{allowed: allowed, at: time.Now()}
+		contentDecisions.Unlock()
+		return allowed, nil
+	}
+	return false, errContentCheck
+}
+func contentRefusal(lang string) string {
+	return tr(lang, "Қорлайтын, қауіпті не құпия дерек тарататын мәтінді жібере алмаймын. Басқаша жазыңыз.", "Не могу отправить оскорбительный, опасный текст или чужие конфиденциальные данные. Сформулируйте иначе.", "I cannot send abusive, dangerous text or private personal information. Please rephrase.")
+}
+func contentUnavailable(lang string) string {
+	return tr(lang, "Қазір жауапты дайындай алмадым. Кейінірек қайталап көріңіз.", "Сейчас не удалось подготовить ответ. Повторите позже.", "I could not prepare the reply right now. Please try again later.")
+}

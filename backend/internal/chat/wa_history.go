@@ -3,6 +3,16 @@ package chat
 import "context"
 
 type whatsAppHistoryKey struct{}
+type whatsAppImageKey struct{}
+
+func WithWhatsAppImageText(ctx context.Context, text string) context.Context {
+	return context.WithValue(ctx, whatsAppImageKey{}, text)
+}
+
+func WhatsAppImageText(ctx context.Context) string {
+	text, _ := ctx.Value(whatsAppImageKey{}).(string)
+	return text
+}
 
 // WithWhatsAppHistory carries trusted server-selected conversation turns, never a client-provided system role.
 func WithWhatsAppHistory(ctx context.Context, history []Msg) context.Context {
