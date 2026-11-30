@@ -5,20 +5,13 @@ import { Row, SectionHead } from '@/components/ui';
 import { AdminOnly, Loading, NotFound, useLoad } from '@/components/views/common';
 import { Stat } from '@/components/views/admin';
 import { api, ApiError } from '@/lib/account';
+import { readCronRuns, type CronState, type CronAttemptState } from '@/lib/admin-health';
 import { locale } from '@/lib/i18n';
 
-type CronState = 'unknown' | 'disabled' | 'misconfigured' | 'no_success' | 'stale' | 'recent' | 'recorded';
-type CronAttemptState = 'ok' | 'partial' | 'failed' | 'running';
-interface CronRun {
-  endpoint: string;
-  lastSuccessAt: string | null;
-  state?: CronState;
-  lastAttempt?: { state: CronAttemptState; at: string };
-}
 interface Health {
   dbReachable: boolean;
   errors: { message: string; count: number; lastSeen: string }[] | null;
-  cronRuns: CronRun[];
+  cronRuns: unknown[];
   moderationQueue: number | null;
   telegram: { configured: boolean; reachable: boolean; installed: boolean; pendingUpdates: number; lastErrorAt: string | null };
   /** one «select 1» round trip from the API process; absent from older servers */
@@ -67,7 +60,13 @@ function HealthDashboard() {
   if (state.denied) return <NotFound />;
   const { health: h, partial, failed, at } = state;
   const unknown = tt('Дерек қолжетімсіз', 'Данные недоступны');
-  const date = (v: string | number) => new Intl.DateTimeFormat(locale(lang), { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Almaty' }).format(new Date(v));
+  const date = (v: unknown) => {
+    if (typeof v !== 'string' && typeof v !== 'number') return unknown;
+    const at = new Date(v);
+    return Number.isFinite(at.getTime())
+      ? new Intl.DateTimeFormat(locale(lang), { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Almaty' }).format(at)
+      : unknown;
+  };
   const unavailable = partial || failed;
   return <div className="launch-admin">
     <p className="small muted">{tt('Әр 60 секунд сайын жаңарады. Уақыт — Алматы бойынша.', 'Обновляется каждые 60 секунд. Время — по Алматы.')}</p>
@@ -107,9 +106,10 @@ function HealthDashboard() {
   </div>;
 }
 
-function CronRuns({ runs, partial, failed, date }: { runs: CronRun[]; partial: boolean; failed: boolean; date: (at: string) => string }) {
+function CronRuns({ runs, partial, failed, date }: { runs: unknown[]; partial: boolean; failed: boolean; date: (at: string) => string }) {
   const { tt } = useApp();
   const unknown = tt('Дерек қолжетімсіз', 'Данные недоступны');
+  const rows = readCronRuns(runs, { partial, failed });
   const titles: Record<string, string> = {
     '/api/cron': tt('Еске салулар және тазалау', 'Напоминания и очистка'),
     '/api/cron/ambassador': tt('Амбассадорлар', 'Амбассадоры'),
@@ -131,12 +131,19 @@ function CronRuns({ runs, partial, failed, date }: { runs: CronRun[]; partial: b
     unknown,
     disabled: tt('Бөлім өшірулі', 'Раздел отключён'),
     misconfigured: tt('Баптау қажет', 'Требуется настройка'),
-    no_success: tt('Сәтті орындалуы тіркелмеген', 'Успешное выполнение ещё не зарегистрировано'),
-    stale: tt('Көптен бері сәтті орындалмаған', 'Давно не было успешного выполнения'),
-    recent: tt('Жақында сәтті орындалды', 'Недавно выполнена успешно'),
-    recorded: tt('Сәтті орындалуы тіркелген', 'Успешное выполнение зарегистрировано'),
+    no_success: tt('Орындалуы әлі тіркелмеген', 'Записи о завершении пока нет'),
+    stale: tt('Орындалуы көптен бері тіркелмеген', 'Давно нет записи о завершении'),
+    recent: tt('Орындалуы жақында тіркелген', 'Есть недавняя запись о завершении'),
+    recorded: tt('Орындалуы тіркелген', 'Завершение зарегистрировано'),
+  };
+  const importStates: Partial<Record<CronState, string>> = {
+    no_success: tt('Сәтті импорт әлі тіркелмеген', 'Успешный импорт ещё не зарегистрирован'),
+    stale: tt('Сәтті импорт көптен бері тіркелмеген', 'Давно не было успешного импорта'),
+    recent: tt('Сәтті импорт жақында тіркелген', 'Есть недавний успешный импорт'),
+    recorded: tt('Сәтті импорт тіркелген', 'Успешный импорт зарегистрирован'),
   };
   const attempts: Record<CronAttemptState, string> = {
+    unknown,
     ok: tt('Сәтті аяқталды', 'Успешно завершена'),
     partial: tt('Ішінара орындалды', 'Завершена частично'),
     failed: tt('Сәтсіз аяқталды', 'Завершилась ошибкой'),
@@ -144,20 +151,27 @@ function CronRuns({ runs, partial, failed, date }: { runs: CronRun[]; partial: b
   };
   return <section className="section">
     <SectionHead title={tt('Жоспарлы тапсырмалар', 'Плановые задачи')} />
-    <ul className="group cron-health-list" role="list">{runs.map(run => {
-      const state = failed ? 'unknown' : run.state ?? (partial || !run.lastSuccessAt ? 'unknown' : 'recorded');
+    <p className="tiny muted">{tt('Орындалу жазбасы тапсырманың іске қосылуына қатысты. Кейбір пайдаланушылардың деректері не жазбалары өңделмей қалуы немесе қате шығуы мүмкін. Оқу деректерінің өзектілігін бөлек тексеріңіз.',
+      'Запись о завершении относится к запуску задачи. Отдельные записи или данные пользователей могли остаться необработанными или вызвать ошибку. Проверяйте актуальность учебных данных отдельно.')}</p>
+    {rows.length ? <ul className="group cron-health-list" role="list">{rows.map(run => {
+      const { state, lastAttempt: attempt } = run;
       const urgent = state === 'stale' || state === 'misconfigured' || state === 'no_success';
-      const attempt = run.lastAttempt;
+      const isImport = run.endpoint === '/api/cron/katu-timetable';
+      const status = isImport ? importStates[state] ?? states[state] : states[state];
       return <li key={run.endpoint}>
         <Row title={titles[run.endpoint] ?? run.endpoint} sub={<>
-          <span className={urgent ? 'urgent' : undefined}>{states[state]}</span>
-          {run.lastSuccessAt ? <><br />{tt('Соңғы сәтті орындалуы: ', 'Последнее успешное выполнение: ')}<time dateTime={run.lastSuccessAt}>{date(run.lastSuccessAt)}</time></> : null}
+          <span className={urgent ? 'urgent' : undefined}>{status}</span>
+          {run.lastSuccessAt ? <><br />{isImport
+            ? tt('Соңғы сәтті импорт: ', 'Последний успешный импорт: ')
+            : tt('Соңғы тіркелген орындалу: ', 'Последняя запись о завершении: ')}
+            <time dateTime={run.lastSuccessAt}>{date(run.lastSuccessAt)}</time></> : null}
           {attempt ? <><br /><span className={attempt.state === 'failed' || attempt.state === 'partial' ? 'urgent' : undefined}>
-            {tt('Соңғы талпыныс: ', 'Последняя попытка: ')}{attempts[attempt.state]} · <time dateTime={attempt.at}>{date(attempt.at)}</time>
+            {tt('Соңғы талпыныс: ', 'Последняя попытка: ')}{attempts[attempt.state]}
+            {attempt.at ? <> · <time dateTime={attempt.at}>{date(attempt.at)}</time></> : null}
           </span></> : null}
         </>} chev={false} />
       </li>;
-    })}</ul>
+    })}</ul> : <p className="empty">{unknown}</p>}
   </section>;
 }
 
