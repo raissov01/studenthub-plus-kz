@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readerData } from '@/features/reader/sync';
 import { deviceKV } from '@/features/reader/storage';
 import type { Mark } from '@/features/reader/types';
-import { getDeviceSession, loadMe, signOut } from './account';
+import { getDeviceSession, loadMe, signOut, unlinkGoogle } from './account';
 import { pullHomework } from './homeworkstore';
 import { getState, resetState, update } from './store';
 import { syncTaskReminders } from './taskremind';
@@ -44,6 +44,11 @@ test('shared browser isolates guest, legacy and account data, including retired 
     const uid = Number(new Headers(init.headers).get('X-Siva-Account'));
     assert.equal(uid, user);
     calls.push({ uid, path: url, body: String(init.body ?? '') });
+    if (url === '/api/me/google') {
+      assert.equal(init.method, 'DELETE');
+      user = 0;
+      return Response.json({ user: { id: uid }, signedOut: true });
+    }
     if (url === heldPath) { started.resolve(); await complete.promise; }
     if (url === '/api/reader/books/148' && holdReader) {
       readerStarted.resolve();
@@ -87,7 +92,8 @@ test('shared browser isolates guest, legacy and account data, including retired 
   holdReader = true;
   const lateReader = aReader.pull('148', 'kk');
   await Promise.all([started.promise, readerStarted.promise]);
-  await signOut(false, 'kk');
+  assert.equal(await unlinkGoogle('kk'), true);
+  assert.equal(getDeviceSession().uid, 0);
   assert.deepEqual(getState().deadlines.map(d => d.id), ['manual']);
 
   const b = await login(42);

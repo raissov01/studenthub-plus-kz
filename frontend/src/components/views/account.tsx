@@ -132,6 +132,7 @@ function googleStatusText(st: string, tt: (kk: string, ru: string) => string): s
     case 'email_unverified': return tt('Google аккаунтыңыздағы email расталмаған. Оны Google-да растап, қайта көріңіз.', 'Email в вашем аккаунте Google не подтверждён. Подтвердите его в Google и попробуйте снова.');
     case 'taken': return tt('Бұл Google аккаунты басқа SIVA аккаунтына байланған. Аккаунттар біріктірілмейді.', 'Этот аккаунт Google уже привязан к другому аккаунту SIVA. Аккаунты не объединяются.');
     case 'mismatch': return tt('Бұл аккаунтқа басқа Google аккаунты байланған. Сол Google арқылы кіріңіз.', 'К этому аккаунту привязан другой аккаунт Google. Войдите через него.');
+    case 'reconnect': return tt('Google ажыратылған. Басқа тәсілмен кіріп, Google-ды аккаунт баптауларында қайта байланыстырыңыз.', 'Google отвязан. Войдите другим способом и снова привяжите Google в настройках аккаунта.');
     case 'email_taken': return tt('Бұл email басқа, расталмаған аккаунтта тұр. Email мен құпиясөз арқылы кіріп, оны растаңыз.', 'Этот email указан в другом, неподтверждённом аккаунте. Войдите по email и паролю и подтвердите его.');
     case 'blocked': return tt('Бұл аккаунт бұғатталған.', 'Этот аккаунт заблокирован.');
     case 'session': return tt('Google-ды байланыстыру үшін алдымен аккаунтқа кіріңіз.', 'Чтобы привязать Google, сначала войдите в аккаунт.');
@@ -182,7 +183,12 @@ function GoogleRow({ linked }: { linked: boolean }) {
       <span className="row-end">
         <button className="btn ghost small-btn" type="button" disabled={busy} onClick={async () => {
           setBusy(true);
-          try { await unlinkGoogle(S.lang); toast(tt('Google ажыратылды', 'Google отвязан')); } catch (e) { toast(errText(e, tt('Болмады', 'Не получилось'))); } finally { setBusy(false); }
+          try {
+            const signedOut = await unlinkGoogle(S.lang);
+            toast(signedOut
+              ? tt('Google ажыратылып, барлық сессиялар аяқталды. Басқа тәсілмен қайта кіріңіз.', 'Google отвязан, все сеансы завершены. Войдите другим способом.')
+              : tt('Google ажыратылды', 'Google отвязан'));
+          } catch (e) { toast(errText(e, tt('Болмады', 'Не получилось'))); } finally { setBusy(false); }
         }}>{tt('Ажырату', 'Отвязать')}</button>
       </span>
     </div>

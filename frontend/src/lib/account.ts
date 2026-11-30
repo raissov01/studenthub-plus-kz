@@ -457,9 +457,18 @@ export function googleStartUrl(lang: Lang, link = false): string {
   else { const ref = refParam(); if (ref) q.set('ref', ref); }
   return `/api/auth/google/start?${q}`;
 }
-/** DELETE /api/me/google: 409 last_method while Google is the only way in */
-export async function unlinkGoogle(lang: Lang): Promise<void> {
-  apply({ ...(await api<MeResp>('/api/me/google', { method: 'DELETE', lang })), needsConsent: state.needsConsent });
+/** DELETE /api/me/google: end existing sessions on unlink, or 409 last_method when Google is the only way in. */
+export async function unlinkGoogle(lang: Lang): Promise<boolean> {
+  const started = deviceSession;
+  const r = await api<MeResp & { signedOut?: boolean }>('/api/me/google', {
+    method: 'DELETE', lang, headers: { 'X-Siva-Account': String(started.uid) },
+  });
+  const signedOut = r.signedOut === true;
+  if (started === deviceSession) {
+    if (signedOut) clearLocalSession();
+    else apply({ ...r, needsConsent: state.needsConsent });
+  }
+  return signedOut;
 }
 
 /* ---------- Platonus (docs/PLATONUS.md): the stored session of the student's university account ---------- */
@@ -510,6 +519,10 @@ export async function disconnectPlatonus(lang: Lang): Promise<PlatonusStatus> {
 
 export async function signOut(all: boolean, lang: Lang): Promise<void> {
   await api('/api/auth/logout', { method: 'POST', body: { all }, lang });
+  clearLocalSession();
+}
+
+function clearLocalSession() {
   token = '';
   forget();
   publishCookieOwner(0);

@@ -144,13 +144,14 @@ func pickLang(lang string, r *http.Request) string {
 
 // account is the sign-in state of the users row that holds an address.
 type account struct {
-	ID       int64
-	Lang     string
-	Verified bool
-	HasTG    bool
-	Consent  bool
-	Deleted  bool
-	PwHash   *string
+	ID             int64
+	Lang           string
+	Verified       bool
+	HasTG          bool
+	Consent        bool
+	Deleted        bool
+	PwHash         *string
+	GoogleUnlinked bool
 }
 
 // pending is a sign-up still waiting for its code: never had a session, holds no data.
@@ -160,13 +161,13 @@ func findAccount(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, email string, lock bool) (*account, error) {
 	sql := `select u.id, u.lang, u.email_verified_at is not null, u.telegram_id is not null,
-			u.consent_at is not null, u.deleted_at is not null, p.hash
+			u.consent_at is not null, u.deleted_at is not null, p.hash, u.google_unlinked
 		from users u left join user_passwords p on p.user_id = u.id where lower(u.email) = $1`
 	if lock {
 		sql += " for update of u"
 	}
 	var a account
-	err := q.QueryRow(ctx, sql, email).Scan(&a.ID, &a.Lang, &a.Verified, &a.HasTG, &a.Consent, &a.Deleted, &a.PwHash)
+	err := q.QueryRow(ctx, sql, email).Scan(&a.ID, &a.Lang, &a.Verified, &a.HasTG, &a.Consent, &a.Deleted, &a.PwHash, &a.GoogleUnlinked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -801,17 +801,28 @@ func TestGoogleUnlinkCountsPlatonusAsAnotherWayIn(t *testing.T) {
 	t.Setenv("FEATURE_GOOGLE_LOGIN", "true")
 	t.Setenv("GOOGLE_CLIENT_ID", "x.apps.googleusercontent.com")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "s")
-	code, out, ck := signIn(t, fmt.Sprintf("gl%d", tgSeq.Add(1)), testPlatonusPass)
+	login := fmt.Sprintf("gl%d", tgSeq.Add(1))
+	code, out, ck := signIn(t, login, testPlatonusPass)
 	if code != 200 {
 		t.Fatal(out)
 	}
 	uid := userIDOf(t, out)
 	exec(t, `update users set google_sub = 'g-' || id::text where id = $1`, uid)
-	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 {
+	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 || out["signedOut"] != true {
 		t.Fatalf("unlink Google with Platonus as the other way in: %d %v", code, out)
 	}
-	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 {
+	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 401 {
+		t.Fatalf("pre-unlink Platonus session should be ended: %d %v", code, out)
+	}
+	code, out, ck = signIn(t, login, testPlatonusPass)
+	if code != 200 || userIDOf(t, out) != uid {
+		t.Fatalf("sign in again with Platonus: %d %v", code, out)
+	}
+	if code, out := platonusCall(t, "DELETE", "/api/me/google", nil, ck); code != 200 || out["signedOut"] != false {
 		t.Fatalf("second unlink is a no-op: %d %v", code, out)
+	}
+	if whoami(ck) != fmt.Sprint(uid) {
+		t.Fatal("the no-op unlink ended a fresh session")
 	}
 }
 

@@ -1,0 +1,13 @@
+# Google unlink and explicit reconnect
+
+The November 30 identity review found that Google sign-in could reconnect an explicitly disconnected Google account by matching its verified email. `DELETE /api/me/google` now records the unlink on the user row and keeps the verified email available to the owner. A Google sign-in matching a disconnected account returns `google=reconnect` without binding the subject or starting a session. The restriction clears when the owner signs in with a remaining method and links a verified Google identity from account settings. First-time verified-email linking and new Google account creation retain their existing behavior.
+
+A real unlink advances the account's session version in the same transaction. SIVA session claims did not record a provider, so this ends all pre-unlink SIVA sessions. Telegram, Platonus, and verified email with a password continue to provide access when configured on the account. The settings interface clears the local session and tells the user to sign back in another way. Repeating unlink with a new session on an already disconnected account leaves that session active.
+
+Google's link flow binds the OAuth request to the particular signed-in SIVA session that started it. The link callback checks the session version again while holding the user row lock. The sign-in callback reads the unlink state under the same row lock when resolving an email match. A link or sign-in that commits before unlink is covered by the version change. A callback that reaches the user row after unlink cannot restore access using the prior session or an email match.
+
+Migration `20261205001200_google_unlink_intent.sql` applies the restriction and ends old sessions only for accounts with a recorded `google_unlink` and no currently linked Google subject. Earlier automatic links and explicit links used the same `google_link` audit action. Accounts with a linked subject at migration time therefore keep that link.
+
+The regression exercises the real auth routes on local PostgreSQL with mocked OAuth and mail. It covers denied fresh and outstanding sign-in attempts after unlink, revoked SIVA sessions, first-time links and new accounts, sign-in through a remaining method, explicit reconnect, and rejection of a different SIVA session, an already owned Google subject, and an unverified Google identity.
+
+A concurrency test holds the unlink transaction open until an authenticated link callback reaches the user row lock, then verifies that the version check prevents the link. A local migration check used three synthetic rows to verify that the backfill updates only the audited, currently unlinked account. The frontend translation and shared-device privacy tests also passed.

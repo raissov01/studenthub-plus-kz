@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
 
@@ -170,14 +172,18 @@ func (g *fakeGoogle) start(t *testing.T, query string, session *http.Cookie) rou
 	return round{flow: flow, state: q.Get("state"), nonce: q.Get("nonce"), challenge: q.Get("code_challenge")}
 }
 
-// finish registers the code with idToken and calls the callback; it returns the response and its Location.
-func (g *fakeGoogle) finish(t *testing.T, rd round, idToken string, session *http.Cookie) (*httptest.ResponseRecorder, string) {
-	t.Helper()
+func (g *fakeGoogle) callbackPath(rd round, idToken string) string {
 	code := fmt.Sprintf("4/code-%d", subSeq.Add(1))
 	g.mu.Lock()
 	g.codes[code] = fakeCode{challenge: rd.challenge, idToken: idToken}
 	g.mu.Unlock()
-	w := get("/api/auth/google/callback?state="+url.QueryEscape(rd.state)+"&code="+url.QueryEscape(code), rd.flow, session)
+	return "/api/auth/google/callback?state=" + url.QueryEscape(rd.state) + "&code=" + url.QueryEscape(code)
+}
+
+// finish registers the code with idToken and calls the callback. It returns the response and its Location.
+func (g *fakeGoogle) finish(t *testing.T, rd round, idToken string, session *http.Cookie) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	w := get(g.callbackPath(rd, idToken), rd.flow, session)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("callback: %d %s", w.Code, w.Body)
 	}
@@ -552,6 +558,159 @@ func TestGoogleLinkAndUnlinkFromSettings(t *testing.T) {
 	}
 	if w := del(t, "/api/me/google", nil); w.Code != 401 {
 		t.Fatalf("anonymous unlink: %d", w.Code)
+	}
+}
+
+func TestGoogleUnlinkRequiresAuthenticatedReconnect(t *testing.T) {
+	testdb.Need(t)
+	g := newGoogle(t)
+	in := fakeResend(t)
+	email, sub := strings.ToLower(newEmail()), newSub()
+	oldEmail, id := signUp(t, in, email, goodPw)
+	oldGoogle, loc := g.login(t, "/", sub, email)
+	if loc != "/?google=ok" || whoami(oldGoogle) != fmt.Sprint(id) {
+		t.Fatalf("first email-based Google link: %s", loc)
+	}
+	oldSignIn := g.start(t, "next=/settings", nil)
+	oldLink := g.start(t, "link=1&next=/settings", oldGoogle)
+
+	w := del(t, "/api/me/google", oldEmail)
+	if ck := cookieNamed(w, CookieName); w.Code != http.StatusOK || body(w)["signedOut"] != true || ck == nil || ck.MaxAge >= 0 {
+		t.Fatalf("unlink response: %d %s", w.Code, w.Body)
+	}
+	if whoami(oldEmail) != "nobody" || whoami(oldGoogle) != "nobody" {
+		t.Fatal("an existing session survived unlink")
+	}
+	if s, loc := g.login(t, "/", sub, email); loc != "/?google=reconnect" || s != nil {
+		t.Fatalf("fresh Google sign-in after unlink: %s", loc)
+	}
+	if s, loc := g.login(t, "/", newSub(), email); loc != "/?google=reconnect" || s != nil {
+		t.Fatalf("different Google subject with the same email: %s", loc)
+	}
+	if w, loc := g.finish(t, oldSignIn, g.idToken(g.claims(oldSignIn.nonce, sub, email)), nil); loc != "/settings?google=reconnect" || cookieNamed(w, CookieName) != nil {
+		t.Fatalf("pending sign-in after unlink: %s", loc)
+	}
+	if w := get("/api/auth/google/start?link=1&next=/settings", oldGoogle); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings?google=session" {
+		t.Fatalf("reconnect using the old Google session: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if count(t, `select count(*) from users where id = $1 and google_sub is null and google_unlinked and email = $2
+		and email_verified_at is not null`, id, email) != 1 || count(t, `select count(*) from audit_log where target_id = $1 and action = 'google_link'`, id) != 1 {
+		t.Fatal("sign-in modified a disconnected account")
+	}
+
+	owner := sessionCookie(t, post(t, "/api/auth/email/login", map[string]string{"email": email, "password": goodPw}, nil))
+	if whoami(owner) != fmt.Sprint(id) {
+		t.Fatal("remaining method cannot access account")
+	}
+	if _, loc := g.finish(t, oldLink, g.idToken(g.claims(oldLink.nonce, sub, email)), owner); loc != "/settings?google=session" {
+		t.Fatalf("link from before unlink with a fresh session: %s", loc)
+	}
+
+	otherSub, otherEmail := newSub(), strings.ToLower(newEmail())
+	other, loc := g.login(t, "/", otherSub, otherEmail)
+	if loc != "/?google=ok" || whoami(other) == "nobody" {
+		t.Fatalf("unrelated Google sign-up: %s", loc)
+	}
+	rd := g.start(t, "link=1&next=/settings", owner)
+	if _, loc := g.finish(t, rd, g.idToken(g.claims(rd.nonce, sub, email)), other); loc != "/settings?google=session" {
+		t.Fatalf("wrong SIVA account at reconnect: %s", loc)
+	}
+	rd = g.start(t, "link=1&next=/settings", owner)
+	if _, loc := g.finish(t, rd, g.idToken(g.claims(rd.nonce, otherSub, otherEmail)), owner); loc != "/settings?google=taken" {
+		t.Fatalf("Google identity linked to a different account: %s", loc)
+	}
+	rd = g.start(t, "link=1&next=/settings", owner)
+	claims := g.claims(rd.nonce, sub, email)
+	claims["email_verified"] = false
+	if _, loc := g.finish(t, rd, g.idToken(claims), owner); loc != "/settings?google=email_unverified" {
+		t.Fatalf("unverified Google identity at reconnect: %s", loc)
+	}
+	if count(t, `select count(*) from users where id = $1 and google_sub is null and google_unlinked`, id) != 1 {
+		t.Fatal("a refused reconnect changed the account")
+	}
+
+	rd = g.start(t, "link=1&next=/settings", owner)
+	if w, loc := g.finish(t, rd, g.idToken(g.claims(rd.nonce, sub, email)), owner); loc != "/settings?google=linked" || cookieNamed(w, CookieName) != nil {
+		t.Fatalf("explicit reconnect: %s", loc)
+	}
+	if s, loc := g.login(t, "/", sub, email); loc != "/?google=ok" || whoami(s) != fmt.Sprint(id) {
+		t.Fatalf("Google sign-in after explicit reconnect: %s", loc)
+	}
+	if count(t, `select count(*) from users where id = $1 and google_sub = $2 and not google_unlinked`, id, sub) != 1 ||
+		count(t, `select count(*) from audit_log where target_id = $1 and action = 'google_link'`, id) != 2 {
+		t.Fatal("reconnect not stored or audited")
+	}
+}
+
+func TestGoogleLinkRechecksSessionAfterWaitingForUnlink(t *testing.T) {
+	testdb.Need(t)
+	g := newGoogle(t)
+	in := fakeResend(t)
+	email, sub := strings.ToLower(newEmail()), newSub()
+	_, id := signUp(t, in, email, goodPw)
+	session, loc := g.login(t, "/", sub, email)
+	if loc != "/?google=ok" || whoami(session) != fmt.Sprint(id) {
+		t.Fatalf("Google sign-in: %s", loc)
+	}
+	rd := g.start(t, "link=1&next=/settings", session)
+	callback := g.callbackPath(rd, g.idToken(g.claims(rd.nonce, sub, email)))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pool, err := db.Pool(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var callbackDone sync.WaitGroup
+	defer func() {
+		_ = tx.Rollback(context.Background())
+		callbackDone.Wait()
+	}()
+	// Hold the unlink write open until the callback has authenticated and reached the user row lock.
+	if _, err := tx.Exec(ctx, `update users set google_sub = null, google_unlinked = true,
+		session_version = session_version + 1 where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	callbackDone.Add(1)
+	go func() {
+		defer callbackDone.Done()
+		done <- get(callback, rd.flow, session)
+	}()
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `select exists(select from pg_stat_activity where datname = current_database()
+			and query like 'select session_version from users %' and $1 = any(pg_blocking_pids(pid)))`, tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case w := <-done:
+			t.Fatalf("callback completed before the user row unlocked: %d %s", w.Code, w.Header().Get("Location"))
+		case <-ctx.Done():
+			t.Fatal("callback did not reach user row lock")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case w := <-done:
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings?google=session" || cookieNamed(w, CookieName) != nil {
+			t.Fatalf("callback after unlink: %d %s", w.Code, w.Header().Get("Location"))
+		}
+	case <-ctx.Done():
+		t.Fatal("callback did not finish")
+	}
+	if count(t, `select count(*) from users where id = $1 and google_sub is null and google_unlinked`, id) != 1 {
+		t.Fatal("a callback authorized before unlink restored the link")
 	}
 }
 

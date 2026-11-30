@@ -5,8 +5,9 @@ Google-да аккаунтын таңдайды және SIVA-ға сол бет
 `GOOGLE_CLIENT_ID` және `GOOGLE_CLIENT_SECRET` үшеуі де қойылмаса, батырма көрінбейді, ал маршруттар белгісіз
 маршрут сияқты 404 қайтарады. `GET /api/config` тек `googleLogin: true/false` береді (client id де, secret те емес).
 
-Код: `backend/internal/auth/google.go` (тесттер `google_test.go`), миграция
-`backend/migrations/20261108000100_google_login.sql`, фронт `frontend/src/components/views/account.tsx`.
+Код `backend/internal/auth/google.go` файлында, тесттер `google_test.go` файлында. Миграциялар
+`backend/migrations/20261108000100_google_login.sql` және `backend/migrations/20261205001200_google_unlink_intent.sql`
+файлдарында, интерфейс `frontend/src/components/views/account.tsx` файлында.
 
 ## Қалай жұмыс істейді
 
@@ -16,7 +17,7 @@ Google-да аккаунтын таңдайды және SIVA-ға сол бет
 | --- | --- |
 | `GET /api/auth/google/start?next=/бет[&link=1][&lang=kk\|ru][&ref=…]` | `state`, `nonce`, PKCE verifier жасап, оларды 10 минуттық HMAC-қолтаңбалы HttpOnly cookie-ге (`sh_google`, `Path=/api/auth/google/`, `SameSite=Lax`, `Secure`) салады да, Google-ға (`scope=openid email profile`) 302 жібереді |
 | `GET /api/auth/google/callback?code=…&state=…` | cookie-ді тексеріп бірден өшіреді (бір реттік), `state`-ті салыстырады, кодты verifier-мен бірге Google-дың token endpoint-іне айырбастайды, ID token-ді тексереді, кіргізеді де `next`-ке 303 қайтарады |
-| `DELETE /api/me/google` | Баптаулардан Google-ды ажырату; кірудің соңғы жолы болса 409 `last_method` |
+| `DELETE /api/me/google` | Баптаулардан Google-ды ажыратып, барлық SIVA сессияларын аяқтайды (`signedOut: true`). Google кірудің соңғы жолы болса, 409 `last_method` қайтарады |
 
 ID token тексерісі (`VerifyGoogleIDToken`): RS256, қолтаңба Google JWKS кілтімен
 (`https://www.googleapis.com/oauth2/v3/certs`, `Cache-Control` бойынша кэш, 5 мин … 24 сағ; белгісіз `kid` —
@@ -27,8 +28,9 @@ client id (бірнеше aud болса `azp` те), `exp`/`iat` (1 минут 
 Аккаунт ережесі:
 
 1. `google_sub` бұрын байланған болса — сол аккаунтқа кіреді (Google-дағы email өзгерсе де: `sub` тұрақты).
-2. Әйтпесе сол **расталған** email-і бар аккаунт болса — соған кіреді, `google_sub` байланады (`audit_log`:
-   `google_link`). Ол аккаунтта басқа Google тұрса — `?google=mismatch`.
+2. Әйтпесе сол **расталған** email-і бар аккаунт болса, соған кіреді және `google_sub` байланады (`audit_log`
+   ішіндегі `google_link`). Ол аккаунтта басқа Google тұрса, `?google=mismatch` қайтады. Иесі Google-ды
+   ажыратқан болса, `?google=reconnect` қайтады және сессия ашылмайды.
 3. Әйтпесе email арқылы тіркелу сияқты жаңа аккаунт ашылады: email Google растаған күйде, келісім (`consent_at`)
    әлі жоқ, сондықтан қайтып келгенде келісім терезесі ашылады. Аяқталмаған email тіркелуі (код енгізілмеген) жол
    береді — `POST /api/me/email/confirm`-дағыдай.
@@ -38,12 +40,17 @@ client id (бірнеше aud болса `azp` те), `exp`/`iat` (1 минут 
 `next` — тек осы сайттың жолы (`/…`): схема, хост, `//`, `\`, басқару таңбалары, `/api/…` болса `/` қойылады;
 callback әрқашан салыстырмалы `Location` береді — ашық redirect жоқ. Нәтиже `?google=<күй>` болып келеді, фронт оны
 хабарға айналдырып, адрестен алып тастайды: `ok`, `linked`, `cancelled`, `expired`, `state`, `invalid`,
-`unavailable`, `email_unverified`, `taken`, `mismatch`, `email_taken`, `blocked`, `session`, `rate_limited`.
+`unavailable`, `email_unverified`, `taken`, `mismatch`, `reconnect`, `email_taken`, `blocked`, `session`, `rate_limited`.
 
-Байланыстыру (Баптаулар → Аккаунт): кірген студент «Google-ды байланыстыру» басады (`start?link=1`); flow cookie
-ішінде оның id-і қолтаңбамен сақталады, callback-та сол сессия болуы керек. Басқа аккаунттағы Google —
-`?google=taken` (аккаунттар біріктірілмейді). Email-сіз (тек Telegram) аккаунт Google растаған email-ді де алады,
-егер оны басқа нақты аккаунт ұстамаса. Ажырату Telegram не «расталған email + құпиясөз» қалса ғана болады.
+Google-ды байланыстыру үшін студент Баптаулар → Аккаунт ішіндегі «Google-ды байланыстыру» батырмасын басады
+(`start?link=1`). Flow cookie ішінде аккаунт пен сессия идентификаторлары қолтаңбамен сақталады. Callback сол
+сессияны және Google растаған жаңа ID token-ді тексереді. Басқа аккаунтқа байланған Google үшін `?google=taken`
+қайтады. Email-сіз аккаунт Google растаған email-ді, егер ол бос болса, өзіне қоса алады.
+
+Google-ды ажырату үшін Telegram, Platonus немесе расталған email мен құпиясөз қалуы керек. Ажыратқан соң иесі
+осы тәсілдердің бірімен қайта кіріп, Google-ды баптауларда байланыстыра алады. Ажырату email-ді және оның
+расталу күйін сақтайды. Google ажыратылған аккаунтқа қайталап жіберілген `DELETE` сессияны сақтайды
+(`signedOut: false`).
 
 Шектер: `start` пен `callback` — IP бойынша 15 минутта 30; `DELETE /api/me/google` — `auth.Write` (Origin + жазу
 шегі). Ішкі Telegram Mini App-та батырма жасырылған: Google ендірілген WebView-та кіруге рұқсат бермейді.
