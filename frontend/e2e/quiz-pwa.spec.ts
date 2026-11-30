@@ -49,9 +49,10 @@ async function setup(page: Page, lang: E2ELang) {
   });
   await page.addInitScript(() => {
     const send = ServiceWorker.prototype.postMessage;
-    ServiceWorker.prototype.postMessage = function (message) {
-      Reflect.apply(send, this, arguments);
-      if (message?.type === 'SKIP_WAITING') {
+    ServiceWorker.prototype.postMessage = function (...args: [unknown, (Transferable[] | StructuredSerializeOptions)?]) {
+      Reflect.apply(send, this, args);
+      const [message] = args;
+      if ((message as { type?: string } | null)?.type === 'SKIP_WAITING') {
         sessionStorage.setItem('quiz-pwa-test-request', JSON.stringify({ path: location.pathname, script: this.scriptURL }));
       }
     };
