@@ -4,12 +4,13 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/components/app';
+import { ConfigRetryBanner } from '@/components/Pwa';
 import { Empty, Icon } from '@/components/ui';
 import { ConsentSheet, SignInSheet } from '@/components/views/account';
 import { api, apiRead, ApiError, canScope, failText, useAccount, useDeviceSession, type AccountState } from '@/lib/account';
 import { onRetry } from '@/lib/netstate';
 import { readCacheable, updatedLabel, type FailKind } from '@/lib/offline';
-import { featureOn, useConfig, useConfigReady, type FeatureName } from '@/lib/config';
+import { featureOn, useConfig, useConfigState, type FeatureName } from '@/lib/config';
 import { useOnline } from '@/lib/pwa';
 
 /** the same screen as an unknown page: a switched-off feature or a foreign role must not be distinguishable */
@@ -61,13 +62,14 @@ export function ErrorLine({ err }: { err: string }) {
   return err ? <p className="small urgent" role="alert">{err}</p> : null;
 }
 
-/** renders children only while the feature switch is on; waits for /api/config first */
+/** Opens an enabled feature from current or saved config. Only a current answer can confirm it is off. */
 export function Feature({ name, children }: { name: FeatureName; children: ReactNode }) {
-  const cfg = useConfig();
-  const ready = useConfigReady();
-  if (!ready) return <Loading />;
-  if (!featureOn(cfg, name)) return <NotFound />;
-  return <>{children}</>;
+  const { config, source } = useConfigState();
+  if (source === 'unknown') return <Loading />;
+  if (source !== 'unavailable' && featureOn(config, name)) return <>{children}</>;
+  if (source === 'server') return <NotFound />;
+  // The app frame shows an unavailable config. For a cached off switch, only this feature is blocked.
+  return source === 'cache' ? <ConfigRetryBanner showCached /> : null;
 }
 
 /** true when the switch is on (false while /api/config is loading, so entry points never flash) */

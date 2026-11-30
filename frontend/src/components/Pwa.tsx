@@ -2,13 +2,16 @@
 /* Offline support UI (docs/PWA.md): service worker registration, the «no internet» line on top of every screen and
    new versions apply by themselves when the current screen is safe to reload (lib/pwa.ts autoApply). */
 import { useEffect, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 import { useApp } from '@/components/app';
 import { refreshMe, useAccount } from '@/lib/account';
+import { loadConfig, useConfigState } from '@/lib/config';
 import { reloadGroups } from '@/lib/groupstore';
 import { refreshQuietly } from '@/lib/content-client';
 import { onRetry, retryAll, useNetState } from '@/lib/netstate';
 import { updatedLabel } from '@/lib/offline';
 import { registerServiceWorker, useOnline } from '@/lib/pwa';
+import { ROOTS, viewOfPath } from '@/lib/routes';
 
 export function PwaRegister() {
   useEffect(() => {
@@ -24,11 +27,36 @@ const noSub = () => () => {};
 const WIFI_OFF = 'M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.3-1.6M1.4 9a15 15 0 0 1 4.4-2.7M10.7 5.1A15 15 0 0 1 22.6 9M12 20h.01';
 const SERVER = 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01';
 
+/** Configuration can fail independently of the feed and the rest of the API. */
+export function ConfigRetryBanner({ showCached = false }: { showCached?: boolean }) {
+  const { L, tt } = useApp();
+  const { source, pending } = useConfigState();
+  if (source !== 'unavailable' && !(showCached && source === 'cache')) return null;
+  return (
+    <div className="offline-bar" data-net="config">
+      <span className="offline-text" role="status">
+        {pending
+          ? L({ kk: 'Қызметтер тізімі жүктеліп жатыр…', ru: 'Загружаем список сервисов…', en: 'Loading available services…' })
+          : L({ kk: 'Қызметтер тізімі жүктелмеді', ru: 'Не удалось загрузить список сервисов', en: 'Could not load available services' })}
+      </span>
+      <button className="offline-retry" type="button" aria-disabled={pending || undefined} onClick={() => {
+        if (!pending) void loadConfig();
+      }}>{tt('Қайта көру', 'Попробовать снова')}</button>
+    </div>
+  );
+}
+
+export function NetBanner() {
+  const pathname = usePathname();
+  const primaryTab = ROOTS.includes(viewOfPath(pathname ?? '') ?? '');
+  return <><ConfigRetryBanner showCached={primaryTab} /><ConnectionBanner /></>;
+}
+
 /** The line on top of every screen when the saved copy is what the student sees (docs/PWA.md → «Емтихан аптасы»):
     no internet, or the internet works but the server is down / slow / unreachable — said in those words, with the
     time of the last answer from the server («соңғы жаңарту 08:42») and, for the server case, «Қайталау». Offline it is
     one thin line, «Офлайн · жаңартылды 08:42». */
-export function NetBanner() {
+function ConnectionBanner() {
   const { tt } = useApp();
   const online = useOnline();
   const net = useNetState();

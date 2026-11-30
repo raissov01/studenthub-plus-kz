@@ -4,22 +4,18 @@
 import { useEffect, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Empty } from '@/components/ui';
-import { NotFound } from '@/components/views/common';
+import { Feature } from '@/components/views/common';
 import { SignInSheet, ConsentSheet } from '@/components/views/account';
 import { loadMe, useAccount } from '@/lib/account';
-import { loadConfig, useConfig, useConfigReady } from '@/lib/config';
+import { loadConfig } from '@/lib/config';
 import { mathParts, scripts } from '@/lib/sim/html';
 import type { SectionKind } from '@/lib/exam-api';
 
 export function SimGate({ children }: { children: ReactNode }) {
-  const config = useConfig(), ready = useConfigReady();
-  const { tt } = useApp();
   // the test runner has no app shell (AppRoot isBare), so nothing else boots the switches and the account there;
-  // both loads run once per page and are no-ops when the shell already did them
+  // both loads are shared with the shell
   useEffect(() => { void loadConfig(); void loadMe(); }, []);
-  if (!ready) return <p role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
-  if (!config.features.examsim) return <NotFound />;
-  return <>{children}</>;
+  return <Feature name="examsim">{children}</Feature>;
 }
 
 /** sign-in and consent come first: attempts are stored on the account */

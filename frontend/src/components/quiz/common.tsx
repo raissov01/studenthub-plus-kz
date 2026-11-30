@@ -3,8 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
 import { Empty } from '@/components/ui';
 import { useAccount } from '@/lib/account';
-import { useConfig, useConfigReady } from '@/lib/config';
-import { NotFound } from '@/components/views/common';
+import { Feature } from '@/components/views/common';
 import { SignInSheet, ConsentSheet } from '@/components/views/account';
 import { quizApi, type QuestionType } from '@/lib/quiz-api';
 export const TYPE_NAMES: Record<QuestionType, [string, string]> = {
@@ -22,15 +21,13 @@ export const TYPE_NAMES: Record<QuestionType, [string, string]> = {
   comprehension: ['Мәтінді түсіну', 'Понимание текста'],
 };
 export function QuizGate({ children, account = false }: { children: ReactNode; account?: boolean }) {
-  const config = useConfig(),
-    ready = useConfigReady();
-  if (!ready) return <Loading />;
-  if (!config.features.quiz) return <NotFound />;
   // the app header already has «back» and the title, and the language lives in Settings: no second navigation bar here
   return (
-    <div className="quiz">
-      {account ? <AccountGate>{children}</AccountGate> : children}
-    </div>
+    <Feature name="quiz">
+      <div className="quiz">
+        {account ? <AccountGate>{children}</AccountGate> : children}
+      </div>
+    </Feature>
   );
 }
 export function AccountGate({ children }: { children: ReactNode }) {

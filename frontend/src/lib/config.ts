@@ -1,7 +1,8 @@
-/* Runtime switches. These are the defaults; the client loads GET /api/config once on start and replaces them
-   (loadConfig). Screens read them through useConfig() so they re-render when the server's values arrive. */
+/* Runtime switches. The client loads GET /api/config on start and retries after a failure. Screens read the
+   last usable config through useConfig() and gates also check where it came from. */
 import { useSyncExternalStore } from 'react';
 import { tr } from '@/lib/i18n';
+import { onRetry } from '@/lib/netstate';
 import type { Lang } from '@/lib/types';
 
 export interface Config {
@@ -124,15 +125,27 @@ export const CONFIG: Config = {
 export type FeatureName = keyof Config['features'];
 
 /* ---------- runtime copy, filled from GET /api/config ---------- */
-let loaded = false;
-/** true once /api/config answered (or failed): until then a switched-off feature and a slow API look the same */
-let ready = false;
+type ConfigState = {
+  config: Config;
+  source: 'unknown' | 'unavailable' | 'cache' | 'server';
+  pending: boolean;
+};
+const DEFAULT_CONFIG: Config = { ...CONFIG, features: { ...CONFIG.features } };
+const SERVER_STATE: ConfigState = { config: DEFAULT_CONFIG, source: 'unknown', pending: false };
+let state = SERVER_STATE;
+let inFlight: Promise<void> | undefined;
+let unregisterRetry: (() => void) | undefined;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
-let snapshot: Config = CONFIG;
+
+function publish(next: ConfigState) {
+  // Plain helpers like reportHref also read the live values.
+  if (next.config !== state.config) Object.assign(CONFIG, next.config);
+  state = next;
+  listeners.forEach(l => l());
+}
 
 const str = (v: unknown, fb: string) => (typeof v === 'string' ? v : fb);
-const markReady = () => { if (!ready) { ready = true; listeners.forEach(l => l()); } };
 /** an https tile template with {z}/{x}/{y} and a credit, else null */
 export function mapSatellite(v: unknown): Config['mapSatellite'] {
   if (!v || typeof v !== 'object') return null;
@@ -165,64 +178,88 @@ function webPush(v: unknown): Config['webPush'] {
   return w.enabled === true && typeof w.publicKey === 'string' && w.publicKey ? { enabled: true, publicKey: w.publicKey } : { enabled: false, publicKey: '' };
 }
 
+function parseConfig(value: unknown): Config | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const j = value as Record<string, unknown>;
+  if (!j.features || typeof j.features !== 'object' || Array.isArray(j.features)) return null;
+  const switches = j.features as Record<string, unknown>;
+  if (Object.values(switches).some(enabled => typeof enabled !== 'boolean')) return null;
+
+  const features = { ...DEFAULT_CONFIG.features };
+  for (const key of Object.keys(features) as FeatureName[]) {
+    const enabled = switches[key];
+    if (typeof enabled === 'boolean') features[key] = enabled;
+  }
+  return {
+    reportUrl: str(j.reportUrl, '') || DEFAULT_CONFIG.reportUrl,
+    botUsername: str(j.botUsername, DEFAULT_CONFIG.botUsername).replace(/^@/, ''),
+    marketSeason: season(j.marketSeason),
+    emailAuth: j.emailAuth === true,
+    googleLogin: j.googleLogin === true,
+    platonusConnect: j.platonusConnect === true,
+    platonusLogin: j.platonusLogin === true,
+    platonusUniversities: platonusUniversities(j.platonusUniversities),
+    webPush: webPush(j.webPush),
+    sampleShops: j.sampleShops === true,
+    mapSatellite: mapSatellite(j.mapSatellite),
+    features,
+  };
+}
+
 /** the last /api/config answer, so a page opened without internet keeps the switches it had (e.g. events → tickets) */
 const CONFIG_KEY = 'studenthub.config';
-function cachedConfig(): unknown {
-  try { return JSON.parse(window.localStorage.getItem(CONFIG_KEY) || 'null'); } catch { return null; }
+function cachedConfig(): Config | null {
+  try { return parseConfig(JSON.parse(window.localStorage.getItem(CONFIG_KEY) || 'null')); } catch { return null; }
 }
 
-/** Fetch /api/config once per page load. No network: the last saved answer; any other failure: the defaults above. */
-export async function loadConfig(): Promise<void> {
-  if (loaded || typeof window === 'undefined') return;
-  loaded = true;
-  let j: Partial<Config> & { features?: Record<string, unknown> };
+async function fetchConfig() {
+  publish({ ...state, pending: true });
   try {
     if (navigator.onLine === false) throw new Error('offline');
-    // a server that is down or hangs keeps the saved switches too, or every feature would look switched off
-    const r = await fetch('/api/config', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
-    if (!r.ok) throw new Error('config ' + r.status);
-    j = await r.json();
-    try { window.localStorage.setItem(CONFIG_KEY, JSON.stringify(j)); } catch { /* ignore */ }
-  } catch {
-    const c = cachedConfig();
-    if (!c || typeof c !== 'object') { markReady(); return; }
-    j = c as typeof j;
-  }
-  try {
-    const features = { ...CONFIG.features };
-    for (const k of Object.keys(features) as FeatureName[]) if (typeof j.features?.[k] === 'boolean') features[k] = j.features[k] as boolean;
-    // CONFIG is mutated in place so plain helpers (reportHref) see the server's values too
-    Object.assign(CONFIG, {
-      reportUrl: str(j.reportUrl, '') || CONFIG.reportUrl,
-      botUsername: str(j.botUsername, CONFIG.botUsername).replace(/^@/, ''),
-      marketSeason: season(j.marketSeason),
-      emailAuth: j.emailAuth === true,
-      googleLogin: j.googleLogin === true,
-      platonusConnect: j.platonusConnect === true,
-      platonusLogin: j.platonusLogin === true,
-      platonusUniversities: platonusUniversities(j.platonusUniversities),
-      webPush: webPush(j.webPush),
-      sampleShops: j.sampleShops === true,
-      mapSatellite: mapSatellite(j.mapSatellite),
-      features,
+    const r = await fetch('/api/config', {
+      cache: 'no-store', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000),
     });
-    snapshot = { ...CONFIG, features: { ...features } };
-    ready = true;
-    listeners.forEach(l => l());
-  } catch { /* unexpected shape: defaults */ }
-  markReady();
+    if (!r.ok) throw new Error('config ' + r.status);
+    const raw: unknown = await r.json();
+    const config = parseConfig(raw);
+    if (!config) throw new Error('invalid config');
+    try { window.localStorage.setItem(CONFIG_KEY, JSON.stringify(raw)); } catch { /* storage is optional */ }
+    window.removeEventListener('online', retryOnReconnect);
+    unregisterRetry?.();
+    unregisterRetry = undefined;
+    publish({ config, source: 'server', pending: false });
+  } catch {
+    const cached = state.source === 'cache' ? state.config : cachedConfig();
+    publish({ config: cached ?? DEFAULT_CONFIG, source: cached ? 'cache' : 'unavailable', pending: false });
+  }
 }
 
-const DEFAULT_SNAPSHOT: Config = { ...CONFIG, features: { ...CONFIG.features } };
-export function useConfig(): Config {
-  return useSyncExternalStore(subscribe, () => snapshot, () => DEFAULT_SNAPSHOT);
+function retryOnReconnect() {
+  // A request started before reconnection may still fail. Let it settle before trying again.
+  void (inFlight ?? Promise.resolve()).then(loadConfig);
 }
-export function useConfigReady(): boolean {
-  return useSyncExternalStore(subscribe, () => ready, () => false);
+
+/** Coalesce simultaneous loads. After a healthy response the page has its runtime config. */
+export function loadConfig(): Promise<void> {
+  if (typeof window === 'undefined' || state.source === 'server') return Promise.resolve();
+  if (inFlight) return inFlight;
+  if (!unregisterRetry) {
+    unregisterRetry = onRetry(loadConfig);
+    window.addEventListener('online', retryOnReconnect);
+  }
+  inFlight = Promise.resolve().then(fetchConfig).finally(() => { inFlight = undefined; });
+  return inFlight;
+}
+
+export function useConfig(): Config {
+  return useSyncExternalStore(subscribe, () => state.config, () => DEFAULT_CONFIG);
+}
+export function useConfigState(): ConfigState {
+  return useSyncExternalStore(subscribe, () => state, () => SERVER_STATE);
 }
 export const featureOn = (c: Config, f: FeatureName) => !!c.features[f];
 /** the essential screens' read cache (lib/offline.ts) is on unless the server switched it off */
-export const offlineReadsOn = () => snapshot.features.offline !== false;
+export const offlineReadsOn = () => state.config.features.offline !== false;
 
 /** Report link with the item prefilled where the target supports it. */
 export function reportHref(itemId: string, kind: string, pageUrl: string, lang: Lang): string {
