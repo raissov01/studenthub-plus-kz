@@ -1,5 +1,7 @@
 [Unit]
 Description=Copy the SIVA nightly backups to encrypted laptop storage
+StartLimitIntervalSec=3h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
@@ -7,3 +9,6 @@ ExecStart=%h/.local/libexec/siva-offhost-backup/siva-offhost-backup.py copy
 UMask=0077
 NoNewPrivileges=yes
 TimeoutStartSec=30min
+TimeoutStopSec=15s
+Restart=on-failure
+RestartSec=5min

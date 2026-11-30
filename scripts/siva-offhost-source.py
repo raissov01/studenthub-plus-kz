@@ -17,6 +17,7 @@ APP = Path("/opt/studenthub")
 SOURCE_HOST = "92.38.49.236"
 DAILY_NAME = re.compile(r"studenthub-(\d{4}-\d{2}-\d{2})\.dump|uploads-(\d{4}-\d{2}-\d{2})\.tgz")
 CONFIG_FILES = (".env", "wabot.env", "kaspi-pos.env")
+REQUIRED_CONFIG_FILES = (".env", "wabot.env")
 MAX_AGE = 24 * 60 * 60
 
 
@@ -90,8 +91,9 @@ def main(kind, snapshot_id, app=APP, owner=(0, 0)):
             day, names = latest_pair(listed)
             manifest["backup_date"] = day
         else:
-            if ".env" not in listed:
-                raise ValueError("required SIVA app configuration was missing")
+            for name in REQUIRED_CONFIG_FILES:
+                if name not in listed:
+                    raise ValueError(f"required SIVA configuration {name} was missing")
             names = [name for name in CONFIG_FILES if name in listed]
             manifest["missing"] = [name for name in CONFIG_FILES if name not in listed]
 

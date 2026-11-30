@@ -17,17 +17,27 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from threading import Thread
 import time
 
 
 STATE = Path.home() / ".local/share/siva-offhost-backup"
 SOURCE = "root@92.38.49.236"
 CONFIG_FILES = (".env", "wabot.env", "kaspi-pos.env")
+REQUIRED_CONFIG_FILES = {".env", "wabot.env"}
 ARTIFACTS = ("data", "config")
 RETAIN = 14
 MAX_AGE = 24 * 60 * 60
 VPS_TIMEZONE = timezone(timedelta(hours=5))
 BUNDLE_NAME = re.compile(r"siva-(\d{4}-\d{2}-\d{2})-\d{8}T\d{12}Z\.backup")
+RETIRED_PREFIX = ".retired-"
+EXPECTED_DECRYPTION = (
+    b"BEGIN_DECRYPTION", b"DECRYPTION_INFO 0 9 2", b"DECRYPTION_OKAY", b"END_DECRYPTION",
+)
+DECRYPTION_EVENTS = {
+    b"BEGIN_DECRYPTION", b"DECRYPTION_INFO", b"DECRYPTION_OKAY", b"END_DECRYPTION",
+    b"DECRYPTION_FAILED", b"BADMDC",
+}
 
 
 class BackupError(Exception):
@@ -43,24 +53,40 @@ def require_private(path, directory=False):
         raise BackupError(f"unexpected owner, mode, or type for {path}")
 
 
+@contextmanager
+def backup_lock(state, shared=False):
+    require_private(state, directory=True)
+    path = state / "copy.lock"
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(descriptor, "r+") as lock:
+        require_private(path)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH if shared else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise BackupError("SIVA backup storage is busy") from error
+        yield
+
+
 def init_state(state):
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require_private(state, directory=True)
-    home = state / "gnupg"
-    home.mkdir(mode=0o700, exist_ok=True)
-    require_private(home, directory=True)
-    key = state / "passphrase"
-    try:
+    with backup_lock(state):
+        home = state / "gnupg"
+        home.mkdir(mode=0o700, exist_ok=True)
+        require_private(home, directory=True)
+        key = state / "passphrase"
+        if key.exists() or key.is_symlink():
+            require_private(key)
+            if key.stat().st_size != 65:
+                raise BackupError("SIVA encryption passphrase file has an unexpected size")
+            return
+        if any(BUNDLE_NAME.fullmatch(path.name) for path in state.iterdir()):
+            raise BackupError("restore the original SIVA passphrase before using existing bundles")
         descriptor = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    except FileExistsError:
-        require_private(key)
-    else:
         with os.fdopen(descriptor, "w", encoding="ascii") as secret:
             secret.write(secrets.token_hex(32) + "\n")
             secret.flush()
             os.fsync(secret.fileno())
-    if key.stat().st_size != 65:
-        raise BackupError("SIVA encryption passphrase file has an unexpected size")
+        sync_directory(state)
 
 
 def gpg_command(state):
@@ -115,7 +141,8 @@ def validate_manifest(manifest, kind, fresh):
     else:
         names = tuple(name for name in CONFIG_FILES if name in files)
         missing = [name for name in CONFIG_FILES if name not in files]
-        if ".env" not in names or set(files) != set(names) or manifest.get("missing") != missing:
+        if (not REQUIRED_CONFIG_FILES.issubset(names) or set(files) != set(names)
+                or manifest.get("missing") != missing):
             raise BackupError("invalid SIVA config allowlist or missing-file metadata")
 
     now = int(time.time())
@@ -145,32 +172,64 @@ def require_member(archive, name):
     return member
 
 
+def read_manifest(plaintext, kind, fresh):
+    with tarfile.open(fileobj=plaintext, mode="r|") as archive:
+        member = require_member(archive, "manifest.json")
+        if not 0 < member.size <= 8192:
+            raise BackupError("invalid SIVA backup manifest size")
+        with archive.extractfile(member) as manifest_file:
+            manifest = json.loads(manifest_file.read())
+        for name in validate_manifest(manifest, kind, fresh):
+            meta = manifest["files"][name]
+            member = require_member(archive, name)
+            if member.size != meta["bytes"] or member.mtime != meta["mtime"]:
+                raise BackupError("SIVA archive member metadata mismatch")
+            digest = hashlib.sha256()
+            with archive.extractfile(member) as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != meta["sha256"]:
+                raise BackupError("SIVA archive member checksum mismatch")
+        if archive.next() is not None:
+            raise BackupError("SIVA archive contains an unexpected member")
+    while plaintext.read(1024 * 1024):
+        pass
+    return manifest
+
+
+def read_decryption_status(status_pipe, events):
+    prefix = b"[GNUPG:] "
+    try:
+        for line in status_pipe:
+            if not line.startswith(prefix):
+                continue
+            event = line[len(prefix):].rstrip(b"\r\n")
+            name = event.partition(b" ")[0]
+            if name in DECRYPTION_EVENTS and len(events) <= len(EXPECTED_DECRYPTION):
+                events.append(event if name == b"DECRYPTION_INFO" else name)
+    except OSError:
+        events.append(b"STATUS_READ_FAILED")
+
+
 def verify_archive(path, command, kind, fresh):
     require_private(path)
-    with child(command + ["--decrypt", str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as decrypt:
-        with tarfile.open(fileobj=decrypt.stdout, mode="r|") as archive:
-            member = require_member(archive, "manifest.json")
-            if not 0 < member.size <= 8192:
-                raise BackupError("invalid SIVA backup manifest size")
-            with archive.extractfile(member) as manifest_file:
-                manifest = json.loads(manifest_file.read())
-            for name in validate_manifest(manifest, kind, fresh):
-                meta = manifest["files"][name]
-                member = require_member(archive, name)
-                if member.size != meta["bytes"] or member.mtime != meta["mtime"]:
-                    raise BackupError("SIVA archive member metadata mismatch")
-                digest = hashlib.sha256()
-                with archive.extractfile(member) as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                if digest.hexdigest() != meta["sha256"]:
-                    raise BackupError("SIVA archive member checksum mismatch")
-            if archive.next() is not None:
-                raise BackupError("SIVA archive contains an unexpected member")
-        while decrypt.stdout.read(1024 * 1024):
-            pass
-        if decrypt.wait() != 0:
-            raise BackupError("GnuPG failed to authenticate the encrypted SIVA archive")
+    read_fd, write_fd = os.pipe()
+    events = []
+    with os.fdopen(read_fd, "rb") as status_pipe, os.fdopen(write_fd, "wb") as child_status:
+        monitor = Thread(target=read_decryption_status, args=(status_pipe, events), daemon=True)
+        monitor.start()
+        try:
+            decrypt_command = command + ["--status-fd", str(write_fd), "--decrypt", str(path)]
+            with child(decrypt_command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                       pass_fds=(write_fd,)) as decrypt:
+                child_status.close()
+                manifest = read_manifest(decrypt.stdout, kind, fresh)
+                exit_status = decrypt.wait()
+        finally:
+            child_status.close()
+            monitor.join()
+    if exit_status != 0 or tuple(events) != EXPECTED_DECRYPTION:
+        raise BackupError("GnuPG did not authenticate an AES-256/OCB SIVA artifact")
     return manifest
 
 
@@ -228,26 +287,31 @@ def prune_archives(state):
             kept_dates.add(day)
             continue
         require_private(bundle, directory=True)
-        encrypted_files = tuple(bundle / f"{kind}.tar.gpg" for kind in ARTIFACTS)
-        if set(bundle.iterdir()) != set(encrypted_files):
+        encrypted_files = {bundle / f"{kind}.tar.gpg" for kind in ARTIFACTS}
+        if set(bundle.iterdir()) != encrypted_files:
             raise BackupError(f"unexpected contents in SIVA retention candidate {bundle.name}")
         for path in encrypted_files:
             require_private(path)
-        for path in encrypted_files:
+        bundle.rename(state / f"{RETIRED_PREFIX}{bundle.name}")
+    sync_directory(state)
+
+    for retired in state.iterdir():
+        if not retired.name.startswith(RETIRED_PREFIX) or not BUNDLE_NAME.fullmatch(retired.name[len(RETIRED_PREFIX):]):
+            continue
+        require_private(retired, directory=True)
+        remaining = set(retired.iterdir())
+        if not remaining.issubset({retired / f"{kind}.tar.gpg" for kind in ARTIFACTS}):
+            raise BackupError(f"unexpected contents in retired SIVA bundle {retired.name}")
+        for path in remaining:
+            require_private(path)
+        for path in remaining:
             path.unlink()
-        bundle.rmdir()
+        retired.rmdir()
 
 
 def copy_latest(state):
-    command = gpg_command(state)
-    lock = os.open(state / "copy.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    with os.fdopen(lock, "w") as lock_file:
-        require_private(state / "copy.lock")
-        try:
-            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise BackupError("a SIVA backup copy is already in progress") from error
-
+    with backup_lock(state):
+        command = gpg_command(state)
         source_program = Path(__file__).with_name("siva-offhost-source.py").read_bytes()
         snapshot_id = secrets.token_hex(16)
         with tempfile.TemporaryDirectory(dir=state, prefix=".copy-") as staging:
@@ -290,7 +354,8 @@ def main():
             init_state(STATE)
             print(f"Private SIVA backup storage ready at {STATE}")
         elif args.action == "verify":
-            data, config = verify_bundle(args.bundle, gpg_command(STATE))
+            with backup_lock(STATE, shared=True):
+                data, config = verify_bundle(args.bundle, gpg_command(STATE))
             print(json.dumps({
                 "data": data,
                 "config": {"checked_at": config["checked_at"], "present": sorted(config["files"]),

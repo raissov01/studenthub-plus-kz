@@ -122,6 +122,28 @@ exec '{actual_gpg}' "$@"
         self.assertEqual(self.bundle_names(), [previous.name])
         self.assertFalse(list(self.state.glob(".copy-*")))
 
+    def test_gpg_store_and_cipher_or_mode_downgrades_are_rejected(self):
+        bundle, _, _ = backup.copy_latest(self.state)
+        command = backup.gpg_command(self.state)
+        synthetic_tar = subprocess.run(
+            command + ["--decrypt", str(bundle / "data.tar.gpg")], capture_output=True, check=True,
+        ).stdout
+        variants = (
+            ["--store"],
+            ["--cipher-algo", "AES128", "--force-aead", "--aead-algo", "OCB", "--symmetric"],
+            ["--cipher-algo", "AES256", "--force-mdc", "--symmetric"],
+        )
+        forged = self.state / "synthetic-downgrade.tar.gpg"
+        for options in variants:
+            with self.subTest(options=options):
+                encoded = subprocess.run(
+                    command + options + ["--output", "-"],
+                    input=synthetic_tar, capture_output=True, check=True,
+                )
+                private_write(forged, encoded.stdout)
+                with self.assertRaisesRegex(backup.BackupError, "did not authenticate"):
+                    backup.verify_archive(forged, command, "data", fresh=False)
+
     def test_crypto_and_disk_failures_never_publish(self):
         with patch.dict(os.environ, {"SIVA_TEST_FAIL_GPG": "1"}), self.assertRaises(backup.BackupError):
             backup.copy_latest(self.state)
@@ -151,10 +173,14 @@ exec '{actual_gpg}' "$@"
             with self.assertRaises(backup.BackupError):
                 backup.copy_latest(self.state)
             private_write(self.upload, previous)
-        with self.subTest("primary configuration missing"):
-            (self.source / ".env").unlink()
-            with self.assertRaises(backup.BackupError):
-                backup.copy_latest(self.state)
+        for name in (".env", "wabot.env"):
+            with self.subTest(missing_required_config=name):
+                path = self.source / name
+                previous = path.read_bytes()
+                path.unlink()
+                with self.assertRaises(backup.BackupError):
+                    backup.copy_latest(self.state)
+                private_write(path, previous)
         self.assertFalse(self.bundle_names())
         self.assertFalse(list(self.state.glob(".copy-*")))
 
@@ -174,6 +200,47 @@ exec '{actual_gpg}' "$@"
         self.assertTrue(newest.exists())
         self.assertTrue(unrelated.exists())
         self.assertEqual(len(self.bundle_names()), backup.RETAIN)
+
+    def test_interrupted_cleanup_leaves_only_retired_garbage_and_resumes(self):
+        old = self.state / f"siva-{self.day}-20260101T000000000000Z.backup"
+        latest = self.state / f"siva-{self.day}-20260101T000001000000Z.backup"
+        for directory in (old, latest):
+            directory.mkdir(mode=0o700)
+            for kind in backup.ARTIFACTS:
+                private_write(directory / f"{kind}.tar.gpg", b"synthetic retirement fixture")
+        retired = old.with_name(backup.RETIRED_PREFIX + old.name)
+        original_unlink = Path.unlink
+
+        def interrupt_cleanup(path):
+            if path.parent == retired and len(list(retired.iterdir())) == 1:
+                raise KeyboardInterrupt
+            original_unlink(path)
+
+        with backup.backup_lock(self.state):
+            with patch.object(Path, "unlink", interrupt_cleanup), self.assertRaises(KeyboardInterrupt):
+                backup.prune_archives(self.state)
+            self.assertFalse(old.exists())
+            self.assertEqual(len(list(retired.iterdir())), 1)
+            self.assertEqual(self.bundle_names(), [latest.name])
+            backup.prune_archives(self.state)
+        self.assertFalse(retired.exists())
+        self.assertTrue(latest.exists())
+
+    def test_shared_recovery_lock_excludes_copy(self):
+        with backup.backup_lock(self.state, shared=True):
+            with backup.backup_lock(self.state, shared=True):
+                with self.assertRaisesRegex(backup.BackupError, "storage is busy"):
+                    backup.copy_latest(self.state)
+        self.assertFalse(self.bundle_names())
+
+    def test_init_requires_original_key_for_existing_bundle(self):
+        example = self.state / f"siva-{self.day}-20260101T000000000000Z.backup"
+        example.mkdir(mode=0o700)
+        key = self.state / "passphrase"
+        key.unlink()
+        with self.assertRaisesRegex(backup.BackupError, "original SIVA passphrase"):
+            backup.init_state(self.state)
+        self.assertFalse(key.exists())
 
 
 if __name__ == "__main__":

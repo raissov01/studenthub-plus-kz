@@ -11,7 +11,7 @@ decryption keys remain available after loss of the VPS.
 | Artifact | Contents |
 | --- | --- |
 | `data.tar.gpg` | The newest `studenthub-YYYY-MM-DD.dump` and `uploads-YYYY-MM-DD.tgz` pair from `/opt/studenthub/backups`. Both files must be less than 24 hours old. |
-| `config.tar.gpg` | `/opt/studenthub/.env` plus `wabot.env` and `kaspi-pos.env` when present. The manifest records absent optional files explicitly. |
+| `config.tar.gpg` | Required `/opt/studenthub/.env` and `/opt/studenthub/wabot.env`, plus `kaspi-pos.env` when present. The manifest records the absence of the optional Kaspi configuration. |
 
 Each artifact is a streaming GnuPG AES-256/OCB OpenPGP archive. Both encrypted
 manifests carry the same snapshot identifier and the release SHA observed during
@@ -25,8 +25,11 @@ mode `0600` and a dedicated GnuPG home. Keep the passphrase available alongside
 the laptop's recovery copy. The copy process pipes both plaintext streams
 directly from SSH to GnuPG and writes ciphertext only. A successful copy
 authenticates and rehashes both archives before publishing their directory in
-one rename. It retains the newest successful bundle for each of the latest 14
-copied dates. Published ciphertext files use mode `0600`.
+one rename. Verification requires GnuPG to report AES-256/OCB and complete
+authentication. It retains the newest successful bundle for each of the latest 14
+copied dates. When pruning an old bundle, the program first renames the entire
+directory, then removes its ciphertext files. A later run can finish interrupted
+cleanup. Published ciphertext files use mode `0600`.
 
 ## Installation and schedule
 
@@ -48,9 +51,10 @@ install -m 0600 scripts/siva-offhost-source.py "$INSTALL_DIR/"
 
 The optional user-level systemd timer runs daily at **23:10 UTC**, 30 minutes
 after the VPS job is scheduled. `Persistent=yes` catches a missed run when the
-user manager starts again. A laptop that stays offline keeps its previously
-verified copies and resumes when it has a user session and network access.
-The service uses the operator's existing SSH authentication context.
+user manager starts again. The service uses the operator's existing SSH
+authentication context. An offline laptop or unavailable SSH authentication
+can trigger up to three retries at five-minute intervals. A longer interruption
+waits for the next daily activation or a manual copy.
 
 ```bash
 install -d "$HOME/.config/systemd/user"
@@ -70,6 +74,9 @@ returns nonzero and preserves prior published bundles.
 Use the laptop passphrase and a compatible GnuPG installation. Verify both
 artifacts before starting recovery. This command prints the daily pair metadata
 and the configuration filenames that are present or absent.
+When moving the bundle to a replacement workstation, place the original
+passphrase file under the private SIVA state directory with mode `0600` before
+running `init`.
 
 ```bash
 STATE="$HOME/.local/share/siva-offhost-backup"
@@ -80,20 +87,28 @@ BUNDLE="$STATE/<selected-siva-bundle>.backup"
 ```
 
 For an authorized recovery, stream each decrypted artifact to a private
-staging directory on the replacement host. Use a replacement host under the
-operator's control and confirm its SSH host key before sending the archives.
+staging directory on the replacement host. Set `SIVA_RECOVERY_HOST` to
+`root@<replacement-vps>` for a host under the operator's control and confirm
+its SSH host key. Hold a shared lock
+from verification through both transfers so a scheduled copy cannot prune the
+selected bundle in the middle of recovery.
 
 ```bash
-set -o pipefail
-decrypt_siva() {
-  gpg --homedir "$STATE/gnupg" --no-options --batch --no-tty \
-    --pinentry-mode loopback --no-symkey-cache --passphrase-file "$STATE/passphrase" \
-    --decrypt "$1"
-}
-decrypt_siva "$BUNDLE/data.tar.gpg" | ssh -o StrictHostKeyChecking=yes "$SIVA_RECOVERY_HOST" \
-  'umask 077; dir=$(mktemp -d /root/siva-recovery-data.XXXXXXXX); tar -xf - -C "$dir" && printf "%s\n" "$dir"'
-decrypt_siva "$BUNDLE/config.tar.gpg" | ssh -o StrictHostKeyChecking=yes "$SIVA_RECOVERY_HOST" \
-  'umask 077; dir=$(mktemp -d /root/siva-recovery-config.XXXXXXXX); tar -xf - -C "$dir" && printf "%s\n" "$dir"'
+(
+  set -euo pipefail
+  exec 9<"$STATE/copy.lock"
+  flock --shared 9
+  "$INSTALL_DIR/siva-offhost-backup.py" verify "$BUNDLE"
+  decrypt_siva() {
+    gpg --homedir "$STATE/gnupg" --no-options --batch --no-tty \
+      --pinentry-mode loopback --no-symkey-cache --passphrase-file "$STATE/passphrase" \
+      --decrypt "$1"
+  }
+  decrypt_siva "$BUNDLE/data.tar.gpg" | ssh -o StrictHostKeyChecking=yes -- "$SIVA_RECOVERY_HOST" \
+    'umask 077; dir=$(mktemp -d /root/siva-recovery-data.XXXXXXXX); tar -xf - -C "$dir" && printf "%s\n" "$dir"'
+  decrypt_siva "$BUNDLE/config.tar.gpg" | ssh -o StrictHostKeyChecking=yes -- "$SIVA_RECOVERY_HOST" \
+    'umask 077; dir=$(mktemp -d /root/siva-recovery-config.XXXXXXXX); tar -xf - -C "$dir" && printf "%s\n" "$dir"'
+)
 ```
 
 Use the staged dump and upload archive with the main recovery runbook.

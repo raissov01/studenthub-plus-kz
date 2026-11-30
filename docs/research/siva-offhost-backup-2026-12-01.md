@@ -16,12 +16,22 @@ application and WhatsApp configuration files. The optional Kaspi POS application
 configuration path was absent. The check read file metadata only. GnuPG 2.4.4 on
 the laptop emitted AES-256/OCB packets and rejected a tampered synthetic stream.
 
-Five end-to-end fixtures passed with fake SSH and real local GnuPG. They checked
-both archives and their modes, the configuration allowlist and absent-file
-metadata, tamper rejection, SSH failure after a complete stream, GnuPG failure,
-an out-of-space error, stale and incomplete source pairs, missing required
-configuration, and retention across a retry. The user service and timer passed
-`systemd-analyze --user verify` using a temporary executable path.
+Nine fixtures passed with fake SSH and real local GnuPG. They checked both
+archives and their modes, required API and WhatsApp configuration, explicit
+absence of optional Kaspi configuration, SSH failure after a complete stream,
+GnuPG failure, an out-of-space error, and stale or incomplete source pairs.
+The local verifier accepted genuine AES-256/OCB and rejected truncated
+ciphertext, an unencrypted `gpg --store` packet, AES-128/OCB, and AES-256/MDC.
+The verifier reads GnuPG's machine status on a separate descriptor and
+requires the expected mode and completed authentication before accepting a
+bundle.
+
+The fixtures also checked daily retention, interruption after retiring an
+older bundle, the shared recovery lock, and refusal to replace a missing
+passphrase when published bundles exist. The user service and persistent timer
+passed `systemd-analyze --user verify` against a temporary executable path.
+The service allows four starts per activation window, with five minutes before
+each retry.
 
 The first production copy, recovery from that copy, and user timer activation
 are pending review. The rehearsal used fake SSH, synthetic data and a temporary
