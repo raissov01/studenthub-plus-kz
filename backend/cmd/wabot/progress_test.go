@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -59,14 +60,16 @@ func TestHandleDeliversProgressBeforeGenerationCompletes(t *testing.T) {
 }
 
 func TestAPITruncatedProgressIsNotSuccessfulCompletion(t *testing.T) {
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		fmt.Fprintln(w, `{"progress":{"text":"working"}}`)
 	}))
 	defer srv.Close()
 	calls := 0
 	_, err := NewAPI(srv.URL, testSecret).Message(context.Background(), Incoming{}, func(Reply) { calls++ })
-	if err == nil || !strings.Contains(err.Error(), "incomplete") || calls != 1 {
-		t.Fatal("truncated stream accepted", err, calls)
+	if err == nil || !strings.Contains(err.Error(), "incomplete") || calls != 1 || requests.Load() != 1 {
+		t.Fatal("truncated stream accepted or replayed", err, calls, requests.Load())
 	}
 }

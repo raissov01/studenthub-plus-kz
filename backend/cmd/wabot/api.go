@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -46,18 +50,30 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	return a.postJSON(ctx, a.hc, path, body, out, progress...)
+}
+
+func (a *API) postJSON(ctx context.Context, client *http.Client, path string, body []byte, out any, progress ...func(Reply)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return errAPIRequest
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-WA-Bot-Secret", a.secret)
 	if len(progress) > 0 {
 		req.Header.Set("Accept", "application/x-ndjson")
 	}
-	resp, err := a.hc.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("request failed: %w", scrub(err))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var op *net.OpError
+		var dns *net.DNSError
+		if (errors.As(err, &op) && op.Op == "dial") || errors.As(err, &dns) {
+			return errAPIDial
+		}
+		return errAPIRequest
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -73,7 +89,10 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 				Replies  json.RawMessage `json:"replies"`
 			}
 			if err := dec.Decode(&frame); err != nil {
-				return fmt.Errorf("incomplete message response: %w", err)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return errors.New("incomplete message response")
 			}
 			if frame.Progress != nil && !notified && len(progress) > 0 {
 				notified = true
@@ -92,7 +111,10 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("api response read failed")
 	}
 	if len(raw) > maxBody {
 		return fmt.Errorf("response too large")
@@ -102,6 +124,13 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 	}
 	return json.Unmarshal(raw, out)
 }
+
+// Keep connection failures distinguishable without retaining a URL, peer address
+// or resolver name in the errors the transport logs.
+var (
+	errAPIDial    = errors.New("api connection failed")
+	errAPIRequest = errors.New("api request failed")
+)
 
 // scrub keeps only the error text without the URL (no secrets or hosts in logs).
 func scrub(err error) error {
@@ -113,13 +142,43 @@ func scrub(err error) error {
 
 // Message sends an incoming message and returns the replies.
 func (a *API) Message(ctx context.Context, in Incoming, progress ...func(Reply)) ([]Reply, error) {
+	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
+	defer cancel()
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	client := *a.hc
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	var out struct {
 		Replies []Reply `json:"replies"`
 	}
-	if err := a.post(ctx, "/api/internal/wa/message", 150*time.Second, in, &out, progress...); err != nil {
-		return nil, err
+	const maxAttempts = 11
+	backoff := 250 * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var gotConn atomic.Bool
+		attemptCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+		})
+		err := a.postJSON(attemptCtx, &client, "/api/internal/wa/message", body, &out, progress...)
+		if err == nil {
+			return out.Replies, nil
+		}
+		// Once the transport has a connection, even an unexpected network error
+		// may follow a dispatched request. Only a failed dial before that point is safe to repeat.
+		if !errors.Is(err, errAPIDial) || gotConn.Load() || attempt == maxAttempts {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(backoff):
+			backoff = min(2*backoff, 15*time.Second)
+		}
 	}
-	return out.Replies, nil
 }
 
 // Outbox claims the queued proactive messages.
