@@ -10,6 +10,9 @@ import (
 // Only addressed, successfully answered group exchanges live here. No passive group messages, database writes,
 // member identities or cross-group sharing. Entries expire after 30 minutes; six exchanges and 6,000 runes max.
 var groupConversations = newGroupConversations()
+var privateConversations = func() *conversationMemory { m := newGroupConversations(); m.limit = 12000; return m }()
+
+type privateMemoryKey struct{}
 
 type groupConversation struct {
 	turns   []chat.Msg
@@ -19,6 +22,7 @@ type conversationMemory struct {
 	mu     sync.Mutex
 	groups map[string]groupConversation
 	now    func() time.Time
+	limit  int
 }
 
 func newGroupConversations() *conversationMemory {
@@ -68,7 +72,11 @@ func (m *conversationMemory) add(key, question, answer string) {
 	for _, turn := range v.turns {
 		size += len([]rune(turn.Content.(string)))
 	}
-	for len(v.turns) > 0 && (len(v.turns) > conversationMessages || size > conversationRunes) {
+	limit := m.limit
+	if limit == 0 {
+		limit = conversationRunes
+	}
+	for len(v.turns) > 0 && (len(v.turns) > conversationMessages || size > limit) {
 		size -= len([]rune(v.turns[0].Content.(string))) + len([]rune(v.turns[1].Content.(string)))
 		v.turns = v.turns[2:]
 	}

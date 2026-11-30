@@ -18,6 +18,8 @@ import {
 import { connectQuizLive, type ConnectionState } from '@/lib/quiz-live';
 import { AnswerControl, answerText, QuestionMedia, Timer } from './answer';
 import { ErrorText, Field, Loading, useTask } from './common';
+import { GameAudioControls, GamePowers, useGameAudio } from './game-controls';
+import { emptyGame } from '@/lib/quiz-game';
 export function QuizJoin({ initialCode = '' }: { initialCode?: string }) {
   const { tt, lang } = useApp();
   const router = useRouter();
@@ -155,6 +157,10 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
     [errorCode, setErrorCode] = useState(''),
     [progress, setProgress] = useState(0),
     [url, setUrl] = useState('');
+  const [game, setGame] = useState(emptyGame);
+  const audio = useGameAudio(deadline, phase === 'question' && !acked);
+  const sounds = useRef(audio);
+  useEffect(() => { sounds.current = audio; }, [audio]);
   const socket = useRef<ReturnType<typeof connectQuizLive> | null>(null);
   useEffect(() => {
     queueMicrotask(() => setUrl(new URL(`/quiz/join?code=${identity.code}`, window.location.origin).href));
@@ -165,12 +171,20 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
           setTotal(m.data.total);
           setPhase(m.data.status);
           setAcked(!!m.data.you?.answered);
+          if (m.data.you?.game) setGame(m.data.you.game);
           setPending(false);
           break;
         case 'lobby':
           setPlayers(m.data.players);
           break;
+        case 'power_state':
+          setGame(m.data); setPending(false);
+          break;
+        case 'time_added':
+          setDeadline(Date.now() + m.data.deadline - m.data.serverTime);
+          break;
         case 'question':
+          setGame(g => ({ ...g, hidden: [], double: false }));
           setQuestion(m.data.question);
           setIndex(m.data.index);
           setTotal(m.data.total);
@@ -195,6 +209,8 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
           if (m.data.reason === 'duplicate') setAcked(true);
           break;
         case 'reveal':
+          if (m.data.you?.game) setGame(m.data.you.game);
+          if (m.data.you) sounds.current.play(m.data.you.isCorrect ? ((m.data.you.streak || 0) >= 3 ? 'streak' : 'correct') : 'wrong');
           setReveal(m.data);
           setPhase('reveal');
           setLeaders(m.data.leaderboard);
@@ -202,6 +218,7 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
           setAcked(false);
           break;
         case 'ended':
+          sounds.current.stop('lobby-loop'); sounds.current.play('streak');
           setPhase('ended');
           setLeaders(m.data.leaderboard);
           setPending(false);
@@ -236,6 +253,7 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
     if (!socket.current?.send({ type })) setErrorCode('offline');
   };
   const messages: Record<string, [string, string]> = {
+    power_unavailable: ['Бұл күшейткіш қазір қолжетімсіз.', 'Это усиление сейчас недоступно.'],
     late: ['Уақыт бітті.', 'Время истекло.'],
     bad_answer: ['Жауапты толықтырыңыз.', 'Заполните ответ полностью.'],
     duplicate: ['Жауап қабылданған.', 'Ответ уже принят.'],
@@ -261,6 +279,8 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
                 : tt('Қосылуда…', 'Подключение…')}
         </p>
       </header>
+      <GameAudioControls audio={audio} />
+      {!host && phase !== 'lobby' && <div className="quiz-game-stats"><p><strong>{game.score}</strong><span>{tt('Ойын ұпайы', 'Игровые баллы')}</span></p><p><strong>{game.streak}</strong><span>{tt('Дұрыс жауап сериясы', 'Серия верных ответов')}</span></p></div>}
       {!ended && phase === 'lobby' && (
         <>
           {host ? (
@@ -386,8 +406,13 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
                   q={question}
                   value={answer}
                   change={setAnswer}
+                  hiddenOptions={game.hidden}
                   disabled={acked || pending || connection !== 'connected'}
                 />
+                <GamePowers state={game} busy={acked || pending || connection !== 'connected'} mcq={question.type === 'mcq' && (question.options?.length || 0) >= 3} live activate={power => {
+                  audio.start();
+                  if (socket.current?.send({ type: 'power', index, power })) setPending(true); else setErrorCode('offline');
+                }} />
                 {acked ? (
                   <p role="status">
                     {tt('Жауап қабылданды. Нәтижені күтіңіз.', 'Ответ принят. Дождитесь результата.')}
@@ -397,6 +422,7 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
                     className="btn"
                     disabled={answer === null || pending || connection !== 'connected'}
                     onClick={() => {
+                      audio.start();
                       if (socket.current?.send({ type: 'answer', index, answer })) setPending(true);
                       else setErrorCode('offline');
                     }}
@@ -413,6 +439,7 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
                 <b>{tt('Дұрыс жауап:', 'Верный ответ:')}</b> {answerText(reveal.correct, question, tt)}
               </p>
               <p>{reveal.explanation}</p>
+              {reveal.you && <p>{tt(`Осы жауапқа: +${reveal.you.points} ұпай`, `За этот ответ: +${reveal.you.points} баллов`)}</p>}
               {reveal.you && (
                 <p>
                   {tt(

@@ -39,6 +39,34 @@ var (
 	self   = []types.JID{botPN, botLID}
 )
 
+func TestPrivatePhotoMetadataAndDownloadBoundary(t *testing.T) {
+	photo := &waE2E.ImageMessage{Mimetype: proto.String("image/jpeg"), FileLength: proto.Uint64(100), MediaKey: []byte("private-photo-key")}
+	event := group(&waE2E.Message{ImageMessage: photo})
+	event.Info.IsGroup = false
+	event.Info.Chat = types.NewJID("77009998877", types.DefaultUserServer)
+	event.Info.Sender = event.Info.Chat
+	in, ok := parseMessage(event, self, nil)
+	if !ok || in.Document == nil || in.imageMessage != photo || in.Document.FileName != "photo.jpg" {
+		t.Fatal("captionless private photo was lost")
+	}
+	raw, _ := json.Marshal(in)
+	if strings.Contains(string(raw), "private-photo-key") || strings.Contains(string(raw), "cHJpdmF0ZS1waG90by1rZXk") {
+		t.Fatal("photo encryption key serialized")
+	}
+	photo.FileLength = proto.Uint64(incomingDocumentLimit + 1)
+	var client WA // rejecting the declared size must not reach the network client
+	if got := client.enrichDocument(in); got.Document.Error != "unsupported_or_large" || len(got.Document.Data) != 0 {
+		t.Fatal("oversized photo was not rejected before download")
+	}
+	photo.Caption = proto.String("Сива, осыдан квиз жаса")
+	event.Info.IsGroup = true
+	event.Info.Chat = types.NewJID("123456", types.GroupServer)
+	in, ok = parseMessage(event, self, nil)
+	if !ok || in.Document != nil || in.imageMessage != nil {
+		t.Fatal("group photo attached to private download flow")
+	}
+}
+
 func group(msg *waE2E.Message) *events.Message {
 	return &events.Message{Message: msg, Info: types.MessageInfo{
 		ID: "G1", MessageSource: types.MessageSource{

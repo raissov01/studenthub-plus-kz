@@ -96,7 +96,7 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		return Incoming{}, false
 	}
 	text, ci := extractText(m)
-	if text == "" && (m.GetDocumentMessage() == nil || e.Info.IsGroup || chat.Server == types.GroupServer) {
+	if text == "" && ((m.GetDocumentMessage() == nil && m.GetImageMessage() == nil) || e.Info.IsGroup || chat.Server == types.GroupServer) {
 		return Incoming{}, false
 	}
 	group := e.Info.IsGroup || chat.Server == types.GroupServer
@@ -127,6 +127,11 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		doc := m.GetDocumentMessage()
 		in.Document = &Document{FileName: doc.GetFileName(), Mime: doc.GetMimetype()}
 		in.documentMessage = doc
+	}
+	if !group && m.GetImageMessage() != nil {
+		image := m.GetImageMessage()
+		in.imageMessage = image
+		in.Document = &Document{FileName: "photo.jpg", Mime: image.GetMimetype()}
 	}
 	if group {
 		in.Chat = chat.ToNonAD().String()

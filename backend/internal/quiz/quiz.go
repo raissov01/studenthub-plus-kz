@@ -71,10 +71,15 @@ func Routes(mux httpx.Router) {
 	h("GET /api/quiz/quizzes/{id}/play", playByID)
 	h("GET /api/quiz/quizzes/{id}/stats", auth.Need(stats))
 	h("POST /api/quiz/quizzes/{id}/attempts", auth.Write(submit))
+	h("POST /api/quiz/quizzes/{id}/feedback", auth.Write(gameFeedback))
 	// share links
 	h("GET /api/quiz/s/{code}", playByCode)
 	h("GET /api/quiz/s/{code}/meta", shareMeta)
 	h("POST /api/quiz/s/{code}/clone", w(cloneByCode))
+	// private capability links for quizzes generated in an unlinked WhatsApp chat
+	h("GET /api/quiz/guest/{code}", guestPlay)
+	h("POST /api/quiz/guest/{code}/feedback", auth.Write(guestFeedback))
+	h("POST /api/quiz/guest/{code}/attempts", auth.Write(guestSubmit))
 	// attempts
 	h("GET /api/quiz/attempts", auth.Need(history))
 	h("GET /api/quiz/attempts/{id}", auth.Need(getAttempt))

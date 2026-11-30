@@ -16,11 +16,12 @@ export function QuizSplitLinks({ quiz, share = '' }: { quiz: QuizMeta; share?: s
   const { tt } = useApp();
   const [size, setSize] = useState(Math.min(50, quiz.questionCount)), [from, setFrom] = useState(1), [to, setTo] = useState(Math.min(50, quiz.questionCount));
   const [status, setStatus] = useState(''), [error, setError] = useState('');
+  const [game,setGame]=useState(false);
   const code = share || (quiz.visibility === 'unlisted' ? quiz.shareCode : '');
   const link = (start: number, count: number) => {
     const p = new URLSearchParams({ from: String(start), limit: String(count) });
     if (code) p.set('share', code);
-    return `/quiz/${quiz.id}/play?${p}`;
+    return `/quiz/${quiz.id}/${game ? 'game' : 'play'}?${p}`;
   };
   const validSize = Number.isInteger(size) && size > 0 && size <= quiz.questionCount;
   const parts = validSize ? Array.from({ length: Math.ceil(quiz.questionCount / size) }, (_, i) => ({ start: i * size + 1, count: Math.min(size, quiz.questionCount - i * size) })) : [];
@@ -34,6 +35,7 @@ export function QuizSplitLinks({ quiz, share = '' }: { quiz: QuizMeta; share?: s
     <div className="quiz-stack">
       <p className="muted">{tt('Әр бөлік — осы квиздің таңдалған сұрақтарына сілтеме. Нәтиже тек сол сұрақтар бойынша есептеледі.', 'Каждая часть — ссылка на выбранные вопросы этого квиза. Результат считается только по ним.')}</p>
       {quiz.visibility === 'private' && <p className="note">{tt('Квиз тек өзіңізге ашық. Басқаларға жіберу үшін көріну баптауын өзгертіңіз.', 'Квиз доступен только вам. Для других измените настройки доступа.')}</p>}
+      <label className="quiz-check"><input type="checkbox" checked={game} onChange={e=>setGame(e.target.checked)} />{tt('Ойын режимі', 'Игровой режим')}</label>
       <Field label={tt('Бір бөліктегі сұрақ саны', 'Вопросов в одной части')} type="number" min={1} max={quiz.questionCount} value={size} onChange={v => setSize(Number(v))} />
       <button className="btn ghost" type="button" disabled={!parts.length} onClick={() => void copy(parts.map(p => `${p.start}–${p.start + p.count - 1}: ${window.location.origin}${link(p.start, p.count)}`).join('\n'))}>{tt('Барлық бөлік сілтемесін көшіру', 'Скопировать ссылки на все части')}</button>
       <ol className="ready-parts">{parts.map(p => <li key={p.start}><Link className="link-btn" href={link(p.start, p.count)}>{p.start}–{p.start + p.count - 1}</Link><button className="btn ghost" type="button" aria-label={tt(`${p.start}–${p.start + p.count - 1} сілтемесін көшіру`, `Скопировать ссылку ${p.start}–${p.start + p.count - 1}`)} onClick={() => void copy(window.location.origin + link(p.start, p.count))}>{tt('Көшіру', 'Копировать')}</button></li>)}</ol>

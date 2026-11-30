@@ -3,6 +3,7 @@ package quiz
 import (
 	"bytes"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -154,6 +155,25 @@ func readyFinalize(d *readyDraft, key string) readyItem {
 }
 
 func parseReadyLines(lines []sourceLine) []readyItem {
+	// Legacy exam exports use ??? for questions and -/+ for choices. Only + is an answer key.
+	number, option := 0, 0
+	legacy := false
+	normalized := append([]sourceLine(nil), lines...)
+	for i, line := range normalized {
+		text := strings.TrimSpace(line.Text)
+		if strings.HasPrefix(text, "???") {
+			number++
+			option = 0
+			legacy = true
+			normalized[i].Text = fmt.Sprintf("%d. %s", number, strings.TrimSpace(strings.TrimPrefix(text, "???")))
+		} else if legacy && (strings.HasPrefix(text, "-") || strings.HasPrefix(text, "+")) && option < 8 {
+			marked := strings.HasPrefix(text, "+")
+			normalized[i].Text = fmt.Sprintf("%c) %s", 'A'+option, strings.TrimSpace(text[1:]))
+			normalized[i].Marked = normalized[i].Marked || marked
+			option++
+		}
+	}
+	lines = normalized
 	var drafts []*readyDraft
 	var cur *readyDraft
 	keys := map[int]string{}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"go.mau.fi/whatsmeow"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -39,17 +40,30 @@ func boundedMediaClient() *http.Client {
 }
 func (w *WA) enrichDocument(in Incoming) Incoming {
 	doc := in.documentMessage
-	if in.Group || in.FromMe || doc == nil || in.Document == nil {
+	if in.Group || in.FromMe || (doc == nil && in.imageMessage == nil) || in.Document == nil {
 		return in
 	}
-	ext := strings.ToLower(filepath.Ext(doc.GetFileName()))
-	if (ext != ".pdf" && ext != ".docx" && ext != ".xlsx") || doc.GetFileLength() == 0 || doc.GetFileLength() > incomingDocumentLimit {
+	var media whatsmeow.DownloadableMessage
+	var length uint64
+	allowed := false
+	if doc != nil {
+		media = doc
+		length = doc.GetFileLength()
+		ext := strings.ToLower(filepath.Ext(doc.GetFileName()))
+		allowed = ext == ".pdf" || ext == ".docx" || ext == ".xlsx"
+	}
+	if image := in.imageMessage; image != nil {
+		media = image
+		length = image.GetFileLength()
+		allowed = image.GetMimetype() == "image/jpeg" || image.GetMimetype() == "image/png" || image.GetMimetype() == "image/webp"
+	}
+	if !allowed || length == 0 || length > incomingDocumentLimit {
 		in.Document.Error = "unsupported_or_large"
 		return in
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	data, err := w.cli.Download(ctx, doc)
+	data, err := w.cli.Download(ctx, media)
 	if err != nil || len(data) == 0 || len(data) > incomingDocumentLimit {
 		in.Document.Error = "download_failed"
 		return in

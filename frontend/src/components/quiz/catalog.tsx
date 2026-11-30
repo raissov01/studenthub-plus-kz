@@ -330,8 +330,9 @@ export function QuizDetail({ id, share = '' }: { id: string; share?: string }) {
         </p>
       </header>
       <div className="quiz-actions">
+        <Link className="btn" href={`/quiz/${quiz.id}/game${share ? '?share=' + encodeURIComponent(share) : ''}`}>{tt('Ойын режимі', 'Игровой режим')}</Link>
         <Link
-          className="btn"
+          className="btn ghost"
           href={`/quiz/${quiz.id}/play${share ? '?share=' + encodeURIComponent(share) : ''}`}
         >
           {tt('Жаттығуды бастау', 'Начать тренировку')}

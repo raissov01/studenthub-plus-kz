@@ -17,14 +17,20 @@ import (
 
 type QuizRequest struct {
 	Topic, FileName, Lang string
+	Source                string
+	OwnerKey              string
+	Force                 bool
+	FirstAnswerConfirmed  bool
+	Progress              func()
 	Data                  []byte
 	Count                 int
 	Notes                 bool
 }
 type QuizResult struct {
-	URL   string
-	Count int
-	Error string
+	URL          string
+	Count        int
+	Error        string
+	ConfirmFirst bool
 }
 
 var CreateQuiz func(context.Context, *auth.User, QuizRequest) QuizResult
@@ -33,6 +39,7 @@ type pendingQuiz struct {
 	count int
 	notes bool
 	ready bool
+	first bool
 	topic string
 	at    time.Time
 }
@@ -43,13 +50,35 @@ var quizDialogs = struct {
 }{items: map[string]pendingQuiz{}}
 var quizCount = regexp.MustCompile(`(?i)(\d{1,4})\s*(?:сұрақ[а-яәғқңөұүі]*|сурак[а-я]*|вопрос[а-я]*|questions?)`)
 
+func quizSpelling(q string) string {
+	for _, from := range []string{"куизис", "квизис", "куизз", "куиз"} {
+		q = strings.ReplaceAll(q, from, "квиз")
+	}
+	return q
+}
+
+var numberedSource = regexp.MustCompile(`(?m)^\s*\d{1,3}[.)]\s+`)
+
+func recentQuizSource(s Settings, chat string) string {
+	turns := privateConversations.load(s.HashHex("chat", chat))
+	for i := len(turns) - 1; i >= 0; i-- {
+		if turns[i].Role != "user" {
+			continue
+		}
+		value, _ := turns[i].Content.(string)
+		if len(numberedSource.FindAllStringIndex(value, 3)) >= 3 {
+			return value
+		}
+	}
+	return ""
+}
 func quizTopic(q string) string {
 	if addressed, ok := Trigger(q); ok {
 		q = addressed
 	}
 	q = quizCount.ReplaceAllString(q, "")
 	ignored := map[string]bool{}
-	for _, word := range strings.Fields("квиз куиз тест quiz жаса жасап жасашы жасай жасайсын жасайсынба жасайаласынба жасайаласын жасау жасауга жасапберши жасапбер квизжаса квизжасапбер курастыр курастырып курастыршы курастырыпбер создай создать сделай сделать составь составить create make generate дайын готовый готовых готовые сурак questions question берши бер маган мне пожалуйста can you please a an for me по на из алaсын аласын ба ма бе ме") {
+	for _, word := range strings.Fields("керек кажет нужно надо хочу болсын квиз куиз тест quiz жаса жасап жасашы жасай жасайсын жасайсынба жасайаласынба жасайаласын жасау жасауга жасапберши жасапбер квизжаса квизжасапбер курастыр курастырып курастыршы курастырыпбер создай создать сделай сделать составь составить create make generate дайын готовый готовых готовые сурак questions question берши бер маган мне пожалуйста can you please a an for me по на из алaсын аласын ба ма бе ме") {
 		ignored[word] = true
 	}
 	words := []string{}
@@ -63,7 +92,7 @@ func quizTopic(q string) string {
 }
 
 func quizQuestion(q string) bool {
-	q = commandLetters.Replace(strings.ToLower(q))
+	q = quizSpelling(commandLetters.Replace(strings.ToLower(q)))
 	if word(q) == "5" {
 		return true
 	}
@@ -81,7 +110,7 @@ func quizQuestion(q string) bool {
 	if has("калай", "как ", "деген не", "болад", "бола ма") {
 		return false
 	}
-	return has("жаса", "курастыр", "созда", "сдела", "состав", "create", "make", "generate") || anyOf(q, "квиз", "куиз", "quiz", "тест", "5")
+	return has("жаса", "курастыр", "созда", "сдела", "состав", "бер", "исте", "откиз", "енди", "create", "make", "generate") || anyOf(q, "квиз", "куиз", "quiz", "тест", "5")
 }
 func quizPending(key string) (pendingQuiz, bool) {
 	quizDialogs.Lock()
@@ -114,8 +143,31 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	key := s.HashHex("chat", in.Chat)
 	pending, waiting := quizPending(key)
 	initial := quizQuestion(q)
+	confirmedFirst := waiting && pending.first && IsYes(q)
+	if waiting && pending.first && !initial && in.Document == nil {
+		if IsNo(q) {
+			forgetAttachment(key)
+			quizClear(key)
+			return text(tr(lang, "Дұрыс жауаптары белгіленген файл не жауап кілтін жіберіңіз.", "Пришлите файл с отмеченными правильными ответами или ключ.", "Send a file with marked correct answers or an answer key.")), true
+		}
+		if !confirmedFirst {
+			return text(tr(lang, "Файлдағы әр сұрақтың бірінші нұсқасы дұрыс па? Иә немесе жоқ деп жазыңыз.", "В каждом вопросе файла верен первый вариант? Напишите да или нет.", "Is the first option correct for every question? Reply yes or no.")), true
+		}
+		in.Document = recalledPhoto(key)
+		if in.Document == nil {
+			quizClear(key)
+			return text(tr(lang, "Файлдың күту уақыты бітті. Қайта жіберіңіз.", "Время ожидания файла истекло. Отправьте снова.", "The file expired. Send it again.")), true
+		}
+	}
 	if !initial && !waiting && in.Document == nil {
 		return nil, false
+	}
+	if !initial && !waiting && quizPhoto(in.Document) {
+		if in.Document.Error != "" || len(in.Document.Data) == 0 || len(in.Document.Data) > 4<<20 {
+			return text(tr(lang, "Фото жүктелмеді. Анық фотоны қайта жіберіңіз, 4 МБ-қа дейін.", "Фото не загрузилось. Пришлите чёткое фото повторно, до 4 МБ.", "The photo did not download. Send a clear photo again, up to 4 MB.")), true
+		}
+		rememberPhoto(key, in.Document)
+		return text(tr(lang, "Фотоны алдым. Осы суреттен тест керек болса, «осыдан квиз жаса» деп, сұрақ санын жазыңыз.", "Фото получил. Для теста по этому фото напишите «создай из него квиз» и количество вопросов.", "Photo received. To make a quiz from it, say ‘create a quiz from this’ and the question count.")), true
 	}
 	if !initial && !waiting && in.Document != nil {
 		return text(tr(lang, "Осы файлдан квиз жасау үшін «квиз жаса» деп жазыңыз, содан кейін файлды қайта жіберіңіз.", "Чтобы сделать квиз из файла, напишите «создай квиз», затем отправьте файл ещё раз.", "To make a quiz from this file, send ‘create quiz’, then resend the file.")), true
@@ -127,10 +179,21 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	if CreateQuiz == nil {
 		return text(tr(lang, "Квиз қазір қолжетімсіз.", "Квизы сейчас недоступны.", "Quizzes are unavailable right now.")), true
 	}
-	if u.NeedsConsent() {
+	if u != nil && u.NeedsConsent() {
 		return text(tr(lang, "Алдымен сайтқа кіріп, деректерді өңдеуге келісіңіз:", "Сначала войдите на сайт и дайте согласие:", "First sign in and accept consent on the site:") + "\n" + config.SiteURL() + "/quiz/new"), true
 	}
-	request := QuizRequest{Lang: lang, Count: 10}
+	request := QuizRequest{Lang: lang, Count: 10, OwnerKey: key, FirstAnswerConfirmed: confirmedFirst, Force: strings.Contains(strings.ToLower(q), "жаңа нұсқа") || strings.Contains(strings.ToLower(q), "новый вариант") || strings.Contains(strings.ToLower(q), "new version")}
+	if in.Document == nil && initial && (strings.Contains(q, "осы") || strings.Contains(q, "фото") || strings.Contains(q, "сурет") || len(strings.Fields(q)) <= 3) {
+		if photo := recalledPhoto(key); photo != nil {
+			in.Document = photo
+		}
+	}
+	if waiting && len(numberedSource.FindAllStringIndex(q, 3)) >= 3 {
+		request.Source = q
+	}
+	if initial && (strings.Contains(strings.ToLower(q), "осы") || strings.Contains(strings.ToLower(q), "сурак") || strings.Contains(strings.ToLower(q), "сұрақ") || strings.Contains(strings.ToLower(q), "дайын") || len(strings.Fields(q)) <= 3) {
+		request.Source = recentQuizSource(s, in.Chat)
+	}
 	if waiting {
 		request.Count = pending.count
 		request.Notes = pending.notes
@@ -146,7 +209,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	folded := commandLetters.Replace(strings.ToLower(q))
 	readyRequest := initial && ((strings.Contains(folded, "дайын") && (strings.Contains(folded, "сурак") || strings.Contains(folded, "тест") || strings.Contains(folded, "квиз"))) || (strings.Contains(folded, "готов") && (strings.Contains(folded, "вопрос") || strings.Contains(folded, "тест"))) || strings.Contains(folded, "ready-made"))
-	if in.Document == nil && (readyRequest || (waiting && pending.ready && !initial)) {
+	if in.Document == nil && request.Source == "" && (readyRequest || (waiting && pending.ready && !initial)) {
 		quizWait(key, pendingQuiz{count: request.Count, ready: true})
 		return text(tr(lang, "Дайын сұрақтар мен жауаптар бар Word (.docx), PDF немесе Excel (.xlsx) файлын жіберіңіз, 4 МБ-қа дейін. Сұрақтарды өзгертпей оқып, алдын ала қарап таңдауға сілтеме беремін.", "Пришлите Word (.docx), PDF или Excel (.xlsx) с готовыми вопросами и ответами, до 4 МБ. Прочитаю их без генерации и дам ссылку для проверки и выбора.", "Send a Word (.docx), PDF or Excel (.xlsx) file with the existing questions and answers, up to 4 MB. I will import them without generating new questions and give you a review link.")), true
 	}
@@ -155,11 +218,14 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	if in.Document != nil {
 		request.FileName = filepath.Base(in.Document.FileName)
+		if quizPhoto(in.Document) {
+			request.Source = ""
+		}
 		request.Data = in.Document.Data
 		if in.Document.Error != "" || len(request.Data) == 0 || len(request.Data) > 4<<20 {
 			return text(tr(lang, "Файл жүктелмеді. Word (.docx), PDF немесе Excel (.xlsx), 4 МБ-қа дейін жіберіңіз.", "Не удалось загрузить файл. Пришлите Word (.docx), PDF или Excel (.xlsx) до 4 МБ.", "File download failed. Send Word (.docx), PDF or Excel (.xlsx), up to 4 MB.")), true
 		}
-	} else if request.Topic == "" {
+	} else if request.Topic == "" && request.Source == "" {
 		topic := quizTopic(q)
 		if len([]rune(topic)) < 3 || (request.Notes && initial) || strings.Contains(folded, "файл") || strings.Contains(folded, "pdf") || strings.Contains(folded, "ворд") {
 			quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes})
@@ -189,15 +255,23 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		if len(request.Data) > 0 && !request.Notes {
 			message = tr(lang, "Файлдағы сұрақтарды оқып жатырмын, сәл күтіңіз…", "Читаю вопросы из файла, немного подождите…", "Reading the questions from your file, please wait…")
 		}
-		progress(message)
+		request.Progress = func() { progress(message) }
 	}
 	result := CreateQuiz(cctx, u, request)
+	if result.ConfirmFirst {
+		rememberAttachment(key, in.Document)
+		quizWait(key, pendingQuiz{count: request.Count, first: true})
+		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Дұрыс жауаптар белгіленбеген. Әр сұрақтың бірінші жауап нұсқасы дұрыс па? Иә немесе жоқ деп жазыңыз.", result.Count), fmt.Sprintf("В файле найдено %d вопросов без ключа. В каждом вопросе верен первый вариант? Напишите да или нет.", result.Count), fmt.Sprintf("Found %d questions without an answer key. Is the first option correct in every question? Reply yes or no.", result.Count))), true
+	}
 	if result.Error != "" {
 		ratelimit.Reset(ctx, dedupe)
 		return text(Format(result.Error)), true
 	}
 	quizClear(key)
 	link := config.SiteURL() + result.URL
+	if strings.HasPrefix(result.URL, "/quiz/guest/") {
+		return text(tr(lang, fmt.Sprintf("%d сұрақтық квиз дайын:\n%s\nАккаунтсыз ойнай аласыз. Сілтеме 1 сағат жұмыс істейді. ЖИ құрастырған жауаптарды тексеріңіз.", result.Count, link), fmt.Sprintf("Квиз на %d вопросов готов:\n%s\nМожно играть без аккаунта. Ссылка действует 1 час. Проверьте ответы ИИ.", result.Count, link), fmt.Sprintf("Your %d-question quiz is ready:\n%s\nPlay without an account. Link lasts 1 hour. Review AI-generated answers.", result.Count, link))), true
+	}
 	if strings.HasPrefix(result.URL, "/quiz/new?import=") {
 		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Алдын ала қарап, қажетті сұрақтарды таңдаңыз:\n%s\nБұл сілтемені 15 минут ішінде ашыңыз. Квиз тек сақтағаннан кейін жасалады.", result.Count, link), fmt.Sprintf("В файле найдено %d вопросов. Проверьте и выберите нужные:\n%s\nОткройте ссылку в течение 15 минут. Квиз создастся после сохранения.", result.Count, link), fmt.Sprintf("Found %d questions. Review and select them:\n%s\nOpen within 15 minutes. The quiz is created when you save.", result.Count, link))), true
 	}

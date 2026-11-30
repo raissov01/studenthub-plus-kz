@@ -42,12 +42,14 @@ export function AnswerControl({
   change,
   disabled = false,
   shuffle = false,
+  hiddenOptions = [],
 }: {
   q: PlayQuestion;
   value: Answer;
   change: (v: Answer) => void;
   disabled?: boolean;
   shuffle?: boolean;
+  hiddenOptions?: number[];
 }) {
   const { tt } = useApp();
   const id = useId();
@@ -85,7 +87,7 @@ export function AnswerControl({
     <fieldset className="quiz-answers" disabled={disabled}>
       <legend className="sr-only">{tt('Сіздің жауабыңыз', 'Ваш ответ')}</legend>
       {['mcq', 'mcq_multi', 'poll'].includes(q.type) &&
-        optionOrder.map((i) => (
+        optionOrder.filter(i => !hiddenOptions.includes(i)).map((i) => (
           <label className="quiz-choice" key={i}>
             <input
               type={q.type === 'mcq_multi' ? 'checkbox' : 'radio'}

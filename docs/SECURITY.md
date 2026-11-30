@@ -328,6 +328,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/quiz/attempts/{id}` | signed-in (own attempt, RLS) | no | yes | quiz |
 | GET | `/api/quiz/attempts/{id}/retry` | signed-in (own attempt, RLS) | no | yes | quiz |
 | GET | `/api/quiz/generate/usage` | signed-in | no | no (no input) | quiz |
+| GET | `/api/quiz/guest/{code}` | anonymous (unguessable capability link; private RAM only; expires after one hour; no answer keys) | yes | yes | quiz |
 | GET | `/api/quiz/homework/mine` | signed-in (RLS: own, own groups', opened links) | no | no (no input) | quiz+quizhw |
 | GET | `/api/quiz/homework/{id}/report` | homework owner (RLS); aggregates only, no student's answers | no | yes | quiz+quizhw |
 | GET | `/api/quiz/hw/{code}` | owner; group member (group homework) or any signed-in student (link); questions without keys | no | yes | quiz+quizhw |
@@ -623,6 +624,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/quiz/generate/from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
 | POST | `/api/quiz/generate/from-text` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz |
 | POST | `/api/quiz/generate/study-from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz, studyai |
+| POST | `/api/quiz/guest/{code}/attempts` | anonymous (capability link; server-graded; no persisted result or XP) | yes | yes (512 KB) | quiz |
+| POST | `/api/quiz/guest/{code}/feedback` | anonymous (capability link; one question feedback or hint) | yes | yes (32 KB) | quiz |
 | POST | `/api/quiz/hw/{code}/attempts` | group member / link taker (consented), not the owner; before the deadline; attempts limit under an advisory lock; result without keys | yes | yes | quiz+quizhw |
 | POST | `/api/quiz/hw/{code}/join` | signed-in (consented); link homework only adds a taker row | yes | yes | quiz+quizhw |
 | POST | `/api/quiz/import/ready` | consented, signed-in; parse only, no save | yes (shared write budget) | yes (4 MB, 100 PDF pages, 2000 questions; DOCX/PDF/XLSX content sniffing) | quiz |
@@ -634,6 +637,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/quiz/quizzes` | signed-in (consented) | yes | yes | quiz |
 | POST | `/api/quiz/quizzes/{id}/attempts` | anonymous (graded server-side; guest results not stored; unlisted needs share code) | yes | yes | quiz |
 | POST | `/api/quiz/quizzes/{id}/clone` | signed-in (consented; source quiz must be playable by caller) | yes | yes | quiz |
+| POST | `/api/quiz/quizzes/{id}/feedback` | anonymous (playable quiz and share code required; one question feedback or hint; no attempt or XP created) | yes | yes (32 KB; question belongs to quiz) | quiz |
 | POST | `/api/quiz/quizzes/{id}/homework` | quiz owner (consented, RLS); for a group only its starosta (RLS app_is_group_starosta); group members notified once (notify key) | yes (+ 20/owner/day) | yes | quiz+quizhw |
 | POST | `/api/quiz/quizzes/{id}/share/reset` | signed-in (owner only) | yes | yes | quiz |
 | POST | `/api/quiz/s/{code}/clone` | signed-in (consented; share code grants read) | yes | yes | quiz |
