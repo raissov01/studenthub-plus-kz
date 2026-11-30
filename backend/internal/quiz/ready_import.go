@@ -79,29 +79,56 @@ func readyAnswerIndexes(answer string, options, labels []string) []int {
 	if len(tokens) == 0 {
 		return nil
 	}
+	// A malformed file can have many options or answer tokens. Build first-index
+	// lookups once rather than multiply option/label scans by token count.
+	labelIndex := make(map[string]int, len(labels))
+	for i, label := range labels {
+		if _, ok := labelIndex[label]; !ok {
+			labelIndex[label] = i
+		}
+	}
+	optionIndex := make(map[string]int, len(options))
+	for i, option := range options {
+		key := normText(option)
+		if _, ok := optionIndex[key]; !ok {
+			optionIndex[key] = i
+		}
+	}
+	find := func(token string) int {
+		if i := letterIndex(token, nil); i >= 0 {
+			return i
+		}
+		if i, ok := optionIndex[normText(token)]; ok {
+			return i
+		}
+		return -1
+	}
+	seen := make(map[int]bool)
 	for _, token := range tokens {
 		token = strings.Trim(token, ".()")
 		label := token
 		if n, err := strconv.Atoi(token); err == nil && n >= 1 && n <= 8 {
 			label = string(rune('A' + n - 1))
 		}
-		i := slices.Index(labels, label)
-		if i < 0 {
-			i = letterIndex(token, options)
+		i, ok := labelIndex[label]
+		if !ok {
+			i = find(token)
 		}
 		if i < 0 || i >= len(options) {
-			if whole := letterIndex(answer, options); whole >= 0 && whole < len(options) {
+			if whole := find(answer); whole >= 0 && whole < len(options) {
 				return []int{whole}
 			}
 			return nil
 		}
-		if !slices.Contains(out, i) {
+		if !seen[i] {
 			out = append(out, i)
+			seen[i] = true
 		}
 	}
 	slices.Sort(out)
 	return out
 }
+
 func readyFinalize(d *readyDraft, key string) readyItem {
 	// Join once: a PDF can wrap one prompt or option across thousands of
 	// lines. Repeated concatenation makes an otherwise bounded file quadratic.

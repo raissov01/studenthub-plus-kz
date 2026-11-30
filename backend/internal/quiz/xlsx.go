@@ -325,8 +325,9 @@ func letterIndex(tok string, options []string) int {
 	if n, err := strconv.Atoi(t); err == nil && n >= 1 && n <= 6 {
 		return n - 1
 	}
+	normalized := normText(tok)
 	for i, o := range options {
-		if normText(o) == normText(tok) {
+		if normText(o) == normalized {
 			return i
 		}
 	}
