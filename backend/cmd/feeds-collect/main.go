@@ -114,7 +114,11 @@ func main() {
 		}
 	}
 	if c.Channel != "" {
-		c.PostChannel = notify.Channel
+		if config.Str("BOT_TOKEN", "") == "" {
+			log.Print("BOT_TOKEN is not set: skipping channel announcements")
+		} else {
+			c.PostChannel = notify.Channel
+		}
 	}
 	rep, err := c.Run(ctx)
 	printReport(rep)

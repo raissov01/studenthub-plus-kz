@@ -24,14 +24,14 @@ type Collector struct {
 	Now      func() time.Time
 	Logf     func(format string, a ...any)
 
-	DailyTokens  int           // FEEDS_AI_DAILY_LIMIT
-	AutoMin      float64       // FEEDS_AUTOPUBLISH_MIN_CONFIDENCE, 0 = off
-	UndatedTTL   int           // FEEDS_UNDATED_TTL_DAYS
-	MaxAgeDays   int           // posts older than this are stored but never sent to AI
-	MaxAIPerRun  int           // AI calls per run at most
-	SourceDelay  time.Duration // pause between sources (politeness)
-	Channel      string        // FEEDS_PUBLISH_CHANNEL
-	PostChannel  func(ctx context.Context, chat, text string) error
+	DailyTokens  int                                                // FEEDS_AI_DAILY_LIMIT
+	AutoMin      float64                                            // FEEDS_AUTOPUBLISH_MIN_CONFIDENCE, 0 = off
+	UndatedTTL   int                                                // FEEDS_UNDATED_TTL_DAYS
+	MaxAgeDays   int                                                // posts older than this are stored but never sent to AI
+	MaxAIPerRun  int                                                // AI calls per run at most
+	SourceDelay  time.Duration                                      // pause between sources (politeness)
+	Channel      string                                             // FEEDS_PUBLISH_CHANNEL
+	PostChannel  func(ctx context.Context, chat, text string) error // nil on acceptance; notify.TelegramRejection allows retry
 	ChannelBatch int
 }
 
@@ -70,6 +70,10 @@ type Report struct {
 	Channel    int      `json:"channel_posts"`
 	BudgetHit  bool     `json:"budget_hit"`
 	Errors     []string `json:"errors,omitempty"`
+
+	ChannelRetries   int `json:"channel_retries_scheduled"`
+	ChannelUncertain int `json:"channel_uncertain"`
+	ChannelDropped   int `json:"channel_dropped"`
 }
 
 func (c *Collector) now() time.Time {
@@ -206,10 +210,8 @@ func (c *Collector) Run(ctx context.Context) (Report, error) {
 	}); err != nil {
 		return rep, fmt.Errorf("expire: %w", err)
 	}
-	if c.Channel != "" && c.PostChannel != nil {
-		n, err := c.postChannel(ctx)
-		rep.Channel = n
-		if err != nil {
+	if c.Channel != "" {
+		if err := c.postChannel(ctx, &rep); err != nil {
 			rep.Errors = append(rep.Errors, "channel: "+err.Error())
 		}
 	}
@@ -346,52 +348,6 @@ func ChannelText(r Result, sourceName, siteURL string, id int64) string {
 	b.WriteString("\n" + e(siteURL) + section + IDPrefix + fmt.Sprint(id) + "\n")
 	b.WriteString("<i>ИИ қорытындысы, түпнұсқасын тексеріңіз</i>: " + e(sourceName) + " " + e(r.SourceURL))
 	return b.String()
-}
-
-func (c *Collector) postChannel(ctx context.Context) (int, error) {
-	type row struct {
-		id   int64
-		data []byte
-		name string
-	}
-	var rows []row
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		rs, err := tx.Query(ctx, `select i.id, i.data, s.name from feed_items i join feed_sources s on s.id = i.source_id
-			where i.status = 'published' and i.channel_posted_at is null and i.published_at > now() - interval '2 days'
-			order by i.published_at limit $1`, max(c.ChannelBatch, 1))
-		if err != nil {
-			return err
-		}
-		defer rs.Close()
-		for rs.Next() {
-			var r row
-			if err := rs.Scan(&r.id, &r.data, &r.name); err != nil {
-				return err
-			}
-			rows = append(rows, r)
-		}
-		return rs.Err()
-	})
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, r := range rows {
-		var res Result
-		_ = json.Unmarshal(r.data, &res)
-		// mark first: a crash after Telegram accepted the post must not post it twice
-		if err := db.Tx(ctx, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `update feed_items set channel_posted_at = now() where id = $1`, r.id)
-			return err
-		}); err != nil {
-			return n, err
-		}
-		if err := c.PostChannel(ctx, c.Channel, ChannelText(res, r.name, config.SiteURL(), r.id)); err != nil {
-			return n, err
-		}
-		n++
-	}
-	return n, nil
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) {

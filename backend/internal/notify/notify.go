@@ -8,11 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,10 +78,25 @@ func HasTelegram(ctx context.Context, q Querier, userID int64) (bool, error) {
 	return ok, err
 }
 
-// Channel posts one HTML message to a channel the bot administers (FEEDS_PUBLISH_CHANNEL, e.g.
-// "@studenthub_kz" or "-100..."). Channel posts have no recipient budget, inbox or quiet hours;
-// the caller keeps its own once-only outbox (feed_items.channel_posted_at). Like transmit it never
-// retries and never logs the URL (it carries the bot token).
+// TelegramRejection means Telegram explicitly refused a channel send. An error of
+// any other type does not authorize the caller to retry the send.
+type TelegramRejection struct {
+	Code       int
+	RetryAfter time.Duration
+}
+
+func (e *TelegramRejection) Error() string {
+	return fmt.Sprintf("telegram rejected the channel message (code %d)", e.Code)
+}
+
+type telegramResponse struct {
+	OK          *bool  `json:"ok"`
+	Code        int    `json:"error_code"`
+	Description string `json:"description"`
+}
+
+// Channel submits one HTML message to a channel the bot administers. Channel posts
+// have no recipient budget, inbox or quiet hours. The caller owns the delivery state.
 func Channel(ctx context.Context, chat, text string) error {
 	token := config.Str("BOT_TOKEN", "")
 	if token == "" || strings.TrimSpace(chat) == "" {
@@ -96,27 +114,98 @@ func Channel(ctx context.Context, chat, text string) error {
 		return errors.New("telegram: bad request")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
+	// A 307 or 308 could otherwise replay the POST before the caller sees the response.
+	channelClient := *client
+	channelClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := channelClient.Do(req)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return fmt.Errorf("telegram transport: %w", err)
+		return errors.New("telegram: channel transport outcome is unknown")
 	}
 	defer res.Body.Close()
-	var response struct {
-		OK          bool   `json:"ok"`
-		Code        int    `json:"error_code"`
-		Description string `json:"description"`
+	const maxResponseBytes = 64 << 10
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
+	if err != nil || len(raw) > maxResponseBytes {
+		raw = nil
 	}
-	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
-		return fmt.Errorf("telegram: ambiguous response (%s)", res.Status)
+	return classifyChannelResponse(res.StatusCode, raw)
+}
+
+func classifyChannelResponse(status int, raw []byte) error {
+	ambiguous := fmt.Errorf("telegram: ambiguous channel response (HTTP %d)", status)
+	if !utf8.Valid(raw) {
+		return ambiguous
 	}
-	if !response.OK {
-		return fmt.Errorf("telegram: %d %s", response.Code, response.Description)
+	fields, valid := channelObjectFields(raw, "ok", "error_code", "result", "parameters")
+	var ok *bool
+	if !valid || json.Unmarshal(fields["ok"], &ok) != nil || ok == nil {
+		return ambiguous
 	}
-	return nil
+	if *ok {
+		result, valid := channelObjectFields(fields["result"], "message_id")
+		var messageID int64
+		if !valid || json.Unmarshal(result["message_id"], &messageID) != nil || messageID <= 0 ||
+			status < 200 || status >= 300 || fields["error_code"] != nil || fields["parameters"] != nil {
+			return ambiguous
+		}
+		return nil
+	}
+	var code int
+	if json.Unmarshal(fields["error_code"], &code) != nil || code != status || status < 400 || status >= 600 || fields["result"] != nil {
+		return ambiguous
+	}
+	rejection := &TelegramRejection{Code: code}
+	if fields["parameters"] != nil {
+		parameters, valid := channelObjectFields(fields["parameters"], "retry_after")
+		if !valid {
+			return ambiguous
+		}
+		if delay := parameters["retry_after"]; delay != nil {
+			var seconds *int64
+			if json.Unmarshal(delay, &seconds) != nil || seconds == nil || *seconds < 0 {
+				return ambiguous
+			}
+			if code == http.StatusTooManyRequests {
+				rejection.RetryAfter = time.Duration(min(*seconds, math.MaxInt64/int64(time.Second))) * time.Second
+			}
+		}
+	}
+	return rejection
+}
+
+// channelObjectFields reads the fields that determine delivery or retry. JSON struct
+// decoding matches keys case-insensitively and lets later duplicates override earlier ones.
+func channelObjectFields(raw []byte, names ...string) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	fields := make(map[string]json.RawMessage, len(names))
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isString := tok.(string)
+		if err != nil || !isString {
+			return nil, false
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, false
+		}
+		for _, name := range names {
+			if !strings.EqualFold(key, name) {
+				continue
+			}
+			if key != name || fields[name] != nil {
+				return nil, false
+			}
+			fields[name] = value
+			break
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	_, err := dec.Token()
+	return fields, err == io.EOF
 }
 
 type delivery struct {
@@ -205,11 +294,7 @@ func (d *Dispatcher) transmit(ctx context.Context, m delivery) telegramResult {
 		return telegramResult{err: fmt.Errorf("telegram transport: %w", err)}
 	}
 	defer res.Body.Close()
-	var response struct {
-		OK          *bool  `json:"ok"`
-		Code        int    `json:"error_code"`
-		Description string `json:"description"`
-	}
+	var response telegramResponse
 	if err := json.NewDecoder(res.Body).Decode(&response); err != nil || response.OK == nil {
 		return telegramResult{err: fmt.Errorf("telegram: ambiguous response (%s)", res.Status)}
 	}
