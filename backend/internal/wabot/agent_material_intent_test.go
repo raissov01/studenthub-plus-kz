@@ -29,7 +29,7 @@ func TestAgentMaterialLectureClarifiesAndKeepsFileAcrossNaturalReplies(t *testin
 	s := agentEnv(t)
 	ctx := context.Background()
 	who := nextChat(false)
-	doc := agentLectureDOCX(t)
+	doc := agentMaterialDOCX(t, materialLecture)
 	var requests []QuizRequest
 	useMaterialQuizAdapter(t, func(r QuizRequest) {
 		requests = append(requests, r)
@@ -92,12 +92,14 @@ func TestAgentMaterialExplicitCountAndReadyIntent(t *testing.T) {
 	s := agentEnv(t)
 	providerCalls := startQuizMaterialProvider(t)
 	ctx := context.Background()
-	doc := agentLectureDOCX(t)
+	doc := agentMaterialDOCX(t, materialLecture)
 	useMaterialQuizAdapter(t, func(QuizRequest) {})
 	PlanAgent = func(_ context.Context, in chat.WAAgentInput) (chat.WAAgentPlan, error) {
-		source := "previous"
+		source := "ready" // A planner guess alone must not make this an import.
 		if strings.HasPrefix(in.Text, "по конспекту") {
 			source = "notes"
+		} else if strings.HasPrefix(in.Text, "импортируй") {
+			source = "previous"
 		}
 		a := chat.WAAction{Kind: "quiz", Source: source, Total: 3, Lang: "kk"}
 		if strings.Contains(in.Text, "в 3 частях") {
@@ -139,7 +141,7 @@ func TestAgentMaterialLargeLectureUsesDurableJob(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	ctx := context.Background()
 	who := nextChat(false)
-	doc := agentLectureDOCX(t)
+	doc := agentMaterialDOCX(t, materialLecture)
 	useMaterialQuizAdapter(t, func(QuizRequest) { t.Fatal("large lecture entered synchronous generation") })
 	PlanAgent = func(context.Context, chat.WAAgentInput) (chat.WAAgentPlan, error) {
 		return chat.WAAgentPlan{Lang: "ru", Actions: []chat.WAAction{{Kind: "quiz", Source: "previous", Total: 48, PerPart: 12, Split: true, Lang: "ru"}}}, nil
@@ -156,6 +158,97 @@ func TestAgentMaterialLargeLectureUsesDurableJob(t *testing.T) {
 	job, err := openAgentData[agentQuizJob](s, "request/"+idem, s.HashHex("chat", who), enc)
 	if err != nil || !bytes.Equal(job.Request.Data, doc) || !job.Request.Notes || job.Request.ReadyOnly || job.Request.Count != 48 || job.Action.Parts != 4 {
 		t.Fatalf("job lost lecture bytes or generation settings: err=%v notes=%t count=%d parts=%d", err, job.Request.Notes, job.Request.Count, job.Action.Parts)
+	}
+}
+
+func TestAgentMaterialReadyConfirmationPreservesRequestedPartition(t *testing.T) {
+	testdb.Need(t)
+	s := agentEnv(t)
+	t.Setenv("FEATURE_QUIZ", "true")
+	t.Setenv("OPENAI_API_KEY", "")
+	ctx := context.Background()
+	var bank strings.Builder
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&bank, "???Original question %d?\n-First\n-Second\n", i)
+	}
+	doc := agentMaterialDOCX(t, bank.String())
+	for _, tc := range []struct {
+		name, caption         string
+		total, parts, perPart int
+		wantParts             int
+		checkRanges           []string
+	}{
+		{"parts", "импортируй 200 готовых вопросов из файла в 4 частях", 200, 4, 0, 4, []string{"1–2", "3–4", "5–5", "6–6"}},
+		{"width", "импортируй 1 готовый вопрос из файла по 2 в части", 1, 0, 2, 3, []string{"1–2", "3–4", "5–6"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			who := nextChat(false)
+			uid := newUser(t, "ru")
+			linkChat(t, s, uid, who)
+			calls := 0
+			useMaterialQuizAdapter(t, func(r QuizRequest) {
+				calls++
+				if !bytes.Equal(r.Data, doc) || !r.ReadyOnly || !r.Playable || r.FirstAnswerConfirmed != (calls == 2) {
+					t.Fatalf("original bank, output mode or confirmation lost: call=%d playable=%v confirmed=%v", calls, r.Playable, r.FirstAnswerConfirmed)
+				}
+			})
+			PlanAgent = func(_ context.Context, in chat.WAAgentInput) (chat.WAAgentPlan, error) {
+				if in.Text != tc.caption {
+					t.Fatalf("unexpected planner turn: %q", in.Text)
+				}
+				return chat.WAAgentPlan{Lang: "ru", Actions: []chat.WAAction{{Kind: "quiz", Source: "ready", Total: tc.total, Parts: tc.parts, PerPart: tc.perPart, Split: true, Lang: "ru"}}}, nil
+			}
+			first := joined(Handle(ctx, s, Incoming{ID: "original-bank", Chat: who, Text: tc.caption, Document: &Document{FileName: "bank.docx", Data: doc}}))
+			if calls != 1 || !strings.Contains(first, "Прочитано 6 вопросов") || strings.Contains(first, "/quiz/") {
+				t.Fatalf("answer-key confirmation was not requested for the whole bank: %q", first)
+			}
+			saved, err := loadAgentThread(ctx, s, s.HashHex("chat", who), uid)
+			if err != nil || saved.Waiting != "first" || saved.Task.Parts != tc.parts || saved.Task.PerPart != tc.perPart {
+				t.Errorf("the pending answer-key confirmation did not retain the requested partition: %+v %v", saved.Task, err)
+			}
+			reply := dialogMessage(t, s, who, "confirm-bank", "да")
+			if calls != 2 || strings.Count(reply, "/quiz/guest/") != tc.wantParts || !strings.Contains(reply, fmt.Sprintf("Вопросов: 6. Частей: %d.", tc.wantParts)) {
+				t.Fatalf("full bank was not split as requested: calls=%d reply=%q", calls, reply)
+			}
+			for _, part := range tc.checkRanges {
+				if !strings.Contains(reply, part) {
+					t.Errorf("missing source range %s in %q", part, reply)
+				}
+			}
+		})
+	}
+}
+
+func TestAgentMaterialRequestedUploadKeepsExplicitLanguage(t *testing.T) {
+	testdb.Need(t)
+	s := agentEnv(t)
+	providerCalls := startQuizMaterialProvider(t)
+	ctx := context.Background()
+	who := nextChat(false)
+	doc := agentMaterialDOCX(t, materialLecture)
+	useMaterialQuizAdapter(t, func(QuizRequest) {})
+	PlanAgent = func(_ context.Context, in chat.WAAgentInput) (chat.WAAgentPlan, error) {
+		a := chat.WAAction{Kind: "quiz", Source: "previous", Lang: "ru"}
+		if in.Waiting != "source" {
+			a.Total = 3
+		}
+		return chat.WAAgentPlan{Lang: "ru", Actions: []chat.WAAction{a}}, nil
+	}
+	request := dialogMessage(t, s, who, "request-source", "из файла сделай 3 вопроса на английском")
+	if !strings.Contains(request, "Пришлите материал") || len(providerCalls()) != 0 {
+		t.Fatalf("missing initial material request: %q", request)
+	}
+	attach := func(id, caption string) string {
+		return joined(Handle(ctx, s, Incoming{ID: id, Chat: who, Text: caption, Document: &Document{FileName: "lecture.docx", Data: doc}}))
+	}
+	if got := attach("requested-file", "вот файл"); !strings.Contains(got, "/quiz/guest/") {
+		t.Fatalf("the requested file did not finish the quiz: %q", got)
+	}
+	if got := attach("new-file", "из файла сделай 3 вопроса"); !strings.Contains(got, "/quiz/guest/") {
+		t.Fatalf("the new request did not finish the quiz: %q", got)
+	}
+	if got := providerCalls(); strings.Join(got, ",") != "English,Russian" {
+		t.Fatalf("a requested upload should retain English, and a fresh one should use its material language: %v", got)
 	}
 }
 
@@ -213,7 +306,7 @@ func startQuizMaterialProvider(t *testing.T) func() []string {
 	}
 }
 
-func agentLectureDOCX(t *testing.T) []byte {
+func agentMaterialDOCX(t *testing.T, source string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
@@ -222,7 +315,7 @@ func agentLectureDOCX(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	_, _ = io.WriteString(w, `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`)
-	for _, line := range strings.Split(materialLecture, "\n") {
+	for _, line := range strings.Split(source, "\n") {
 		_, _ = io.WriteString(w, "<w:p><w:r><w:t>")
 		_ = xml.EscapeText(w, []byte(line))
 		_, _ = io.WriteString(w, "</w:t></w:r></w:p>")

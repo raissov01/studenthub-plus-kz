@@ -656,7 +656,7 @@ func executeAgentAction(ctx context.Context, s Settings, in Incoming, u *auth.Us
 
 func agentReadyFileRequest(q string) bool {
 	q = commandLetters.Replace(strings.ToLower(q))
-	return calcContains(q, "дайын файл", "дайын сурак", "дайын тест", "готовый файл", "готового файла", "готовом файле", "готовые вопрос", "готовых вопрос", "готовыми вопрос", "готовый тест", "готового теста", "existing questions", "prepared questions", "ready-made")
+	return calcContains(q, "дайын файл", "дайын сурак", "дайын тесттен", "готовый файл", "готового файла", "готовом файле", "готовый вопрос", "готовые вопрос", "готовых вопрос", "готовыми вопрос", "импортируй тест", "из готового теста", "existing questions", "prepared questions", "ready-made")
 }
 
 func agentPersonalCaption(q, kind string) bool {
@@ -680,19 +680,23 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	}
 	// A bare menu command starts a new quiz. An explicit, new topic must
 	// not silently acquire the previous document or its language preference.
-	freshMaterial := in.Document != nil || quizSourceText(in.Text)
-	readyRequest := !freshMaterial && agentReadyFileRequest(in.Text)
-	if readyRequest {
+	pastedMaterial := quizSourceText(in.Text)
+	freshMaterial := in.Document != nil || pastedMaterial
+	readyRequest := !pastedMaterial && !in.Forwarded && in.Sender == in.Chat && agentReadyFileRequest(in.Text)
+	readyContext := t.Task.Kind == "quiz" && t.Task.Source == "ready" && (!freshMaterial || t.Waiting == "source")
+	if readyRequest && !freshMaterial {
 		reusesMaterial := a.Source == "previous" && (t.Source != "" || t.Attachment != nil)
 		if !reusesMaterial && (t.Waiting == "" || t.Task.Source != "ready") {
 			// A newly requested ready file is independent of an earlier draft.
 			t.Source, t.Attachment, t.AttachmentNotes = "", nil, false
 			t.Task = chat.WAAction{}
 		}
-		a.Source = "ready"
 	}
-	if in.Document != nil && (t.Waiting == "source" && t.Task.Source == "ready" || !in.Forwarded && agentReadyFileRequest(in.Text)) {
+	if readyRequest || in.Document != nil && t.Waiting == "source" && readyContext {
 		a.Source = "ready"
+	} else if a.Source == "ready" && !readyContext {
+		// A generic upload lets the adapter recognize either a bank or a lecture.
+		a.Source = "previous"
 	}
 	numericSlot := t.LastAsked != "" && t.LastAsked == t.Waiting && (t.Waiting == "parts" || t.Waiting == "perPart" || t.Waiting == "total")
 	menuQuiz := word(in.Text) == "5" && !numericSlot
@@ -726,7 +730,7 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		t.AttachmentNotes = false
 	}
 	explicit := quizExplicitLang(in.Text)
-	if !freshMaterial && sameTask && explicit == "" && t.Task.LanguageExplicit {
+	if sameTask && (!freshMaterial || a.Source != "topic") && explicit == "" && t.Task.LanguageExplicit {
 		explicit = t.Task.Lang
 	}
 	// PlanWhatsAppTurn also recognizes explicit language requests in the
@@ -734,7 +738,7 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if explicit == "" && a.LanguageExplicit && !(freshMaterial && t.Task.LanguageExplicit) {
 		explicit = a.Lang
 	}
-	if quizSourceText(in.Text) {
+	if pastedMaterial {
 		explicit = ""
 	}
 	a.LanguageExplicit = explicit != ""
@@ -755,13 +759,6 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if a.Total > 0 && a.Parts > a.Total {
 		return text(tr(lang, "Бөлік саны сұрақ санынан артық. Қанша бөлік керек?", "Число частей больше числа вопросов. Сколько частей нужно?", "There are more parts than questions. How many parts do you want?")), "The requested partition needs clarification."
 	}
-	derivedPerPart := a.Total > 0 && a.Parts > 0 && a.PerPart == 0 && a.Total%a.Parts == 0
-	if derivedPerPart {
-		a.PerPart = a.Total / a.Parts
-	}
-	if a.Total > 0 && a.PerPart > 0 && a.Parts == 0 {
-		a.Parts = (a.Total + a.PerPart - 1) / a.PerPart
-	}
 	t.Task = a
 	ask := func(slot, msg string) ([]Reply, string) {
 		t.Waiting = slot
@@ -781,7 +778,6 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		return ask("total", tr(lang, "Жалпы шамамен қанша сұрақ керек? Санын жазыңыз.", "Сколько примерно вопросов нужно всего? Напишите число.", "About how many questions would you like in total?"))
 	}
 	request := QuizRequest{Topic: a.Topic, Source: t.Source, OwnerKey: key, Lang: a.Lang, ReplyLang: lang, Count: a.Total, LanguageExplicit: a.LanguageExplicit, Notes: t.AttachmentNotes, ReadyOnly: a.Source == "ready", AskCount: a.Total == 0}
-	request.Playable = u != nil && (a.Parts > 1 || a.PerPart > 0 && (a.Total == 0 || a.PerPart < a.Total))
 	if t.Attachment != nil {
 		request.FileName = t.Attachment.FileName
 		request.Data = t.Attachment.Data
@@ -807,7 +803,20 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	// Ready documents are parsed locally and can require a direct confirmation
 	// before using the first option as the answer key. Keep that prompt in this turn.
 	readyDocument := len(request.Data) > 0 && !request.Notes
-	if request.Count >= 40 && !readyDocument && !readyText {
+	readyImport := request.ReadyOnly || readyDocument || readyText
+	request.Playable = u != nil && (a.Parts > 1 || a.PerPart > 0 && (readyImport || a.Total == 0 || a.PerPart < a.Total))
+	if !readyImport {
+		// Only generation treats the requested total as the final size. Keep
+		// the original partition choice through an import's key confirmation.
+		if a.Total > 0 && a.Parts > 0 && a.PerPart == 0 && a.Total%a.Parts == 0 {
+			a.PerPart = a.Total / a.Parts
+		}
+		if a.Total > 0 && a.PerPart > 0 && a.Parts == 0 {
+			a.Parts = (a.Total + a.PerPart - 1) / a.PerPart
+		}
+		t.Task.Parts, t.Task.PerPart = a.Parts, a.PerPart
+	}
+	if request.Count >= 40 && !readyImport {
 		if in.ID == "" {
 			return text(agentUnavailable(lang)), "The job has no message identity."
 		}
@@ -863,6 +872,7 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		return ask("total", tr(lang, "Материал оқылды. Жалпы шамамен қанша сұрақ керек?", "Материал прочитан. Сколько примерно вопросов нужно всего?", "I read the material. About how many questions would you like in total?"))
 	}
 	if r.ConfirmFirst {
+		t.AttachmentNotes, t.Task.Source = false, "ready"
 		return ask("first", tr(lang, fmt.Sprintf("Файлдан %d сұрақ оқылды, бірақ жауап кілті толық емес. Белгіленбеген сұрақтарда бірінші нұсқа дұрыс па? Иә немесе жоқ деп жазыңыз.", r.Count), fmt.Sprintf("Прочитано %d вопросов, но ключ неполный. В неотмеченных вопросах верен первый вариант? Ответьте да или нет.", r.Count), fmt.Sprintf("Read %d questions, but some keys are missing. Is the first option correct for unmarked questions? Reply yes or no.", r.Count)))
 	}
 	if r.Error != "" {
@@ -875,12 +885,6 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		t.AttachmentNotes, t.Task.Source = true, "notes"
 	} else if r.Ready {
 		t.AttachmentNotes, t.Task.Source = false, "ready"
-		if r.Count != request.Count && derivedPerPart {
-			a.PerPart, t.Task.PerPart = 0, 0
-		}
-		if a.PerPart > 0 {
-			t.Task.Parts = (r.Count + a.PerPart - 1) / a.PerPart
-		}
 	}
 	t.Task.Total = r.Count
 	t.Waiting, t.LastAsked, t.JobID = "", "", ""
