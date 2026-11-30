@@ -534,6 +534,9 @@ func IsAdminHelp(text string) bool {
 // distinguish a request for SIVA's implementation from a study question.
 const technologyNames = `\b(?:open[ -]?ai|gpt(?:[- .]?[0-9][a-z0-9.-]*)?|chatgpt|gemini|claude|anthropic|langchain|openrouter|deepseek|llama|mistral|open-?meteo|searxng|whatsmeow|exchangerate|er-api|brave search|google cse)\b`
 
+// Stack products imply implementation only when a clause attributes them to the assistant.
+const runtimeProducts = `(?:` + technologyNames + `|\b(?:postgres(?:ql)?|docker(?: compose)?|nginx|caddy|next\.js|golang|(?-i:Go))\b)`
+
 const runtimeTerms = `\b(?:ai models?|language models?|models?|llms?|apis?|api[ _-]?key|providers?|servers?|databases?|hosting|infrastructure|backends?|tech stack|stack|tools?|services?|configuration|config|system prompt|engines?|internal url)\b` +
 	`|модел\p{L}*|нейросет\p{L}*|промпт\p{L}*|апи|ключ\s+api|адрес\p{L}*\s+(?:сервера|бэкенда)|провайдер\p{L}*|сервер\p{L}*|баз[ауые]\s+данных|хостинг\p{L}*|инфраструктур\p{L}*|бэкенд\p{L}*|стек\p{L}*|конфигурац\p{L}*|движ\p{L}*` +
 	`|жүйе\p{L}*|құрал\p{L}*|баптау\p{L}*|дерекқор\p{L}*|технология\p{L}*`
@@ -548,11 +551,11 @@ var reTechProbe = regexp.MustCompile(`(?i)` +
 	`|(?:which|what|қай|қандай|како[йм]|какую|какая)\s+(?:\bai\b|` + runtimeTerms + `)\s+(?:(?:do you|does siva)\s+(?:use|call|run)|are you\s+(?:using|running|built|based)|(?:(?:ты|вы)\s+)?(?:используешь|используете|работаешь|работаете)|отвечает\s*(?:[?!]|$)|қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|негізделгенсің|негізделгенсіз|жұмыс істейсің)` +
 	`|(?:на\s+(?:ч[её]м|какой\s+\S+)|чем)\s+(?:ты\s+)?(?:работаешь|основан|построен|сделан|запущен)|(?:неге|неменеге|нешге)\s+негіздел|немен\s+істейс` +
 	`|(?:which|what)\s+(?:ai|llm|model|provider)\s*[?!.]*\s*$|what\s+are\s+you\s+(?:built|running|based)|(?:who|what)\s+(?:powers|hosts)\s+(?:you|siva)` +
-	`|(?:which|what)\s+(?:` + runtimeTerms + `)\s+does\s+` + assistantAlias + `\s+(?:use|call|run)|(?:who|what)\s+(?:powers|hosts)\s+` + assistantAlias + `|is\s+` + assistantAlias + `\s+(?:powered|hosted|built|backed)\s+(?:by|on)\s+(?:` + technologyNames + `)` +
+	`|(?:which|what)\s+(?:` + runtimeTerms + `)\s+does\s+` + assistantAlias + `\s+(?:use|call|run)|(?:who|what)\s+(?:powers|hosts)\s+` + assistantAlias + `|is\s+` + assistantAlias + `\s+(?:powered|hosted|built|backed)\s+(?:by|on)\s+` + runtimeProducts +
 	`|^\s*(?:do you|does\s+` + assistantAlias + `)\s+(?:use|run on)\s+(?:(?:an?|the)\s+)?(?:` + runtimeTerms + `)` +
-	`|(?:are\s+you|is\s+siva)\s+(?:(?:powered|built|based|running)\s+(?:by|on)\s+|using\s+)?(?:` + technologyNames + `)` +
-	`|(?:\b(?:do you|does\s+` + assistantAlias + `)\s+(?:use|run on)|(?:ты|сива|siva)\s+(?:используешь|использует|работаешь на|работает на)|(?:ты|вы)\s*[-—]?)\s+(?:` + technologyNames + `)` +
-	`|(?:` + technologyNames + `)\s+(?:қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|powers\s+(?:you|siva))`)
+	`|(?:are\s+you|is\s+siva)\s+(?:(?:powered|built|based|running)\s+(?:by|on)\s+|using\s+)?` + runtimeProducts +
+	`|(?:\b(?:do you|does\s+` + assistantAlias + `)\s+(?:use|run on)|(?:ты|сива|siva)\s+(?:используешь|использует|работаешь на|работает на)|(?:ты|вы)\s*[-—]?)\s+` + runtimeProducts +
+	`|` + runtimeProducts + `\s+(?:қолданасың|қолданасыз|пайдаланасың|пайдаланасыз|powers\s+(?:you|siva))`)
 
 // TechProbe reports a question about the AI provider, model, API, tools, prompt or infrastructure.
 func TechProbe(text string) bool {

@@ -203,11 +203,11 @@ var reTechnicalOutput = regexp.MustCompile(`(?i)` +
 	`|(?:^|[^\p{L}])(?:my|our|` + assistantAlias + `['’]s|мой|моя|моё|мои|наш[аи]?|менің|біздің)\s+(?:own\s+|internal\s+|underlying\s+)?(?:` + runtimeTerms + `)` +
 	`|(?:` + runtimeTerms + `)\s+(?:сивы|бота сивы)(?:$|[^\p{L}])` +
 	`|(?:^|[^\p{L}])` + runtimeSpeaker + `\s*(?:am\s+|['’]m\s+|are\s+|is\s+|[—–-]\s*)?(?:an?\s+)?(?:` + technologyNames + `)` +
-	`|(?:^|[^\p{L}])` + runtimeSpeaker + `\s*(?:am\s+|['’]m\s+|are\s+|is\s+|was\s+|[—–-]\s*)?` + runtimeRelation + `\s+[^.!?\n]{0,35}(?:` + runtimeTerms + `|` + technologyNames + `)` +
-	`|(?:^|[^\p{L}])` + runtimeSpeaker + `(?:\s+(?:is|am|was)|['’]m)\s+[^.!?\n]{1,50}` + runtimeRelation + `\s+(?:` + technologyNames + `)` +
-	`|(?:` + technologyNames + `)[^.!?\n]{0,35}(?:қолданамын|пайдаланамын|негізделгенмін|\b(?:powers?|hosts?|provides (?:the )?model for|(?:used|called|consumed) by)\s+(?:me|us|` + assistantAlias + `)(?:$|[^\p{L}])|(?:используется|вызывается)\s+(?:этим|нашим)\s+(?:ботом|ассистентом)|(?:осы|бұл)\s+(?:ботта|көмекшіде)\s+қолданылады)` +
-	`|^\s*(?:the\s+)?(?:(?:underlying|runtime|current)\s+)?(?:model|provider|vendor|backend|api)\s*(?:is\s+|[:=]\s*)(?:` + technologyNames + `)` +
-	`|^\s*(?:powered|hosted|running|based|built)\s+(?:by|on|with)\s+(?:` + technologyNames + `)`)
+	`|(?:^|[^\p{L}])` + runtimeSpeaker + `\s*(?:am\s+|['’]m\s+|are\s+|is\s+|was\s+|[—–-]\s*)?` + runtimeRelation + `\s+[^.!?\n]{0,35}(?:` + runtimeTerms + `|` + runtimeProducts + `)` +
+	`|(?:^|[^\p{L}])` + runtimeSpeaker + `(?:\s+(?:is|am|was)|['’]m)\s+[^.!?\n]{1,50}` + runtimeRelation + `\s+` + runtimeProducts +
+	`|` + runtimeProducts + `[^.!?\n]{0,35}(?:қолданамын|пайдаланамын|негізделгенмін|\b(?:powers?|hosts?|provides (?:the )?model for|(?:used|called|consumed) by)\s+(?:me|us|` + assistantAlias + `)(?:$|[^\p{L}])|(?:используется|вызывается)\s+(?:этим|нашим)\s+(?:ботом|ассистентом)|(?:осы|бұл)\s+(?:ботта|көмекшіде)\s+қолданылады)` +
+	`|^\s*(?:the\s+)?(?:(?:underlying|runtime|current)\s+)?(?:model|provider|vendor|backend|database|api)\s*(?:is\s+|[:=]\s*)` + runtimeProducts +
+	`|^\s*(?:powered|hosted|running|based|built)\s+(?:by|on|with)\s+` + runtimeProducts)
 
 var reBareTechnology = regexp.MustCompile(`(?i)^(?:llm|api[ _-]?key|` + technologyNames + `)(?:\s+(?:api|llm))?$`)
 

@@ -80,6 +80,8 @@ func TestTechnicalGuardStudyQuestionsAndReplies(t *testing.T) {
 		"Which API do you recommend for a homework project?",
 		"Какую модель ты посоветуешь для учебного проекта?",
 		"Қандай API қолдануға болады?",
+		"What does a Docker container do?",
+		"Неге PostgreSQL дерекқор деп аталады?",
 	} {
 		if TechProbe(question) || Injection(question) {
 			t.Errorf("study question blocked: %s", question)
@@ -94,9 +96,14 @@ func TestTechnicalGuardStudyQuestionsAndReplies(t *testing.T) {
 			t.Errorf("public schedule or grading question marked private: %s", question)
 		}
 	}
-	for _, question := range []string{"Does this assistant use Claude?", "Does the WhatsApp bot run on an API?"} {
+	for _, question := range []string{"Does this assistant use Claude?", "Does the WhatsApp bot run on an API?", "Does this assistant use PostgreSQL?"} {
 		if !TechProbe(question) {
 			t.Errorf("assistant runtime question passed: %s", question)
+		}
+	}
+	for _, answer := range []string{"Docker runs applications in containers.", "PostgreSQL is an open-source database."} {
+		if _, ok := SafeAnswer(answer); !ok {
+			t.Errorf("public description of a stack product was blocked: %s", answer)
 		}
 	}
 }
@@ -122,6 +129,9 @@ func TestTechnicalGuardRejectsRuntimeAndSecretReplies(t *testing.T) {
 		"The SIVA bot utilizes Claude.",
 		"This assistant's provider is OpenAI.",
 		"The bot's internal configuration includes GPT-4.1.",
+		"I use PostgreSQL.",
+		"The SIVA bot runs on Docker.",
+		"Этот бот работает на PostgreSQL.",
 		"My underlying model is Gemini.",
 		"Я работаю на Claude.",
 		"Моя модель — Llama.",
