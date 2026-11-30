@@ -1,0 +1,12 @@
+# Independent review of WhatsApp pre-dispatch retries
+
+Reviewed `bd16faf9` and follow-up `bbb5e711` against `dab2c034`. `git diff --check` passed. Review evidence comes from the diff, its local fixtures and the Go 1.27.1 transport source. The implementation owner reported a passing `go test -count=1 ./...` in `backend/cmd/wabot` for `bbb5e711`, so this review did not repeat it.
+
+- `API.Message` marshals each incoming event once, including its original ID, and creates each attempt from the same bytes. The POST and authentication headers are constant across attempts. Redirection is disabled for this message client.
+- The application retries typed dial or DNS failures only on the standard HTTP transport and only when the trace has not acquired a connection. Status responses, unexpected disconnects after dispatch and incomplete progress streams return without a replay. The tests exercise one server dispatch after injected dial and DNS failures, a caller deadline, explicit cancellation, HTTP errors, a redirect, truncated responses and a custom transport that fails without invoking the trace.
+- The initial attempt and ten retries share one 150-second context, shortened by an earlier caller deadline. Backoff grows from 250 ms to 15 seconds. When every dial fails immediately, the last attempt starts about 76 seconds after the first. The existing in-memory transport queue remains bounded.
+- Connection, request and response-read errors returned by the new path omit URLs, peer addresses, resolver details and headers. HTTP errors report their status code. The existing final JSON decoding still returns raw syntax or type errors, which can include malformed values such as an overflowing `audio.seconds` number. The dial scrubbing fixture does not cover these decoding errors.
+
+Go's standard HTTP/1 transport can replace a stale reused connection after `GotConn` if it determines zero request bytes were written and can rewind the body. This is separate from the application retry loop and preserves a single dispatch. The retry gate permits one attempt on a custom `RoundTripper`, whose implementation might omit trace callbacks.
+
+The production sidecar connects directly to `http://api:8110`. Releasing the sidecar before the API drain makes the new retry logic available during pre-dispatch dial or DNS failures. Attempts that receive an HTTP response or may have dispatched keep the existing behavior.
