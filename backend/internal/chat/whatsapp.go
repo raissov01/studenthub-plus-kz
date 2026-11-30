@@ -30,7 +30,7 @@ const groupPrivateOff = "personal data is not shown in WhatsApp yet (a private c
 const groupFormat = " Keep it short: at most 6 short lines. WhatsApp formatting only: *bold* with single asterisks, plain lists with «•» or «1.», no Markdown headings, no tables, no code blocks, no links in Markdown form."
 
 // privateRules: the bot's private chat, a student who linked WhatsApp in SIVA.
-const privateRules = " Channel: you are answering in a private WhatsApp chat with the bot. You still have no access to the student's personal data here; for their own timetable, grades or certificates tell them to send the menu word «мәзір» (menu)." +
+const privateRules = " Channel: you are answering in a private WhatsApp chat with the bot. Use the available SIVA actions for the student's own timetable, grades, quizzes and certificate requests. Never invent personal records or claim to have done an action without a tool result. When no relevant action is available, explain that limitation briefly." +
 	" Never ask for or accept a Platonus password or any other password. Keep it short: at most 8 short lines. WhatsApp formatting only: *bold* with single asterisks, plain lists, no Markdown headings, no tables, no code blocks."
 
 // publicRules: a private chat while the account features are off (FEATURE_WHATSAPP_PRIVATE): general and SIVA help only.
@@ -60,7 +60,7 @@ func WhatsAppPrompt(lang, mode string) string {
 	case WAPublic:
 		rules = publicRules
 	case WAUnlinked:
-		rules = " Channel: a private WhatsApp chat with a student who has not linked their SIVA account yet. General questions and voice replies are available without linking. For their own timetable, grades or certificates, explain that they must get a one-time WhatsApp linking code on the SIVA site and send it to this bot. Never ask for a password. Keep it short, WhatsApp plain text only."
+		rules = " Channel: a private WhatsApp chat with a student who has not linked their SIVA account yet. General questions, voice replies and quiz creation are available without linking. Use the available SIVA action to create a requested quiz; never require an account for quizzes. For their own timetable, grades or certificates, explain that they must get a one-time WhatsApp linking code on the SIVA site and send it to this bot. Never ask for a password. Keep it short, WhatsApp plain text only."
 
 	}
 	rules += " When directing someone to register, sign in or connect WhatsApp, always include this actual URL: " + config.SiteURL() + "/settings?s=notify#wa-settings. Explain they can register there; do not assume they already have a SIVA account."
@@ -96,6 +96,7 @@ func WhatsAppAnswer(ctx context.Context, lang, mode, question string, tone Tone,
 	if len(history) > 0 {
 		history = append(append([]Msg(nil), history...), Msg{Role: "user", Content: q})
 	}
+	actions, _ := ctx.Value(waActionsKey{}).([]ActionTool)
 	spoken := ""
 	if enabled, _ := ctx.Value(spokenReplyKey{}).(bool); enabled {
 		spoken = " A short spoken reply was requested. Answer in one to three natural sentences, at most 350 characters, without tables or code blocks."
@@ -110,7 +111,7 @@ func WhatsAppAnswer(ctx context.Context, lang, mode, question string, tone Tone,
 	// certificate tool is never offered to the model here (the WhatsApp private dialog handles certificates itself).
 	// System is the STATIC per-(lang,mode) prefix (cacheable); the per-question site help and tone/memes go in Context
 	return AnswerWithTools(ctx, ToolRequest{
-		Lang: lang, Question: q, System: WhatsAppPrompt(lang, mode), Context: currentDateContext(time.Now()) + spoken + siteHelpBlock(q) + ToneBlock(q, tone),
+		Lang: lang, Question: q, System: WhatsAppPrompt(lang, mode), Context: currentDateContext(time.Now()) + spoken + siteHelpBlock(q) + ToneBlock(q, tone), Actions: actions,
 		History: history, UseTools: true, Allow: allow, MaxTokens: min(cfg.maxTokens, 700),
 	})
 }

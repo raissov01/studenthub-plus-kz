@@ -26,6 +26,9 @@ func TestQuizProgressIsFlushedBeforeDraftAndOnlyForAcceptedRequest(t *testing.T)
 	calls := 0
 	CreateQuiz = func(ctx context.Context, _ *auth.User, q QuizRequest) QuizResult {
 		calls++
+		if q.Progress != nil {
+			q.Progress()
+		}
 		select {
 		case <-release:
 		case <-ctx.Done():

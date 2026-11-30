@@ -16,16 +16,16 @@ func TestWAQuizLinkedFlowAndUnlinkedGate(t *testing.T) {
 	t.Cleanup(func() { CreateQuiz = old })
 	calls := []QuizRequest{}
 	CreateQuiz = func(_ context.Context, u *auth.User, q QuizRequest) QuizResult {
-		if u.ID == 0 {
-			t.Fatal("anonymous quiz owner")
+		if u == nil {
+			return QuizResult{URL: "/quiz/guest/guest-code", Count: q.Count}
 		}
 		calls = append(calls, q)
 		return QuizResult{URL: "/quiz/42/edit", Count: q.Count}
 	}
 	who := nextChat(false)
 	out := joined(Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: "Сива, философиядан 5 сұрақтық квиз жаса"}))
-	if !strings.Contains(out, "/settings?s=notify#wa-settings") || len(calls) != 0 {
-		t.Fatal("unlinked create not gated", out)
+	if !strings.Contains(out, "/quiz/guest/guest-code") || len(calls) != 0 {
+		t.Fatal("unlinked quiz unexpectedly required an account", out)
 	}
 	linkChat(t, s, newUser(t, "kk"), who)
 	out = joined(Handle(context.Background(), s, Incoming{ID: "quiz-request-1", Chat: who, Sender: who, Text: "Квиз жаса"}))
@@ -107,5 +107,21 @@ func TestReadyQuestionsRequestNeverGeneratesInventedTopic(t *testing.T) {
 	out := joined(Handle(context.Background(), s, Incoming{ID: "ready-document", Chat: who, Sender: who, Document: &Document{FileName: "test.pdf", Data: []byte("pdf")}}))
 	if !strings.Contains(out, "/quiz/new?import=ready") {
 		t.Fatal("file preview missing", out)
+	}
+}
+
+func TestQuizNeededAsksTopicRatherThanGeneratingAboutNeeded(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	who := nextChat(false)
+	old := CreateQuiz
+	t.Cleanup(func() { CreateQuiz = old })
+	CreateQuiz = func(context.Context, *auth.User, QuizRequest) QuizResult {
+		t.Fatal("no topic supplied")
+		return QuizResult{}
+	}
+	out := joined(Handle(context.Background(), s, Incoming{ID: "needed", Chat: who, Sender: who, Text: "квиз жасау керек"}))
+	if !strings.Contains(out, "Қай тақырып") {
+		t.Fatal("quiz needed was not understood", out)
 	}
 }

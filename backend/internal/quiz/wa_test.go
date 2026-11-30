@@ -95,3 +95,64 @@ func TestReadyDraftCacheKeepsOnlyTwoPreviewsPerOwner(t *testing.T) {
 		t.Fatal("new preview evicted")
 	}
 }
+
+func TestWAExistingTextPreservesAnswersWithoutGeneration(t *testing.T) {
+	uid := newUser(t)
+	newFakeAI(t, func(string) (int, string) { t.Error("ready questions sent to AI"); return 500, "" })
+	source := "1. Original first?\nA) Alpha\nB) Beta\nAnswer: B\n2. Original second?\nA) Gamma\nB) Delta\nAnswer: A\n3. Original third?\nA) A\nB) B"
+	res := WAQuiz(ctxb(), waUser(uid), WARequest{Source: source, Lang: "kk"})
+	if res.Error != "" || res.Count != 3 || !strings.Contains(res.URL, "import=") {
+		t.Fatal(res)
+	}
+	token := strings.Split(res.URL, "=")[1]
+	w := do(t, "GET", "/api/quiz/import/draft/"+token, uid, nil)
+	preview := decode[readyResult](t, w)
+	if preview.Kind != "text" || *preview.Items[0].Question.CorrectIndex != 1 || *preview.Items[1].Question.CorrectIndex != 0 || preview.Items[2].Question.CorrectIndex != nil {
+		t.Fatal("original answers changed", w.Body)
+	}
+	if count(t, "select count(*) from quizzes where user_id=$1", uid) != 0 {
+		t.Fatal("preview created a quiz")
+	}
+}
+
+func TestWASameContentReusesOwnLivePreviewAndNewVariantBypassesCache(t *testing.T) {
+	owner := newUser(t)
+	other := newUser(t)
+	progress := 0
+	source := "1. One?\nA) a\nB) b\nAnswer: B\n2. Two?\nA) c\nB) d\nAnswer: A"
+	request := WARequest{Source: source, Lang: "kk", OwnerKey: strings.Repeat("f", 24), Progress: func() { progress++ }}
+	first := WAQuiz(ctxb(), waUser(owner), request)
+	second := WAQuiz(ctxb(), waUser(owner), request)
+	if first.Error != "" || first.URL != second.URL || progress != 1 {
+		t.Fatal("identical own preview regenerated", first, second, progress)
+	}
+	foreign := WAQuiz(ctxb(), waUser(other), request)
+	if foreign.URL == first.URL {
+		t.Fatal("another owner received private preview")
+	}
+	request.Force = true
+	fresh := WAQuiz(ctxb(), waUser(owner), request)
+	if fresh.URL == first.URL {
+		t.Fatal("new variant reused cached preview")
+	}
+}
+
+func TestLegacyFileRequiresExplicitFirstOptionConfirmation(t *testing.T) {
+	owner := newUser(t)
+	data := mustDocx(t, "???Original question?\n-First\n-Second\n???Next question?\n-One\n-Two")
+	request := WARequest{Data: data, FileName: "exam.docx", Lang: "kk"}
+	res := WAQuiz(ctxb(), waUser(owner), request)
+	if !res.ConfirmFirst || res.Count != 2 || res.URL != "" {
+		t.Fatal("missing keys not clarified", res)
+	}
+	request.FirstAnswerConfirmed = true
+	res = WAQuiz(ctxb(), waUser(owner), request)
+	if res.Error != "" || !strings.Contains(res.URL, "import=") {
+		t.Fatal("confirmed file not imported", res)
+	}
+	token := strings.Split(res.URL, "=")[1]
+	preview := decode[readyResult](t, do(t, "GET", "/api/quiz/import/draft/"+token, owner, nil))
+	if *preview.Items[0].Question.CorrectIndex != 0 || *preview.Items[1].Question.CorrectIndex != 0 {
+		t.Fatal("confirmed first keys lost")
+	}
+}

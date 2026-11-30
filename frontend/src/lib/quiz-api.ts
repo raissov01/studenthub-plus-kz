@@ -1,5 +1,6 @@
 /* Quiz HTTP contract. Keep wire types, paths and adaptation here. Source: backend/internal/quiz in the
    backend worktree (read-only). source_quote from the model is exposed as sourceQuote. */
+import type { GamePower, GameState } from './quiz-game';
 import { api, apiUpload, apiBlob } from './account';
 import { tr } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
@@ -159,7 +160,7 @@ export interface ReadyImportItem {
 }
 export interface ReadyImportResult {
   name?: string;
-  kind: 'pdf' | 'docx' | 'xlsx';
+  kind: 'pdf' | 'docx' | 'xlsx' | 'text';
   pages?: number;
   items: ReadyImportItem[];
 }
@@ -233,7 +234,7 @@ export interface LivePlayer {
   online: boolean;
 }
 export type LiveCommand =
-  { type: 'start' | 'next' | 'end' } | { type: 'answer'; index: number; answer: Answer };
+  { type: 'start' | 'next' | 'end' } | { type: 'answer'; index: number; answer: Answer } | { type: 'power'; index: number; power: GamePower };
 export type LiveMessage =
   | {
       type: 'hello';
@@ -243,7 +244,7 @@ export type LiveMessage =
         title: string;
         total: number;
         index: number;
-        you?: { answered: boolean; score: number; rank: number };
+        you?: { answered: boolean; score: number; rank: number; game?: GameState };
       };
     }
   | { type: 'lobby'; data: { players: LivePlayer[]; count: number; max: number } }
@@ -259,6 +260,8 @@ export type LiveMessage =
       };
     }
   | { type: 'progress'; data: { index: number; answered: number; total: number } }
+  | { type: 'power_state'; data: GameState }
+  | { type: 'time_added'; data: { deadline: number; serverTime: number } }
   | { type: 'answer_ack'; data: { index: number } }
   | { type: 'answer_rejected'; data: { index: number; reason: string } }
   | {
@@ -269,7 +272,7 @@ export type LiveMessage =
         explanation: string;
         leaderboard: Leader[];
         last: boolean;
-        you?: { isCorrect: boolean; points: number; score: number; rank: number };
+        you?: { isCorrect: boolean; points: number; score: number; rank: number; streak?: number; game?: GameState };
         /** the host's copy only: how many answered, how many were right, and the answers (JSON of the answer → count) */
         answered?: number;
         correctCount?: number;
@@ -357,6 +360,11 @@ export const quizApi = {
       body: { answers, questionIds, retryOf: retryOf || 0, share },
       lang,
     }),
+  guest: (code: string,lang: Lang) => api<QuizPlay>(`${root}/guest/${enc(code)}`, {lang}),
+  guestFeedback: (code: string,questionId: number,answer: Answer,lang: Lang,hint=false) => api<{answer: ReviewedAnswer;eliminated?: number[]}>(`${root}/guest/${enc(code)}/feedback`,{method:'POST',body:{questionId,answer,hint},lang}),
+  guestSubmit: (code: string,answers: AnswerInput[],lang: Lang,questionIds: number[]) => api<QuizResult>(`${root}/guest/${enc(code)}/attempts`,{method:'POST',body:{answers,questionIds},lang}),
+  feedback: (id: number, questionId: number, answer: Answer, lang: Lang, share = '', hint = false) =>
+    api<{ answer: ReviewedAnswer; eliminated?: number[] }>(`${root}/quizzes/${id}/feedback`, { method: 'POST', body: { questionId, answer, share, hint }, lang }),
   generateText: (text: string, options: GenerationOptions) =>
     api<GeneratedDraft>(`${root}/generate/from-text`, {
       method: 'POST',

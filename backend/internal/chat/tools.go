@@ -72,6 +72,7 @@ type ToolRequest struct {
 	// History, when set, is the prior conversation (user/assistant turns incl. the latest user message); it replaces
 	// Question. The WhatsApp bot passes a single Question; the web chat passes its History.
 	History []Msg
+	Actions []ActionTool
 }
 
 // maxToolRounds bounds the tool loop (keeps token cost down).
@@ -91,6 +92,11 @@ func AnswerWithTools(ctx context.Context, r ToolRequest) (string, error) {
 		for _, t := range tools {
 			specs = append(specs, t.spec)
 		}
+	}
+	for _, a := range r.Actions {
+		spec := fnSpec(a.Name, a.Description, a.Parameters)
+		tools = append(tools, tool{name: a.Name, spec: spec, run: a.Run})
+		specs = append(specs, spec)
 	}
 	byName := map[string]tool{}
 	for _, t := range tools {

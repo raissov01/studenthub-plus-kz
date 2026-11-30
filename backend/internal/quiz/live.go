@@ -128,17 +128,20 @@ type hub struct {
 var theHub = &hub{rooms: map[string]*room{}}
 
 type player struct {
-	ID       string
-	Nickname string
-	UserID   *int64
-	rejoin   [32]byte
-	score    int
-	correct  int
-	streak   int
-	fastMs   int64 // sum of answer times of correct answers (tie-break)
-	joined   int   // join order
-	kicked   bool
-	conn     *conn
+	ID                        string
+	Nickname                  string
+	UserID                    *int64
+	rejoin                    [32]byte
+	score                     int
+	correct                   int
+	streak                    int
+	powers                    map[string]bool
+	hidden                    []int
+	doubled, shield, skipping bool
+	fastMs                    int64 // sum of answer times of correct answers (tie-break)
+	joined                    int   // join order
+	kicked                    bool
+	conn                      *conn
 	// current question
 	answered bool
 	credit   float64
@@ -160,6 +163,7 @@ type room struct {
 	current   int
 	qStart    time.Time
 	deadline  time.Time
+	extraTime time.Duration
 	timer     *time.Timer
 	players   map[string]*player
 	joinSeq   int
@@ -345,7 +349,7 @@ func (rm *room) stateFor(c *conn) []byte {
 		if p := rm.players[c.pid]; p != nil {
 			_, ranks := rm.leaderboard(0)
 			d["you"] = map[string]any{"id": p.ID, "nickname": p.Nickname, "score": p.score, "rank": ranks[p.ID],
-				"answered": rm.status == "question" && p.answered}
+				"answered": rm.status == "question" && p.answered, "game": p.powerState()}
 		}
 	}
 	return out("hello", d)
@@ -363,10 +367,13 @@ func (rm *room) start() {
 
 func (rm *room) show(i int) {
 	rm.current, rm.status = i, "question"
+	rm.extraTime = 0
 	rm.qStart = time.Now()
 	rm.deadline = rm.qStart.Add(rm.timeLimit(i))
 	for _, p := range rm.players {
 		p.answered, p.credit, p.points, p.given = false, 0, 0, nil
+		p.hidden = nil
+		p.doubled = false
 	}
 	rm.broadcast(rm.questionMsg())
 	idx := i
@@ -401,16 +408,20 @@ func (rm *room) answer(p *player, index int, raw json.RawMessage) {
 	}
 	q := rm.questions[rm.current]
 	credit, _, stored := Grade(q, raw)
-	if stored == nil {
+	if stored == nil && !p.skipping {
 		reject("bad_answer")
 		return
 	}
 	elapsed := min(now.Sub(rm.qStart), rm.deadline.Sub(rm.qStart))
 	limit := rm.deadline.Sub(rm.qStart)
 	points := 0
-	if Graded(q) && credit > 0 {
-		speed := 1 - float64(elapsed)/float64(limit)/2 // 1.0 instant … 0.5 at the deadline
-		points = int(math.Round(1000 * credit * speed))
+	nextStreak := p.streak + 1
+	if Graded(q) {
+		points = gamePoints(credit, elapsed, limit, nextStreak, p.doubled)
+	}
+	p.doubled = false
+	if p.skipping {
+		stored = json.RawMessage("null")
 	}
 	p.answered, p.credit, p.points, p.given = true, credit, points, stored
 	p.score += points
@@ -419,7 +430,11 @@ func (rm *room) answer(p *player, index int, raw json.RawMessage) {
 		p.streak++
 		p.fastMs += elapsed.Milliseconds()
 	} else if Graded(q) {
-		p.streak = 0
+		if p.shield {
+			p.shield = false
+		} else {
+			p.streak = 0
+		}
 	}
 	p.conn.push(out("answer_ack", map[string]any{"index": index}))
 	answered, total := 0, 0
@@ -451,6 +466,14 @@ func (rm *room) reveal() {
 	dist := map[string]int{}
 	answered, right := 0, 0
 	for _, p := range rm.active() {
+		if !p.answered && Graded(q) {
+			if p.shield {
+				p.shield = false
+			} else {
+				p.streak = 0
+			}
+			p.doubled = false
+		}
 		if p.given != nil {
 			answered++
 			dist[string(p.given)]++
@@ -469,7 +492,7 @@ func (rm *room) reveal() {
 		d := map[string]any{"index": rm.current, "correct": key, "explanation": q.Explanation, "leaderboard": top,
 			"last": base["last"],
 			"you": map[string]any{"answered": p.answered, "credit": p.credit, "isCorrect": p.credit == 1, "points": p.points,
-				"score": p.score, "rank": ranks[p.ID], "streak": p.streak}}
+				"score": p.score, "rank": ranks[p.ID], "streak": p.streak, "game": p.powerState()}}
 		p.conn.push(out("reveal", d))
 	}
 }
@@ -898,6 +921,7 @@ func wsOriginOK(r *http.Request) bool {
 
 type inMsg struct {
 	Type     string          `json:"type"`
+	Power    string          `json:"power"`
 	Index    int             `json:"index"`
 	Answer   json.RawMessage `json:"answer"`
 	PlayerID string          `json:"playerId"`
@@ -955,6 +979,9 @@ func liveWS(w http.ResponseWriter, r *http.Request) {
 	c.push(rm.lobbyMsg())
 	if rm.status == "question" {
 		c.push(rm.questionMsg())
+		if cl.Role == "player" {
+			c.push(out("power_state", p.powerState()))
+		}
 	}
 	if cl.Role == "player" {
 		rm.host.push(rm.lobbyMsg())
@@ -1090,6 +1117,8 @@ func (rm *room) handle(c *conn, m inMsg) {
 	switch m.Type {
 	case "answer":
 		rm.answer(p, m.Index, m.Answer)
+	case "power":
+		rm.power(p, m.Index, m.Power)
 	default:
 		c.push(out("error", map[string]string{"code": "unknown_type"}))
 	}

@@ -11,6 +11,7 @@ import (
 type Incoming struct {
 	Document        *Document              `json:"document,omitempty"`
 	documentMessage *waE2E.DocumentMessage `json:"-"`
+	imageMessage    *waE2E.ImageMessage    `json:"-"`
 	Joined          bool                   `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
 	ID              string                 `json:"id"`
 	Chat            string                 `json:"chat"`

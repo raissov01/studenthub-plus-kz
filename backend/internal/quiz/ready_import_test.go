@@ -192,3 +192,10 @@ func TestReadyLargeQuestionBankAndLimit(t *testing.T) {
 		t.Fatal("question limit", w.Code, w.Body)
 	}
 }
+
+func TestLegacyQuestionMarkersPreserveChoicesWithoutGuessingFirstAnswer(t *testing.T) {
+	items := parseReadyLines(readyText("???Original question?\n-First\n-Second\n-Third\n???Another?\n+Explicit correct\n-Wrong"))
+	if len(items) != 2 || len(items[0].Question.Options) != 3 || items[0].Question.CorrectIndex != nil || *items[1].Question.CorrectIndex != 0 {
+		t.Fatal("legacy parser guessed an answer", items)
+	}
+}

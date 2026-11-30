@@ -271,7 +271,16 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 
 // answerAI calls the model once within the whole bot's daily budget and sends a safe answer.
 func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, quote bool) []Reply {
-	replies, _ := answerAIResult(ctx, s, lang, mode, q, senderKey, quote)
+	replies, answered := answerAIResult(ctx, s, lang, mode, q, senderKey, quote)
+	if key, ok := ctx.Value(privateMemoryKey{}).(string); ok && answered && len(replies) > 0 {
+		a := replies[0].Text
+		if a == "" {
+			a = replies[0].historyText
+		}
+		if a != "" {
+			privateConversations.add(key, q, a)
+		}
+	}
 	return replies
 }
 
@@ -314,13 +323,20 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {
 		return []Reply{{Text: tr(lang, "SIVA AI бүгінге демалуда. Ертең қайта сұраңыз.", "SIVA AI на сегодня отдыхает. Спросите завтра.", "SIVA AI is resting for today. Ask again tomorrow."), Quote: quote}}, false
 	}
-	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	timeout := 40 * time.Second
+	if _, ok := ctx.Value(actionStateKey{}).(*actionState); ok {
+		timeout = 140 * time.Second
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	tone := chat.Tone{}
 	if mode == chat.WAGroup && groupFun() && !Sensitive(q) {
 		tone = chat.Tone{Fun: true, AboutPerson: AboutPerson(q)}
 	}
 	raw, err := Ask(cctx, lang, mode, q, tone, toolAllow(ctx, s, senderKey))
+	if state, ok := ctx.Value(actionStateKey{}).(*actionState); ok && state.done {
+		return state.replies, true
+	}
 	if err != nil {
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: ai: %v", err)
@@ -435,9 +451,11 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	chatHash := s.HashHex("chat", in.Chat)
 	sndHash := s.HashHex("sender", in.Sender) // the same per-sender daily budget as in groups
 	msg := strings.TrimSpace(Normalize(in.Text))
-	if len([]rune(msg)) > 2000 {
-		msg = string([]rune(msg)[:2000])
+	if len([]rune(msg)) > 8000 {
+		msg = string([]rune(msg)[:8000])
 	}
+	ctx = chat.WithWhatsAppHistory(ctx, privateConversations.load(chatHash))
+	ctx = context.WithValue(ctx, privateMemoryKey{}, chatHash)
 	uid, err := LinkedUser(ctx, s, in.Chat)
 	if err != nil {
 		log.Printf("wabot: linked user: %v", err)
@@ -461,6 +479,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 	}
 	if uid == 0 {
+		ctx = privateActions(ctx, s, nil, in, lang)
 		accountQ := msg
 		if addressed, ok := Trigger(msg); ok {
 			accountQ = addressed
@@ -477,7 +496,12 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		if replies, ok := examCalcReply(ctx, chatHash, accountQ, lang); ok {
 			return replies
 		}
-		if quizQuestion(accountQ) || in.Document != nil || ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
+		if quizQuestion(accountQ) || in.Document != nil || func() bool { _, ok := quizPending(chatHash); return ok }() {
+			if replies, ok := quizReply(ctx, s, nil, in, accountQ, lang); ok {
+				return replies
+			}
+		}
+		if ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
 			if ok, _ := allow(ctx, "wa:help:"+chatHash, 10, time.Hour); !ok {
 				return nil
 			}
@@ -498,7 +522,10 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	if blocked {
 		return text(tr(lang, "Аккаунтыңыз әкімші шешімімен шектелген.", "Ваш аккаунт ограничен администратором.", "Your account is restricted by an administrator."))
 	}
+	ctx = privateActions(ctx, s, u, in, lang)
 	if IsStop(msg) {
+		privateConversations.forget(chatHash)
+		forgetAttachment(chatHash)
 		if err := Unlink(ctx, uid); err != nil {
 			log.Printf("wabot: unlink: %v", err)
 			return nil
@@ -527,7 +554,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return replies
 	}
-	if IsYes(msg) || IsNo(msg) {
+	if state, waiting := quizPending(chatHash); (IsYes(msg) || IsNo(msg)) && !(waiting && state.first) {
 		return text(tr(lang, "Қазір растауды күтіп тұрған өтініш жоқ. Бұрын жіберілген өтініштің жауабын қараңыз. Басқа әрекет үшін «мәзір» деп жазыңыз.", "Сейчас нет заявления, ожидающего подтверждения. Посмотрите ответ на уже отправленное заявление. Для другого действия напишите «меню».", "No application is waiting for confirmation now. Check the reply to the previous application. For another action, send «menu»."))
 	}
 	if TechProbe(msg) {
