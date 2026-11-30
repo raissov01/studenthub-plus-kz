@@ -149,6 +149,10 @@ func (a *API) Message(ctx context.Context, in Incoming, progress ...func(Reply))
 		return nil, err
 	}
 	client := *a.hc
+	if client.Transport == nil {
+		client.Transport = http.DefaultTransport
+	}
+	_, traceable := client.Transport.(*http.Transport)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	var out struct {
 		Replies []Reply `json:"replies"`
@@ -160,16 +164,19 @@ func (a *API) Message(ctx context.Context, in Incoming, progress ...func(Reply))
 			return nil, ctx.Err()
 		}
 		var gotConn atomic.Bool
-		attemptCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-			GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
-		})
+		attemptCtx := ctx
+		if traceable {
+			attemptCtx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+				GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+			})
+		}
 		err := a.postJSON(attemptCtx, &client, "/api/internal/wa/message", body, &out, progress...)
 		if err == nil {
 			return out.Replies, nil
 		}
-		// Once the transport has a connection, even an unexpected network error
-		// may follow a dispatched request. Only a failed dial before that point is safe to repeat.
-		if !errors.Is(err, errAPIDial) || gotConn.Load() || attempt == maxAttempts {
+		// The standard transport traces connection acquisition before dispatch.
+		// A custom RoundTripper can return a dial error without calling the trace.
+		if !traceable || !errors.Is(err, errAPIDial) || gotConn.Load() || attempt == maxAttempts {
 			return nil, err
 		}
 		select {

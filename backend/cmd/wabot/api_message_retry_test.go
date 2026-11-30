@@ -147,6 +147,25 @@ func TestAPIMessageDoesNotReplayAfterDispatchEOF(t *testing.T) {
 	}
 }
 
+type messageRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f messageRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestAPIMessageDoesNotReplayDialErrorFromCustomRoundTripper(t *testing.T) {
+	api := NewAPI("http://private-host.example.test", testSecret)
+	calls := 0
+	api.hc.Transport = messageRoundTripper(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := api.Message(ctx, Incoming{ID: "custom-transport"})
+	if !errors.Is(err, errAPIDial) || calls != 1 {
+		t.Fatalf("requests=%d error=%v", calls, err)
+	}
+}
+
 func TestAPIDialClassificationDoesNotExposeConnectionMetadata(t *testing.T) {
 	const privateHost = "private-host.example.test"
 	api := NewAPI("http://private-user:private-password@"+privateHost, testSecret)
