@@ -221,7 +221,7 @@ func ParseCommand(text string) Command {
 		return CmdToday
 	case has("баға", "бага", "оценк", "grade", "gpa"):
 		return CmdGrades
-	case has("справк", "анықтама", "анытама", "certificate"):
+	case has("справк", "анықтама", "анытама", "certificate") || contractRequest(text):
 		return CmdCert
 	}
 	return CmdNone

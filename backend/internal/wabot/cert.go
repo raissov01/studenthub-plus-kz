@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 )
 
 // CertService is one service as the bot lists it.
@@ -128,6 +129,39 @@ func certIntro(lang string) string {
 
 // startCert lists the services (or explains why it cannot).
 func startCert(ctx context.Context, u *auth.User, lang string) ([]Reply, *Session) {
+	return startCertFocused(ctx, u, lang, nil)
+}
+func contractQuestion(q string) bool {
+	q = commandLetters.Replace(strings.ToLower(q))
+	return strings.Contains(q, "договор") || strings.Contains(q, "келисимшарт") || strings.Contains(q, "келисим шарт") || strings.Contains(q, "контракт")
+}
+func contractRequest(q string) bool {
+	if !contractQuestion(q) {
+		return false
+	}
+	q = commandLetters.Replace(strings.ToLower(q))
+	for _, word := range []string{"акша", "толей", "толеу", "оплат", "платить", "стоимост", "канша тура"} {
+		if strings.Contains(q, word) {
+			return false
+		}
+	}
+	return true
+}
+func startCertForQuestion(ctx context.Context, u *auth.User, lang, q string) ([]Reply, *Session) {
+	if !contractQuestion(q) {
+		return startCert(ctx, u, lang)
+	}
+	lower := commandLetters.Replace(strings.ToLower(q))
+	education := strings.Contains(lower, "услуг") || strings.Contains(lower, "билим беру") || strings.Contains(lower, "образоват")
+	return startCertFocused(ctx, u, lang, func(s CertService) bool {
+		names := commandLetters.Replace(strings.ToLower(strings.Join(s.Name[:], " ")))
+		if education {
+			return strings.Contains(names, "образовательн") || strings.Contains(names, "билим беру кызмет") || strings.Contains(names, "education services")
+		}
+		return contractQuestion(names)
+	})
+}
+func startCertFocused(ctx context.Context, u *auth.User, lang string, keep func(CertService) bool) ([]Reply, *Session) {
 	api := Certs
 	if api == nil || !api.Ready() {
 		return text(tr(lang, "Справка қазір қолжетімсіз.", "Справки сейчас недоступны.", "Certificates are not available right now.")), nil
@@ -139,7 +173,7 @@ func startCert(ctx context.Context, u *auth.User, lang string) ([]Reply, *Sessio
 	case st == "none":
 		return text(tr(lang, "Алдымен SIVA-да Platonus-ты қосыңыз: Баптаулар → Platonus. Құпиясөзді WhatsApp-қа ешқашан жібермеңіз.",
 			"Сначала подключите Platonus в SIVA: Настройки → Platonus. Никогда не отправляйте пароль в WhatsApp.",
-			"First connect Platonus in SIVA: Settings → Platonus. Never send your password over WhatsApp.")), nil
+			"First connect Platonus in SIVA: Settings → Platonus. Never send your password over WhatsApp.") + "\n" + config.SiteURL()), nil
 	}
 	var b strings.Builder
 	b.WriteString(tr(lang, "*Справка / өтініш*\nНөмірін жазыңыз:\n", "*Справка / заявление*\nНапишите номер:\n", "*Certificate / application*\nSend the number:\n"))
@@ -147,6 +181,9 @@ func startCert(ctx context.Context, u *auth.User, lang string) ([]Reply, *Sessio
 	n := 0
 	offline := 0
 	for _, svc := range api.Services() {
+		if keep != nil && !keep(svc) {
+			continue
+		}
 		switch {
 		case svc.Denied:
 		case svc.Online:

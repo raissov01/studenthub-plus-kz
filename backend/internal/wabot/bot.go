@@ -507,7 +507,13 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		log.Printf("wabot: session: %v", err)
 	}
 	if sess != nil && sess.Flow == "cert" {
-		replies, next := stepCert(ctx, u, lang, sess, msg)
+		var replies []Reply
+		var next *Session
+		if sess.Step == "pick" && contractQuestion(msg) {
+			replies, next = startCertForQuestion(ctx, u, lang, msg)
+		} else {
+			replies, next = stepCert(ctx, u, lang, sess, msg)
+		}
 		if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
 			log.Printf("wabot: save session: %v", err)
 		}
@@ -567,7 +573,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	case CmdTomorrow:
 		return text(timetable(ctx, u, lang, 1))
 	case CmdCert:
-		replies, next := startCert(ctx, u, lang)
+		replies, next := startCertForQuestion(ctx, u, lang, msg)
 		if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
 			log.Printf("wabot: save session: %v", err)
 		}
