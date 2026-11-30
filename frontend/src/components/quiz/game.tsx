@@ -7,6 +7,7 @@ import { emptyGame, gameOutcome, type GamePower } from '@/lib/quiz-game';
 import { awardText, newKey, pointsChanged } from '@/lib/points';
 import { reportGuestAction } from '@/lib/guestxp';
 import { useAccount } from '@/lib/account';
+import { usePwaReloadDeferral } from '@/lib/pwa';
 import { AnswerControl, answerText, QuestionMedia, ReviewAnswer, Timer } from './answer';
 import { ErrorText, Loading, useTask } from './common';
 import { GameAudioControls, GamePowers, useGameAudio } from './game-controls';
@@ -17,12 +18,15 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
   const { tt, lang, toast } = useApp(), account = useAccount();
   const [data, setData] = useState<QuizPlay | null>(null), [loadError, setLoadError] = useState('');
   const [phase, setPhase] = useState<'ready' | 'question' | 'feedback' | 'result'>('ready');
+  const [hasPlayed, setHasPlayed] = useState(false);
   const [index, setIndex] = useState(0), [answer, setAnswer] = useState<Answer>(null), [answers, setAnswers] = useState<AnswerInput[]>([]);
   const [feedback, setFeedback] = useState<ReviewedAnswer | null>(null), [result, setResult] = useState<QuizResult | null>(null);
   const [game, setGame] = useState(emptyGame), [deadline, setDeadline] = useState(0), [notice, setNotice] = useState('');
   const [gain, setGain] = useState(0), [timed, setTimed] = useState(true);
   const start = useRef(0), active = useRef(false), heading = useRef<HTMLHeadingElement>(null);
   const task = useTask(), audio = useGameAudio(deadline, phase === 'question' && timed);
+  // Results and an in-place replay can still depend on the answers from this game.
+  usePwaReloadDeferral(hasPlayed && !loadError);
   useEffect(() => {
     let keep = true;
     (guest ? quizApi.guest(guest,lang) : quizApi.play(id, lang, share)).then(r => {
@@ -41,6 +45,7 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
   }, [phase]);
   const begin = () => {
     if (!data) return;
+    setHasPlayed(true);
     start.current = Date.now(); setDeadline(start.current + (data.questions[index].timeLimit || data.quiz.timePerQuestion) * 1000);
     setPhase('question'); audio.start();
     requestAnimationFrame(() => { heading.current?.focus({ preventScroll: true }); });

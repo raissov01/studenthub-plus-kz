@@ -16,6 +16,7 @@ import {
   type PlayQuestion,
 } from '@/lib/quiz-api';
 import { connectQuizLive, type ConnectionState } from '@/lib/quiz-live';
+import { usePwaReloadDeferral } from '@/lib/pwa';
 import { AnswerControl, answerText, QuestionMedia, Timer } from './answer';
 import { ErrorText, Field, Loading, useTask } from './common';
 import { GameAudioControls, GamePowers, useGameAudio } from './game-controls';
@@ -146,6 +147,8 @@ export function QuizPlayer({ code }: { code: string }) {
   return <LiveBoard identity={identity} />;
 }
 function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: () => void }) {
+  // The room spans lobby, question and reveal. Its final leaderboard also lives in this document.
+  usePwaReloadDeferral(true);
   const { tt, lang } = useApp();
   const router = useRouter();
   const [initialLang] = useState(lang);

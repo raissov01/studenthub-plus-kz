@@ -1,7 +1,7 @@
 /* Offline support on the client (docs/PWA.md): the connectivity flag, the service worker registration with the
    «new version ready» signal, and a way to ask the worker to keep a page for offline use. The worker itself is the
    hand-written public/sw.js. */
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 /* ---------- connectivity ---------- */
 const subscribeOnline = (l: () => void) => {
@@ -16,17 +16,22 @@ export function useOnline(): boolean {
 }
 
 /* ---------- service worker ---------- */
-/** a new worker installed and waiting for the student to accept it */
+/** a new worker installed and waiting to apply */
 let waiting: ServiceWorker | null = null;
+let requested: ServiceWorker | null = null;
+let reloadPending = false;
+let reloading = false;
+const reloadDeferrals = new Set<symbol>();
 const updListeners = new Set<() => void>();
 const subscribeUpdate = (l: () => void) => { updListeners.add(l); return () => { updListeners.delete(l); }; };
 function setWaiting(w: ServiceWorker | null) {
+  if (waiting === w) return;
   waiting = w;
   updListeners.forEach(l => l());
-  if (w) autoApply();
+  autoApply();
 }
 
-/** true while the student is typing (a focused field): reloading then would lose what they wrote */
+/** true while the student is editing a focused field */
 function editing(): boolean {
   const el = typeof document !== 'undefined' ? document.activeElement : null;
   if (!el) return false;
@@ -34,20 +39,41 @@ function editing(): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
 }
 
-/** A new version applies by itself — no «Жаңарту» button (owner decision 2026-11-24). It waits only while the
-    student is typing: then it applies when the field loses focus or the tab is hidden. */
-function autoApply(): void {
-  if (!waiting) return;
-  if (!editing()) { applyUpdate(); return; }
-  const later = () => {
-    if (editing() && document.visibilityState === 'visible') return;
-    document.removeEventListener('focusout', soon, true);
-    document.removeEventListener('visibilitychange', later);
-    applyUpdate();
+const afterFocusOut = () => { setTimeout(autoApply, 300); };
+
+/** Hold updates and their reloads while the current screen has work that depends on this document staying open. */
+export function deferPwaReload(): () => void {
+  const deferral = Symbol();
+  reloadDeferrals.add(deferral);
+  return () => {
+    // Let navigation, focus restoration and any new deferral finish before retrying.
+    if (reloadDeferrals.delete(deferral) && !reloadDeferrals.size) setTimeout(autoApply, 0);
   };
-  const soon = () => { setTimeout(later, 300); };
-  document.addEventListener('focusout', soon, true);
-  document.addEventListener('visibilitychange', later);
+}
+
+export function usePwaReloadDeferral(active: boolean): void {
+  useLayoutEffect(() => active ? deferPwaReload() : undefined, [active]);
+}
+
+/** Apply automatically when the screen is safe and any focused editor has blurred or its tab is hidden. */
+function autoApply(): void {
+  if (typeof document === 'undefined') return;
+  const canApply = !reloading && !reloadDeferrals.size && (reloadPending || (waiting && waiting !== requested));
+  if (canApply && editing() && document.visibilityState === 'visible') {
+    document.addEventListener('focusout', afterFocusOut, true);
+    document.addEventListener('visibilitychange', autoApply);
+    return;
+  }
+  document.removeEventListener('focusout', afterFocusOut, true);
+  document.removeEventListener('visibilitychange', autoApply);
+  if (!canApply) return;
+  if (reloadPending) {
+    reloading = true;
+    window.location.reload();
+  } else if (waiting?.state === 'installed') {
+    requested = waiting;
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+  }
 }
 export function useUpdateReady(): boolean {
   return useSyncExternalStore(subscribeUpdate, () => !!waiting, () => false);
@@ -62,36 +88,37 @@ function swAllowed(): boolean {
 }
 
 let registered = false;
-/** Register /sw.js once. The build id rides in the URL, so every deploy installs a new worker (and new caches);
-    it then applies by itself (autoApply), waiting only while the student is typing. */
+/** Register /sw.js once. The build id rides in the URL, so every deploy installs a new worker and new caches. */
 export function registerServiceWorker(): void {
   if (registered || !swAllowed()) return;
   registered = true;
   const build = process.env.NEXT_PUBLIC_BUILD_ID || 'dev';
   const time = process.env.NEXT_PUBLIC_BUILD_TIME || '0';
+  const serviceWorker = navigator.serviceWorker;
+  let controller = serviceWorker.controller;
+  serviceWorker.addEventListener('controllerchange', () => {
+    const next = serviceWorker.controller;
+    if (!next || next === controller) return;
+    // The first install claims this document. A replacement can also be activated by another tab.
+    const requestedHere = requested !== null;
+    const shouldReload = controller !== null && (requestedHere || reloadDeferrals.size > 0 || waiting === next);
+    controller = next;
+    if (shouldReload) reloadPending = true;
+    requested = null;
+    if (waiting === next) setWaiting(null);
+    else if (shouldReload) autoApply();
+    if (!requestedHere) keepLoadedAssets();
+  });
   // a page that is older than the running worker (its saved copy was served because the network was slow) must not
   // register its own, older build: that installed the old worker as an "update" and showed «Жаңа нұсқа дайын» again
   if (isOlderThanController(time)) return;
-  let reloading = false;
-  let accepted = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // the very first install (clients.claim): the build files this page loaded before the worker existed are kept
-    // too, in case the install's own fetch of the pages timed out (a cold server) and missed them
-    if (!accepted) { keepLoadedAssets(); return; }
-    // only after the student accepted the update; the very first install (clients.claim) must not reload
-    if (reloading) return;
-    reloading = true;
-    window.location.reload();
-  });
-  applyUpdate = () => {
-    if (!waiting) return;
-    accepted = true;
-    waiting.postMessage({ type: 'SKIP_WAITING' });
-  };
-  navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(build)}&t=${encodeURIComponent(time)}`, { scope: '/', updateViaCache: 'none' }).then(reg => {
+  serviceWorker.register(`/sw.js?v=${encodeURIComponent(build)}&t=${encodeURIComponent(time)}`, { scope: '/', updateViaCache: 'none' }).then(reg => {
     const track = (w: ServiceWorker | null) => {
       if (!w) return;
-      const check = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) setWaiting(w); };
+      const check = () => {
+        if (w.state === 'installed' && serviceWorker.controller) setWaiting(w);
+        if (w.state === 'redundant' && waiting === w) setWaiting(null);
+      };
       check();
       w.addEventListener('statechange', check);
     };
@@ -122,9 +149,8 @@ function keepLoadedAssets(): void {
   } catch { /* ignore */ }
 }
 
-let applyUpdate = () => {};
-/** «Жаңарту»: activate the waiting worker; the page reloads once it takes control */
-export const acceptUpdate = () => applyUpdate();
+/** Apply a pending update when the current screen is safe. */
+export const acceptUpdate = () => autoApply();
 
 /** Ask the worker to keep these same-origin pages for offline use (e.g. /event/12 once its ticket is saved).
     No-op without a controlling worker or without network. */

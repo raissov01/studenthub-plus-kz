@@ -1,6 +1,6 @@
 'use client';
 /* Offline support UI (docs/PWA.md): service worker registration, the «no internet» line on top of every screen and
-   new versions apply by themselves (lib/pwa.ts autoApply), never while the student is typing. */
+   new versions apply by themselves when the current screen is safe to reload (lib/pwa.ts autoApply). */
 import { useEffect, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
 import { refreshMe, useAccount } from '@/lib/account';

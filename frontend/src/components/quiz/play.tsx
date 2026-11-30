@@ -9,6 +9,7 @@ import { AnswerControl, QuestionMedia, ReviewAnswer, Timer } from './answer';
 import { ErrorText, Loading, useTask } from './common';
 import { awardText, newKey, pointsChanged } from '@/lib/points';
 import { reportGuestAction } from '@/lib/guestxp';
+import { usePwaReloadDeferral } from '@/lib/pwa';
 import { QuizStage } from './stage';
 export function QuizPlayScreen({
   id,
@@ -33,6 +34,8 @@ export function QuizPlayScreen({
   const start = useRef(0),
     heading = useRef<HTMLHeadingElement>(null);
   const task = useTask();
+  // Reloading this URL would start a new practice and discard the current answers or result.
+  usePwaReloadDeferral(!!data && !loadError);
   useEffect(() => {
     let active = true;
     const p = attempt
