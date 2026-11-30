@@ -44,23 +44,31 @@ type readyDraft struct {
 	marked, bold    []int
 	answer          string
 	issues          []string
+	promptMore      []string
+	optionMore      map[int][]string
 }
 
-func readyJoin(a, b string) string {
-	if a == "" {
-		return b
+func readyAppendLines(head string, more []string) string {
+	if head == "" {
+		return strings.Join(more, " ")
 	}
-	return a + " " + b
+	return strings.Join(append([]string{head}, more...), " ")
 }
+
 func (d *readyDraft) continueLine(line sourceLine, text string) {
 	d.noteWordObject(line)
 	last := len(d.options) - 1
 	if last < 0 {
-		d.prompt = readyJoin(d.prompt, text)
+		d.promptMore = append(d.promptMore, text)
 		return
 	}
-	d.options[last] = readyJoin(d.options[last], text)
-	if line.Marked && !slices.Contains(d.marked, last) {
+	if d.optionMore == nil {
+		d.optionMore = make(map[int][]string)
+	}
+	d.optionMore[last] = append(d.optionMore[last], text)
+	// Options arrive in document order; repeated wrapped highlights can only
+	// duplicate the final mark. Avoid rescanning earlier choices per line.
+	if line.Marked && (len(d.marked) == 0 || d.marked[len(d.marked)-1] != last) {
 		d.marked = append(d.marked, last)
 	}
 }
@@ -95,6 +103,16 @@ func readyAnswerIndexes(answer string, options, labels []string) []int {
 	return out
 }
 func readyFinalize(d *readyDraft, key string) readyItem {
+	// Join once: a PDF can wrap one prompt or option across thousands of
+	// lines. Repeated concatenation makes an otherwise bounded file quadratic.
+	if len(d.promptMore) > 0 {
+		d.prompt = readyAppendLines(d.prompt, d.promptMore)
+		d.promptMore = nil
+	}
+	for index, more := range d.optionMore {
+		d.options[index] = readyAppendLines(d.options[index], more)
+	}
+	d.optionMore = nil
 	q := Question{Type: TMCQ, Prompt: d.prompt, Options: d.options, SourcePage: d.page}
 	issues := append([]string{}, d.issues...)
 	if d.answer != "" && key != "" && normText(d.answer) != normText(key) {
