@@ -216,7 +216,7 @@ func startManual(userID int64) {
 	RunInBackground(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), initialTimeout)
 		defer cancel()
-		if _, err := Sync(ctx, userID, ModeManual); err != nil && !errors.Is(err, errBusy) {
+		if _, err := Sync(ctx, userID, ModeManual); err != nil && !errors.Is(err, errBusy) && !errors.Is(err, errSyncSuperseded) {
 			log.Printf("platonus live: user %d: manual sync: %s", userID, shortErr(err))
 		}
 	})
@@ -333,7 +333,7 @@ func RunCron(ctx context.Context) (*CronResult, error) {
 			res.Synced++
 		case errors.Is(err, ErrExpired):
 			res.Expired++
-		case errors.Is(err, errBusy):
+		case errors.Is(err, errBusy), errors.Is(err, errSyncSuperseded):
 		case ctx.Err() != nil:
 			res.Left = len(ids) - i // cut by the budget: this student goes first next time
 			return res, nil

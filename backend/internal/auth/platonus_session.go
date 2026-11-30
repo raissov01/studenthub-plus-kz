@@ -232,10 +232,19 @@ func (c *PlatonusConn) URL(path string) string { return c.uni.BaseURL + path }
 // the link is expired and no automatic re-login was possible now; ErrPlatonusNotConfigured: no key. An expired link
 // with a stored password is signed in again first (relogin rules).
 func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) {
-	return openPlatonusConn(ctx, userID, true)
+	return openPlatonusConn(ctx, userID, true, "")
 }
 
-func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*PlatonusConn, error) {
+// OpenPlatonusConnForGeneration opens the link claimed by a background sync. The generation is selected before
+// a possible re-login so a stale sync cannot refresh a replacement link.
+func OpenPlatonusConnForGeneration(ctx context.Context, userID int64, generation string) (*PlatonusConn, error) {
+	if generation == "" {
+		return nil, ErrPlatonusNotConnected
+	}
+	return openPlatonusConn(ctx, userID, true, generation)
+}
+
+func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool, expectedGeneration string) (*PlatonusConn, error) {
 	key := PlatonusSessionKey()
 	if key == nil {
 		return nil, ErrPlatonusNotConfigured
@@ -244,7 +253,8 @@ func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*
 	var hasPw bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `select session_ciphertext, status, password_ciphertext is not null, link_generation::text
-			from platonus_links where user_id = $1`, userID).Scan(&ct, &status, &hasPw, &generation)
+			from platonus_links where user_id = $1 and ($2 = '' or link_generation::text = $2)`, userID, expectedGeneration).
+			Scan(&ct, &status, &hasPw, &generation)
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -288,7 +298,7 @@ func OpenPinnedPlatonusReadConn(ctx context.Context, userID int64) (*PinnedPlato
 }
 
 func openPinnedPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*PinnedPlatonusConn, error) {
-	c, err := openPlatonusConn(ctx, userID, refreshExpired)
+	c, err := openPlatonusConn(ctx, userID, refreshExpired, "")
 	if err != nil {
 		return nil, err
 	}

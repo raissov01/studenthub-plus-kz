@@ -49,6 +49,14 @@ var Open = func(ctx context.Context, userID int64) (Session, error) {
 	return connSession{c}, nil
 }
 
+var openSyncSession = func(ctx context.Context, link syncLink) (Session, error) {
+	c, err := auth.OpenPlatonusConnForGeneration(ctx, link.userID, link.generation)
+	if err != nil {
+		return nil, err
+	}
+	return connSession{c}, nil
+}
+
 var openCertificateSession = func(ctx context.Context, userID int64) (Session, error) {
 	c, err := auth.OpenPinnedPlatonusConn(ctx, userID)
 	if err != nil {

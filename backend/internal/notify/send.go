@@ -25,6 +25,9 @@ type Opts struct {
 	// Without a key, identical kind/category/text/link is deduplicated for 90 days.
 	Key         string
 	ReplyMarkup json.RawMessage
+	// AcceptGuard can veto acceptance in the same transaction before any inbox or outbox write.
+	// Row locks acquired by the guard are released before delivery starts.
+	AcceptGuard func(context.Context, pgx.Tx) error
 }
 
 type keyContext struct{}
@@ -92,6 +95,11 @@ func (d *Dispatcher) accept(ctx context.Context, userID int64, c Category, text,
 	var id int64
 	state := "pending"
 	err := pgx.BeginFunc(ctx, d.Pool, func(tx pgx.Tx) error {
+		if opts.AcceptGuard != nil {
+			if err := opts.AcceptGuard(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if err := lockUser(ctx, tx, userID); err != nil {
 			return err
 		}

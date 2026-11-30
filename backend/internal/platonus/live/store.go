@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,12 @@ type Snapshot struct {
 // saveSnapshot replaces the student's row of that kind. The link row must exist (foreign key): a student who
 // disconnected meanwhile simply has nothing written.
 func saveSnapshot(ctx context.Context, userID int64, kind string, v any, semesterKey string) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		return saveSnapshotTx(ctx, tx, userID, kind, v, semesterKey)
+	})
+}
+
+func saveSnapshotTx(ctx context.Context, tx pgx.Tx, userID int64, kind string, v any, semesterKey string) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -44,13 +51,11 @@ func saveSnapshot(ctx context.Context, userID int64, kind string, v any, semeste
 	if semesterKey != "" {
 		sk = semesterKey
 	}
-	return db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into platonus_snapshots (user_id, kind, data, semester_key, fetched_at)
+	_, err = tx.Exec(ctx, `insert into platonus_snapshots (user_id, kind, data, semester_key, fetched_at)
 			select $1, $2, $3::jsonb, $4, now() where exists (select 1 from platonus_links where user_id = $1)
 			on conflict (user_id, kind) do update set data = excluded.data, semester_key = excluded.semester_key, fetched_at = now()`,
-			userID, kind, string(b), sk)
-		return err
-	})
+		userID, kind, string(b), sk)
+	return err
 }
 
 // loadSnapshots reads every stored kind of the student (as the student: RLS).
@@ -78,10 +83,18 @@ func loadSnapshots(ctx context.Context, userID int64) (map[string]Snapshot, erro
 
 // loadOne decodes one stored kind into v; false when there is none.
 func loadOne(ctx context.Context, userID int64, kind string, v any) (bool, error) {
-	var b []byte
+	var found bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select data from platonus_snapshots where user_id = $1 and kind = $2`, userID, kind).Scan(&b)
+		var err error
+		found, err = loadOneTx(ctx, tx, userID, kind, v)
+		return err
 	})
+	return found, err
+}
+
+func loadOneTx(ctx context.Context, tx pgx.Tx, userID int64, kind string, v any) (bool, error) {
+	var b []byte
+	err := tx.QueryRow(ctx, `select data from platonus_snapshots where user_id = $1 and kind = $2`, userID, kind).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -121,56 +134,106 @@ const claimTTL = 10 * time.Minute
 // errBusy: another sync of this student is running.
 var errBusy = errors.New("platonus: sync already running")
 
-// claim marks the student's sync as running; errBusy when a live claim exists, pgx.ErrNoRows when the student has
-// no link.
-func claim(ctx context.Context, userID int64) error {
-	var ok bool
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `insert into platonus_sync (user_id) select $1 where exists (select 1 from platonus_links where user_id = $1)
-			on conflict (user_id) do nothing`, userID); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, `update platonus_sync set running_since = now(), updated_at = now()
-			where user_id = $1 and (running_since is null or running_since < now() - make_interval(secs => $2))
-			returning true`, userID, claimTTL.Seconds()).Scan(&ok)
-	})
+var errSyncSuperseded = errors.New("platonus: sync link changed")
+
+type syncLink struct {
+	userID     int64
+	generation string
+}
+
+// check avoids subsequent provider requests once the sync's link has changed. Writes still acquire the row lock.
+func (l syncLink) check(ctx context.Context) error {
+	var one int
+	err := db.QueryRow(ctx, `select 1 from platonus_links where user_id = $1 and link_generation = $2::uuid`, l.userID, l.generation).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
-		var linked bool
-		_ = db.Tx(ctx, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `select exists (select 1 from platonus_links where user_id = $1)`, userID).Scan(&linked)
-		})
-		if !linked {
-			return pgx.ErrNoRows
-		}
-		return errBusy
+		return errSyncSuperseded
 	}
 	return err
 }
 
+// lock serializes writes with disconnect and explicit relinking. The generation stays the same on token refresh.
+func (l syncLink) lock(ctx context.Context, tx pgx.Tx) error {
+	var one int
+	err := tx.QueryRow(ctx, `select 1 from platonus_links where user_id = $1 and link_generation = $2::uuid for no key update`, l.userID, l.generation).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errSyncSuperseded
+	}
+	return err
+}
+
+func (l syncLink) tx(ctx context.Context, fn func(pgx.Tx) error) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := l.lock(ctx, tx); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+// acceptNotice locks the user first, matching disconnect and explicit linking. Notification inserts also reference it.
+func (l syncLink) acceptNotice(ctx context.Context, tx pgx.Tx) error {
+	var one int
+	if err := tx.QueryRow(ctx, `select 1 from users where id = $1 for key share`, l.userID).Scan(&one); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errSyncSuperseded
+		}
+		return err
+	}
+	return l.lock(ctx, tx)
+}
+
+func (l syncLink) saveSnapshot(ctx context.Context, kind string, v any, semesterKey string) error {
+	return l.tx(ctx, func(tx pgx.Tx) error {
+		return saveSnapshotTx(ctx, tx, l.userID, kind, v, semesterKey)
+	})
+}
+
+// claim captures the explicit link and marks its sync as running in the same transaction.
+func claim(ctx context.Context, userID int64) (syncLink, error) {
+	l := syncLink{userID: userID}
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `select link_generation::text from platonus_links where user_id = $1 for no key update`, userID).Scan(&l.generation); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `insert into platonus_sync (user_id) values ($1) on conflict (user_id) do nothing`, userID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `update platonus_sync set running_since = now(), updated_at = now()
+			where user_id = $1 and (running_since is null or running_since < now() - make_interval(secs => $2))`, userID, claimTTL.Seconds())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errBusy
+		}
+		return nil
+	})
+	return l, err
+}
+
 // finish releases the claim and records the outcome (status + short codes) and which cadences ran.
-func finish(ctx context.Context, userID int64, status string, codes []string, daily bool, semesterKey string) {
+func (l syncLink) finish(ctx context.Context, status string, codes []string, daily bool, semesterKey string) error {
 	ctx = context.WithoutCancel(ctx)
 	var errText any
 	if len(codes) > 0 {
-		s := ""
-		for i, c := range codes {
-			if i > 0 {
-				s += ","
-			}
-			s += c
-		}
-		errText = s
+		errText = strings.Join(codes, ",")
 	}
 	var sk any
 	if semesterKey != "" {
 		sk = semesterKey
 	}
-	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+	return l.tx(ctx, func(tx pgx.Tx) error {
+		if status == "expired" {
+			if _, err := tx.Exec(ctx, `update platonus_links set status = 'expired', last_checked_at = now(), expired_reason = coalesce(expired_reason, 'session')
+				where user_id = $1 and status <> 'expired'`, l.userID); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, `update platonus_sync set running_since = null, last_status = $2, last_error = $3, updated_at = now(),
 			daily_at = case when $4 then now() else daily_at end,
 			semester_at = case when $5::text is not null then now() else semester_at end,
 			semester_key = coalesce($5, semester_key)
-			where user_id = $1`, userID, status, errText, daily, sk)
+			where user_id = $1`, l.userID, status, errText, daily, sk)
 		return err
 	})
 }

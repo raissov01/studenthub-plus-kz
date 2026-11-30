@@ -20,39 +20,43 @@ func init() {
 // observeGradebook records only changed entered marks. Its own baseline is locked so repeated reads do not
 // duplicate changes or consume the separate daily notification baseline. The first import is never "all new".
 func observeGradebook(ctx context.Context, uid int64, next Gradebook) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		return observeGradebookTx(ctx, tx, uid, next)
+	})
+}
+
+func observeGradebookTx(ctx context.Context, tx pgx.Tx, uid int64, next Gradebook) error {
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
 	now := Now().UTC()
-	return db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into platonus_grade_observations(user_id,year,term,data,tracking_since,observed_at) values($1,$2,$3,$4::jsonb,$5,$5) on conflict do nothing`, uid, next.Year, next.Term, string(raw), now)
-		if err != nil {
-			return err
-		}
-		var oldRaw []byte
-		var observed time.Time
-		if err := tx.QueryRow(ctx, `select data,observed_at from platonus_grade_observations where user_id=$1 and year=$2 and term=$3 for update`, uid, next.Year, next.Term).Scan(&oldRaw, &observed); err != nil {
-			return err
-		}
-		if now.Before(observed) {
-			return nil
-		}
-		var old Gradebook
-		if err := json.Unmarshal(oldRaw, &old); err != nil {
-			return err
-		}
-		for _, c := range legacy.DiffGradebook(old.toLegacy(), next.toLegacy()) {
-			if c.Derived || !markOf(c.New).Set() {
-				continue
-			}
-			if _, err := tx.Exec(ctx, `insert into platonus_grade_changes(user_id,year,term,subject,group_code,column_name,old_value,new_value,observed_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, uid, next.Year, next.Term, c.Subject, c.Group, c.Column, c.Old, c.New, now); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Exec(ctx, `update platonus_grade_observations set data=$4::jsonb,observed_at=$5 where user_id=$1 and year=$2 and term=$3`, uid, next.Year, next.Term, string(raw), now)
+	_, err = tx.Exec(ctx, `insert into platonus_grade_observations(user_id,year,term,data,tracking_since,observed_at) values($1,$2,$3,$4::jsonb,$5,$5) on conflict do nothing`, uid, next.Year, next.Term, string(raw), now)
+	if err != nil {
 		return err
-	})
+	}
+	var oldRaw []byte
+	var observed time.Time
+	if err := tx.QueryRow(ctx, `select data,observed_at from platonus_grade_observations where user_id=$1 and year=$2 and term=$3 for update`, uid, next.Year, next.Term).Scan(&oldRaw, &observed); err != nil {
+		return err
+	}
+	if now.Before(observed) {
+		return nil
+	}
+	var old Gradebook
+	if err := json.Unmarshal(oldRaw, &old); err != nil {
+		return err
+	}
+	for _, c := range legacy.DiffGradebook(old.toLegacy(), next.toLegacy()) {
+		if c.Derived || !markOf(c.New).Set() {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `insert into platonus_grade_changes(user_id,year,term,subject,group_code,column_name,old_value,new_value,observed_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, uid, next.Year, next.Term, c.Subject, c.Group, c.Column, c.Old, c.New, now); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `update platonus_grade_observations set data=$4::jsonb,observed_at=$5 where user_id=$1 and year=$2 and term=$3`, uid, next.Year, next.Term, string(raw), now)
+	return err
 }
 
 type GradeChange struct {

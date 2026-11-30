@@ -69,6 +69,14 @@ type mini struct {
 	openStatus                      atomic.Int32 // >0: the list has an unfinished service-73 application 900009 in this status
 	mu                              sync.Mutex
 	paths                           []string
+	gate                            atomic.Pointer[providerGate]
+}
+
+type providerGate struct {
+	path    string
+	started chan struct{}
+	release chan struct{}
+	held    atomic.Bool
 }
 
 func fixture(t *testing.T, rel string) []byte {
@@ -100,6 +108,14 @@ func newMini(t *testing.T) *mini {
 		m.mu.Lock()
 		m.paths = append(m.paths, r.Method+" "+r.URL.Path)
 		m.mu.Unlock()
+		if g := m.gate.Load(); g != nil && r.URL.Path == g.path && g.held.CompareAndSwap(false, true) {
+			close(g.started)
+			select {
+			case <-g.release:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if m.expired.Load() {
 			w.WriteHeader(401)
 			return
@@ -367,6 +383,9 @@ func newMini(t *testing.T) *mini {
 		return fakeSession{base: m.srv.URL, cl: cl}, nil
 	}
 	openCertificateSession = Open
+	openSyncSession = func(ctx context.Context, link syncLink) (Session, error) {
+		return Open(ctx, link.userID)
+	}
 	return m
 }
 
@@ -431,15 +450,15 @@ var (
 )
 
 func init() {
-	NotifyStatus = func(_ context.Context, userID int64, text, key string) error {
+	NotifyStatus = func(_ context.Context, link syncLink, text, key string) error {
 		statusMu.Lock()
-		statusNotes = append(statusNotes, sent{userID, text, key})
+		statusNotes = append(statusNotes, sent{link.userID, text, key})
 		statusMu.Unlock()
 		return nil
 	}
-	Notify = func(_ context.Context, userID int64, text, key string) error {
+	Notify = func(_ context.Context, link syncLink, text, key string) error {
 		notesMu.Lock()
-		notes = append(notes, sent{userID, text, key})
+		notes = append(notes, sent{link.userID, text, key})
 		notesMu.Unlock()
 		return nil
 	}
@@ -1730,7 +1749,8 @@ func TestStaffProcessedStatusChangeIsAnnounced(t *testing.T) {
 	old := Applications{Items: []Application{{ID: 1, ServiceID: 1, Service: "Транскрипт", StatusID: 2, Status: "Подана"}, {ID: 2, ServiceID: 73, StatusID: 1, Status: "Сохранена"}}}
 	next := Applications{Items: []Application{{ID: 1, ServiceID: 1, Service: "Транскрипт", StatusID: 4, Status: "В работе"}, {ID: 2, ServiceID: 73, StatusID: 5, Status: "Выполнена"}, {ID: 3, ServiceID: 9, StatusID: 2, Status: "Подана"}}}
 	uid := student(t, true, "")
-	if n := announceStatuses(ctx(), uid, old, next); n != 1 {
+	link := syncLink{userID: uid}
+	if n, err := announceStatuses(ctx(), link, old, next); err != nil || n != 1 {
 		t.Fatalf("announced %d (72-78 and new rows are not announced)", n)
 	}
 	statusMu.Lock()
@@ -1739,7 +1759,7 @@ func TestStaffProcessedStatusChangeIsAnnounced(t *testing.T) {
 	if last.user != uid || !strings.Contains(last.text, "Транскрипт") || !strings.Contains(last.text, "В работе") {
 		t.Fatalf("text %q", last.text)
 	}
-	if announceStatuses(ctx(), uid, next, next) != 0 {
+	if n, err := announceStatuses(ctx(), link, next, next); err != nil || n != 0 {
 		t.Fatal("no change, still announced")
 	}
 }

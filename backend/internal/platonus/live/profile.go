@@ -55,7 +55,8 @@ type facts struct {
 //
 // A field is written only when it is empty or still holds the value SIVA wrote last time (platonus_profile_fill):
 // a field the student edited by hand after a sync is never overwritten. Errors are logged, never fatal to a sync.
-func fillProfile(ctx context.Context, userID int64, f facts) {
+func fillProfile(ctx context.Context, link syncLink, f facts) error {
+	userID := link.userID
 	want := map[string]string{}
 	if f.course >= 1 && f.course <= 6 {
 		want["course"] = strconv.Itoa(f.course)
@@ -73,12 +74,16 @@ func fillProfile(ctx context.Context, userID int64, f facts) {
 		want["name"] = n
 	}
 	if len(want) == 0 {
-		return
+		return nil
 	}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var course *int16
 		var faculty, group, spec, name *string
 		if err := tx.QueryRow(ctx, `select course, faculty, study_group, speciality, name from users where id = $1 for update`, userID).Scan(&course, &faculty, &group, &spec, &name); err != nil {
+			return err
+		}
+		// Disconnect and explicit linking lock the user before changing the link.
+		if err := link.lock(ctx, tx); err != nil {
 			return err
 		}
 		cur := map[string]string{}
@@ -159,9 +164,10 @@ func fillProfile(ctx context.Context, userID int64, f facts) {
 		_ = wrote
 		return nil
 	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, errSyncSuperseded) {
 		log.Printf("platonus live: user %d: profile fill: %v", userID, err)
 	}
+	return err
 }
 
 // examGroup: the one group name all exam rows share; "" when there is none or they differ.
@@ -198,20 +204,21 @@ func certInstituteOf(apps []ssc.Application) string {
 }
 
 // learnFaculty remembers which institute a Platonus facultyID is (from a student who has both), and looks one up.
-func learnFaculty(ctx context.Context, host string, facultyID int, institute string) {
+func learnFaculty(ctx context.Context, link syncLink, host string, facultyID int, institute string) error {
 	if facultyID <= 0 || InstituteService[institute] == 0 {
-		return
+		return nil
 	}
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	err := link.tx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `insert into platonus_faculty_institutes (host, faculty_id, institute) values ($1, $2, $3)
 			on conflict (host, faculty_id) do update set
 				students = case when platonus_faculty_institutes.institute = excluded.institute then platonus_faculty_institutes.students + 1 else 1 end,
 				institute = excluded.institute, updated_at = now()`, host, facultyID, institute)
 		return err
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errSyncSuperseded) {
 		log.Printf("platonus live: learn faculty %d: %s", facultyID, errClass(err))
 	}
+	return err
 }
 
 func facultyInstitute(ctx context.Context, host string, facultyID int) string {

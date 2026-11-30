@@ -49,8 +49,10 @@ var (
 
 // Notify sends the grouped «new marks» message; tests replace it. Category «grades» («Жаңа бағалар» in the
 // settings, on by default): quiet hours and the daily cap apply, a browser push goes first (docs/PUSH.md).
-var Notify = func(ctx context.Context, userID int64, text, key string) error {
-	_, err := notify.Send(ctx, userID, notify.CatGrades, text, notify.Opts{Key: key, Link: "/grades?t=platonus"})
+var Notify = func(ctx context.Context, link syncLink, text, key string) error {
+	_, err := notify.Send(ctx, link.userID, notify.CatGrades, text, notify.Opts{
+		Key: key, Link: "/grades?t=platonus", AcceptGuard: link.acceptNotice,
+	})
 	return err
 }
 
@@ -64,8 +66,10 @@ type Result struct {
 
 // Sync fetches the student's data per the mode and stores it. ErrExpired: Platonus rejected the session (the link
 // is now expired); errBusy: a run of this student is already going; auth.ErrPlatonusNotConnected: no link.
-func Sync(ctx context.Context, userID int64, mode Mode) (*Result, error) {
-	if err := claim(ctx, userID); err != nil {
+// errSyncSuperseded means the link was disconnected or replaced during the run.
+func Sync(ctx context.Context, userID int64, mode Mode) (result *Result, runErr error) {
+	link, err := claim(ctx, userID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, auth.ErrPlatonusNotConnected
 		}
@@ -73,9 +77,19 @@ func Sync(ctx context.Context, userID int64, mode Mode) (*Result, error) {
 	}
 	res := &Result{Status: "ok", Fetched: []string{}}
 	daily, semKey := false, ""
-	defer func() { finish(ctx, userID, res.Status, res.Errors, daily, semKey) }()
+	defer func() {
+		if errors.Is(runErr, errSyncSuperseded) {
+			return
+		}
+		err := link.finish(ctx, res.Status, res.Errors, daily, semKey)
+		if errors.Is(err, errSyncSuperseded) {
+			result, runErr = nil, err
+		} else if err != nil && runErr == nil {
+			res.Status, runErr = "error", err
+		}
+	}()
 
-	t, err := open(ctx, userID)
+	t, err := track(openSyncSession(ctx, link))
 	if err != nil {
 		res.Status = "error"
 		if errors.Is(err, ErrExpired) {
@@ -85,10 +99,12 @@ func Sync(ctx context.Context, userID int64, mode Mode) (*Result, error) {
 		res.Errors = []string{"open"}
 		return res, err
 	}
-	run := &runner{ctx: ctx, userID: userID, t: t, res: res}
+	run := &runner{ctx: ctx, link: link, t: t, res: res}
 	daily, semKey, err = run.all(mode)
+	if errors.Is(err, errSyncSuperseded) {
+		return nil, err
+	}
 	if errors.Is(err, ErrExpired) || t.expired.Load() {
-		markExpired(ctx, userID)
 		res.Status, daily, semKey = "expired", false, ""
 		return res, ErrExpired
 	}
@@ -103,14 +119,14 @@ func Sync(ctx context.Context, userID int64, mode Mode) (*Result, error) {
 }
 
 type runner struct {
-	ctx    context.Context
-	userID int64
-	t      *tracked
-	res    *Result
-	calls  int
+	ctx   context.Context
+	link  syncLink
+	t     *tracked
+	res   *Result
+	calls int
 }
 
-func (r *runner) pause() {
+func (r *runner) prepare() error {
 	if r.calls > 0 && Pause > 0 {
 		select {
 		case <-r.ctx.Done():
@@ -118,17 +134,26 @@ func (r *runner) pause() {
 		}
 	}
 	r.calls++
+	return r.link.check(r.ctx)
 }
 
-// step runs one fetch: ErrExpired stops the run; any other error is noted by code and the run goes on (the old
-// snapshot of that kind stays).
+// step runs a fetch. A changed link or expired session stops the run. Other fetch errors keep the old snapshot.
 func (r *runner) step(kind string, fn func() error) error {
-	r.pause()
+	if err := r.prepare(); err != nil {
+		return err
+	}
 	err := fn()
+	if err != nil && !errors.Is(err, errSyncSuperseded) && r.ctx.Err() == nil {
+		if err := r.link.check(r.ctx); err != nil {
+			return err
+		}
+	}
 	switch {
 	case err == nil:
 		r.res.Fetched = append(r.res.Fetched, kind)
 		return nil
+	case errors.Is(err, errSyncSuperseded):
+		return err
 	case r.t.isExpired(err):
 		return ErrExpired
 	case errors.Is(err, legacy.ErrSessionExpired):
@@ -142,7 +167,7 @@ func (r *runner) step(kind string, fn func() error) error {
 	case r.ctx.Err() != nil:
 		return r.ctx.Err()
 	}
-	log.Printf("platonus live: user %d: %s: %s", r.userID, kind, errClass(err))
+	log.Printf("platonus live: user %d: %s: %s", r.link.userID, kind, errClass(err))
 	r.res.Errors = append(r.res.Errors, kind)
 	return nil
 }
@@ -195,7 +220,7 @@ func isDown(err error) bool {
 }
 
 func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
-	ctx, uid := r.ctx, r.userID
+	ctx, uid := r.ctx, r.link.userID
 	rest, err := r.t.restClient(platonusLang)
 	if err != nil {
 		return false, "", err
@@ -203,7 +228,9 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	// The student card first: it needs a valid token (401 → the connection signs in again with the stored password),
 	// while /rest/api/person/personID answers 200 {} without one (Platonus 6.26.11, 2026-11-26), which hid expiry.
 	var personID int64
-	r.pause()
+	if err := r.prepare(); err != nil {
+		return false, "", err
+	}
 	firstCard, err := rest.StudentCard(ctx)
 	if err != nil {
 		if r.t.isExpired(err) {
@@ -217,6 +244,9 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	}
 	personID = firstCard.StudentID
 	if personID <= 0 {
+		if err := r.link.check(ctx); err != nil {
+			return false, "", err
+		}
 		if personID, err = rest.PersonID(ctx); err != nil || personID <= 0 {
 			r.res.Errors = append(r.res.Errors, "person")
 			return false, "", fmt.Errorf("platonus: person id: missing")
@@ -227,7 +257,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	var cv Card
 	if err := r.step(KindCard, func() error {
 		card, cv = firstCard, cardView(firstCard)
-		return saveSnapshot(ctx, uid, KindCard, cv, "")
+		return r.link.saveSnapshot(ctx, KindCard, cv, "")
 	}); err != nil {
 		return false, "", err
 	}
@@ -238,7 +268,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return err
 		}
 		tr = t
-		return saveSnapshot(ctx, uid, KindTranscript, transcriptView(t), "")
+		return r.link.saveSnapshot(ctx, KindTranscript, transcriptView(t), "")
 	}); err != nil {
 		return false, "", err
 	}
@@ -271,7 +301,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return err
 		}
 		exams = e
-		return saveSnapshot(ctx, uid, KindExams, examsView(e), "")
+		return r.link.saveSnapshot(ctx, KindExams, examsView(e), "")
 	}); err != nil {
 		return false, "", err
 	}
@@ -288,19 +318,25 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 		gb = g
 		var old Gradebook
-		had, err := loadOne(ctx, uid, KindGradebook, &old)
-		if err != nil {
-			return err
-		}
+		var had bool
 		next := gradebookView(g)
-		if err := observeGradebook(ctx, uid, next); err != nil {
-			return err
-		}
-		if err := saveSnapshot(ctx, uid, KindGradebook, next, ""); err != nil {
+		if err := r.link.tx(ctx, func(tx pgx.Tx) error {
+			var err error
+			had, err = loadOneTx(ctx, tx, uid, KindGradebook, &old)
+			if err != nil {
+				return err
+			}
+			if err := observeGradebookTx(ctx, tx, uid, next); err != nil {
+				return err
+			}
+			return saveSnapshotTx(ctx, tx, uid, KindGradebook, next, "")
+		}); err != nil {
 			return err
 		}
 		if had && mode != ModeInitial {
-			r.res.NewMarks = announce(ctx, uid, old, next, g)
+			var err error
+			r.res.NewMarks, err = announce(ctx, r.link, old, next, g)
+			return err
 		}
 		return nil
 	}); err != nil {
@@ -314,16 +350,21 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 		apps = a
 		var old Applications
-		had, err := loadOne(ctx, uid, KindApplications, &old)
-		if err != nil {
-			return err
-		}
+		var had bool
 		next := applicationsView(a)
-		if err := saveSnapshot(ctx, uid, KindApplications, next, ""); err != nil {
+		if err := r.link.tx(ctx, func(tx pgx.Tx) error {
+			var err error
+			had, err = loadOneTx(ctx, tx, uid, KindApplications, &old)
+			if err != nil {
+				return err
+			}
+			return saveSnapshotTx(ctx, tx, uid, KindApplications, next, "")
+		}); err != nil {
 			return err
 		}
 		if had && mode != ModeInitial {
-			announceStatuses(ctx, uid, old, next)
+			_, err := announceStatuses(ctx, r.link, old, next)
+			return err
 		}
 		return nil
 	}); err != nil {
@@ -353,8 +394,15 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 	f := r.enrich(&cv, stu, tr, exams, apps)
 	f.name = firstCard.Name
 	if card != nil {
-		if err := saveSnapshot(ctx, uid, KindCard, cv, ""); err != nil {
+		if err := r.link.saveSnapshot(ctx, KindCard, cv, ""); errors.Is(err, errSyncSuperseded) {
+			return false, "", err
+		} else if err != nil {
 			r.res.Errors = append(r.res.Errors, "card")
+		}
+	}
+	if cv.InstituteSource == "certificate" {
+		if err := learnFaculty(ctx, r.link, hostOf(r.t.Base()), cv.FacultyID, cv.Institute); errors.Is(err, errSyncSuperseded) {
+			return false, "", err
 		}
 	}
 
@@ -373,7 +421,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 				return err
 			}
 			okIUP = true
-			return saveSnapshot(ctx, uid, KindIUP, iupView(p), key)
+			return r.link.saveSnapshot(ctx, KindIUP, iupView(p), key)
 		}); err != nil {
 			return true, "", err
 		}
@@ -384,7 +432,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 				return err
 			}
 			okCal = true
-			return saveSnapshot(ctx, uid, KindCalendar, calendarView(c), key)
+			return r.link.saveSnapshot(ctx, KindCalendar, calendarView(c), key)
 		}); err != nil {
 			return true, "", err
 		}
@@ -406,21 +454,27 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 		}
 	}
 	if tr != nil {
+		if err := r.link.check(ctx); err != nil {
+			return true, "", err
+		}
 		names := buildNames(tr, trKZ, trEN, pairs)
 		applyShortNames(ctx, &names) // never fails the sync: a model that is down leaves the rule-based short names
-		if err := saveSnapshot(ctx, uid, KindNames, names, ""); err != nil {
+		if err := r.link.saveSnapshot(ctx, KindNames, names, ""); errors.Is(err, errSyncSuperseded) {
+			return true, "", err
+		} else if err != nil {
 			r.res.Errors = append(r.res.Errors, "names")
 		}
 	}
-	fillProfile(ctx, uid, f)
+	if err := fillProfile(ctx, r.link, f); errors.Is(err, errSyncSuperseded) {
+		return true, "", err
+	}
 	if semDone {
 		return true, key, nil
 	}
 	return true, "", nil
 }
 
-// enrich completes the card with the wrapper's student block and the institute, learns the facultyID map, and
-// returns the profile facts.
+// enrich completes the card with the wrapper's student block and the institute, and returns the profile facts.
 func (r *runner) enrich(cv *Card, stu *ssc.StudentBrief, tr *client.Transcript, ex *client.ExamSchedule, apps []ssc.Application) facts {
 	host := hostOf(r.t.Base())
 	if stu != nil {
@@ -447,7 +501,6 @@ func (r *runner) enrich(cv *Card, stu *ssc.StudentBrief, tr *client.Transcript, 
 	switch k := certInstituteOf(apps); {
 	case k != "":
 		cv.Institute, cv.InstituteSource = k, "certificate"
-		learnFaculty(r.ctx, host, cv.FacultyID, k)
 	case cv.Programme != nil && InstituteService[cv.Programme.Institute] != 0:
 		cv.Institute, cv.InstituteSource = cv.Programme.Institute, "programme"
 	default:
@@ -519,9 +572,9 @@ func semesterDue(ctx context.Context, userID int64, key string, mode Mode) (bool
 
 // announce sends one grouped message for the new and changed marks that a student enters (not the computed
 // aggregates, legacy.Change.Derived). A different term on the page is not a change of marks: nothing is sent.
-func announce(ctx context.Context, userID int64, old, next Gradebook, parsed *legacy.Gradebook) int {
+func announce(ctx context.Context, link syncLink, old, next Gradebook, parsed *legacy.Gradebook) (int, error) {
 	if old.Year != next.Year || old.Term != next.Term {
-		return 0
+		return 0, nil
 	}
 	changes := legacy.DiffGradebook(old.toLegacy(), parsed)
 	var picked []legacy.Change
@@ -532,8 +585,9 @@ func announce(ctx context.Context, userID int64, old, next Gradebook, parsed *le
 		picked = append(picked, c)
 	}
 	if len(picked) == 0 {
-		return 0
+		return 0, nil
 	}
+	userID := link.userID
 	lang := userLang(ctx, userID)
 	text := gradesText(lang, picked)
 	h := sha256.New()
@@ -541,10 +595,12 @@ func announce(ctx context.Context, userID int64, old, next Gradebook, parsed *le
 		fmt.Fprintf(h, "%s|%s|%s|%s\n", c.Subject, c.Group, c.Column, c.New)
 	}
 	key := fmt.Sprintf("platonus-grades:%d:%s", userID, hex.EncodeToString(h.Sum(nil))[:16])
-	if err := Notify(ctx, userID, text, key); err != nil {
+	if err := Notify(ctx, link, text, key); errors.Is(err, errSyncSuperseded) {
+		return 0, err
+	} else if err != nil {
 		log.Printf("platonus live: user %d: notify new marks: %v", userID, err)
 	}
-	return len(picked)
+	return len(picked), nil
 }
 
 // gradesText: «Жаңа баға: <b>Математика — 90</b>», several «Жаңа бағалар: <b>Математика — 90, Физика (РК1) — 85</b>»
@@ -605,7 +661,7 @@ func startInitial(userID int64) {
 	RunInBackground(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), initialTimeout)
 		defer cancel()
-		if _, err := Sync(ctx, userID, ModeInitial); err != nil && !errors.Is(err, errBusy) {
+		if _, err := Sync(ctx, userID, ModeInitial); err != nil && !errors.Is(err, errBusy) && !errors.Is(err, errSyncSuperseded) {
 			log.Printf("platonus live: user %d: initial sync: %s", userID, shortErr(err))
 		}
 	})
@@ -658,7 +714,8 @@ func canRelogin(ctx context.Context, userID int64) bool {
 
 // announceStatuses sends one grouped message when staff-processed applications (every allowlisted service except the
 // automatic 72-78 certificates, which the certificate screen follows itself) changed status since the last sync.
-func announceStatuses(ctx context.Context, userID int64, old, next Applications) int {
+func announceStatuses(ctx context.Context, link syncLink, old, next Applications) (int, error) {
+	userID := link.userID
 	prev := map[int]int{}
 	for _, a := range old.Items {
 		prev[a.ID] = a.StatusID
@@ -681,18 +738,22 @@ func announceStatuses(ctx context.Context, userID int64, old, next Applications)
 		fmt.Fprintf(h, "%d:%d\n", a.ID, a.StatusID)
 	}
 	if len(parts) == 0 {
-		return 0
+		return 0, nil
 	}
 	head := map[string]string{"kk": "Platonus ЦОО: өтінім күйі өзгерді — ", "ru": "Platonus ЦОО: статус заявки изменился — ", "en": "Platonus service centre: application status changed — "}[userLang(ctx, userID)]
 	key := fmt.Sprintf("platonus-ssc:%d:%s", userID, hex.EncodeToString(h.Sum(nil))[:16])
-	if err := NotifyStatus(ctx, userID, head+strings.Join(parts, "; "), key); err != nil {
+	if err := NotifyStatus(ctx, link, head+strings.Join(parts, "; "), key); errors.Is(err, errSyncSuperseded) {
+		return 0, err
+	} else if err != nil {
 		log.Printf("platonus live: user %d: notify statuses: %v", userID, err)
 	}
-	return len(parts)
+	return len(parts), nil
 }
 
 // NotifyStatus sends the grouped status message (link: the «Анықтама» screen); tests replace it.
-var NotifyStatus = func(ctx context.Context, userID int64, text, key string) error {
-	_, err := notify.Send(ctx, userID, notify.CatGroups, text, notify.Opts{Key: key, Link: "/certificates"})
+var NotifyStatus = func(ctx context.Context, link syncLink, text, key string) error {
+	_, err := notify.Send(ctx, link.userID, notify.CatGroups, text, notify.Opts{
+		Key: key, Link: "/certificates", AcceptGuard: link.acceptNotice,
+	})
 	return err
 }
