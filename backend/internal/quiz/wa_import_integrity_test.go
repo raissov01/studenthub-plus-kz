@@ -205,6 +205,12 @@ func TestWANotesQueuePreflightEnforcesExistingPDFPageLimit(t *testing.T) {
 	}
 }
 
+func TestWANotesQueuePreflightLeavesPhotoToTranscription(t *testing.T) {
+	if got := CheckWANotesFile(context.Background(), "lecture.jpg", testJPEG(t, 300, 200, ""), "ru"); got != "" {
+		t.Fatalf("photo was rejected before transcription: %q", got)
+	}
+}
+
 func TestWAFirstAnswerConfirmationCannotEraseWordObjectWarnings(t *testing.T) {
 	items := []readyItem{{Question: Question{Type: TMCQ, Prompt: "Original formula?", Options: []string{"First", "Second"}}, Issues: []string{"missing_answer", unsupportedWordObject}}}
 	firstAnswerKeys(items)

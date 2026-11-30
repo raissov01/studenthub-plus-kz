@@ -248,6 +248,9 @@ func prepareWAMaterial(ctx context.Context, in *WARequest) (readyResult, string)
 // CheckWANotesFile checks the same read limits as generation before a durable job
 // is queued. It returns a localized reply if the given file cannot be used.
 func CheckWANotesFile(ctx context.Context, name string, data []byte, lang string) string {
+	if isQuizPhoto(data) {
+		return ""
+	}
 	if _, err := readWANotes(ctx, name, data); err != nil {
 		return waNotesReadError(lang, err)
 	}
