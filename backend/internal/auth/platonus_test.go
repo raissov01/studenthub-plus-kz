@@ -941,6 +941,9 @@ func TestPinnedPlatonusCertificatePOSTStopsAfterLinkReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if code, _ := platonusCall(t, "DELETE", "/api/me/platonus", nil, cookie); code != 200 {
+		t.Fatalf("unlink: HTTP %d", code)
+	}
 	code, _ := platonusCall(t, "POST", "/api/me/platonus", connBody("Another.Provider", testPlatonusPass), cookie)
 	if code != 200 {
 		t.Fatalf("replace link: HTTP %d", code)
