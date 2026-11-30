@@ -1,0 +1,75 @@
+import type { Page } from '@playwright/test';
+import { test, expect, onboard, fits, label } from './fixtures';
+import { config } from './content';
+import type { Lang } from '../src/lib/types';
+
+async function setup(page: Page, lang: Lang) {
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, quiz: true } } }));
+  await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
+}
+const meta = { id: 77, title: 'Original test', description: '', subject: '', visibility: 'unlisted', shareCode: 'testshare', questionCount: 475, timePerQuestion: 30, shuffle: false, isMine: true, isDraft: false };
+
+test('ready test preview keeps 475 questions, selects a range and saves only checked questions', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang);
+  let saved: { questions: { prompt: string; correctIndex?: number }[] } | undefined;
+  await page.route('**/api/quiz/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/quiz/import/ready') return route.fulfill({ json: { kind: 'pdf', pages: 53, items: Array.from({ length: 475 }, (_, i) => ({ number: i + 1, page: 1, question: { type: 'mcq', prompt: `Original question ${i + 1}?`, options: ['First', 'Second'], ...(i === 0 ? {} : { correctIndex: 1 }) }, issues: i === 0 ? ['missing_answer'] : [] })) } });
+    if (path === '/api/quiz/quizzes') { saved = route.request().postDataJSON(); expect(route.request().url()).toContain('source=document'); return route.fulfill({ json: { quiz: meta } }); }
+    if (path.endsWith('/play')) return route.fulfill({ json: { quiz: meta, questions: [] } });
+    return route.fulfill({ status: 501 });
+  });
+  await onboard(page, lang);
+  await page.goto('/quiz/new');
+  await page.getByRole('button', { name: t('Дайын сұрақ-жауап', 'Готовые вопросы и ответы'), exact: true }).click();
+  await page.getByLabel(t('Дайын тест файлы', 'Файл готового теста'), { exact: true }).setInputFiles({ name: 'test.pdf', mimeType: 'application/pdf', buffer: Buffer.from('fixture is parsed by the Go tests') });
+  await expect(page.getByText(t('Табылды: 475. Таңдалды: 475.', 'Найдено: 475. Выбрано: 475.'), { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: t('Таңдалған 475 сұрақты қосу', 'Добавить выбранные вопросы: 475') })).toBeDisabled();
+  // Unknown correct answer must remain unchecked until explicitly reviewed.
+  const first = page.locator('.ready-question').first();
+  await first.locator('summary').click();
+  await expect(first.locator('input[type=radio]:checked')).toHaveCount(0);
+  await first.getByRole('radio', { name: t('Дұрыс 2', 'Верный 2'), exact: true }).check();
+  await expect(page.getByRole('button', { name: t('Таңдалған 475 сұрақты қосу', 'Добавить выбранные вопросы: 475') })).toBeEnabled();
+  await page.getByLabel(t('Бастапқы сұрақ', 'С вопроса'), { exact: true }).fill('51');
+  await page.getByLabel(t('Соңғы сұрақ', 'По вопрос'), { exact: true }).fill('100');
+  await page.getByRole('button', { name: t('Аралықты таңдау', 'Выбрать диапазон'), exact: true }).click();
+  await page.getByRole('checkbox', { name: t('51-сұрақты таңдау', 'Выбрать вопрос 51'), exact: true }).uncheck();
+  await fits(page);
+  await page.getByRole('button', { name: t('Таңдалған 49 сұрақты қосу', 'Добавить выбранные вопросы: 49') }).click();
+  await page.getByRole('button', { name: t('Сақтау', 'Сохранить'), exact: true }).click();
+  await expect(page).toHaveURL(/\/quiz\/77$/);
+  expect(saved?.questions).toHaveLength(49);
+  expect(saved?.questions[0]).toMatchObject({ prompt: 'Original question 52?', correctIndex: 1 });
+  expect(saved?.questions.at(-1)?.prompt).toBe('Original question 100?');
+});
+
+test('part links retain share access and submit only the selected question IDs', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang);
+  let submission: { questionIds: number[] } | undefined;
+  await page.route('**/api/quiz/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/attempts')) {
+      submission = route.request().postDataJSON();
+      return route.fulfill({ json: { quizId: 77, quizTitle: meta.title, percentage: 0, correctCount: 0, maxScore: 2, wrongCount: 0, answers: [] } });
+    }
+    return route.fulfill({ json: { quiz: meta, questions: Array.from({ length: 475 }, (_, i) => ({ id: 1000 + i, type: 'mcq', prompt: `Original question ${i + 1}?`, options: ['First', 'Second'] })) } });
+  });
+  await onboard(page, lang);
+  await page.goto('/quiz/s/testshare');
+  await page.getByText(t('Бөліктерге бөлу және аралықпен жаттығу', 'Разделить на части и пройти диапазон'), { exact: true }).click();
+  await expect(page.getByRole('link', { name: '51–100', exact: true })).toHaveAttribute('href', '/quiz/77/play?from=51&limit=50&share=testshare');
+  await expect(page.getByRole('link', { name: '451–475', exact: true })).toBeVisible();
+  await page.getByLabel(t('Бастапқы сұрақ', 'С вопроса'), { exact: true }).fill('51');
+  await page.getByLabel(t('Соңғы сұрақ', 'По вопрос'), { exact: true }).fill('52');
+  await page.getByRole('link', { name: t('Осы аралықты бастау', 'Начать этот диапазон'), exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original question 51?');
+  await page.getByRole('button', { name: t('Келесі', 'Далее'), exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original question 52?');
+  await page.getByRole('button', { name: t('Аяқтау', 'Завершить'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: t('Нәтиже', 'Результат'), exact: true })).toBeVisible();
+  expect(submission?.questionIds).toEqual([1050, 1051]);
+  await fits(page);
+});

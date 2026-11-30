@@ -56,7 +56,7 @@ Validation errors: `400 invalid_quiz` with `"question": <1-based index>` and `"r
 (`bad_type`, `bad_prompt`, `bad_options`, `bad_correct`, `bad_answers`, `bad_items`, `bad_pairs`,
 `bad_categories`, `image_required`, `bad_zones`, `bad_passage`, `bad_sub_questions`, `bad_image`,
 `bad_audio`, `bad_time_limit`, `bad_explanation`, `bad_source_quote`) — highlight that question.
-Other: `bad_title`, `no_questions`, `too_many` (>200), `bad_media` (image/audio not yours or used by another quiz).
+Other: `bad_title`, `no_questions`, `too_many` (>1000), `bad_media` (image/audio not yours or used by another quiz).
 
 **Play view** (what players get, `PlayQuestion`): `{id, position, type, prompt, imageUrl, audioUrl, timeLimit,
 options, multi, items, lefts, rights, categories, zones, labels, passage, subQuestions}` — never correct
@@ -99,6 +99,7 @@ quizzes are visible to the owner only.
 | `GET /api/quiz/attempts/{id}/retry` | own attempt | Play view of the wrong questions only («қате жауаптарды қайталау») |
 | `POST /api/quiz/media?kind=image\|audio` | consented | Upload (multipart field `file`, or raw body) |
 | `GET /api/quiz/media/{name}` | see below | Media bytes |
+| `POST /api/quiz/import/ready` | signed in | Preview ready-made Word/PDF/Excel questions, keys and review issues; nothing saved |
 | `POST /api/quiz/import/xlsx` | signed in | Parse Excel → questions for the editor (nothing saved) |
 | `GET /api/quiz/import/template.xlsx` | anyone | Import template |
 | `GET /api/quiz/generate/usage` | signed in | AI budget `{used, limit, textCost, photoCost, enabled}` |
@@ -170,6 +171,26 @@ removed, frames checked. `201 {name, url, kind, width?, height?, bytes}`; put `n
 Errors: `413 media_too_large`, `415 media_type`, `400 media_dimensions|media_invalid`, 60 uploads/hour.
 Unattached uploads are deleted after 24 h (background sweep, no cron). Serving: public for published
 frontend/public/unlisted quizzes and quizzes in an open live game, otherwise uploader/admin only.
+
+### Ready-made Word/PDF/Excel import
+
+`POST /api/quiz/import/ready` (multipart `file`, ≤4 MB) accepts `.docx`, text-layer PDF (≤100 pages),
+and `.xlsx`. Detection uses the actual file signature and OOXML parts. It does not call AI, retain the
+original file, submit an attempt or create a quiz. The preview returns
+`{kind, pages?, items: [{number, page?, question: Question, issues: string[]}]}`.
+
+Numbered questions, lettered options, explicit answer lines/key sections, Word automatic lists and
+highlighted answers are read in source order. Missing or conflicting keys stay unset and require review;
+they never default to A. Every detected question remains in the preview, including invalid ones.
+The UI supports checkboxes, select-all, custom ranges, 10-row pagination and edits before applying.
+The selection can contain up to 1000 questions in one quiz; save uses `source=document` and the usual
+owner/consent/validation rules. Oversized banks are rejected, not silently truncated. Scanned PDFs need
+a text-layer copy; legacy binary Word/Excel files must be saved as `.docx`/`.xlsx`.
+
+On the quiz detail page, part links use `/quiz/{id}/play?from=51&limit=50` (1-based source positions).
+Unlisted links retain `share=…`; private quizzes remain private. A custom interval or a configurable
+part size (default 50) selects the play subset. The existing attempt API receives precisely those
+`questionIds` and grades only that subset. This creates links to one quiz, not duplicate quiz records.
 
 ### Excel import
 
