@@ -125,3 +125,38 @@ func TestQuizNeededAsksTopicRatherThanGeneratingAboutNeeded(t *testing.T) {
 		t.Fatal("quiz needed was not understood", out)
 	}
 }
+
+func TestQuizDoesNotInventTenQuestionsForUnspecifiedTopic(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	who := nextChat(false)
+	old := CreateQuiz
+	t.Cleanup(func() { CreateQuiz = old })
+	CreateQuiz = func(context.Context, *auth.User, QuizRequest) QuizResult {
+		t.Fatal("unspecified count sent to generation")
+		return QuizResult{}
+	}
+	out := joined(Handle(context.Background(), s, Incoming{ID: "no-count", Chat: who, Sender: who, Text: "Философиядан квиз жаса"}))
+	if !strings.Contains(out, "Неше сұрақ") {
+		t.Fatal("count not clarified", out)
+	}
+}
+
+func TestSameMessageExamListKeepsAllTopicsWithoutInventingCount(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	who := nextChat(false)
+	old := CreateQuiz
+	t.Cleanup(func() { CreateQuiz = old })
+	CreateQuiz = func(_ context.Context, _ *auth.User, q QuizRequest) QuizResult {
+		if q.Count != 0 || len(numberedSource.FindAllStringIndex(q.Source, -1)) != 3 || strings.Contains(q.Source, "куизис") {
+			t.Fatal("source extent lost", q)
+		}
+		return QuizResult{URL: "/quiz/guest/full-source", Count: 3}
+	}
+	msg := "Экзаменационные вопросы.\nЯзык и его основные функции.\nОсновные отличия языка и речи.\nТекст как основная единица коммуникации.\nОсы сұрақтардаң куизис стеші"
+	out := joined(Handle(context.Background(), s, Incoming{ID: "full-list", Chat: who, Sender: who, Text: msg}))
+	if !strings.Contains(out, "full-source") {
+		t.Fatal("same-message source not used", out)
+	}
+}

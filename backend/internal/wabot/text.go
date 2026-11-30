@@ -96,6 +96,9 @@ const kazakhLetters = "әғқңөұүһіӘҒҚҢӨҰҮҺІ"
 
 // DetectLang: kk when the text has a Kazakh-only letter, ru for other Cyrillic, en for Latin, else fallback.
 func DetectLang(text, fallback string) string {
+	if lang := quizExplicitLang(text); lang != "" {
+		return lang
+	}
 	if strings.ContainsAny(text, kazakhLetters) {
 		return "kk"
 	}
@@ -108,10 +111,17 @@ func DetectLang(text, fallback string) string {
 			lat++
 		}
 	}
+	if cyr <= 2 && lat <= 2 && strings.ContainsAny(text, "0123456789") {
+		return DetectLang("", fallback)
+	}
 	switch {
 	case cyr > 0 && cyr >= lat:
 		if fallback == "kk" {
-			return "kk" // a Kazakh speaker writing without the special letters
+			for _, w := range strings.Fields(strings.ToLower(text)) {
+				if anyOf(w, "салем", "калай", "калайт", "сурак", "сурактар", "жаса", "жасашы", "берши", "берші", "керек", "кесте", "маган", "бугин", "ертен", "кос", "косшы", "бага", "багалар", "командалар", "командалары", "ал", "лекциядан", "практикадан", "аптада", "ше") {
+					return "kk"
+				}
+			}
 		}
 		return "ru"
 	case lat > 0:

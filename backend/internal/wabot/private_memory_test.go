@@ -29,7 +29,7 @@ func TestPrivateConversationKeepsContextAndQuizUsesExistingQuestions(t *testing.
 	Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: "Осыны жалғастыр"})
 	CreateQuiz = func(_ context.Context, _ *auth.User, q QuizRequest) QuizResult {
 		calls++
-		if q.Source != source {
+		if q.Source != quizExamSource(source) {
 			t.Fatal("supplied questions lost", q.Source)
 		}
 		return QuizResult{URL: "/quiz/44/edit", Count: 10}

@@ -21,6 +21,7 @@ type QuizRequest struct {
 	OwnerKey              string
 	Force                 bool
 	FirstAnswerConfirmed  bool
+	LanguageExplicit      bool
 	Progress              func()
 	Data                  []byte
 	Count                 int
@@ -31,17 +32,20 @@ type QuizResult struct {
 	Count        int
 	Error        string
 	ConfirmFirst bool
+	NeedCount    bool
+	Source       string
 }
 
 var CreateQuiz func(context.Context, *auth.User, QuizRequest) QuizResult
 
 type pendingQuiz struct {
-	count int
-	notes bool
-	ready bool
-	first bool
-	topic string
-	at    time.Time
+	count  int
+	notes  bool
+	ready  bool
+	first  bool
+	topic  string
+	source string
+	at     time.Time
 }
 
 var quizDialogs = struct {
@@ -85,10 +89,29 @@ func recentQuizSource(s Settings, chat string) string {
 		}
 		value, _ := turns[i].Content.(string)
 		if quizSourceText(value) {
-			return value
+			return quizExamSource(value)
 		}
 	}
 	return ""
+}
+func quizExamSource(value string) string {
+	folded := commandLetters.Replace(strings.ToLower(value))
+	if !strings.Contains(folded, "экзаменационные вопросы") && !strings.Contains(folded, "емтихан сурактары") {
+		return value
+	}
+	var lines []string
+	for _, line := range strings.Split(value, "\n") {
+		line = strings.TrimSpace(line)
+		f := quizSpelling(commandLetters.Replace(strings.ToLower(line)))
+		if len([]rune(line)) < 12 || strings.Contains(f, "экзаменационные вопросы") || strings.Contains(f, "емтихан сурактары") || strings.Contains(f, "квиз") {
+			continue
+		}
+		if !numberedSource.MatchString(line) {
+			line = fmt.Sprintf("%d. %s", len(lines)+1, line)
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }
 func quizTopic(q string) string {
 	if addressed, ok := Trigger(q); ok {
@@ -124,6 +147,9 @@ func quizQuestion(q string) bool {
 	}
 	if !has("квиз", "куиз", "тест", "quiz") {
 		return false
+	}
+	if quizSourceText(q) {
+		return true
 	}
 	if has("калай", "как ", "деген не", "болад", "бола ма") {
 		return false
@@ -161,6 +187,10 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	key := s.HashHex("chat", in.Chat)
 	pending, waiting := quizPending(key)
 	initial := quizQuestion(q)
+	followup := !waiting && quizFollowup(key, q)
+	if followup {
+		initial = true
+	}
 	confirmedFirst := waiting && pending.first && IsYes(q)
 	if waiting && pending.first && !initial && in.Document == nil {
 		if IsNo(q) {
@@ -200,23 +230,39 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	if u != nil && u.NeedsConsent() {
 		return text(tr(lang, "Алдымен сайтқа кіріп, деректерді өңдеуге келісіңіз:", "Сначала войдите на сайт и дайте согласие:", "First sign in and accept consent on the site:") + "\n" + config.SiteURL() + "/quiz/new"), true
 	}
-	request := QuizRequest{Lang: lang, Count: 10, OwnerKey: key, FirstAnswerConfirmed: confirmedFirst, Force: strings.Contains(strings.ToLower(q), "жаңа нұсқа") || strings.Contains(strings.ToLower(q), "новый вариант") || strings.Contains(strings.ToLower(q), "new version")}
-	if in.Document == nil && initial && (strings.Contains(q, "осы") || strings.Contains(q, "фото") || strings.Contains(q, "сурет") || len(strings.Fields(q)) <= 3) {
+	request := QuizRequest{Lang: lang, OwnerKey: key, FirstAnswerConfirmed: confirmedFirst, Force: strings.Contains(strings.ToLower(q), "жаңа нұсқа") || strings.Contains(strings.ToLower(q), "новый вариант") || strings.Contains(strings.ToLower(q), "new version")}
+	if followup {
+		if previous, ok := lastQuiz(key); ok {
+			request = previous
+			request.OwnerKey = key
+			request.Progress = nil
+			request.Force = strings.Contains(strings.ToLower(q), "жаңа нұсқа") || strings.Contains(strings.ToLower(q), "новый вариант") || strings.Contains(strings.ToLower(q), "new version")
+			if request.FileName != "" {
+				in.Document = recalledPhoto(key)
+			}
+		}
+	}
+	if in.Document == nil && initial && !followup && (strings.Contains(q, "осы") || strings.Contains(q, "фото") || strings.Contains(q, "сурет") || len(strings.Fields(q)) <= 3) {
 		if photo := recalledPhoto(key); photo != nil {
 			in.Document = photo
 		}
 	}
-	if waiting && quizSourceText(q) {
-		request.Source = q
+	if quizSourceText(in.Text) {
+		request.Source = quizExamSource(in.Text)
 	}
 	if initial && (strings.Contains(strings.ToLower(q), "осы") || strings.Contains(strings.ToLower(q), "сурак") || strings.Contains(strings.ToLower(q), "сұрақ") || strings.Contains(strings.ToLower(q), "дайын") || len(strings.Fields(q)) <= 3) {
-		request.Source = recentQuizSource(s, in.Chat)
+		if request.Source == "" {
+			request.Source = recentQuizSource(s, in.Chat)
+		}
 	}
 	if waiting {
+		if request.Source == "" {
+			request.Source = pending.source
+		}
 		request.Count = pending.count
 		request.Notes = pending.notes
 	}
-	if waiting && pending.topic != "" {
+	if waiting && (pending.topic != "" || pending.source != "") {
 		if count, err := strconv.Atoi(strings.TrimSpace(q)); err == nil {
 			request.Topic = pending.topic
 			request.Count = count
@@ -225,6 +271,13 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	if m := quizCount.FindStringSubmatch(q); m != nil {
 		request.Count, _ = strconv.Atoi(m[1])
 	}
+	if explicit := quizExplicitLang(q); explicit != "" {
+		request.Lang = explicit
+		request.LanguageExplicit = true
+	} else if !followup && request.Source != "" {
+		request.Lang = DetectLang(request.Source, request.Lang)
+	}
+	lang = request.Lang
 	folded := commandLetters.Replace(strings.ToLower(q))
 	readyRequest := initial && ((strings.Contains(folded, "дайын") && (strings.Contains(folded, "сурак") || strings.Contains(folded, "тест") || strings.Contains(folded, "квиз"))) || (strings.Contains(folded, "готов") && (strings.Contains(folded, "вопрос") || strings.Contains(folded, "тест"))) || strings.Contains(folded, "ready-made"))
 	if in.Document == nil && request.Source == "" && (readyRequest || (waiting && pending.ready && !initial)) {
@@ -251,7 +304,11 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		}
 		request.Topic = topic
 	}
-	if (len(request.Data) == 0 || request.Notes) && (request.Count < 1 || request.Count > 20) {
+	if request.Count == 0 && len(request.Data) == 0 && request.Source == "" {
+		quizWait(key, pendingQuiz{topic: request.Topic, notes: request.Notes})
+		return text(tr(lang, "Неше сұрақ болсын? Қажетті санын жазыңыз.", "Сколько вопросов сделать? Укажите количество.", "How many questions would you like?")), true
+	}
+	if (len(request.Data) == 0 || request.Notes) && request.Source == "" && (request.Count < 1 || request.Count > 20) {
 		quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes, topic: request.Topic})
 		return text(tr(lang, "Тақырып не конспект бойынша бір ретте 1–20 сұрақ жасаймын. Қажетті санын жазыңыз.", "Из темы или конспекта создаю 1–20 вопросов за раз. Укажите количество.", "For a topic or notes, choose 1–20 questions per request.")), true
 	}
@@ -276,6 +333,10 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		request.Progress = func() { progress(message) }
 	}
 	result := CreateQuiz(cctx, u, request)
+	if result.NeedCount {
+		quizWait(key, pendingQuiz{source: result.Source, notes: request.Notes})
+		return text(tr(lang, "Тақырыптарды оқыдым. Квиз неше сұрақтан тұрсын? Қажетті санын жазыңыз.", "Темы прочитаны. Сколько вопросов должно быть в квизе? Укажите количество.", "I read the topics. How many questions should the quiz contain?")), true
+	}
 	if result.ConfirmFirst {
 		rememberAttachment(key, in.Document)
 		quizWait(key, pendingQuiz{count: request.Count, first: true})
@@ -285,6 +346,8 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		ratelimit.Reset(ctx, dedupe)
 		return text(Format(result.Error)), true
 	}
+	rememberQuiz(key, request, result.Count)
+	rememberAttachment(key, in.Document)
 	quizClear(key)
 	link := config.SiteURL() + result.URL
 	if strings.HasPrefix(result.URL, "/quiz/guest/") {

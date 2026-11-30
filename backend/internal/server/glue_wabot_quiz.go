@@ -9,7 +9,7 @@ import (
 
 func init() {
 	wabot.CreateQuiz = func(ctx context.Context, u *auth.User, in wabot.QuizRequest) wabot.QuizResult {
-		out := quiz.WAQuiz(ctx, u, quiz.WARequest{Topic: in.Topic, Source: in.Source, OwnerKey: in.OwnerKey, Force: in.Force, FirstAnswerConfirmed: in.FirstAnswerConfirmed, Progress: in.Progress, FileName: in.FileName, Lang: in.Lang, Data: in.Data, Count: in.Count, Notes: in.Notes})
-		return wabot.QuizResult{URL: out.URL, Count: out.Count, Error: out.Error, ConfirmFirst: out.ConfirmFirst}
+		out := quiz.WAQuiz(ctx, u, quiz.WARequest{Topic: in.Topic, Source: in.Source, OwnerKey: in.OwnerKey, Force: in.Force, FirstAnswerConfirmed: in.FirstAnswerConfirmed, LanguageExplicit: in.LanguageExplicit, Progress: in.Progress, FileName: in.FileName, Lang: in.Lang, Data: in.Data, Count: in.Count, Notes: in.Notes})
+		return wabot.QuizResult{URL: out.URL, Count: out.Count, Error: out.Error, ConfirmFirst: out.ConfirmFirst, NeedCount: out.NeedCount, Source: out.Source}
 	}
 }

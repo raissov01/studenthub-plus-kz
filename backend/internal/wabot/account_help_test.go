@@ -18,7 +18,7 @@ func TestAccountInstructionsAlwaysIncludeSiteAndRegistration(t *testing.T) {
 	}
 	who := nextChat(false)
 	replies := joined(Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: "справка"}))
-	if !strings.Contains(replies, "тіркеліңіз") || !strings.Contains(replies, "/settings?s=notify#wa-settings") {
+	if (!strings.Contains(replies, "тіркеліңіз") && !strings.Contains(replies, "зарегистрируйтесь")) || !strings.Contains(replies, "/settings?s=notify#wa-settings") {
 		t.Fatal("new student got account jargon without a link")
 	}
 }

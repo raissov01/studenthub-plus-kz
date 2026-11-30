@@ -496,7 +496,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		if replies, ok := examCalcReply(ctx, chatHash, accountQ, lang); ok {
 			return replies
 		}
-		if quizQuestion(accountQ) || in.Document != nil || func() bool { _, ok := quizPending(chatHash); return ok }() {
+		if quizQuestion(accountQ) || quizFollowup(chatHash, accountQ) || in.Document != nil || func() bool { _, ok := quizPending(chatHash); return ok }() {
 			if replies, ok := quizReply(ctx, s, nil, in, accountQ, lang); ok {
 				return replies
 			}
@@ -526,6 +526,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	if IsStop(msg) {
 		privateConversations.forget(chatHash)
 		forgetAttachment(chatHash)
+		forgetQuiz(chatHash)
 		if err := Unlink(ctx, uid); err != nil {
 			log.Printf("wabot: unlink: %v", err)
 			return nil
@@ -640,8 +641,8 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 			return nil
 		}
 	}
-	if len([]rune(msg)) > s.MaxLen {
-		return text(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", s.MaxLen), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", s.MaxLen), fmt.Sprintf("The question is too long: at most %d characters.", s.MaxLen)))
+	if len([]rune(msg)) > 8000 {
+		return text(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", 8000), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", 8000), fmt.Sprintf("The question is too long: at most %d characters.", 8000)))
 	}
 	if TechProbe(msg) {
 		return text(techDeflect(lang))
