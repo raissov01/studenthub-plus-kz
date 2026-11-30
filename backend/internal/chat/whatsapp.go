@@ -88,7 +88,11 @@ func WhatsAppAnswer(ctx context.Context, lang, mode, question string, tone Tone,
 	if cfg.apiKey == "" {
 		return "", ErrOff
 	}
-	q := jsx.UTF16Prefix(strings.TrimSpace(question), cfg.maxLen)
+	limit := cfg.maxLen
+	if mode != WAGroup {
+		limit = 8000
+	}
+	q := jsx.UTF16Prefix(strings.TrimSpace(question), limit)
 	if mode != WAGroup {
 		tone = Tone{} // the fun tone is for groups only
 	}

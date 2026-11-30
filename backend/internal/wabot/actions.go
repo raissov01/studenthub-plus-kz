@@ -23,7 +23,7 @@ func privateActions(ctx context.Context, s Settings, u *auth.User, in Incoming, 
 		"action":  map[string]any{"type": "string", "enum": []string{"quiz", "grades", "timetable", "certificate", "menu", "voice", "exam"}},
 		"request": map[string]any{"type": "string", "description": "For grades/timetable/certificate/exam/voice: normalized natural-language request preserving date, subject and goal. Never replace a request with instructions to open the site."},
 		"topic":   map[string]any{"type": "string", "description": "Quiz topic, only if explicitly present or clear from context."},
-		"count":   map[string]any{"type": "integer", "description": "Requested quiz question count; 10 when unspecified."},
+		"count":   map[string]any{"type": "integer", "description": "Requested quiz question count; Omit when the user did not specify a count; never invent ten."},
 		"source":  map[string]any{"type": "string", "enum": []string{"topic", "previous", "ready", "notes"}, "description": "previous means the questions/photo already supplied in this chat; ready means import existing questions without inventing answers."}}, "required": []string{"action"}, "additionalProperties": false}}
 	action.Run = func(c context.Context, raw json.RawMessage, _ string) (string, error) {
 		if state.done {
@@ -44,10 +44,10 @@ func privateActions(ctx context.Context, s Settings, u *auth.User, in Incoming, 
 		}
 		switch a.Action {
 		case "quiz":
-			if a.Count == 0 {
-				a.Count = 10
+			q := "квиз жаса " + a.Topic
+			if a.Count > 0 {
+				q += fmt.Sprintf(" %d сұрақ", a.Count)
 			}
-			q := fmt.Sprintf("квиз жаса %s %d сұрақ", a.Topic, a.Count)
 			switch a.Source {
 			case "previous":
 				q = "осы сұрақтардан " + q

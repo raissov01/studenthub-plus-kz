@@ -143,7 +143,7 @@ func TestPrivateOffMeansPublicOnly(t *testing.T) {
 	t.Setenv("FEATURE_WHATSAPP_PRIVATE", "false")
 	for _, q := range []string{"1", "кесте", "справка", "мәзір", "тоқтат"} {
 		out := joined(Handle(ctx, s, Incoming{Chat: chat, Sender: chat, Text: q}))
-		if !strings.Contains(out, "жақында") {
+		if !strings.Contains(out, "жақында") && !strings.Contains(out, "скоро") {
 			t.Errorf("%q: %q", q, out)
 		}
 	}

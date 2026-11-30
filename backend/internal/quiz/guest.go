@@ -302,15 +302,21 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	if runes(topic) < 3 || runes(topic) > 8000 {
 		return errorResult("Қай тақырыптан квиз керек?", "На какую тему сделать квиз?", "What topic should the quiz cover?")
 	}
+	if !in.LanguageExplicit && in.Source != "" {
+		in.Lang = sourceLanguage(in.Source, in.Lang)
+	}
 	count := in.Count
 	if count == 0 {
-		count = 10
+		count = len(parseReadyLines(readySourceText(in.Source)))
 	}
-	if count < 1 || count > 20 {
-		return errorResult("Бір ретте 1–20 сұрақ таңдаңыз.", "Выберите 1–20 вопросов за раз.", "Choose 1–20 questions per request.")
+	if count == 0 {
+		return WAResult{NeedCount: true, Source: in.Source}
+	}
+	if count < 1 || count > 100 {
+		return errorResult("1–100 сұрақ таңдаңыз.", "Выберите 1–100 вопросов.", "Choose 1–100 questions.")
 	}
 	opts := GenOptions{Count: count, Lang: outputLang(in.Lang), Difficulty: "medium", Types: []string{TMCQ}}
-	title, qs, err := generateQuestionsFromTopic(ctx, topic, opts, in.Source != "")
+	title, qs, err := generateWASource(ctx, topic, opts, in.Source != "")
 	if err != nil {
 		return errorResult("Квиз жасалмады. Қайта көріңіз.", "Не удалось создать квиз. Попробуйте снова.", "Unable to create the quiz. Try again.")
 	}

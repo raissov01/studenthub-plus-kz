@@ -2,6 +2,7 @@ package quiz
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -64,5 +65,43 @@ func TestGuestTopicAndPhotoUseRealContentFlowWithoutAccount(t *testing.T) {
 	result := WAQuiz(ctxb(), nil, WARequest{OwnerKey: strings.Repeat("b", 24), Data: testJPEG(t, 300, 200, ""), FileName: "photo.jpg", Lang: "kk", Count: 3})
 	if result.Error != "" || !strings.HasPrefix(result.URL, "/quiz/guest/") || calls != 2 {
 		t.Fatal("photo guest generation", result, calls)
+	}
+}
+
+func TestGuestSourceExtentDoesNotDefaultToTen(t *testing.T) {
+	newUser(t)
+	calls := 0
+	newFakeAI(t, func(body string) (int, string) {
+		calls++
+		n := 20
+		if calls == 2 {
+			n = 11
+			if !strings.Contains(body, "Original topic 21") || strings.Contains(body, "Original topic 1\\n") {
+				t.Error("wrong source batch")
+			}
+		}
+		qs := []map[string]any{}
+		for i := 0; i < n; i++ {
+			qs = append(qs, map[string]any{"type": "mcq", "prompt": fmt.Sprintf("Question %d?", (calls-1)*20+i+1), "options": []string{"A", "B", "C", "D"}, "correctIndex": 1})
+		}
+		raw, _ := json.Marshal(map[string]any{"title": "Full source", "questions": qs})
+		return 200, string(raw)
+	})
+	var source strings.Builder
+	for i := 1; i <= 31; i++ {
+		fmt.Fprintf(&source, "%d. Original topic %d\n", i, i)
+	}
+	result := WAQuiz(ctxb(), nil, WARequest{OwnerKey: strings.Repeat("e", 24), Source: source.String(), Lang: "ru"})
+	if result.Error != "" || result.Count != 31 || calls != 2 {
+		t.Fatal("source silently shortened", result, calls)
+	}
+}
+
+func TestPhotoContentsKeepsEverySectionAndOmitsPages(t *testing.T) {
+	source := "МАЗМҰНЫ\nI бөлім. МЕХАНИКА\n§ 1. Механиканың физикалық негіздері...........6\n§ 2. Кинематика негіздері............7\nДИНАМИКА\n§3. Материалдық нүктенің және қатты дененің ілгерілемелі\nқозғалысының динамикасы.............12\nӘдебиеттер........163"
+	got := photoTopicSource(source)
+	items := parseReadyLines(readySourceText(got))
+	if len(items) != 3 || strings.Contains(got, "Әдебиеттер") || strings.Contains(got, "ДИНАМИКА") || strings.Contains(got, "163") || !strings.Contains(got, "қозғалысының динамикасы") {
+		t.Fatal("contents lost or added topics", got)
 	}
 }
