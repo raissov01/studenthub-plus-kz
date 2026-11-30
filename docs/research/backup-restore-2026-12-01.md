@@ -57,8 +57,18 @@ reached the same 78-entry ledger observed on production.
   ownership, and the production API remained healthy with HTTP 200.
 - The checked-in [backup script](../../docker/backup-studenthub.sh) sets
   `umask 077`, enforces the directory mode and stages complete files before
-  publishing them. Installing it as the cron target is a separate change. The
-  current root cron script and schedule remained in place.
+  publishing them. Before replacing the live script, the installer matched its
+  active operations to the staged custom dump, uploads archive, and local
+  `-mtime +14` retention. At 20:37:29 UTC on November 30 (01:37:29 VPS time on
+  December 1), the reviewed script was installed atomically as root:root with
+  mode `0700`. The installed SHA-256 matched commit `3885693b` at
+  `953d413639f95e5596c4b8a021e8ec538ead5b1ebf3a66010ea8c69d17d8e0ea`.
+  The previous script was preserved with mode `0600` at
+  `/root/backup-studenthub.sh.before-20261130T203729Z` and matched SHA-256
+  `6d8a40a5a7271299112f0dc8089e07c5edbd746980c62cae21849e1df380ceda`.
+  The installed script passed `sh -n`, the root crontab hash was unchanged, and
+  the production API returned HTTP 200. Verification of the first scheduled
+  backup under the updated script remains pending.
 
 ## Recovery coverage
 
