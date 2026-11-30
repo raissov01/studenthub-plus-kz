@@ -31,11 +31,11 @@ type WAResult struct {
 func WAReady() bool { return features.Enabled(Feature) }
 func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	if !WAReady() || u == nil {
-		return WAResult{Error: "Квиз қазір қолжетімсіз. / Квизы сейчас недоступны."}
+		return WAResult{Error: waQuizMessage(in.Lang, "Квиз қазір қолжетімсіз.", "Квизы сейчас недоступны.", "Quizzes are unavailable right now.")}
 	}
 	in.Lang = outputLang(in.Lang)
 	if len(in.Data) > readyMaxBytes {
-		return WAResult{Error: "Файл 4 МБ-тан аспасын. / Файл — до 4 МБ."}
+		return WAResult{Error: waQuizMessage(in.Lang, "Файл 4 МБ-тан аспасын.", "Размер файла — до 4 МБ.", "Files must be up to 4 MB.")}
 	}
 	r, _ := http.NewRequestWithContext(ctx, "POST", "/api/quiz/import/ready?lang="+in.Lang, bytes.NewReader(in.Data))
 	r.Header.Set("Accept-Language", in.Lang)
@@ -50,11 +50,11 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		}
 		var result readyResult
 		if json.Unmarshal(w.Body.Bytes(), &result) != nil {
-			return WAResult{Error: "Файлды қайта жүктеңіз. / Загрузите файл ещё раз."}
+			return WAResult{Error: waQuizMessage(in.Lang, "Файлды қайта жүктеңіз.", "Загрузите файл ещё раз.", "Upload the file again.")}
 		}
 		token, err := storeReadyDraft(u.ID, in.FileName, result)
 		if err != nil {
-			return WAResult{Error: "Файл тым үлкен. / Файл слишком большой."}
+			return WAResult{Error: waQuizMessage(in.Lang, "Файл тым үлкен.", "Файл слишком большой.", "The file is too large.")}
 		}
 		return WAResult{URL: "/quiz/new?import=" + token, Count: len(result.Items)}
 	}
@@ -71,7 +71,7 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		file := &notes{images: map[int][]byte{}}
 		err := file.add(ctx, in.FileName, in.Data)
 		if err != nil {
-			return WAResult{Error: "Конспект оқылмады. Мәтіні таңдалатын Word/PDF жүктеңіз. / Не удалось прочитать конспект. Пришлите Word/PDF с текстом."}
+			return WAResult{Error: waQuizMessage(in.Lang, "Конспект оқылмады. Мәтіні таңдалатын Word/PDF жүктеңіз.", "Не удалось прочитать конспект. Пришлите Word/PDF с текстом.", "Unable to read the notes. Send Word or a PDF with selectable text.")}
 		}
 		source := file.joined()
 		if runes(source) < minSourceRunes {
@@ -85,18 +85,18 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		title, qs, _, err := generateQuestions(ctx, source, opts)
 		if err != nil {
 			refund(u.ID, 1)
-			return WAResult{Error: "Квиз жасалмады. Кейін қайта көріңіз. / Не удалось создать квиз. Попробуйте позже."}
+			return WAResult{Error: waQuizMessage(in.Lang, "Квиз жасалмады. Кейін қайта көріңіз.", "Не удалось создать квиз. Попробуйте позже.", "Unable to create the quiz. Try again later.")}
 		}
 		id, err := saveDraft(ctx, u.ID, opts, title, "ai_files", qs)
 		if err != nil {
 			refund(u.ID, 1)
-			return WAResult{Error: "Квиз сақталмады. / Не удалось сохранить квиз."}
+			return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
 		}
 		return WAResult{URL: fmt.Sprintf("/quiz/%d/edit", id), Count: len(qs)}
 	}
 	topic := clean(in.Topic, false)
 	if runes(topic) < 3 || runes(topic) > 500 {
-		return WAResult{Error: "Тақырыпты 3–500 таңбамен жазыңыз. / Напишите тему: 3–500 символов."}
+		return WAResult{Error: waQuizMessage(in.Lang, "Тақырыпты 3–500 таңбамен жазыңыз.", "Напишите тему: 3–500 символов.", "Write a topic in 3–500 characters.")}
 	}
 	if !gate(w, r, u) || !chargeOrFail(w, r, u, 1) {
 		return waQuizError(w)
@@ -104,14 +104,23 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	title, qs, err := generateTopicQuiz(ctx, topic, opts)
 	if err != nil {
 		refund(u.ID, 1)
-		return WAResult{Error: "Квиз жасалмады. Кейін қайта көріңіз. / Не удалось создать квиз. Попробуйте позже."}
+		return WAResult{Error: waQuizMessage(in.Lang, "Квиз жасалмады. Кейін қайта көріңіз.", "Не удалось создать квиз. Попробуйте позже.", "Unable to create the quiz. Try again later.")}
 	}
 	id, err := saveDraft(ctx, u.ID, opts, title, "ai_topic", qs)
 	if err != nil {
 		refund(u.ID, 1)
-		return WAResult{Error: "Квиз сақталмады. / Не удалось сохранить квиз."}
+		return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
 	}
 	return WAResult{URL: fmt.Sprintf("/quiz/%d/edit", id), Count: len(qs)}
+}
+func waQuizMessage(lang, kk, ru, en string) string {
+	if lang == "ru" {
+		return ru
+	}
+	if lang == "en" {
+		return en
+	}
+	return kk
 }
 func outputLang(lang string) string {
 	if lang == "ru" || lang == "en" {

@@ -52,7 +52,7 @@ export function ReadyImport({ capacity, apply, code = '' }: { code?: string; cap
       <input type="file" className="input" accept=".docx,.pdf,.xlsx" disabled={task.busy || loadingPreview} aria-describedby="ready-upload-help" onChange={e => {
         const file = e.currentTarget.files?.[0];
         if (!file) return;
-        setItems([]); setSelected(new Set()); setName('');
+        setItems([]); setSelected(new Set()); setName(''); setPreviewError('');
         void task.run(async () => {
           const result = await quizApi.importReady(file, lang);
           setItems(result.items);

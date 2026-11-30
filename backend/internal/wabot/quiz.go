@@ -32,6 +32,7 @@ var CreateQuiz func(context.Context, *auth.User, QuizRequest) QuizResult
 type pendingQuiz struct {
 	count int
 	notes bool
+	topic string
 	at    time.Time
 }
 
@@ -39,8 +40,26 @@ var quizDialogs = struct {
 	sync.Mutex
 	items map[string]pendingQuiz
 }{items: map[string]pendingQuiz{}}
-var quizCount = regexp.MustCompile(`(?i)(\d{1,4})\s*(?:сұрақ|сурак|вопрос|questions?)`)
-var quizWords = regexp.MustCompile(`(?i)(?:квиз|куиз|тест|quiz|жасап\s+бер(?:ші)?|жаса[а-яәғқңөұүі]*|құрастыр[а-яәғқңөұүі]*|курастыр[а-я]*|созда[а-я]*|сдела[а-я]*|состав[а-я]*|create|make|generate|дайын|готов[а-я]*|сұрақ[а-яәғқңөұүі]*|сурак[а-я]*|вопрос[а-я]*|questions?|берші|маған|мне|пожалуйста)`)
+var quizCount = regexp.MustCompile(`(?i)(\d{1,4})\s*(?:сұрақ[а-яәғқңөұүі]*|сурак[а-я]*|вопрос[а-я]*|questions?)`)
+
+func quizTopic(q string) string {
+	if addressed, ok := Trigger(q); ok {
+		q = addressed
+	}
+	q = quizCount.ReplaceAllString(q, "")
+	ignored := map[string]bool{}
+	for _, word := range strings.Fields("квиз куиз тест quiz жаса жасап жасашы жасай жасайсын жасайсынба жасайаласынба жасайаласын жасау жасауга жасапберши жасапбер квизжаса квизжасапбер курастыр курастырып курастыршы курастырыпбер создай создать сделай сделать составь составить create make generate дайын готовый готовых готовые сурак questions question берши бер маган мне пожалуйста can you please a an for me по на из алaсын аласын ба ма бе ме") {
+		ignored[word] = true
+	}
+	words := []string{}
+	for _, word := range strings.Fields(q) {
+		word = strings.Trim(word, " ,.!?:;—-\n\"«»")
+		if !ignored[commandLetters.Replace(strings.ToLower(word))] {
+			words = append(words, word)
+		}
+	}
+	return strings.Join(words, " ")
+}
 
 func quizQuestion(q string) bool {
 	q = commandLetters.Replace(strings.ToLower(q))
@@ -115,6 +134,12 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		request.Count = pending.count
 		request.Notes = pending.notes
 	}
+	if waiting && pending.topic != "" {
+		if count, err := strconv.Atoi(strings.TrimSpace(q)); err == nil {
+			request.Topic = pending.topic
+			request.Count = count
+		}
+	}
 	if m := quizCount.FindStringSubmatch(q); m != nil {
 		request.Count, _ = strconv.Atoi(m[1])
 	}
@@ -128,14 +153,8 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		if in.Document.Error != "" || len(request.Data) == 0 || len(request.Data) > 4<<20 {
 			return text(tr(lang, "Файл жүктелмеді. Word (.docx), PDF немесе Excel (.xlsx), 4 МБ-қа дейін жіберіңіз.", "Не удалось загрузить файл. Пришлите Word (.docx), PDF или Excel (.xlsx) до 4 МБ.", "File download failed. Send Word (.docx), PDF or Excel (.xlsx), up to 4 MB.")), true
 		}
-	} else {
-		topic := q
-		if addressed, ok := Trigger(topic); ok {
-			topic = addressed
-		}
-		topic = quizCount.ReplaceAllString(topic, "")
-		topic = quizWords.ReplaceAllString(topic, "")
-		topic = strings.Trim(topic, " ,.!?:;—-\n")
+	} else if request.Topic == "" {
+		topic := quizTopic(q)
 		if len([]rune(topic)) < 3 || (request.Notes && initial) || strings.Contains(folded, "файл") || strings.Contains(folded, "pdf") || strings.Contains(folded, "ворд") {
 			quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes})
 			return text(tr(lang, "Қай тақырыптан квиз керек? Мысалы: «Философиядан 10 сұрақ». Немесе дайын тесттің Word/PDF/Excel файлын жіберіңіз. Конспекттен сұрақ құрастыру үшін «конспекттен квиз жаса» деп жазыңыз.", "На какую тему сделать квиз? Например: «Философия, 10 вопросов». Или пришлите Word/PDF/Excel с готовым тестом. Для генерации из конспекта напишите «создай квиз из конспекта».", "What topic? For example: ‘Philosophy, 10 questions’. Or send a Word/PDF/Excel ready-made test. To generate from notes, send ‘create quiz from notes’.")), true
@@ -143,6 +162,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		request.Topic = topic
 	}
 	if (len(request.Data) == 0 || request.Notes) && (request.Count < 1 || request.Count > 20) {
+		quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes, topic: request.Topic})
 		return text(tr(lang, "Тақырып не конспект бойынша бір ретте 1–20 сұрақ жасаймын. Қажетті санын жазыңыз.", "Из темы или конспекта создаю 1–20 вопросов за раз. Укажите количество.", "For a topic or notes, choose 1–20 questions per request.")), true
 	}
 	if ok, _ := allow(ctx, "wa:quiz:"+key, 10, time.Hour); !ok {

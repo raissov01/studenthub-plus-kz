@@ -40,6 +40,15 @@ func TestWAQuizLinkedFlowAndUnlinkedGate(t *testing.T) {
 	if len(calls) != 1 || ai.calls != 0 {
 		t.Fatal("quiz repeated or sent to general chat model", calls, ai.calls)
 	}
+	out = joined(Handle(context.Background(), s, Incoming{ID: "too-many", Chat: who, Sender: who, Text: "Философиядан 50 сұрақтық квиз жаса"}))
+	if !strings.Contains(out, "1–20") || len(calls) != 1 {
+		t.Fatal("oversized topic request", out)
+	}
+	out = joined(Handle(context.Background(), s, Incoming{ID: "correct-count", Chat: who, Sender: who, Text: "10"}))
+	if len(calls) != 2 || calls[1].Count != 10 || !strings.Contains(calls[1].Topic, "Философиядан") {
+		t.Fatal("corrected count lost topic", calls, out)
+	}
+
 }
 func TestWAQuizFileNeedsExplicitRequestAndNeverDropsMissingKeys(t *testing.T) {
 	s := env(t, true)
@@ -65,5 +74,13 @@ func TestWAQuizFileNeedsExplicitRequestAndNeverDropsMissingKeys(t *testing.T) {
 	out = joined(Handle(context.Background(), s, Incoming{ID: "file2", Chat: who, Sender: who, Document: doc}))
 	if calls != 1 || !strings.Contains(out, "475") || !strings.Contains(out, "/quiz/new?import=previewcode") {
 		t.Fatal("file review flow", out)
+	}
+}
+
+func TestQuizTopicKeepsSubjectWordsAndStripsOnlyCommands(t *testing.T) {
+	for in, want := range map[string]string{"Сива, жасанды интеллекттен 10 сұрақтық квиз жаса": "жасанды интеллекттен", "Создай квиз по тестостерону, 5 вопросов": "тестостерону", "Can you create a quiz?": ""} {
+		if got := quizTopic(in); got != want {
+			t.Fatalf("%q => %q, want %q", in, got, want)
+		}
 	}
 }

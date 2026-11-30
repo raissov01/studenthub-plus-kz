@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,27 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestPrivateDocumentWithoutCaptionKeepsMetadataButNotEncryptionKeys(t *testing.T) {
+	doc := &waE2E.DocumentMessage{FileName: proto.String("test.pdf"), Mimetype: proto.String("application/pdf"), FileLength: proto.Uint64(100), MediaKey: []byte("private-media-key")}
+	event := group(&waE2E.Message{DocumentMessage: doc})
+	event.Info.IsGroup = false
+	event.Info.Chat = types.NewJID("77009998877", types.DefaultUserServer)
+	event.Info.Sender = event.Info.Chat
+	in, ok := parseMessage(event, self, nil)
+	if !ok || in.Document == nil || in.documentMessage != doc || len(in.Document.Data) != 0 {
+		t.Fatal("private document not forwarded as metadata")
+	}
+	raw, _ := json.Marshal(in)
+	if strings.Contains(string(raw), "private-media-key") || strings.Contains(string(raw), "cHJpdmF0ZS1tZWRpYS1rZXk") {
+		t.Fatal("encryption keys sent to API")
+	}
+	event.Info.IsGroup = true
+	event.Info.Chat = types.NewJID("123456", types.GroupServer)
+	if _, ok := parseMessage(event, self, nil); ok {
+		t.Fatal("unaddressed group document accepted")
+	}
+}
 
 var (
 	botPN  = types.NewJID("77001112233", types.DefaultUserServer)

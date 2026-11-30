@@ -80,7 +80,7 @@ test('a WhatsApp import link opens its owned preview without uploading again', a
   await page.route('**/api/quiz/import/draft/owned-preview**', route => route.fulfill({ json: { kind: 'docx', name: 'WhatsApp test.docx', items: [{ number: 1, question: { type: 'mcq', prompt: 'Original from WhatsApp?', options: ['First', 'Second'], correctIndex: 1 }, issues: [] }] } }));
   await onboard(page, lang);
   await page.goto('/quiz/new?import=owned-preview');
-  await expect(page.getByText('Original from WhatsApp?', { exact: false })).toBeVisible();
+  await expect(page.getByText('1. Original from WhatsApp?', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: t('Таңдалған 1 сұрақты қосу', 'Добавить выбранные вопросы: 1') }).click();
   await expect(page.getByLabel(t('Атауы', 'Название'), { exact: true })).toHaveValue('WhatsApp test');
   await fits(page);
