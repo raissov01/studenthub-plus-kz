@@ -203,7 +203,11 @@ for (const guest of [false, true]) {
     await page.getByRole('radio', { name: 'One' }).check();
     await answer.click();
     const advance = page.getByRole('button', { name: t('Келесі сұрақ', 'Следующий вопрос') });
+    // Feedback focuses the question heading on the next animation frame.
+    await expect(page.getByRole('heading', { name: questions[0].prompt, exact: true })).toBeFocused();
+    await expect(advance).toBeEnabled();
     await advance.focus();
+    await expect(advance).toBeFocused();
     await installUpdate(page);
     await expectWaiting(page);
     await expect(advance).toBeFocused();
