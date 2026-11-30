@@ -1,8 +1,8 @@
 'use client';
 /* «Platonus арқылы кіру» (docs/PLATONUS.md): the sign-in button and form for the sign-in sheet, the password prompt
    that follows the consent screen of a new account, the connect sheet and the «Бағаларың SIVA-да өзі көрінсін» nudge
-   for signed-in students who have not connected Platonus. SIVA is an unofficial bridge: the password goes to the
-   university's Platonus once from our server and is never kept. Here it lives only in a form field's state, is
+   for signed-in students who have not connected Platonus. SIVA is an unofficial bridge: the server verifies the password
+   with the university and stores encrypted credentials when the student connects their data. In the browser it is
    cleared as soon as the request leaves, and is never written to the app state, storage or a log. */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
@@ -18,8 +18,9 @@ import { useOnline } from '@/lib/pwa';
 export interface PlatonusPending { university: string; login: string }
 
 /** the unofficial-bridge notice, the same words as Settings → Аккаунт → Platonus */
-function Disclaimer() {
+function Disclaimer({ connect = true }: { connect?: boolean }) {
   const { tt } = useApp();
+  if (!connect) return <p className="note">{tt('SIVA — ресми емес қосымша. Бұл жолы құпиясөз тек кіру үшін қолданылады. Бұрын қосылған деректерді Баптаулардан ажырата аласыз.', 'SIVA — неофициальное приложение. Введённый пароль используется только для этого входа. Если данные уже подключены, отключить их можно в настройках.')}</p>;
   return <p className="note">{tt('SIVA — ресми емес қосымша. Пароль шифрланып сақталады — SIVA Platonus сессиясын өзі жаңартып отырады.', 'SIVA — неофициальное приложение. Пароль хранится в зашифрованном виде — SIVA сам обновляет сессию Platonus.')}</p>;
 }
 
@@ -122,7 +123,7 @@ export function PlatonusSignInForm({ onBack, onDone }: { onBack: () => void; onD
         <label className="check"><input type="checkbox" id="plSiKeep" checked={keep} onChange={e => setKeep(e.target.checked)} />
           <span>{tt('Platonus деректерін SIVA-ға қосу (баға, транскрипт, анықтама)', 'Подключить данные Platonus к SIVA (оценки, транскрипт, справка)')}</span></label>
       ) : null}
-      <Disclaimer />
+      <Disclaimer connect={canKeep && keep} />
       {err ? <p className="small urgent" role="alert">{err}</p> : null}
       <div className="btn-row">
         <button className="btn ghost" type="button" disabled={busy} onClick={onBack}>{tt('Артқа', 'Назад')}</button>

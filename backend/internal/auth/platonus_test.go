@@ -483,6 +483,9 @@ func TestPlatonusMissingKeyAndSwitches(t *testing.T) {
 	if code, out := platonusCall(t, "GET", "/api/me/platonus", nil, c); code != 503 || pErrCode(out) != "platonus_not_configured" {
 		t.Fatalf("status without key: %d %v", code, out)
 	}
+	if code, out, ck := signIn(t, "nokey1", testPlatonusPass); code != 200 || ck == nil || out["platonusImport"] != nil {
+		t.Fatalf("plain sign-in without storage key: %d %v", code, out)
+	}
 	if PlatonusConnectEnabled() {
 		t.Fatal("connect must not be offered without the key")
 	}
@@ -583,7 +586,11 @@ func TestPlatonusSubjectIsKeyed(t *testing.T) {
 func signIn(t *testing.T, login, pass string, kinds ...string) (int, map[string]any, *http.Cookie) {
 	t.Helper()
 	body := connBodyUni("testuni", login, pass)
-	body["import"] = kinds
+	if kinds == nil {
+		delete(body, "import")
+	} else {
+		body["import"] = kinds
+	}
 	b, _ := json.Marshal(body)
 	r := httptest.NewRequest("POST", "/api/auth/platonus", bytes.NewReader(b))
 	r.Header.Set("Origin", "https://studenthub-plus-kz.vercel.app")
@@ -607,6 +614,10 @@ func TestPlatonusSignInSignupRelogin(t *testing.T) {
 	f := newPlatonus(t)
 	f.use(t)
 	login := fmt.Sprintf("Sign%d@Kazatu.edu.kz", tgSeq.Add(1))
+	var synced []int64
+	oldHook := OnPlatonusSessionStored
+	t.Cleanup(func() { OnPlatonusSessionStored = oldHook })
+	OnPlatonusSessionStored = func(uid int64) { synced = append(synced, uid) }
 
 	// wrong password: no account, no cookie
 	if code, out, ck := signIn(t, login, "bad"); code != 401 || ck != nil || pErrCode(out) != "platonus_invalid" {
@@ -614,7 +625,7 @@ func TestPlatonusSignInSignupRelogin(t *testing.T) {
 	}
 	// first sign-in = signup: no consent yet, so nothing is kept
 	code, out, ck := signIn(t, login, testPlatonusPass)
-	if imp, _ := out["platonusImport"].(map[string]any); code != 200 || ck == nil || out["needsConsent"] != true || imp["status"] != "skipped" {
+	if code != 200 || ck == nil || out["needsConsent"] != true || out["platonusImport"] != nil {
 		t.Fatalf("signup: %d %v", code, out)
 	}
 	if !ck.HttpOnly || !ck.Secure {
@@ -652,14 +663,34 @@ func TestPlatonusSignInSignupRelogin(t *testing.T) {
 	if n := count(t, `select count(*) from platonus_links where user_id = $1`, uid); n != 0 {
 		t.Fatal("session stored before the consent")
 	}
-	// consent given: the session and the encrypted password are kept, with or without the old opt-in field
+	// After general consent, only an explicit connection request stores credentials and starts sync.
 	exec(t, `update users set consent_at = now(), is_adult = true where id = $1`, uid)
-	code, out, _ = signIn(t, login, testPlatonusPass)
+	for _, kinds := range [][]string{nil, {}, {"other"}} {
+		code, out, ck = signIn(t, login, testPlatonusPass, kinds...)
+		if code != 200 || ck == nil || whoami(ck) != fmt.Sprint(uid) || out["platonusImport"] != nil {
+			t.Fatalf("plain sign-in (%v): %d %v", kinds, code, out)
+		}
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1`, uid); n != 0 || len(synced) != 0 {
+		t.Fatalf("unexpected retention or sync before opt-in: %d links, %v", n, synced)
+	}
+	code, out, _ = signIn(t, login, testPlatonusPass, "session")
 	if imp, _ := out["platonusImport"].(map[string]any); code != 200 || imp["status"] != "active" {
 		t.Fatalf("opt-in after consent: %d %v", code, out)
 	}
 	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'active' and password_ciphertext like 'pw1:%'`, uid); n != 1 {
 		t.Fatal("session + password not stored")
+	}
+
+	// An unchecked sign-in preserves an existing connection, including its original credentials.
+	exec(t, `update platonus_links set connected_at = '2000-01-01T00:00:00Z' where user_id = $1`, uid)
+	code, out, ck = signIn(t, login, testPlatonusPass)
+	if code != 200 || ck == nil || out["platonusImport"] != nil || len(synced) != 1 || synced[0] != uid {
+		t.Fatalf("plain sign-in with existing link: %d %v, syncs %v", code, out, synced)
+	}
+	if n := count(t, `select count(*) from platonus_links where user_id = $1 and status = 'active'
+		and connected_at = '2000-01-01T00:00:00Z' and password_ciphertext like 'pw1:%'`, uid); n != 1 {
+		t.Fatal("existing connection was removed or replaced")
 	}
 
 	// a deleted account stays blocked

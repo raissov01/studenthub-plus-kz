@@ -110,7 +110,7 @@ test('new account that did not opt in: no password prompt after consent', async 
   await expect(page.locator('#platonusReenter')).toHaveCount(0);
 });
 
-test('existing account: signed in at once with the session kept (import sent on sign-in)', async ({ page, lang }) => {
+for (const keep of [false, true]) test(`existing account: sign-in with import ${keep ? 'selected' : 'cleared'}`, async ({ page, lang }) => {
   await page.route('**/api/config', r => r.fulfill({ json: cfg() }));
   let me: unknown = { user: null, needsConsent: false };
   await page.route('**/api/me', r => r.fulfill({ json: me }));
@@ -118,17 +118,25 @@ test('existing account: signed in at once with the session kept (import sent on 
   await page.route('**/api/auth/platonus', r => {
     body = r.request().postDataJSON();
     me = { user: user(lang), needsConsent: false, inboxUnread: 0 };
-    return r.fulfill({ json: { ...(me as object), platonusImport: { status: 'active', loginMask: '2***5' } } });
+    return r.fulfill({ json: keep ? { ...(me as object), platonusImport: { status: 'active', loginMask: '2***5' } } : me });
   });
   await page.route('**/api/me/platonus', r => r.fulfill({ json: { connected: true, status: 'active', university: 'kazatu', loginMask: '2***5', connectedAt: null, lastCheckedAt: null } }));
   await page.route('**/api/me/notifications**', r => r.fulfill({ json: { items: [], unread: 0 } }));
   await onboard(page, lang);
   const dialog = await openPlatonus(page);
+  if (!keep) {
+    await dialog.locator('#plSiKeep').uncheck();
+    await expect(dialog).toContainText(label(lang, 'тек кіру үшін', 'только для этого входа'));
+  }
   await dialog.locator('#plSiLogin').fill(LOGIN);
   await dialog.locator('#plSiPass').fill(PASS);
   await dialog.getByRole('button', { name: label(lang, 'Кіру', 'Войти'), exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(body).toMatchObject({ university: 'kazatu', login: LOGIN, import: ['session'] });
+  expect(body).toMatchObject({ university: 'kazatu', login: LOGIN });
+  if (keep) expect(body.import).toEqual(['session']);
+  else expect(body).not.toHaveProperty('import');
+  const note = keep ? label(lang, 'Кірдіңіз, Platonus қосылды', 'Вы вошли, Platonus подключён') : label(lang, 'Кірдіңіз', 'Вы вошли');
+  await expect(page.getByText(note, { exact: true })).toBeVisible();
   await expect(page.locator('#platonusReenter')).toHaveCount(0);
 });
 

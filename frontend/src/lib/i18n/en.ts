@@ -5201,6 +5201,8 @@ export const EN: Record<string, string> = {
   "Platonus қосылған": "Platonus connected",
   "Platonus құпиясөзі": "Platonus password",
   "Platonus-ты қосу": "Connect Platonus",
+  "SIVA — ресми емес қосымша. Бұл жолы құпиясөз тек кіру үшін қолданылады. Бұрын қосылған деректерді Баптаулардан ажырата аласыз.": "SIVA is an unofficial app. Your password is used only for this sign-in. If you have already connected your data, you can disconnect it in Settings.",
+  "Platonus басқа семестрдің журналын қайтарды.": "Platonus returned a gradebook for a different semester.",
   "SIVA — ресми емес қосымша. Пароль шифрланып сақталады — SIVA Platonus сессиясын өзі жаңартып отырады.": "SIVA is an unofficial app. The password is stored encrypted, so SIVA renews the Platonus session by itself.",
   "Университет жүйесінің аккаунтымен студент екеніңізді растап, келешекте кесте мен бағаларды көрсетеміз.": "Confirm you are a student with your university system account; later we will show your timetable and grades.",
   "аяқталды": "expired",

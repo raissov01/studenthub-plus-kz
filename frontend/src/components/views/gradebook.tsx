@@ -12,7 +12,7 @@ import {
   type Cell, type Result,
 } from '@/lib/gradebook';
 import { termChoices, type CalendarEvent, type Gradebook, type GradeSubject } from '@/lib/platonus-view';
-import { getGradebookTerm } from '@/lib/platonus-data';
+import { getGradebookTerm, type GradebookTermResp } from '@/lib/platonus-data';
 import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useSubjectTitle } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
 import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
@@ -373,25 +373,29 @@ const termName = (tt: TT, n: number) => (n < 0 ? tt(`Қосымша кезең $
 export function GradebookTerms({ book, events }: { book: Gradebook; events?: CalendarEvent[] }) {
   const { tt, go, S } = useApp();
   const ch = termChoices(book);
-  const [sel, setSel] = useState({ year: book.year, term: book.term });
+  const [selection, setSelection] = useState<Pick<Gradebook, 'year' | 'term'> | null>(null);
+  const sel = selection ?? book;
   // the gradebook of a picked other term; the current term always shows `book` (it follows the daily sync)
-  const [other, setOther] = useState<Gradebook | null>(null);
+  const [other, setOther] = useState<GradebookTermResp | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ text: string; expired: boolean } | null>(null);
-  const [cachedAt, setCachedAt] = useState('');
   const ac = useRef<AbortController | null>(null);
   const pick = (year: number, term: number) => {
-    setSel({ year, term }); setErr(null); setCachedAt('');
+    const isCurrent = year === book.year && term === book.term;
+    setSelection(isCurrent ? null : { year, term });
+    setErr(null); setOther(null);
     ac.current?.abort();
-    if (year === book.year && term === book.term) { setOther(null); setBusy(false); return; }
+    if (isCurrent) { setBusy(false); return; }
     const c = new AbortController(); ac.current = c;
     setBusy(true);
     getGradebookTerm(year, term, S.lang, c.signal).then(r => {
       if (c.signal.aborted) return;
-      setOther(r.data); setBusy(false);
-      if (r.cached) { const d = almatyWall(r.fetchedAt); setCachedAt(`${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${hhmm(r.fetchedAt)}`); }
+      if (r.data.year !== year || r.data.term !== term) {
+        throw new Error(tt('Platonus басқа семестрдің журналын қайтарды.', 'Platonus вернул журнал за другой семестр.'));
+      }
+      setOther(r); setBusy(false);
       if (r.expired) setErr({ text: tt('Platonus сессиясы аяқталды — сақталған көшірме көрсетілді.', 'Сессия Platonus истекла — показана сохранённая копия.'), expired: true });
-    }, e => {
+    }).catch(e => {
       if (c.signal.aborted) return;
       setBusy(false);
       const expired = e instanceof ApiError && e.code === 'platonus_expired';
@@ -400,6 +404,9 @@ export function GradebookTerms({ book, events }: { book: Gradebook; events?: Cal
   };
   useEffect(() => () => ac.current?.abort(), []);
   const current = sel.year === book.year && sel.term === book.term;
+  const selectedBook = current ? book : other?.data;
+  const cachedAt = !current && other?.cached ? other.fetchedAt : '';
+  const cachedDate = cachedAt ? almatyWall(cachedAt) : null;
   const toTranscript = () => {
     const el = document.getElementById('pltTranscript');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else go('grades?t=platonus');
@@ -425,14 +432,15 @@ export function GradebookTerms({ book, events }: { book: Gradebook; events?: Cal
   );
   return (
     <div aria-busy={busy || undefined}>
-      {busy ? <>{header}<p className="small muted" id="gbLoading" role="status">{tt('Platonus-тан жүктеліп жатыр…', 'Загружаем из Platonus…')}</p></> : (
+      {busy ? <>{header}<p className="small muted" id="gbLoading" role="status">{tt('Platonus-тан жүктеліп жатыр…', 'Загружаем из Platonus…')}</p></> : selectedBook ? (
         <>
-          <GradebookView book={current ? book : other ?? book} events={current ? events : undefined} header={header} />
-          {cachedAt ? <p className="tiny muted" id="gbCached">{tt(`Сақталған көшірме: ${cachedAt}`, `Сохранённая копия: ${cachedAt}`)}</p> : null}
+          <GradebookView book={selectedBook} events={current ? events : undefined} header={header} />
+          {cachedDate ? <p className="tiny muted" id="gbCached">{tt('Сақталған көшірме', 'Сохранённая копия')}{' · '}{pad(cachedDate.getDate())}.{pad(cachedDate.getMonth() + 1)}.{cachedDate.getFullYear()} {hhmm(cachedAt)}</p> : null}
         </>
-      )}
+      ) : header}
       {err ? (
         <p className="small urgent" role="alert" id="gbErr">{err.text}{' '}
+          {!selectedBook ? <button className="link-btn" type="button" onClick={() => pick(sel.year, sel.term)}>{tt('Қайта көру', 'Повторить')}</button> : null}{' '}
           {err.expired ? <button className="link-btn" type="button" onClick={() => go('settings')}>{tt('Қайта кіру', 'Войти снова')}</button> : null}
         </p>
       ) : null}

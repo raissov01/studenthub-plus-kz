@@ -184,7 +184,7 @@ test('screenshots: 390 and 1440', async ({ page, lang }, info) => {
   await page.screenshot({ path: `${SHOTS}/gb-groups-1440-${lang}.png`, fullPage: true });
 });
 
-test('term picker: another year / term loads from Platonus, the current term comes back, «Транскрипт» link', async ({ page, lang }) => {
+test('term picker: failed and mismatched results never show another semester; retry and cached results follow the selection', async ({ page, lang }) => {
   await mock(page, lang);
   const opt = (value: string, label: string, selected = false) => ({ value, label, selected });
   const withPickers = { ...DATA, data: { ...DATA.data, gradebook: { fetchedAt: '2026-11-23T05:00:00Z', data: { ...BOOK,
@@ -193,24 +193,43 @@ test('term picker: another year / term loads from Platonus, the current term com
   const asked: string[] = [];
   await page.route('**/api/me/platonus/gradebook**', r => {
     const u = new URL(r.request().url());
-    asked.push(`${u.searchParams.get('year')}:${u.searchParams.get('term')}`);
-    r.fulfill({ json: { cached: false, fetchedAt: '2026-11-25T05:00:00Z', data: { year: 2025, term: 2, subjects: [BOOK.subjects[1]], years: [], terms: [] } } });
+    const year = Number(u.searchParams.get('year')), term = Number(u.searchParams.get('term'));
+    const key = `${year}:${term}`;
+    const first = !asked.includes(key);
+    asked.push(key);
+    if (first && year === 2025) return r.fulfill({ status: 429, json: { error: { code: 'rate_limited', message: 'Try again' } } });
+    // When the upstream returns a different period with HTTP 200, its marks still cannot be displayed.
+    if (year === 2026 && term === 2) return r.fulfill({ json: { cached: false, fetchedAt: '2026-11-25T05:00:00Z', data: BOOK } });
+    const subject = { ...BOOK.subjects[1], name: key };
+    return r.fulfill({ json: { cached: term === 1, fetchedAt: '2026-11-25T05:00:00Z', data: { year, term, subjects: [subject] } } });
   });
   await onboard(page, lang);
   await page.goto('/grades');
   await expect(page.locator('.gb-card')).toHaveCount(4);
   await expect(page.locator('#gbYear option')).toHaveCount(2);
   await expect(page.locator('#gbTermSel option')).toHaveCount(4);
-  await page.locator('#gbYear').selectOption('2025');
-  await page.locator('#gbTermSel').selectOption('2');
-  await expect(page.locator('.gb-card')).toHaveCount(1);
-  expect(asked).toContain('2025:2');
-  // back to the current term: no request, the synced gradebook
-  const n = asked.length;
-  await page.locator('#gbYear').selectOption('2026');
-  await page.locator('#gbTermSel').selectOption('1');
+  const year = page.locator('#gbYear'), term = page.locator('#gbTermSel');
+  const retry = page.getByRole('button', { name: label(lang, 'Қайта көру', 'Повторить') });
+  await year.selectOption('2025');
+  await expect(retry).toBeVisible();
+  await expect(year).toHaveValue('2025');
+  await expect(page.locator('#gradebook')).toHaveCount(0);
+  await retry.click();
+  await expect(page.locator('.gb-card')).toHaveAttribute('data-subject', '2025:1');
+  await expect(page.locator('#gbCached')).toContainText('25.11.2026');
+  await term.selectOption('2');
+  await expect(retry).toBeVisible();
+  await expect(term).toHaveValue('2');
+  await expect(page.locator('#gradebook, #gbCached')).toHaveCount(0);
+  await retry.click();
+  await expect(page.locator('.gb-card')).toHaveAttribute('data-subject', '2025:2');
+  await expect(page.locator('#gbCached')).toHaveCount(0);
+  await year.selectOption('2026');
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#gradebook')).toHaveCount(0);
+  await term.selectOption('1');
   await expect(page.locator('.gb-card')).toHaveCount(4);
-  expect(asked.length).toBe(n + 1); // only the intermediate 2026:2 pick asked
+  expect(asked).toEqual(['2025:1', '2025:1', '2025:2', '2025:2', '2026:2']);
   await expect(page.locator('#gbTranscript')).toBeVisible();
   await fits(page);
 });

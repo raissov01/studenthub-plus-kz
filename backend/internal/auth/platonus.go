@@ -412,7 +412,9 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_unavailable", MsgPlatonusDown)
 		return body, uni, "", platonusSession{}, false
 	}
-	sess.password = []byte(password) // kept encrypted with the session (platonusImportAfterLogin zeroes this copy)
+	if wantsSessionKept(body.Import) {
+		sess.password = []byte(password) // kept encrypted with the session (platonusImportAfterLogin zeroes this copy)
+	}
 	// a correct login clears the per-account counter (the wrong tries before it must not lock the student out)
 	ratelimit.Reset(r.Context(), "p:login:"+uni.ID+":"+emailKey(uni.Host()+":"+login))
 	subject, err := PlatonusSubject(uni.Host(), login)
