@@ -4,7 +4,7 @@ import { loggedFetch, signedQrPayHeaders } from '../helpers.js';
 import { decryptSecret } from '../crypto.js';
 import { reservePaymentTracking, trackPayment } from '../polling.js';
 import { parseAmount, maxPaymentAmount } from '../security.js';
-import { parsePaymentResponse } from '../paymentResponse.js';
+import { parsePaymentCreation } from '../paymentResponse.js';
 
 const router = Router();
 
@@ -65,7 +65,7 @@ router.post('/create', async (req, res) => {
       body: payload,
       size: 64 * 1024,
     });
-    const kaspiResponse = parsePaymentResponse(await resp.text());
+    const kaspiResponse = parsePaymentCreation(await resp.text());
     const d = kaspiResponse.Data;
     if (d && d.QrOperationId) {
       trackPayment(

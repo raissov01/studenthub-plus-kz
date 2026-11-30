@@ -14,6 +14,6 @@ The sidecar uses the existing Compose URL and data volume. On startup it copies 
 
 The signed SIVA endpoint is available when either `FEATURE_CAFE` or `FEATURE_PRINT` is enabled. The existing Compose URL and signing secret work with café-only, print-only and combined installations.
 
-The Node 22 image preserves oversized numeric operation IDs as decimal strings on QR and invoice creation. Runtimes without access to the original JSON number return an error before a rounded ID can enter the response or tracker.
+The Node 22 image preserves oversized numeric operation IDs as decimal strings on QR and invoice creation. The creation routes return an error for an invalid operation ID or a failed tracking write. Runtimes without access to the original JSON number reject oversized numeric IDs.
 
 Loopback tests use a fake Kaspi status endpoint, a fake receiver, and a temporary private data directory. They cover HTTP rejection followed by acknowledgement, restart with an unsent event, duplicate tracking, delivery retry limits, redirects, invalid receipts, legacy state and late settlement on an expired QR. The sidecar remains disabled on SIVA production.

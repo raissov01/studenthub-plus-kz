@@ -38,7 +38,8 @@ before(async () => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(status);
       } else {
-        json(res, 200, { Data: status ?? { Status: 'Wait' } });
+        const pending = url.pathname === '/v02/remote/details' ? 'RemotePaymentCreated' : 'Wait';
+        json(res, 200, { Data: status ?? { Status: pending } });
       }
       return;
     }
@@ -372,22 +373,15 @@ it("resumes legacy retries and accepts a generic subscriber's empty 204", async 
   assert.deepEqual(persisted(), {});
 });
 
-it('preserves the exact oversized operation ID on both creation routes', async (t) => {
+it('validates operation IDs and saves tracking before returning a payable QR or invoice', async (t) => {
   const { createApp } = await import('../server.js');
   const app = createApp({ apiKey: 'test-sidecar-key' }).listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => app.close(resolve)));
   await once(app, 'listening');
   const entrypoint = `http://127.0.0.1:${app.address().port}`;
   const hasRawSource = JSON.parse('1', (_key, _value, context) => context?.source) === '1';
-  for (const [route, providerRoute, op] of [
-    ['qr', '/v01/qr-token/create', '9007199254740993'],
-    ['invoice', '/v01/remote/create', '9007199254740995'],
-  ]) {
-    providerCreations.set(
-      providerRoute,
-      `{"StatusCode":0,"Data":{"QrOperationId":${op},"QrToken":"https://qr.kaspi.kz/fixture"}}`,
-    );
-    const response = await fetch(`${entrypoint}/api/${route}/create`, {
+  const create = (route) =>
+    fetch(`${entrypoint}/api/${route}/create`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -398,6 +392,15 @@ it('preserves the exact oversized operation ID on both creation routes', async (
       },
       body: JSON.stringify({ amount: 500, phoneNumber: '77000000000' }),
     });
+  for (const [route, providerRoute, op] of [
+    ['qr', '/v01/qr-token/create', '9007199254740993'],
+    ['invoice', '/v01/remote/create', '9007199254740995'],
+  ]) {
+    providerCreations.set(
+      providerRoute,
+      `{"StatusCode":0,"Data":{"QrOperationId":${op},"QrToken":"https://qr.kaspi.kz/fixture"}}`,
+    );
+    const response = await create(route);
     if (hasRawSource) {
       assert.equal(response.status, 200);
       assert.equal((await response.json()).Data.QrOperationId, op);
@@ -405,9 +408,52 @@ it('preserves the exact oversized operation ID on both creation routes', async (
     } else {
       assert.equal(response.status, 500);
       assert.match((await response.json()).error, /could not be preserved/);
-      assert.equal(fs.existsSync(trackedFile), false);
+      assert.equal(fs.existsSync(trackedFile) && Object.hasOwn(persisted(), op), false);
     }
+
+    for (const rawId of ['', 'null', '0', '-4', '3.5', '"0"', '"-9"', '"with spaces"', 'true', '{}']) {
+      const property = rawId ? `"QrOperationId":${rawId},` : '';
+      providerCreations.set(
+        providerRoute,
+        `{"StatusCode":0,"Data":{${property}"QrToken":"https://qr.kaspi.kz/fixture"}}`,
+      );
+      const before = fs.existsSync(trackedFile) ? persisted() : null;
+      const invalid = await create(route);
+      assert.equal(invalid.status, 500, `${route}, ID ${rawId || 'missing'}`);
+      assert.equal((await invalid.json()).Data, undefined);
+      assert.deepEqual(fs.existsSync(trackedFile) ? persisted() : null, before);
+    }
+
+    const businessError = { StatusCode: -101001, Message: 'fixture session ended' };
+    providerCreations.set(providerRoute, JSON.stringify(businessError));
+    const error = await create(route);
+    assert.equal(error.status, 200);
+    assert.deepEqual(await error.json(), businessError);
+
+    const opaqueId = `opaque_${route}-1`;
+    providerCreations.set(providerRoute, JSON.stringify({ StatusCode: 0, Data: { QrOperationId: opaqueId } }));
+    const valid = await create(route);
+    assert.equal(valid.status, 200);
+    assert.equal((await valid.json()).Data.QrOperationId, opaqueId);
+    assert.equal(persisted()[opaqueId].paymentId, opaqueId);
   }
+
+  const unsavedOperation = 'fixture-unsaved';
+  providerCreations.set('/v01/qr-token/create', JSON.stringify({ Data: { QrOperationId: unsavedOperation } }));
+  const rename = fs.renameSync;
+  const fault = t.mock.method(fs, 'renameSync', (src, dst) => {
+    if (dst === trackedFile) throw new Error('fixture state write failed');
+    rename(src, dst);
+  });
+  const unsaved = await create('qr');
+  assert.equal(unsaved.status, 500);
+  assert.equal((await unsaved.json()).Data, undefined);
+  assert.equal(Object.hasOwn(persisted(), unsavedOperation), false);
+  fault.mock.restore();
+  const active = await import('../src/polling.js');
+  await active.pollOnce();
+  assert.equal(persisted()[unsavedOperation].paymentId, unsavedOperation);
+
   if (hasRawSource) {
     const op = '9007199254740993';
     providerStatuses.set(op, `{"Data":{"Status":"Processed","Amount":500,"QrOperationId":${op}}}`);

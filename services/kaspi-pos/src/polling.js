@@ -25,6 +25,7 @@ let nextArchivePrune = 0;
 
 const trackedPayments = new Map();
 let pendingCreations = 0;
+let trackingNeedsSave = false;
 
 // Reserve capacity before the provider can create a new payable operation.
 export const reservePaymentTracking = () => {
@@ -41,6 +42,7 @@ const saveTracked = () => {
   const temporary = TRACKED_FILE + '.tmp';
   writePrivateFile(temporary, JSON.stringify(Object.fromEntries(trackedPayments), null, 2));
   fs.renameSync(temporary, TRACKED_FILE);
+  trackingNeedsSave = false;
 };
 
 const loadTracked = () => {
@@ -131,7 +133,10 @@ const INVOICE_INTERMEDIATE = new Set(['RemotePaymentCreated']);
 
 export const trackPayment = (paymentId, type, sessionHeaders, meta = {}) => {
   const id = String(paymentId);
-  if (trackedPayments.has(id)) return;
+  if (trackedPayments.has(id)) {
+    saveTracked();
+    return;
+  }
   trackedPayments.set(id, {
     paymentId: id,
     type,
@@ -141,11 +146,8 @@ export const trackPayment = (paymentId, type, sessionHeaders, meta = {}) => {
     createdAt: Date.now(),
     retryCount: 0,
   });
-  try {
-    saveTracked();
-  } catch (err) {
-    logger.error('POLLING', 'Failed to save tracked payments', err.message);
-  }
+  trackingNeedsSave = true;
+  saveTracked();
   logger.info('POLLING', `Tracking ${type} payment ${paymentId}`);
 };
 
@@ -381,6 +383,7 @@ const pollStatus = async (entry) => {
 };
 
 const runPollCycle = async () => {
+  if (trackingNeedsSave) saveTracked();
   if (Date.now() >= nextArchivePrune) {
     try {
       pruneWebhookArchive();
