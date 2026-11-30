@@ -230,8 +230,15 @@ test('subgroups: one subject can differ from the default (Б overall, Python as 
   const week = page.locator('#officialWeek');
   await expect(week.locator('.tt-row', { hasText: 'C / C ++' })).toHaveCount(1);   // Friday (Б)
   await page.locator('#subgroupSubjects summary').click();
-  await page.getByRole('button', { name: /^Python тілінде программалау: А$/ }).click();
+  const pythonA = page.getByRole('button', { name: /^Python тілінде программалау: А$/ });
+  const [saved] = await Promise.all([
+    page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/katu-timetable/subgroup' && response.request().method() === 'PUT'),
+    pythonA.click(),
+  ]);
+  expect(saved.ok()).toBe(true);
   expect(m.s.puts.at(-1)).toEqual({ group_id: 905, subject: 'python тілінде программалау', subgroup: 'A' });
+  await expect(pythonA).toHaveAttribute('aria-pressed', 'true');
   // Python is now the (А) one; C / C ++ stays the (Б) one
   await expect(week.locator('.tt-row', { hasText: 'Python тілінде программалау' })).toHaveCount(1);
   await expect(week.locator('.tt-row', { hasText: 'C / C ++' })).toHaveCount(1);
