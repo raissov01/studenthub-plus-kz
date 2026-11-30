@@ -47,8 +47,11 @@ async function mockNoteStorage(page: Page, policy: StorageFixture) {
     if (policy.db === 'abort') {
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function (value, key) {
-        const request = put.call(this, value, key);
-        if (this.name === 'notes') request.addEventListener('success', () => this.transaction.abort());
+        const request = key === undefined ? put.call(this, value) : put.call(this, value, key);
+        if (this.name === 'notes') request.addEventListener('success', () => {
+          sessionStorage.setItem('note-put-succeeded', '1');
+          this.transaction.abort();
+        });
         return request;
       };
     }
@@ -114,6 +117,7 @@ test('notes: a transaction abort keeps a valid WAL draft; an older WAL copy is i
   const saved = new RegExp('^' + t('Сақталды', 'Сохранено'));
   await title.fill('Synthetic WAL draft');
   await expect(status).toHaveText(saved);
+  expect(await page.evaluate(() => sessionStorage.getItem('note-put-succeeded'))).toBe('1');
   expect(await idbAll(page, 'notes')).toEqual([]);
   await page.reload();
   await expect(title).toHaveValue('Synthetic WAL draft');
