@@ -103,36 +103,18 @@ type CertificateResult struct {
 // CreateCertificate creates exactly one application, fills it and submits it. No step is retried.
 // Platonus error messages are returned as *PlatonusError.
 func (c *Client) CreateCertificate(ctx context.Context, req CertificateRequest) (CertificateResult, error) {
-	var res CertificateResult
 	if err := req.Validate(); err != nil {
-		return res, err
+		return CertificateResult{}, err
 	}
-
-	// 1. create
-	createBody, _ := json.Marshal(map[string]int{"serviceID": req.ServiceID})
-	body, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/create", nil, createBody)
+	id, err := c.CreateDraft(ctx, req.ServiceID)
 	if err != nil {
-		return res, err
+		return CertificateResult{}, err
 	}
-	var cr struct {
-		ApplicationID int `json:"application_id"`
-	}
-	if err := json.Unmarshal(body, &cr); err != nil {
-		return res, fmt.Errorf("platonus ssc: decode create response: %w", err)
-	}
-	if cr.ApplicationID <= 0 {
-		m := parseMessage(body)
-		return res, &PlatonusError{Text: m.Text, Raw: snippet(body)}
-	}
-	res.ApplicationID = cr.ApplicationID
-
-	// 2. load the object
-	d, err := c.GetApplication(ctx, cr.ApplicationID)
-	if err != nil {
-		return res, fmt.Errorf("application %d created but could not be loaded: %w", cr.ApplicationID, err)
-	}
-	return c.fillSubmit(ctx, req, d, res)
+	return c.SubmitDraft(ctx, req, id)
 }
+
+// ErrSubmissionUnconfirmed indicates the submit POST may have filed the draft.
+var ErrSubmissionUnconfirmed = errors.New("platonus ssc: application submission unconfirmed")
 
 // ErrNotDraft: SubmitDraft was given an application that is not an editable draft of that service.
 var ErrNotDraft = errors.New("platonus ssc: the application is not a saved draft of this service")
@@ -158,8 +140,6 @@ func (c *Client) SubmitDraft(ctx context.Context, req CertificateRequest, applic
 
 // fillSubmit: steps 3-5 of a certificate on a loaded application object.
 func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *ApplicationDetail, res CertificateResult) (CertificateResult, error) {
-	cr := struct{ ApplicationID int }{res.ApplicationID}
-
 	// 3. fill, exactly like the UI form does; the ids come from the wrapper's student block unless given
 	fac, caf, prof := req.FacultyID, req.CafedraID, req.ProfessionID
 	if fac == 0 {
@@ -173,7 +153,7 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 	}
 	if fac <= 0 || caf <= 0 || prof <= 0 {
 		// the draft exists (status «Сохранена») but is not submitted
-		return res, fmt.Errorf("%w (application %d)", ErrStudentIDsMissing, cr.ApplicationID)
+		return res, fmt.Errorf("%w (application %d)", ErrStudentIDsMissing, res.ApplicationID)
 	}
 	langs := append([]int(nil), req.Languages...)
 	sets := []struct {
@@ -256,29 +236,47 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 		return res, err
 	}
 
-	// 4. submit (acknowledged=false; never auto-acknowledge companion prompts)
-	sbody, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/submit",
+	// The checkpoint runs after all preparation and before the only submit POST.
+	if c.beforeSubmit != nil {
+		if err := c.beforeSubmit(ctx, res.ApplicationID); err != nil {
+			return res, err
+		}
+	}
+	sbody, _, submitErr := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/submit",
 		url.Values{"acknowledged": {"false"}}, obj)
-	if err != nil {
-		return res, fmt.Errorf("application %d created but submit failed: %w", cr.ApplicationID, err)
-	}
-	var sr struct {
+	var ack struct {
 		CompanionRequiresAck bool `json:"companionRequiresAck"`
+		Message              *struct {
+			Type int `json:"messageType"`
+		} `json:"message"`
 	}
-	_ = json.Unmarshal(sbody, &sr)
+	ackErr := json.Unmarshal(sbody, &ack)
 	m := parseMessage(sbody)
 	res.Message = m.Text
-	if sr.CompanionRequiresAck || m.IsError() {
+	if submitErr == nil && (ack.CompanionRequiresAck || m.IsError()) {
 		text := m.Text
-		if sr.CompanionRequiresAck && text == "" {
+		if ack.CompanionRequiresAck && text == "" {
 			text = "companion service requires acknowledgement"
 		}
 		return res, &PlatonusError{Text: text, Raw: snippet(sbody)}
 	}
 
-	// 5. best-effort status
-	if nd, err := c.GetApplication(ctx, cr.ApplicationID); err == nil {
-		res.StatusID, res.Status = nd.StatusID, nd.Status
+	// A status read can establish acceptance even if the acknowledgment was lost or malformed.
+	// Verify that the returned object is for the same application and service.
+	if after, err := c.GetApplication(ctx, res.ApplicationID); err == nil && after.ID == res.ApplicationID && after.ServiceID == req.ServiceID {
+		res.StatusID, res.Status = after.StatusID, after.Status
+		switch {
+		case SubmittedStatus(after.StatusID):
+			return res, nil
+		case (Application{StatusID: after.StatusID}).Failed():
+			return res, &PlatonusError{Text: after.Status}
+		}
 	}
-	return res, nil
+	if submitErr == nil && ackErr == nil && ack.Message != nil && ack.Message.Type == MsgSuccess && m.Text != "" {
+		return res, nil
+	}
+	if submitErr != nil {
+		return res, fmt.Errorf("%w: %w", ErrSubmissionUnconfirmed, submitErr)
+	}
+	return res, ErrSubmissionUnconfirmed
 }

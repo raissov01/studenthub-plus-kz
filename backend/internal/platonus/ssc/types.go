@@ -7,6 +7,7 @@ import (
 
 // Application is one row of the applications list.
 type Application struct {
+	StudentID             int64  `json:"student_id"`
 	ID                    int    `json:"id"`
 	CryptID               string `json:"cryptID"`
 	ServiceID             int    `json:"service_id"`
@@ -31,6 +32,15 @@ type Scan struct {
 
 // Done reports status Completed or Issued.
 func (a Application) Done() bool { return a.StatusID == StatusCompleted || a.StatusID == StatusIssued }
+
+// SubmittedStatus reports a status that confirms the application advanced past its draft.
+func SubmittedStatus(status int) bool {
+	switch status {
+	case StatusSubmitted, StatusAccepted, StatusInWork, StatusCompleted, StatusIssued, StatusSuspended:
+		return true
+	}
+	return false
+}
 
 // Failed reports a terminal negative status (canceled/rejected).
 func (a Application) Failed() bool {

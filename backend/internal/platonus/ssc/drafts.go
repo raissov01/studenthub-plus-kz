@@ -3,30 +3,37 @@ package ssc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
 )
 
-// CreateDraft makes one saved application (status 1 «Сохранена») of the service and returns its id. It never submits.
-// Used by the recon tool (cmd/platonus-recon) to read a service's real form config from the wrapper; the
-// certificate flow uses CreateCertificate. A Platonus refusal comes back as *PlatonusError.
+// ErrCreationUnconfirmed indicates the create POST may have made a draft.
+var ErrCreationUnconfirmed = errors.New("platonus ssc: draft creation unconfirmed")
+
+// CreateDraft makes one saved application (status 1 «Сохранена») and returns its ID.
+// ErrCreationUnconfirmed indicates that the POST may have made a draft. A caller
+// coordinating retries can reconcile through ListApplications before issuing another POST.
 func (c *Client) CreateDraft(ctx context.Context, serviceID int) (int, error) {
-	b, _ := json.Marshal(map[string]int{"serviceID": serviceID})
-	body, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/create", nil, b)
+	createBody, _ := json.Marshal(map[string]int{"serviceID": serviceID})
+	body, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/create", nil, createBody)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %w", ErrCreationUnconfirmed, err)
 	}
 	var cr struct {
 		ApplicationID int `json:"application_id"`
 	}
 	if err := json.Unmarshal(body, &cr); err != nil {
-		return 0, fmt.Errorf("platonus ssc: decode create response: %w", err)
+		return 0, fmt.Errorf("%w: decode create response: %w", ErrCreationUnconfirmed, err)
 	}
-	if cr.ApplicationID <= 0 {
-		return 0, &PlatonusError{Text: parseMessage(body).Text, Raw: snippet(body)}
+	if cr.ApplicationID > 0 {
+		return cr.ApplicationID, nil
 	}
-	return cr.ApplicationID, nil
+	if m := parseMessage(body); m.IsError() {
+		return 0, &PlatonusError{Text: m.Text, Raw: snippet(body)}
+	}
+	return 0, ErrCreationUnconfirmed
 }
 
 // DeleteDraft deletes a saved draft: DELETE .../application/{lang}?application_id=N (v6 SSCApplicationCardFactory).

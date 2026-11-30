@@ -42,26 +42,30 @@ func ctx() context.Context { return context.Background() }
 /* ---------- mini-Platonus ---------- */
 
 type mini struct {
-	t                              *testing.T
-	srv                            *httptest.Server
-	expired                        atomic.Bool // every call answers 401
-	tokenExpired                   atomic.Bool // like the real one after the token expires: personID still 200, the rest 401
-	jspLogin                       atomic.Bool // JSP pages show the login form (REST still works)
-	gradebook                      atomic.Value
-	creates, submits, regionsCalls atomic.Int32
-	statusAfterSubmit              atomic.Int32
-	createReply                    atomic.Value
-	createDelay                    atomic.Int64 // ms
-	lastSubmit                     atomic.Value // the last submitted application object (map)
-	submitFail, personDown         atomic.Bool
-	appGets                        atomic.Int32
-	cardZeroIDs, appsNoCert        atomic.Bool  // KATU: the card answers 0; the list has no certificate application
-	wrapperNoIDs                   atomic.Bool  // the application wrapper's student block has no ids
-	professionID                   atomic.Int64 // overrides student.professionID in the wrapper (0 = fixture's)
-	withDraft, draftAfterCreate    atomic.Bool  // the list shows the saved draft 900002 (service 73): always / after a create
-	openStatus                     atomic.Int32 // >0: the list has an unfinished service-73 application 900009 in this status
-	mu                             sync.Mutex
-	paths                          []string
+	t                               *testing.T
+	srv                             *httptest.Server
+	expired                         atomic.Bool // every call answers 401
+	tokenExpired                    atomic.Bool // like the real one after the token expires: personID still 200, the rest 401
+	jspLogin                        atomic.Bool // JSP pages show the login form (REST still works)
+	gradebook                       atomic.Value
+	creates, submits, regionsCalls  atomic.Int32
+	statusAfterSubmit               atomic.Int32
+	createReply, submitReply        atomic.Value
+	listFailOnce, draftLoadFail     atomic.Bool
+	dropCreateReply, createdVisible atomic.Bool
+	createdService, createdAtSubmit atomic.Int32
+	draftStudentID                  atomic.Int64
+	createDelay                     atomic.Int64 // ms
+	lastSubmit                      atomic.Value // the last submitted application object (map)
+	submitFail, personDown          atomic.Bool
+	appGets                         atomic.Int32
+	cardZeroIDs, appsNoCert         atomic.Bool  // KATU: the card answers 0; the list has no certificate application
+	wrapperNoIDs                    atomic.Bool  // the application wrapper's student block has no ids
+	professionID                    atomic.Int64 // overrides student.professionID in the wrapper (0 = fixture's)
+	withDraft, draftAfterCreate     atomic.Bool  // the list shows the saved draft 900002 (service 73): always / after a create
+	openStatus                      atomic.Int32 // >0: the list has an unfinished service-73 application 900009 in this status
+	mu                              sync.Mutex
+	paths                           []string
 }
 
 func fixture(t *testing.T, rel string) []byte {
@@ -77,6 +81,7 @@ func newMini(t *testing.T) *mini {
 	m := &mini{t: t}
 	m.gradebook.Store(fixture(t, "legacy/testdata/current_progress_gradebook_student.html"))
 	m.createReply.Store("")
+	m.submitReply.Store(`{"message":{"message":"Заявка подана","messageType":4}}`)
 	const p = "/rest/student_service_centre/ssc_application_card/"
 	draft := func(status int) []byte {
 		var top map[string]any
@@ -168,6 +173,10 @@ func newMini(t *testing.T) *mini {
 		case r.URL.Path == "/calendarview":
 			jsp(fixture(t, "legacy/testdata/calendarview.html"))
 		case r.URL.Path == p+"ru/applications":
+			if m.listFailOnce.Swap(false) {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 			var top map[string]any
 			_ = json.Unmarshal(fixture(t, "ssc/testdata/applications.json"), &top)
 			if !m.withDraft.Load() && !(m.draftAfterCreate.Load() && m.creates.Load() > 0) {
@@ -192,16 +201,55 @@ func newMini(t *testing.T) *mini {
 				}
 				top["applications"] = keep
 			}
-			if m.submits.Load() > 0 {
+			st, appID, serviceID := int(m.statusAfterSubmit.Load()), 900777, int(m.createdService.Load())
+			if last, ok := m.lastSubmit.Load().(map[string]any); ok {
+				appID, serviceID = int(last["applicationID"].(float64)), int(last["serviceID"].(float64))
+			}
+			if serviceID == 0 {
+				serviceID = 73
+			}
+			if m.submits.Load() > 0 || (m.createdVisible.Load() && m.creates.Load() > 0) {
 				apps := top["applications"].([]any)
-				row := map[string]any{"id": 900777, "cryptID": "FAKEcryptNew==", "service_id": 73, "service_name": "СПРАВКА", "created": "23-11-2026 10:11",
-					"status_id": m.statusAfterSubmit.Load(), "status": "Выполнена", "allowGetReadyDocOnline": true, "selectedLanguagesIssuedDocument": []int{2}}
-				top["applications"] = append([]any{row}, apps...)
+				if m.submits.Load() == 0 {
+					st = 1
+				}
+				created := time.Now().In(time.FixedZone("UTC+5", 5*60*60)).Format("02-01-2006 15:04")
+				status := "Выполнена"
+				if st == 1 {
+					status = "Сохранена"
+				}
+				studentID := m.draftStudentID.Load()
+				if studentID == 0 {
+					studentID = 1001
+				}
+				row := map[string]any{"id": appID, "cryptID": "FAKEcryptNew==", "service_id": serviceID, "service_name": "СПРАВКА", "created": created,
+					"student_id": studentID, "status_id": st, "status": status, "allowGetReadyDocOnline": true, "selectedLanguagesIssuedDocument": []int{2}}
+				keep := []any{row}
+				for _, a := range apps {
+					if int(a.(map[string]any)["id"].(float64)) != appID {
+						keep = append(keep, a)
+					}
+				}
+				top["applications"] = keep
 			}
 			b, _ := json.Marshal(top)
 			w.Write(b)
 		case r.Method == "POST" && r.URL.Path == p+"application/ru/create":
 			m.creates.Add(1)
+			var form struct {
+				ServiceID int32 `json:"serviceID"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&form)
+			m.createdService.Store(form.ServiceID)
+			if m.dropCreateReply.Load() {
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				conn.Close()
+				return
+			}
 			time.Sleep(time.Duration(m.createDelay.Load()) * time.Millisecond)
 			if s := m.createReply.Load().(string); s != "" {
 				w.Write([]byte(s))
@@ -216,7 +264,21 @@ func newMini(t *testing.T) *mini {
 			case "900001":
 				b = fixture(t, "ssc/testdata/application_issued.json")
 			case "900777":
-				b = draft(1)
+				if m.draftLoadFail.Swap(false) {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				st := 1
+				if m.submits.Load() > 0 && m.createdAtSubmit.Load() == m.creates.Load() {
+					st = int(m.statusAfterSubmit.Load())
+				}
+				b = draft(st)
+				if service := m.createdService.Load(); service != 0 && service != 73 {
+					var top map[string]any
+					_ = json.Unmarshal(b, &top)
+					top["application"].(map[string]any)["serviceID"] = service
+					b, _ = json.Marshal(top)
+				}
 			case "900002": // the saved draft
 				b = draft(1)
 				b = bytes.Replace(b, []byte("900777"), []byte("900002"), -1)
@@ -246,6 +308,7 @@ func newMini(t *testing.T) *mini {
 			var obj map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&obj)
 			m.lastSubmit.Store(obj)
+			m.createdAtSubmit.Store(m.creates.Load())
 			if m.submitFail.Load() {
 				w.WriteHeader(502)
 				return
@@ -254,7 +317,7 @@ func newMini(t *testing.T) *mini {
 				w.Write([]byte(`{"message":{"messageHeader":"Подтвердите, что ознакомлены с текстом заявления и полностью согласны с ним","messageType":1}}`))
 				return
 			}
-			w.Write([]byte(`{"message":{"message":"Заявка подана","messageType":4}}`))
+			w.Write([]byte(m.submitReply.Load().(string)))
 		case strings.HasPrefix(r.URL.Path, p+"downloadReadyDoc/"):
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write([]byte("%PDF-1.4 test certificate"))
@@ -1110,7 +1173,7 @@ func TestConcurrentCertificatePostsCreateOnce(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			codes[i] = call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK()).Code
+			codes[i] = call(t, "POST", "/api/me/platonus/certificates", uid, certBodyOK(), IdempotencyHeader, "concurrent-retry").Code
 		}(i)
 	}
 	wg.Wait()
@@ -1158,7 +1221,7 @@ func TestSubmitFailureAfterCreateIsUnknownNot502(t *testing.T) {
 	if m.creates.Load() != 1 || m.submits.Load() != 1 {
 		t.Fatal("retried")
 	}
-	if st := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); st != "unknown" {
+	if st := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); st != "submitting" {
 		t.Fatal(st)
 	}
 }

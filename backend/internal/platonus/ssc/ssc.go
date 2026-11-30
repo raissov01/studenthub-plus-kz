@@ -83,10 +83,11 @@ const (
 
 // Client is the SSC API client.
 type Client struct {
-	doer Doer
-	base string
-	lang string // path language code, default "ru"
-	poll time.Duration
+	doer         Doer
+	base         string
+	lang         string // path language code, default "ru"
+	poll         time.Duration
+	beforeSubmit func(context.Context, int) error
 }
 
 // Option customises a Client.
@@ -97,6 +98,11 @@ func WithLang(code string) Option { return func(c *Client) { c.lang = code } }
 
 // WithPollInterval overrides the WaitIssued polling interval (default 15s).
 func WithPollInterval(d time.Duration) Option { return func(c *Client) { c.poll = d } }
+
+// WithBeforeSubmit checkpoints a prepared draft immediately before the submit POST.
+func WithBeforeSubmit(fn func(context.Context, int) error) Option {
+	return func(c *Client) { c.beforeSubmit = fn }
+}
 
 // New creates a client. base is the Platonus origin, e.g. "https://platonus.kazatu.kz".
 func New(doer Doer, base string, opts ...Option) *Client {

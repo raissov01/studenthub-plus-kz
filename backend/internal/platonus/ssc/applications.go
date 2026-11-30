@@ -22,6 +22,9 @@ func (c *Client) ListApplications(ctx context.Context) ([]Application, error) {
 	if err := json.Unmarshal(body, &r); err != nil {
 		return nil, fmt.Errorf("platonus ssc: decode applications: %w", err)
 	}
+	if r.Applications == nil {
+		return nil, errors.New("platonus ssc: response has no applications list")
+	}
 	return r.Applications, nil
 }
 

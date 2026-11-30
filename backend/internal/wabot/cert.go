@@ -437,13 +437,19 @@ func submit(ctx context.Context, u *auth.User, lang string, s *Session, importan
 		}
 	}
 	if svc.ID == 0 || svc.NeedRegion {
-		// a «справка по месту требования» is issued automatically in ~2 minutes: the outbox sends it when ready
 		if err := addPending(ctx, u.ID, res.AppID, strings.Join(langs, ",")); err != nil {
 			log.Printf("wabot: pending: %v", err)
 		}
+	}
+	if res.State == "unknown" {
+		return text(tr(lang, fmt.Sprintf("№%d өтінішінің жіберілгені әзірге расталған жоқ. Күйін SIVA-дағы «Справка» бөлімінен тексеріңіз.", res.AppID),
+			fmt.Sprintf("Отправка заявки №%d пока не подтверждена. Проверьте статус в разделе «Справка» в SIVA.", res.AppID),
+			fmt.Sprintf("Submission of application #%d is awaiting confirmation. Check its status under «Certificates» in SIVA.", res.AppID))), nil
+	}
+	if svc.ID == 0 || svc.NeedRegion {
 		return text(tr(lang, fmt.Sprintf("Өтінім жіберілді (№%d). ҚАТУ әдетте 2 минутта береді: PDF дайын болғанда осында келеді.", res.AppID),
 			fmt.Sprintf("Заявка отправлена (№%d). КАТУ обычно выдаёт за 2 минуты: PDF придёт сюда, когда будет готов.", res.AppID),
-			fmt.Sprintf("Sent (#%d). KATU usually issues it in 2 minutes: the PDF comes here when ready.", res.AppID))), nil
+			fmt.Sprintf("Sent (#%d). KATU usually issues it in 2 minutes. The PDF will come here when ready.", res.AppID))), nil
 	}
 	return text(tr(lang, fmt.Sprintf("Өтінім жіберілді (№%d). Күйін SIVA-дағы «Справка» бөлімінен көріңіз.", res.AppID),
 		fmt.Sprintf("Заявка отправлена (№%d). Статус — в разделе «Справка» в SIVA.", res.AppID),

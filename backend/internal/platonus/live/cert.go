@@ -6,11 +6,10 @@ package live
 //   - nothing is submitted without "confirm": true in the request (the AI path only ever returns a draft);
 //   - at most CertPerDay requests per student per 24 hours, counted in platonus_cert_requests (written before
 //     Platonus is called); audit_log gets the fact (service, languages, organisation type; never the name);
-//   - one request of a student at a time: a session-level advisory lock for the whole create, a request still
-//     waiting for Platonus blocks another for 2 minutes, an optional Idempotency-Key replays the first answer;
-//   - exactly one ssc.CreateCertificate per accepted request, never retried, detached from the client's connection
-//     (CertCreateTimeout); an application that exists but whose submit did not answer is "unknown" (202);
-//     the request waits at most CertWait for «Выполнена/Выдана» and otherwise answers "pending";
+//   - a per-student advisory lock and durable checkpoints serialize SSC writes; an unresolved write is
+//     reconciled from Platonus before any new write of that service;
+//   - the request runs detached from the client's connection (CertCreateTimeout), waits at most CertWait
+//     for «Выполнена/Выдана», and answers "unknown" when Platonus has not confirmed submission;
 //   - the service (institute) comes from Platonus (an earlier certificate application) before the profile;
 //   - the PDF is streamed from Platonus to the student and never written to our disk.
 
@@ -29,7 +28,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
@@ -223,7 +221,8 @@ func listCertificates(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			apps, err = t.sscClient(platonusLang).ListApplications(ctx)
 			if err == nil {
 				stored, had = applicationsView(apps), true
-				_ = saveSnapshot(ctx, u.ID, KindApplications, stored, "")
+				storeCertList(ctx, u.ID, stored)
+				reconcileListedCertificates(r, u.ID, apps)
 				out["cached"] = false
 				goto done
 			}
@@ -259,7 +258,7 @@ done:
 // counted: the requests the daily cap counts: the ones that made (or reused and submitted) an application in
 // Platonus, and those still waiting for its answer. A request Platonus refused before any application existed
 // (rejected/failed without an application id) is not a certificate and does not count.
-const counted = `(application_id is not null or state in ('ready', 'pending', 'unknown')
+const counted = `(application_id is not null or state in ('ready', 'pending', 'unknown', 'creating', 'draft', 'submitting')
 	or (state = 'reserved' and created_at > now() - interval '10 minutes'))`
 
 // certsToday counts the student's certificate requests in the last 24 hours (every accepted attempt).
@@ -277,7 +276,8 @@ const (
 	// IdempotencyHeader: an optional client key (8-64 of A-Z a-z 0-9 _ -) per certificate request; a repeat with
 	// the same key replays the first answer instead of creating another application.
 	IdempotencyHeader = "Idempotency-Key"
-	// pendingBlock: a request still waiting for Platonus blocks another one for this long.
+	// pendingBlock is the legacy reservation grace period and the maximum
+	// creation window for matching a newly visible Platonus draft.
 	pendingBlock = 2 * time.Minute
 )
 
@@ -292,101 +292,6 @@ var (
 
 // errNotDraftable: the AI asked for a service the chat may not prepare (tier 2/3, or not online).
 var errNotDraftable = errors.New("platonus: this service is not drafted by the chat")
-
-var errInProgress = errors.New("platonus: certificate request in progress")
-
-// certLock holds the per-student lock for the whole create (sessionLock).
-func certLock(ctx context.Context, userID int64) (bool, func(), error) {
-	return sessionLock(ctx, "platonus-cert:"+strconv.FormatInt(userID, 10))
-}
-
-// reserve writes the request row (and the audit fact) after the cap and the in-flight checks. capped: the daily
-// cap is reached; errInProgress: a request of the last pendingBlock is still waiting for Platonus, or the
-// idempotency key is taken.
-func reserve(ctx context.Context, userID int64, idem string, service int, langs []int, orgType int) (id int64, capped bool, err error) {
-	var idemArg any
-	if idem != "" {
-		idemArg = idem
-	}
-	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		var busy bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from platonus_cert_requests where user_id = $1 and state = 'reserved'
-			and created_at > now() - make_interval(secs => $2))`, userID, pendingBlock.Seconds()).Scan(&busy); err != nil {
-			return err
-		}
-		if busy {
-			return errInProgress
-		}
-		var n int
-		if err := tx.QueryRow(ctx, `select count(*) from platonus_cert_requests where user_id = $1 and created_at > now() - interval '24 hours' and `+counted+``, userID).Scan(&n); err != nil {
-			return err
-		}
-		if n >= CertPerDay {
-			capped = true
-			return nil
-		}
-		err := tx.QueryRow(ctx, `insert into platonus_cert_requests (user_id, idempotency_key, service_id, languages) values ($1, $2, $3, $4) returning id`,
-			userID, idemArg, service, langs).Scan(&id)
-		var pe *pgconn.PgError
-		if errors.As(err, &pe) && pe.Code == "23505" {
-			return errInProgress
-		}
-		if err != nil {
-			return err
-		}
-		meta, _ := json.Marshal(map[string]any{"service": service, "languages": langs, "orgType": orgType, "request": id})
-		_, err = tx.Exec(ctx, `insert into audit_log (actor_id, action, target_id, meta) values ($1, $2, $1, $3::jsonb)`, userID, auditAction, string(meta))
-		return err
-	})
-	return id, capped, err
-}
-
-// resolve records the outcome and the answer (replayed for the same idempotency key).
-func resolve(ctx context.Context, id int64, state string, appID int, status int, body any) {
-	ctx = context.WithoutCancel(ctx)
-	resp, _ := json.Marshal(map[string]any{"status": status, "body": body})
-	var app any
-	if appID > 0 {
-		app = appID
-	}
-	_ = db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update platonus_cert_requests set state = $2, application_id = $3, response = $4::jsonb, resolved_at = now() where id = $1`,
-			id, state, app, string(resp))
-		return err
-	})
-}
-
-// replay answers a repeated idempotency key: the stored answer, or 409 cert_in_progress while it has none.
-func replay(w http.ResponseWriter, r *http.Request, userID int64, idem string) bool {
-	var resp []byte
-	err := db.Tx(r.Context(), func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `select response from platonus_cert_requests where user_id = $1 and idempotency_key = $2`, userID, idem).Scan(&resp)
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false
-	}
-	if err != nil {
-		fail(w, r, "cert replay", err)
-		return true
-	}
-	if resp == nil {
-		httpx.Error(w, r, http.StatusConflict, "cert_in_progress", msgInProgress)
-		return true
-	}
-	var stored struct {
-		Status int             `json:"status"`
-		Body   json.RawMessage `json:"body"`
-	}
-	if json.Unmarshal(resp, &stored) != nil || stored.Status == 0 {
-		httpx.Error(w, r, http.StatusConflict, "cert_in_progress", msgInProgress)
-		return true
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Idempotent-Replay", "true")
-	w.WriteHeader(stored.Status)
-	_, _ = w.Write(stored.Body)
-	return true
-}
 
 func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
@@ -439,40 +344,7 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if !generic || !hasField(svc, FieldReason) {
 		reason = ""
 	}
-	if idem != "" && replay(w, r, u.ID, idem) {
-		return
-	}
-	st, err := statusOf(ctx, u.ID)
-	switch {
-	case err != nil:
-		fail(w, r, "cert status", err)
-		return
-	case st == "none":
-		fail(w, r, "cert", auth.ErrPlatonusNotConnected)
-		return
-	case st == "expired" && !canRelogin(ctx, u.ID):
-		fail(w, r, "cert", ErrExpired)
-		return
-	}
-	var in instituteInfo
-	if generic {
-		in = instituteInfo{Service: b.ServiceID}
-	} else {
-		if in, err = certInstitute(ctx, u); err != nil {
-			fail(w, r, "cert institute", err)
-			return
-		}
-		if in.Service == 0 {
-			httpx.Error(w, r, http.StatusConflict, "institute_required", msgInstitute)
-			return
-		}
-	}
-	t, err := open(ctx, u.ID)
-	if err != nil {
-		fail(w, r, "cert open", err)
-		return
-	}
-	locked, release, err := certLock(ctx, u.ID)
+	locked, release, err := sessionLock(ctx, certLockKey(u.ID))
 	if err != nil {
 		fail(w, r, "cert lock", err)
 		return
@@ -482,130 +354,36 @@ func createCertificate(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	defer release()
-	reqID, capped, err := reserve(ctx, u.ID, idem, in.Service, langs, b.OrgType)
-	switch {
-	case errors.Is(err, errInProgress):
-		httpx.Error(w, r, http.StatusConflict, "cert_in_progress", msgInProgress)
-		return
-	case err != nil:
-		fail(w, r, "cert reserve", err)
-		return
-	case capped:
-		w.Header().Set("Retry-After", "3600")
-		httpx.Error(w, r, http.StatusTooManyRequests, "cert_daily_limit", msgCertLimit)
-		return
-	}
-	answer := func(state string, appID, status int, body any) {
-		resolve(ctx, reqID, state, appID, status, body)
-		httpx.JSON(w, status, body)
-	}
 
-	// create + submit run to the end even if the student closes the tab
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CertCreateTimeout)
-	defer cancel()
-	cl := t.sscClient(platonusLang, ssc.WithPollInterval(CertPoll))
+	row, err := keyedCertRequest(ctx, u.ID, idem)
+	if err != nil {
+		certPersistenceFailure(w, r, 0, err)
+		return
+	}
+	if row != nil && row.replay(w) {
+		return
+	}
+	var in instituteInfo
+	if generic {
+		in = instituteInfo{Service: b.ServiceID}
+	} else if in, err = certInstitute(ctx, u); err != nil {
+		fail(w, r, "cert institute", err)
+		return
+	}
+	if row != nil && !generic && ssc.IsCertificateService(row.service) {
+		// The institute can be learned from a fresh list while the original request is pending.
+		in.Key, in.Service = instituteOfService(row.service), row.service
+	}
+	if in.Service == 0 {
+		httpx.Error(w, r, http.StatusConflict, "institute_required", msgInstitute)
+		return
+	}
 	req := ssc.CertificateRequest{
-		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, RegionCatoRu: regionRu, RegionCatoKz: regionKz, OrgType: b.OrgType, OrgName: org,
-		// faculty/cafedra/profession: 0 = taken from the application's student block, as the Platonus UI does
-		// (the student card answers 0 at KATU)
-		AnyService: generic, NoRegion: !needRegion, SubmitReason: reason, Agreement: b.Agree,
+		ServiceID: in.Service, Languages: langs, RegionCatoID: b.RegionID, RegionCato: regionName, RegionCatoRu: regionRu,
+		RegionCatoKz: regionKz, OrgType: b.OrgType, OrgName: org, AnyService: generic, NoRegion: !needRegion,
+		SubmitReason: reason, Agreement: b.Agree,
 	}
-	// An unfinished application of this service blocks `create` in Platonus («У вас имеется невыполненная
-	// заявка…»): a saved draft (status 1) is filled and submitted instead; anything further along is reported.
-	apps, err := cl.ListApplications(cctx)
-	if err != nil {
-		if t.isExpired(err) {
-			markExpired(cctx, u.ID)
-			err = ErrExpired
-		}
-		resolve(ctx, reqID, "failed", 0, 0, nil)
-		fail(w, r, "cert list", err)
-		return
-	}
-	openApp := func(a ssc.Application, platonusMsg string) {
-		body := map[string]any{"code": "platonus_open_application", "message": fmt.Sprintf(msgText(r, msgOpenApp), clip(a.Status, 60)),
-			"applicationId": a.ID, "statusId": a.StatusID, "status": clip(a.Status, 60)}
-		if platonusMsg != "" {
-			body["platonusMessage"] = clip(platonusMsg, 300)
-		}
-		// nothing was made by this request: it does not count toward the daily cap
-		answer("rejected", 0, http.StatusConflict, map[string]any{"error": body})
-	}
-	var res ssc.CertificateResult
-	if a, ok := openApplication(apps, in.Service); ok {
-		if a.StatusID != ssc.StatusSaved {
-			openApp(a, "")
-			return
-		}
-		res, err = cl.SubmitDraft(cctx, req, a.ID)
-	} else {
-		res, err = cl.CreateCertificate(cctx, req)
-		var pe *ssc.PlatonusError
-		if errors.As(err, &pe) && res.ApplicationID == 0 {
-			// refused before anything was made: maybe an unfinished application appeared meanwhile; look once
-			if again, lerr := cl.ListApplications(cctx); lerr == nil {
-				if a, ok := openApplication(again, in.Service); ok {
-					if a.StatusID != ssc.StatusSaved {
-						openApp(a, pe.Text)
-						return
-					}
-					res, err = cl.SubmitDraft(cctx, req, a.ID)
-				}
-			}
-		}
-	}
-	if errors.Is(err, ssc.ErrNotDraft) {
-		// the draft moved on between the list and the load
-		if again, lerr := cl.ListApplications(cctx); lerr == nil {
-			if a, ok := openApplication(again, in.Service); ok {
-				openApp(a, "")
-				return
-			}
-		}
-	}
-	if err != nil {
-		var pe *ssc.PlatonusError
-		switch {
-		case errors.As(err, &pe):
-			// the university's own words to the student about their application (e.g. one is already open)
-			answer("rejected", res.ApplicationID, http.StatusUnprocessableEntity, map[string]any{"error": map[string]any{
-				"code": "platonus_rejected", "message": msgText(r, msgRejected), "platonusMessage": clip(pe.Text, 300), "applicationId": res.ApplicationID}})
-		case errors.Is(err, ssc.ErrStudentIDsMissing):
-			answer("failed", res.ApplicationID, http.StatusConflict, map[string]any{"error": map[string]any{
-				"code": "platonus_student_ids_missing", "message": msgText(r, msgIDsMissing), "applicationId": res.ApplicationID}})
-		case res.ApplicationID > 0:
-			// the application exists in Platonus but the later step did not answer (timeout, 5xx, expired session):
-			// its fate is unknown; the list shows it
-			if t.isExpired(err) {
-				markExpired(cctx, u.ID)
-			} else if apps, lerr := cl.ListApplications(cctx); lerr == nil {
-				_ = saveSnapshot(cctx, u.ID, KindApplications, applicationsView(apps), "")
-			}
-			app := Application{ID: res.ApplicationID, ServiceID: in.Service, State: "unknown", Languages: langs, Certificate: true}
-			answer("unknown", res.ApplicationID, http.StatusAccepted, map[string]any{"application": app, "state": "unknown", "applicationId": res.ApplicationID, "institute": in})
-		case t.isExpired(err):
-			markExpired(cctx, u.ID)
-			resolve(ctx, reqID, "failed", 0, 0, nil)
-			fail(w, r, "cert create", ErrExpired)
-		default:
-			resolve(ctx, reqID, "failed", 0, 0, nil)
-			fail(w, r, "cert create", err)
-		}
-		return
-	}
-	app := Application{ID: res.ApplicationID, ServiceID: in.Service, StatusID: res.StatusID, Status: res.Status, State: "pending",
-		Languages: langs, Certificate: true}
-	wctx, wcancel := context.WithTimeout(cctx, CertWait)
-	a, werr := cl.WaitIssued(wctx, res.ApplicationID, CertWait)
-	wcancel()
-	if werr == nil || errors.Is(werr, ssc.ErrApplicationFailed) || a.ID != 0 {
-		app = applicationView(a)
-	}
-	if apps, err := cl.ListApplications(cctx); err == nil {
-		_ = saveSnapshot(cctx, u.ID, KindApplications, applicationsView(apps), "")
-	}
-	recordServiceSuccess(ctx, in.Service)
-	answer(app.State, app.ID, http.StatusCreated, map[string]any{"application": app, "state": app.State, "institute": in})
+	runCertRequest(w, r, u.ID, idem, in, req, row)
 }
 
 func msgText(r *http.Request, m httpx.Msg) string {
@@ -628,7 +406,7 @@ func openApplication(apps []ssc.Application, service int) (ssc.Application, bool
 	var best ssc.Application
 	found := false
 	for _, a := range apps {
-		if a.ServiceID != service || a.Done() || a.Failed() {
+		if a.ID <= 0 || a.ServiceID != service || a.Done() || a.Failed() {
 			continue
 		}
 		if !found || a.ID > best.ID {
@@ -886,16 +664,6 @@ func serviceGate(w http.ResponseWriter, r *http.Request, id int, important bool)
 }
 
 func hasField(s Service, k FieldKind) bool { return slices.Contains(s.Fields, k) }
-
-// recordServiceSuccess notes a real successful submit of the service (flips «бета» off for it).
-func recordServiceSuccess(ctx context.Context, id int) {
-	ctx = context.WithoutCancel(ctx)
-	_ = db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into platonus_service_success (service_id) values ($1)
-			on conflict (service_id) do update set last_at = now(), successes = platonus_service_success.successes + 1`, id)
-		return err
-	})
-}
 
 // provenServices: the services with at least one real successful submit through SIVA.
 func provenServices(ctx context.Context) map[int]bool {

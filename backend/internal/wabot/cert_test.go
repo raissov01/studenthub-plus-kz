@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 )
 
 func confirmSession(tier int) *Session {
@@ -145,5 +146,24 @@ func TestCertReadyPDFAndList(t *testing.T) {
 	replies, _ = stepCert(context.Background(), user, "kk", confirmSession(1), "иә")
 	if got := joined(replies); !strings.Contains(got, "невыполненная") {
 		t.Fatalf("error: %q", got)
+	}
+}
+
+func TestCertPendingVerificationKeepsKnownReference(t *testing.T) {
+	tl := useTools(t)
+	tl.submit = ReadSubmit(202, []byte(`{"state":"unknown","applicationId":77}`))
+	ctx := context.Background()
+	uid := newUser(t, "ru")
+	session := confirmSession(1)
+	for i := 0; i < 2; i++ {
+		replies, next := stepCert(ctx, &auth.User{ID: uid}, "ru", session, "да")
+		out := joined(replies)
+		if next != nil || len(tl.submits) != i+1 || !strings.Contains(out, "№77") || !strings.Contains(out, "пока не подтверждена") || strings.Contains(out, "Заявка отправлена") {
+			t.Fatalf("unverified submission reply: %q", out)
+		}
+	}
+	var pending int
+	if err := db.QueryRow(ctx, `select count(*) from wa_cert_pending where user_id = $1 and application_id = 77`, uid).Scan(&pending); err != nil || pending != 1 {
+		t.Fatalf("pending PDF checks = %d, err = %v", pending, err)
 	}
 }

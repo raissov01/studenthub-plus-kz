@@ -531,3 +531,31 @@ func TestSubmitDraftReusesWithoutCreate(t *testing.T) {
 		t.Fatalf("other service: %v submits %d", err, f.submits.Load())
 	}
 }
+
+func TestSubmitRequiresAcknowledgmentOrVerifiedStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		status      int
+		wantErr     error
+	}{
+		{"empty", "", StatusSaved, ErrSubmissionUnconfirmed},
+		{"html", "<html>login</html>", StatusSaved, ErrSubmissionUnconfirmed},
+		{"malformed", `{"message":`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"unrecognized", `{"success":true}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"missing message text", `{"message":{"messageType":4}}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"bad message type", `{"message":{"messageType":"4"}}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"malformed nested message", `{"message":false,"messageType":4}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"verified acknowledgment", `{"message":{"messageHeader":"Заявка подана","messageType":4}}`, StatusSaved, nil},
+		{"authoritative status", `{"message":`, StatusAccepted, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeServer{t: t, submitReply: tc.reply, statusAfterSubmit: tc.status}
+			srv := httptest.NewServer(f.handler())
+			t.Cleanup(srv.Close)
+			res, err := New(&authDoer{}, srv.URL).CreateCertificate(context.Background(), goodReq())
+			if !errors.Is(err, tc.wantErr) || res.ApplicationID != 900777 || f.creates.Load() != 1 || f.submits.Load() != 1 {
+				t.Fatalf("result %+v, error %v, creates %d, submits %d", res, err, f.creates.Load(), f.submits.Load())
+			}
+		})
+	}
+}

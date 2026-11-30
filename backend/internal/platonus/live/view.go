@@ -398,7 +398,7 @@ type Application struct {
 	Created      string `json:"created"`
 	StatusID     int    `json:"statusId"`
 	Status       string `json:"status"`
-	State        string `json:"state"` // pending | ready | failed
+	State        string `json:"state"` // unknown | pending | ready | failed
 	Languages    []int  `json:"languages"`
 	Certificate  bool   `json:"certificate"` // a «справка по месту требования» (services 72-78)
 	Downloadable bool   `json:"downloadable"`
@@ -429,6 +429,8 @@ func applicationView(a ssc.Application) Application {
 		st = "ready"
 	case a.Failed():
 		st = "failed"
+	case a.StatusID == ssc.StatusSaved:
+		st = "unknown"
 	}
 	langs := append([]int{}, a.Languages...)
 	cert := ssc.IsCertificateService(a.ServiceID)
