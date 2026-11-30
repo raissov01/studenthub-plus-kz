@@ -191,7 +191,14 @@ func TestChatCatalog(t *testing.T) {
 	resetFeed := func() { feedCache.mu.Lock(); feedCache.at = time.Time{}; feedCache.mu.Unlock() }
 	t.Cleanup(resetFeed)
 	sysOf := func(u *upstream) string {
-		return u.last(t)["messages"].([]any)[0].(map[string]any)["content"].(string)
+		var b strings.Builder
+		for _, m := range u.last(t)["messages"].([]any) {
+			mm := m.(map[string]any)
+			if mm["role"] == "system" {
+				b.WriteString(mm["content"].(string))
+			}
+		}
+		return b.String()
 	}
 
 	t.Run("catalog reaches the upstream request", func(t *testing.T) {
@@ -224,7 +231,7 @@ func TestChatCatalog(t *testing.T) {
 		if r.code != 200 || r.body["text"] != "Сәлем!" {
 			t.Fatalf("%d %v", r.code, r.body)
 		}
-		if s := sysOf(u); strings.Contains(s, "APP CATALOG") || s != systemPrompt("kk", nil)+siteHelpBlock("какие стажировки есть?") {
+		if s := sysOf(u); strings.Contains(s, "APP CATALOG") || !strings.HasPrefix(s, "You are SIVA AI") || !strings.Contains(s, siteHelpBlock("какие стажировки есть?")) {
 			t.Fatalf("prompt changed: %s", s)
 		}
 	})

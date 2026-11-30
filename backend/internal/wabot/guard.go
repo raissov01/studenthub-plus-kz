@@ -163,10 +163,12 @@ func StripMentions(s string) string { return reAt.ReplaceAllString(s, "") }
 
 var reSpaces = regexp.MustCompile(`[ \t]{2,}`)
 
+var reTechnicalOutput = regexp.MustCompile(`(?i)open[ -]?ai|\bgpt(?:[- .]?[0-9a-z]+)?\b|chatgpt|gemini|claude|anthropic|\bllm\b|searxng|open-?meteo|whatsmeow|exchange[- ]?rate|er-api|\bapi\b|api[ _-]?key|langchain|openrouter|deepseek|\bllama\b|feature_[a-z_]+`)
+
 // SafeAnswer is the model's text as the bot sends it: Format, links filtered, mentions removed; ok false when the
 // answer leaked prompt text (the caller sends a refusal instead).
 func SafeAnswer(s string) (string, bool) {
-	if Leaks(s) {
+	if Leaks(s) || reTechnicalOutput.MatchString(Normalize(s)) {
 		return "", false
 	}
 	s = StripMentions(FilterLinks(Format(s)))

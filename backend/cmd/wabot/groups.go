@@ -38,15 +38,14 @@ func isGroupAdmin(parts []types.GroupParticipant, ids ...types.JID) bool {
 	return false
 }
 
-// isGoneErr reports whether a group send/info error means the bot is no longer in the group
-// (403 forbidden / not in group, 404 not found, 410 gone). Transient and network errors are not.
+// isGoneErr accepts only explicit membership/permission failures. A missing IQ resource (404/410),
+// timeout or network/server error does not establish that the bot left the group; queued sends are retried.
 func isGoneErr(err error) bool {
-	if err == nil {
-		return false
+	if errors.Is(err, whatsmeow.ErrNotInGroup) {
+		return true
 	}
-	return errors.Is(err, whatsmeow.ErrNotInGroup) || errors.Is(err, whatsmeow.ErrGroupNotFound) ||
-		errors.Is(err, whatsmeow.ErrIQForbidden) || errors.Is(err, whatsmeow.ErrIQNotFound) ||
-		errors.Is(err, whatsmeow.ErrIQGone)
+	var iq *whatsmeow.IQError
+	return errors.As(err, &iq) && iq.Code == 403
 }
 
 type groupEntry struct {

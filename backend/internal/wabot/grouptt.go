@@ -47,7 +47,7 @@ const (
 )
 
 var (
-	reGTEnable  = regexp.MustCompile(`(?i)(кесте\S*\s+(жазып|жіберіп|салып)\s*(тұр|отыр|тур)|(пиши|присылай|кидай|отправляй|публикуй)\S*\s+расписани|(post|send)\s+(the\s+|our\s+)?timetable)`)
+	reGTEnable  = regexp.MustCompile(`(?i)(кесте\S*\s+(жазып|жіберіп|салып|еске\s+сал\S*|тастап)\s*(тұр|отыр|тур)?|кестені?\s+қос|кесте\s+қос|(пиши|присылай|кидай|отправляй|публикуй|напоминай)\S*\s+.{0,12}расписани|расписани\S*\s+групп|(post|send|keep)\s+(the\s+|our\s+)?timetable)`)
 	reGTDisable = regexp.MustCompile(`(?i)(кесте\S*\s+(тоқтат|токтат|жазба|жіберме)|(останови|прекрати|перестань|не\s+присылай|выключи)\S*\s+.{0,20}расписани|stop\s+(the\s+)?timetable)`)
 	reGTStatus  = regexp.MustCompile(`(?i)(кесте\s+баптау|кесте\s+күйі|настройк\S*\s+расписани|timetable\s+settings|timetable\s+status)`)
 	reGTRemind  = regexp.MustCompile(`(?i)(еске\s+сал\S*|напомина\S*|reminders?)\s+(қос|косу|қосу|өшір|ошир|вкл\S*|выкл\S*|on|off)`)
@@ -63,20 +63,24 @@ func ParseGroupCmd(q string) (cmd int, code string) {
 			code += " " + m[5]
 		}
 	}
+	// The per-lesson reminder toggle «еске сал қос/өшір» has no group code;
+	// enabling the daily timetable uses its own explicit command verbs.
+	hasCode := code != ""
+	remindToggle := reGTRemind.MatchString(t) && !hasCode
 	switch {
 	case reGTDisable.MatchString(t):
 		return gtDisable, code
-	case reGTEnable.MatchString(t):
-		return gtEnable, code
-	case reGTStatus.MatchString(t):
-		return gtStatus, code
-	case reGTRemind.MatchString(t):
+	case remindToggle:
 		m := reGTRemind.FindStringSubmatch(t)
 		w := strings.ToLower(m[2])
 		if strings.HasPrefix(w, "өш") || strings.HasPrefix(w, "ош") || strings.HasPrefix(w, "вык") || w == "off" {
 			return gtRemindOff, code
 		}
 		return gtRemindOn, code
+	case reGTEnable.MatchString(t):
+		return gtEnable, code
+	case reGTStatus.MatchString(t):
+		return gtStatus, code
 	}
 	return gtNone, code
 }
@@ -182,19 +186,19 @@ func groupTimetableCmd(ctx context.Context, s Settings, in Incoming, q, lang str
 		}
 		if err := gtExec(ctx, `update wa_group_timetable set status = 'active', updated_at = now() where group_hash = $1`, hash); err != nil {
 			log.Printf("wabot: group timetable confirm: %v", err)
-			return "", false
+			return gtError(lang), true
 		}
 		return tr(lang, fmt.Sprintf("Дайын: %s кестесін оқу күндері 07:30-да, жексенбіде 20:00-де ертеңгісін жазамын. Сабақ алдында еске салу: «Сива, еске сал қос». Тоқтату: «Сива, кестені тоқтат».", row.code),
 			fmt.Sprintf("Готово: расписание %s — в учебные дни в 07:30, в воскресенье в 20:00 на завтра. Напоминания перед парой: «Сива, напоминания вкл». Остановить: «Сива, останови расписание».", row.code),
 			fmt.Sprintf("Done: %s timetable at 07:30 on study days, Sunday 20:00 for tomorrow. Reminders before classes: «Siva, reminders on». Stop: «Siva, stop timetable».", row.code)), true
 	}
 	if ok, _ := allow(ctx, "wa:gtcmd:"+hash, 20, time.Hour); !ok {
-		return "", true
+		return gtError(lang), true
 	}
 	if cmd == gtStatus {
 		row, err := loadGT(ctx, hash)
 		if err != nil {
-			return "", true
+			return gtError(lang), true
 		}
 		if row == nil {
 			return tr(lang, "Бұл топта кесте қосылмаған. Әкімші: «Сива, кестені жазып тұр 06-057-25-02».",
@@ -243,9 +247,9 @@ func groupTimetableCmd(ctx context.Context, s Settings, in Incoming, q, lang str
 	}
 	switch {
 	case len(exact) == 0 && len(near) > 0:
-		return tr(lang, "Ресми кестеде мұндай топ жоқ. Мүмкін: ", "В официальном расписании такой группы нет. Может быть: ", "No such group in the official timetable. Maybe: ") + strings.Join(near, ", "), true
+		return tr(lang, code+" тобын таппадым. Мүмкін: ", "Группу "+code+" не нашёл. Возможно: ", "Could not find group "+code+". Maybe: ") + strings.Join(near, ", "), true
 	case len(exact) == 0:
-		return tr(lang, "Ресми ҚАТУ кестесінде мұндай топ табылмады. Кодты тексеріңіз (мысалы 06-057-25-02).", "В официальном расписании КАТУ такой группы нет. Проверьте код (например 06-057-25-02).", "No such group in the official KATU timetable. Check the code (e.g. 06-057-25-02)."), true
+		return tr(lang, code+" тобын ресми ҚАТУ кестесінен таппадым. Топ кодын тексеріңіз.", "Группу "+code+" не нашёл в официальном расписании КАТУ. Проверьте код группы.", "Could not find group "+code+" in the official KATU timetable. Check the group code."), true
 	case len(exact) > 1:
 		var codes []string
 		for _, g := range exact {
@@ -256,7 +260,7 @@ func groupTimetableCmd(ctx context.Context, s Settings, in Incoming, q, lang str
 	g := exact[0]
 	enc, err := s.Seal(0, NormalizeChat(in.Chat))
 	if err != nil {
-		return "", true
+		return gtError(lang), true
 	}
 	err = gtExec(ctx, `insert into wa_group_timetable (group_hash, chat_enc, tt_group_id, code, status, lang, enabled_by, last_version)
 		values ($1, $2, $3, $4, 'pending', $5, $6, $7)
@@ -268,6 +272,10 @@ func groupTimetableCmd(ctx context.Context, s Settings, in Incoming, q, lang str
 		return tr(lang, "Қате шықты, кейінірек қайталаңыз.", "Ошибка, повторите позже.", "Something went wrong, try again later."), true
 	}
 	return tr(lang, fmt.Sprintf("%s тобы, дұрыс па? *Сива, иә* / *Сива, жоқ*", g.Code), fmt.Sprintf("Группа %s, верно? *Сива, да* / *Сива, нет*", g.Code), fmt.Sprintf("Group %s, right? *Siva, yes* / *Siva, no*", g.Code)), true
+}
+
+func gtError(lang string) string {
+	return tr(lang, "Қате шықты, кейінірек қайталаңыз.", "Ошибка, повторите позже.", "Something went wrong, try again later.")
 }
 
 func notAdmin(lang string) string {

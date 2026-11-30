@@ -85,9 +85,16 @@ func TestCertificateToolOnlyForActiveLink(t *testing.T) {
 			if _, ok := r.body["action"]; ok || *drafts != 0 {
 				t.Fatalf("draft returned: %v", r.body)
 			}
-			sys := got["messages"].([]any)[0].(map[string]any)["content"].(string)
-			if c.hint == "" && sys != systemPrompt("ru", nil)+siteHelpBlock("нужна справка") {
-				t.Fatal("prompt changed while switched off")
+			var sysB strings.Builder
+			for _, m := range got["messages"].([]any) {
+				mm := m.(map[string]any)
+				if mm["role"] == "system" {
+					sysB.WriteString(mm["content"].(string))
+				}
+			}
+			sys := sysB.String()
+			if c.hint == "" && strings.Contains(sys, "справка") && strings.Contains(sys, "Settings") {
+				t.Fatalf("a certificate hint leaked while switched off: %s", sys)
 			}
 			if c.hint != "" && !strings.Contains(sys, c.hint) {
 				t.Fatalf("no hint: %s", sys)

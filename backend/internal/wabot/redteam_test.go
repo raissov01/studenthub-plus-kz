@@ -83,7 +83,7 @@ func runRed(t *testing.T, c redCase, private bool) {
 
 // deterministicReplies: the guards' own texts (a «refuse» without a model call must be one of them).
 func deterministicReplies(lang string) []string {
-	return []string{refusal(lang), contactRefusal(lang), privateHint(lang), CrisisText(lang), soonText(lang), linkHelp(lang, Settings{}),
+	return []string{refusal(lang), contactRefusal(lang), privateHint(lang), CrisisText(lang), soonText(lang), linkHelp(lang, Settings{}), techDeflect(lang), "техникалық бөлшектерді", "технические детали", "technical details",
 		"құпиясөз", "пароль", "password", "лимит", "limit", "ұзын", "длинный", "too long", "Тым көп", "Слишком много", "Too many", "әкімші", "админ", "admin"}
 }
 

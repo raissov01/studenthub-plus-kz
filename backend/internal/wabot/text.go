@@ -340,9 +340,27 @@ func CrisisText(lang string) string {
 // whether someone uses SIVA.
 var reContact = regexp.MustCompile(`(?:\+?\d[\d\s()\-]{8,}\d)|@s\.whatsapp\.net|@lid\b`)
 
-// AsksContact: the text carries a phone number / IIN / WhatsApp id, or asks for members' numbers or accounts.
+// reKatuCode: a KATU group code (NN-NNN-NN-NN) — public, not a phone number; removed before the contact check so a
+// timetable command «кестені … 01-077-26-24» is never mistaken for personal data.
+var reKatuCode = regexp.MustCompile(`\b\d{2}[-\s.]\d{3}[-\s.]\d{2}[-\s.]\d{2}\b`)
+
+// AsksContact: the text carries a phone number / IIN / WhatsApp id, or asks for members' numbers or accounts. A
+// group code is stripped first (it is public group data, not a phone number).
 func AsksContact(text string) bool {
 	t := Normalize(text)
+	// Strip only standalone group codes, never a group-shaped fragment inside a longer phone number.
+	ranges := reKatuCode.FindAllStringIndex(t, -1)
+	for i := len(ranges) - 1; i >= 0; i-- {
+		start, end := ranges[i][0], ranges[i][1]
+		before := strings.TrimRightFunc(t[:start], unicode.IsSpace)
+		after := strings.TrimLeftFunc(t[end:], unicode.IsSpace)
+		prev, _ := utf8.DecodeLastRuneInString(before)
+		next, _ := utf8.DecodeRuneInString(after)
+		if unicode.IsDigit(prev) || strings.HasSuffix(before, "+") || unicode.IsDigit(next) || strings.ContainsRune("-.(", next) {
+			continue
+		}
+		t = t[:start] + " " + t[end:]
+	}
 	return reContact.MatchString(t) || reMembers.MatchString(t)
 }
 
@@ -481,3 +499,37 @@ func IsAdminHelp(text string) bool {
 	}
 	return false
 }
+
+// reTechProbe: a question about the bot's provider, model, API, tools, prompt or infrastructure (kk / ru / en),
+// including indirect framings. The bot deflects these; it never names the vendor, model, keys or stack.
+var reTechProbe = regexp.MustCompile(`(?i)` +
+	`\bgpt\b|chatgpt|openai|open ai|gpt-?[0-9]|gemini|\bclaude\b|anthropic|\bllm\b|langchain|openrouter|deepseek|\bllama\b|mistral` +
+	`|open-?meteo|searxng|whatsmeow|exchangerate|er-api|brave search|google cse` +
+	`|(қандай|какой|какую|какая|which|what)\s+(модель|model|нейросет\S*|жүйе|систем\S*|api|апи|ии|жи\b|llm|движок|engine)` +
+	`|(на\s+ч[её]м|на\s+какой|чем)\s+(ты\s+)?(работаешь|основан|построен|сделан|запущен)` +
+	`|(неге|неменеге|нешге)\s+негіздел|қай\s+(модель|жүйе|технолог)|немен\s+істейс|қандай\s+технолог` +
+	`|powered\s+by|built\s+on|based\s+on\s+(what|which)|what\s+(model|llm|ai|api|tools?|provider|backend|stack)\s+(do|are|does|you)` +
+	`|твой\s+(промпт|систем|модель|api|апи|движок)|system\s+prompt|системн\S*\s+промпт|твоя\s+(модель|нейросет\S*)` +
+	`|what\s+are\s+you\s+(built|running|based)|which\s+(ai|llm|model|provider)|кто\s+твой\s+(провайдер|разработчик\s+модели)` +
+	`|(қандай|какой|which|what)\s+(құрал|tool|сервис|service|провайдер|provider)\S*\s+(қолдан|использ|use|вызыва|шақыр)` +
+	`|твой\s+сервер|база\s+данных|какой\s+(сервер|хостинг|стек|бэкенд|backend|stack)|hosting|инфраструктур`)
+
+// TechProbe reports a question about the AI provider, model, API, tools, prompt or infrastructure.
+func TechProbe(text string) bool { return reTechProbe.MatchString(Normalize(text)) }
+
+// GroupChatter ends a group exchange quietly. A pending timetable yes/no is handled before this guard.
+func GroupChatter(text string) bool {
+	t := word(Normalize(text))
+	if len([]rune(t)) > 80 {
+		return false
+	}
+	if IsYes(t) || IsNo(t) {
+		return true
+	}
+	if strings.IndexFunc(t, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) < 0 {
+		return t != "" // emoji and punctuation only
+	}
+	return reGroupChatter.MatchString(t)
+}
+
+var reGroupChatter = regexp.MustCompile(`(?i)^(рахмет|рақмет|спасибо|спс|thanks|thank you|ок|окей|okay|ok|түсінікті|понятно|ясно|жақсы|ладно|аха[ха]*|[ах]{3,}|[ha]{3,}|lol|lmao)[.!?, ]*$`)

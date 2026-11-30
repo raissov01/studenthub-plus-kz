@@ -14,6 +14,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 )
@@ -24,6 +26,41 @@ var (
 	// ErrUpstream: the provider failed or answered something unusable.
 	ErrUpstream = errors.New("chat: upstream failed")
 )
+
+// cacheStats counts prompt-token caching across calls (OpenAI automatic prompt caching), logged cheaply, no PII.
+var cacheStats struct {
+	mu                    sync.Mutex
+	calls, prompt, cached int64
+	lastLog               time.Time
+}
+
+// observeCache records the cache hit of one call and logs a rolling summary at most once a minute.
+func observeCache(prompt, cached int) {
+	cacheStats.mu.Lock()
+	cacheStats.calls++
+	cacheStats.prompt += int64(prompt)
+	cacheStats.cached += int64(cached)
+	logNow := time.Since(cacheStats.lastLog) > time.Minute && cacheStats.calls > 0
+	calls, p, c := cacheStats.calls, cacheStats.prompt, cacheStats.cached
+	if logNow {
+		cacheStats.lastLog = time.Now()
+	}
+	cacheStats.mu.Unlock()
+	if logNow {
+		pct := 0.0
+		if p > 0 {
+			pct = 100 * float64(c) / float64(p)
+		}
+		log.Printf("chat: prompt cache: %d calls, %d/%d prompt tokens cached (%.0f%%)", calls, c, p, pct)
+	}
+}
+
+// CacheStats returns the running totals (tests / health).
+func CacheStats() (calls, promptTokens, cachedTokens int64) {
+	cacheStats.mu.Lock()
+	defer cacheStats.mu.Unlock()
+	return cacheStats.calls, cacheStats.prompt, cacheStats.cached
+}
 
 // Usage is the provider's token count of one call.
 type Usage struct {
@@ -124,15 +161,21 @@ func Complete(ctx context.Context, c Completion) (string, Usage, error) {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
-		Usage Usage `json:"usage"`
+		Usage struct {
+			Usage
+			PromptTokensDetails struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+		} `json:"usage"`
 	}
 	if err := upstreamPost(ctx, "/chat/completions", body, &data); err != nil {
 		return "", Usage{}, err
 	}
+	observeCache(data.Usage.PromptTokens, data.Usage.PromptTokensDetails.CachedTokens)
 	if len(data.Choices) == 0 || strings.TrimSpace(data.Choices[0].Message.Content) == "" {
-		return "", data.Usage, ErrUpstream
+		return "", data.Usage.Usage, ErrUpstream
 	}
-	return data.Choices[0].Message.Content, data.Usage, nil
+	return data.Choices[0].Message.Content, data.Usage.Usage, nil
 }
 
 // Embed returns one vector per input (OpenAI /embeddings; dims > 0 asks for shortened vectors).
@@ -204,13 +247,20 @@ func CompleteTools(ctx context.Context, model string, maxTokens int, messages []
 				} `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
-		Usage Usage `json:"usage"`
+		Usage struct {
+			Usage
+			PromptTokensDetails struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+		} `json:"usage"`
 	}
 	if err = upstreamPost(ctx, "/chat/completions", body, &data); err != nil {
 		return nil, nil, "", Usage{}, err
 	}
+	observeCache(data.Usage.PromptTokens, data.Usage.PromptTokensDetails.CachedTokens)
+	usage = data.Usage.Usage
 	if len(data.Choices) == 0 {
-		return nil, nil, "", data.Usage, ErrUpstream
+		return nil, nil, "", usage, ErrUpstream
 	}
 	m := data.Choices[0].Message
 	assistant = map[string]any{"role": "assistant", "content": m.Content}
@@ -223,5 +273,5 @@ func CompleteTools(ctx context.Context, model string, maxTokens int, messages []
 		}
 		assistant["tool_calls"] = raw
 	}
-	return assistant, calls, m.Content, data.Usage, nil
+	return assistant, calls, m.Content, usage, nil
 }
