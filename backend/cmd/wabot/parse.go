@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"regexp"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -155,7 +157,7 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		}
 		in.Forwarded = ci.GetIsForwarded() || ci.GetForwardingScore() > 0
 	}
-	addressed := in.Mentioned || in.ReplyToBot || imageCaptionTrigger.MatchString(text)
+	addressed := in.Mentioned || in.ReplyToBot || imageCaptionAddressed(text)
 	if image := m.GetImageMessage(); image != nil && (!group || (addressed && !in.Forwarded && !in.FromMe)) {
 		in.imageMessage = image
 		in.Document = &Document{FileName: "photo.jpg", Mime: image.GetMimetype()}
@@ -168,3 +170,12 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 
 // Keep the transport gate narrow; the API repeats the authoritative addressing check.
 var imageCaptionTrigger = regexp.MustCompile(`(?i)^[^\p{L}\p{N}]*[сsc]{1,2}[иіiı]{1,2}[вvb]{1,2}[аaα]{1,2}(?:[ \n\t,:;!.?\-–—…»"')]|$)`)
+
+func imageCaptionAddressed(text string) bool {
+	for _, r := range text {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
+			return false // reject malformed captions before an unrequested media download
+		}
+	}
+	return imageCaptionTrigger.MatchString(strings.ReplaceAll(text, "\r\n", "\n"))
+}

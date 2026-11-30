@@ -107,8 +107,10 @@ func TestGroupPhotoDoubledCaptionAddressing(t *testing.T) {
 	}{
 		{"ссива, түсіндір", true}, {"Сиива, түсіндір", true}, {"Sivva, explain", true},
 		{"Сиваа, түсіндір", true}, {"😀 Ссіivvаа, түсіндір", true},
+		{"Ссива\r\nтүсіндір", true}, {"\t\nСива, түсіндір", true},
 		{"сва, түсіндір", false}, {"ссссива, түсіндір", false}, {"сивааа, түсіндір", false},
 		{"Ссииваш, кел", false}, {"Ертең ссива түсіндір", false}, {"Сива_бот, түсіндір", false},
+		{"\x00Ссива, түсіндір", false}, {"\u0085Сива, түсіндір", false}, {"Сива,\x00түсіндір", false},
 	} {
 		t.Run(tc.caption, func(t *testing.T) {
 			photo := &waE2E.ImageMessage{Caption: proto.String(tc.caption), Mimetype: proto.String("image/jpeg")}
