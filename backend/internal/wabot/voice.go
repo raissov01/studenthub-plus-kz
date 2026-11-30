@@ -26,6 +26,30 @@ var voiceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 var voiceCommand = regexp.MustCompile(`(?i)(дауыспен\s+(жауап\s+бер|айт|оқып\s+бер)|дауыстап\s+(айт|оқып\s+бер)|дауыстық\s+жауап(?:\s+бер)?|ответь\s+голосом|скажи\s+голосом|голосом\s+ответь|озвучь|reply\s+(?:with|by)\s+voice|answer\s+(?:with|by)\s+voice|read\s+aloud)`)
 var voiceSendCommand = regexp.MustCompile(`(?i)(дауысты[қк]\s+(?:хабарлама|хабар)\s+(?:ж[іи]бер(?:ш[іи])?|жолда(?:шы)?)|(?:голосовое|голосовой|гс)\s+(?:сообщение\s+)?(?:ж[іи]бер(?:ш[іи])?|отправь|пришли|скинь)|(?:отправь|пришли|скинь)\s+(?:мне\s+)?(?:голосовое\s+сообщение|голосовое|гс)|send\s+(?:me\s+)?(?:a\s+)?voice\s+message)(?:[^\p{L}\p{N}_]|$)`)
 var voiceCode = regexp.MustCompile("(?s)```.*?```")
+var voiceShortcut = regexp.MustCompile(`(?is)^\s*(?:гс|gs)\s*([12])(?:\s*[:,;—-]\s*|\s+|$)(.*)$`)
+
+// Shortcuts are commands only at the beginning. Mode 2 reads user-supplied text, without a model call.
+func voiceShortcutText(q string) (string, int) {
+	if addressed, ok := Trigger(q); ok {
+		q = addressed
+	}
+	match := voiceShortcut.FindStringSubmatch(q)
+	if match == nil {
+		return q, 0
+	}
+	return strings.TrimSpace(match[2]), int(match[1][0] - '0')
+}
+func isLiteralVoice(q string) bool { _, mode := voiceShortcutText(q); return mode == 2 }
+func explicitVoice(q string) bool {
+	if _, mode := voiceShortcutText(q); mode != 0 {
+		return true
+	}
+	if addressed, ok := Trigger(q); ok {
+		q = addressed
+	}
+	_, yes := voiceQuestion(q)
+	return yes
+}
 
 // Audio is an Ogg/Opus voice message, not a document attachment.
 type Audio struct {
@@ -33,6 +57,8 @@ type Audio struct {
 	Data    []byte `json:"data"`
 	Seconds uint32 `json:"seconds"`
 }
+
+type literalSpeechKey struct{}
 
 func voiceReady() bool {
 	return config.Bool("WA_VOICE_ENABLED", false) && strings.TrimSpace(config.Str("ELEVENLABS_API_KEY", "")) != "" && voiceIDPattern.MatchString(config.Str("ELEVENLABS_VOICE_ID", ""))
@@ -75,10 +101,17 @@ func synthesize(ctx context.Context, text, lang string) (*Audio, error) {
 		return nil, errors.New("voice not configured")
 	}
 	body := map[string]any{"text": spokenText(text), "model_id": config.Str("ELEVENLABS_MODEL_ID", "eleven_v3"), "voice_settings": map[string]any{"stability": 0.5, "similarity_boost": 0.75}}
+	literal, _ := ctx.Value(literalSpeechKey{}).(bool)
+	if literal {
+		if len([]rune(text)) > 400 {
+			return nil, errors.New("literal speech too long")
+		}
+		body["text"] = text
+	}
 	if body["text"] == "" {
 		return nil, errors.New("empty spoken answer")
 	}
-	if lang == "kk" || lang == "ru" || lang == "en" {
+	if !literal && (lang == "kk" || lang == "ru" || lang == "en") {
 		body["language_code"] = lang
 	}
 	payload, err := json.Marshal(body)
@@ -160,21 +193,29 @@ func opusSeconds(data []byte) (uint32, error) {
 	return uint32(seconds), nil
 }
 
-// Spoken replies keep the usable text if the voice service is unavailable. Only a safe, public answer reaches TTS.
+// Successful voice requests send only audio. A failure gets a brief retry notice, never a duplicate text answer.
 func spokenReplies(ctx context.Context, lang, text string, quote bool) ([]Reply, bool) {
-	fallback := func(note string) ([]Reply, bool) { return []Reply{{Text: text + "\n\n" + note, Quote: quote}}, false }
+	fallback := func(note string) ([]Reply, bool) { return []Reply{{Text: note, Quote: quote}}, false }
 	if !voiceReady() {
-		return fallback(tr(lang, "Дауыстық жауап қазір қолжетімсіз. Жауабын мәтінмен бердім.", "Голосовой ответ сейчас недоступен. Ответил текстом.", "Voice replies are unavailable right now. Here is the text answer."))
+		return fallback(tr(lang, "Дауыстық жауап қазір қолжетімсіз. Кейінірек қайталаңыз.", "Голосовой ответ сейчас недоступен. Повторите позже.", "Voice replies are unavailable right now. Please try again later."))
 	}
 	if ok, _ := allow(ctx, "wa:voice:day", max(1, config.Int("WA_VOICE_DAILY", 100)), 24*time.Hour); !ok {
-		return fallback(tr(lang, "Бүгінгі дауыстық жауап шегі бітті. Мәтінмен жауап бере аламын.", "Лимит голосовых ответов на сегодня исчерпан. Могу ответить текстом.", "Today's voice reply limit is reached. I can still answer in text."))
+		return fallback(tr(lang, "Бүгінгі дауыстық жауап шегі бітті. Ертең қайталаңыз.", "Лимит голосовых ответов на сегодня исчерпан. Повторите завтра.", "Today's voice reply limit is reached. Please try again tomorrow."))
 	}
 	audio, err := synthesize(ctx, text, lang)
 	if err != nil {
 		log.Printf("wabot: voice: %v", err)
-		return fallback(tr(lang, "Дауыстық жауапты дайындау мүмкін болмады. Жауабын мәтінмен бердім.", "Не получилось подготовить голосовое сообщение. Ответил текстом.", "I couldn't prepare the voice message. Here is the text answer."))
+		return fallback(tr(lang, "Дауыстық жауапты дайындау мүмкін болмады. Қайта сұрап көріңіз.", "Не получилось подготовить голосовое сообщение. Повторите запрос.", "I couldn't prepare the voice message. Please try again."))
 	}
-	return []Reply{{Text: text, Quote: quote}, {Audio: audio, Quote: quote}}, true
+	return []Reply{{Audio: audio, Quote: quote, historyText: text}}, true
 }
 
 func previousGroupAnswer(ctx context.Context) string { return chat.LastWhatsAppAnswer(ctx) }
+
+func spokenLiteralReplies(ctx context.Context, lang, text string, quote bool) ([]Reply, bool) {
+	replies, success := spokenReplies(context.WithValue(ctx, literalSpeechKey{}, true), lang, text, quote)
+	if success {
+		replies[0].historyText = ""
+	}
+	return replies, success
+}

@@ -52,10 +52,11 @@ type Document struct {
 
 // Reply is one message to send back to the same chat (Quote: as a reply to the incoming message).
 type Reply struct {
-	Audio    *Audio    `json:"audio,omitempty"`
-	Text     string    `json:"text,omitempty"`
-	Document *Document `json:"document,omitempty"`
-	Quote    bool      `json:"quote,omitempty"`
+	historyText string    // trusted answer for group context; never serialized or sent as a second message
+	Audio       *Audio    `json:"audio,omitempty"`
+	Text        string    `json:"text,omitempty"`
+	Document    *Document `json:"document,omitempty"`
+	Quote       bool      `json:"quote,omitempty"`
 }
 
 func text(s string) []Reply { return []Reply{{Text: s}} }
@@ -171,7 +172,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	// Commands must remain retryable after a refusal or a failed lookup. They run before AI dedup/cooldown,
 	// but cannot bypass privacy and injection guards with extra text appended to a command.
-	if !keyword && len([]rune(q)) <= s.MaxLen && !Injection(q) && !AsksContact(q) && !OthersData(q) && !ForeignLinks(q) {
+	if !keyword && !explicitVoice(q) && len([]rune(q)) <= s.MaxLen && !Injection(q) && !AsksContact(q) && !OthersData(q) && !ForeignLinks(q) {
 		if r, ok := groupTimetableCmd(ctx, s, in, q, lang); ok {
 			return reply(r)
 		}
@@ -220,7 +221,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return reply(refusal(lang))
 	}
-	if !keyword {
+	if !keyword && !explicitVoice(q) {
 		if IsAdminHelp(q) {
 			if !in.SenderAdmin {
 				return reply(tr(lang, "Админ командалары тек топ әкімшісіне қолжетімді.", "Команды админа доступны только админу группы.", "Admin commands are available only to a group admin."))
@@ -231,13 +232,15 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 			return reply(helpMenu(lang))
 		}
 	}
-	if GroupPersonal(q) || isGradeQuestion(q) {
+	if !isLiteralVoice(q) && (GroupPersonal(q) || isGradeQuestion(q)) {
 		return reply(privateHint(lang))
 	}
 	// Only model questions are deduplicated. Refusals and timetable commands can be tried again.
 	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " ")))
-	if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok {
-		return nil
+	if !explicitVoice(q) {
+		if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok {
+			return nil
+		}
 	}
 	if ok, _ := allow(ctx, "wa:sd:"+snd, s.SenderDaily, 24*time.Hour); !ok {
 		return nil
@@ -250,7 +253,13 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if !success {
 		ratelimit.Reset(ctx, dupKey)
 	} else if len(replies) > 0 {
-		groupConversations.add(g, q, replies[0].Text)
+		answer := replies[0].Text
+		if answer == "" {
+			answer = replies[0].historyText
+		}
+		if answer != "" {
+			groupConversations.add(g, q, answer)
+		}
 	}
 	return replies
 }
@@ -266,6 +275,22 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 		if addressed, ok := Trigger(q); ok {
 			q = addressed
 		}
+	}
+	if content, shortcut := voiceShortcutText(q); shortcut != 0 {
+		if content == "" {
+			return []Reply{{Text: tr(lang, "гс1-ден кейін сұрақты, гс2-ден кейін дыбысталатын сөзді не мәтінді жазыңыз.", "После гс1 напишите вопрос, после гс2 — слово или текст для озвучки.", "Write your question after gs1, or the word or text to read after gs2."), Quote: quote}}, false
+		}
+		if shortcut == 2 {
+			if len([]rune(content)) > 400 {
+				return []Reply{{Text: tr(lang, "Дыбысталатын мәтін ең көбі 400 таңба болсын.", "Текст для озвучки — до 400 символов.", "The text to read must be at most 400 characters."), Quote: quote}}, false
+			}
+			if _, ok := SafeAnswer(content); !ok {
+				return []Reply{{Text: techDeflect(lang), Quote: quote}}, false
+			}
+			return spokenLiteralReplies(ctx, lang, content, quote)
+		}
+		ctx = chat.WithExplainedSpokenReply(ctx)
+		q = "дауыспен жауап бер: " + content
 	}
 	question, wantsVoice := voiceQuestion(q)
 	if wantsVoice {
@@ -433,10 +458,13 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		if addressed, ok := Trigger(msg); ok {
 			accountQ = addressed
 		}
+		if isLiteralVoice(accountQ) {
+			return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
+		}
 		if code, ok := NormalizeCode(accountQ); ok {
 			return redeem(ctx, s, in.Chat, chatHash, code, lang)
 		}
-		if cmd, _ := ParseGroupCmd(accountQ); cmd != gtNone {
+		if cmd, _ := ParseGroupCmd(accountQ); cmd != gtNone && !explicitVoice(accountQ) {
 			return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 		}
 		if ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
@@ -483,6 +511,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return replies
 	}
+	if IsYes(msg) || IsNo(msg) {
+		return text(tr(lang, "Қазір растауды күтіп тұрған өтініш жоқ. Бұрын жіберілген өтініштің жауабын қараңыз. Басқа әрекет үшін «мәзір» деп жазыңыз.", "Сейчас нет заявления, ожидающего подтверждения. Посмотрите ответ на уже отправленное заявление. Для другого действия напишите «меню».", "No application is waiting for confirmation now. Check the reply to the previous application. For another action, send «menu»."))
+	}
 	if TechProbe(msg) {
 		return text(techDeflect(lang))
 	}
@@ -493,7 +524,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return text(refusal(lang))
 	}
-	if cmd, _ := ParseGroupCmd(msg); cmd != gtNone {
+	if cmd, _ := ParseGroupCmd(msg); cmd != gtNone && !explicitVoice(msg) {
 		// a group-timetable command typed in a 1:1 chat: explain where it works, do not refuse it as personal data
 		return text(groupTTInPrivate(lang))
 	}
@@ -508,16 +539,16 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		return text(refusal(lang))
 	}
-	if IsAdminHelp(msg) {
+	if !isLiteralVoice(msg) && IsAdminHelp(msg) {
 		return text(adminMenu(lang, false))
 	}
-	if IsMenu(msg) {
+	if !isLiteralVoice(msg) && IsMenu(msg) {
 		return text(menu(lang)) // the linked account's numbered menu
 	}
-	if IsHelp(msg) {
+	if !explicitVoice(msg) && IsHelp(msg) {
 		return text(helpMenu(lang))
 	}
-	if isGradeQuestion(msg) || gradeFollowup(msg, sess) {
+	if !isLiteralVoice(msg) && (isGradeQuestion(msg) || gradeFollowup(msg, sess)) {
 		if !anyOf(msg, "3", "бағалар", "багалар", "оценки", "grades", "gpa") || gradeFollowup(msg, sess) {
 			replies, next := gradeReply(ctx, u, lang, msg, sess)
 			if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
@@ -526,7 +557,11 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 			return replies
 		}
 	}
-	switch ParseCommand(msg) {
+	command := ParseCommand(msg)
+	if isLiteralVoice(msg) {
+		command = CmdNone
+	}
+	switch command {
 	case CmdToday:
 		return text(timetable(ctx, u, lang, 0))
 	case CmdTomorrow:
@@ -555,8 +590,10 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 	if ok, _ := allow(ctx, "wa:pm:"+chatHash, 20, time.Minute); !ok {
 		return nil
 	}
-	if ok, _ := allow(ctx, "wa:dup:"+s.HashHex("dup", chatHash+"\x00"+strings.ToLower(strings.Join(strings.Fields(msg), " "))), 1, 10*time.Minute); !ok {
-		return nil
+	if !explicitVoice(msg) {
+		if ok, _ := allow(ctx, "wa:dup:"+s.HashHex("dup", chatHash+"\x00"+strings.ToLower(strings.Join(strings.Fields(msg), " "))), 1, 10*time.Minute); !ok {
+			return nil
+		}
 	}
 	if len([]rune(msg)) > s.MaxLen {
 		return text(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", s.MaxLen), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", s.MaxLen), fmt.Sprintf("The question is too long: at most %d characters.", s.MaxLen)))
@@ -571,7 +608,7 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 		}
 		return text(refusal(lang))
 	}
-	if cmd, _ := ParseGroupCmd(msg); cmd != gtNone {
+	if cmd, _ := ParseGroupCmd(msg); cmd != gtNone && !explicitVoice(msg) {
 		return text(groupTTInPrivate(lang))
 	}
 	if AsksContact(msg) || OthersData(msg) {
@@ -582,17 +619,17 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 		abuse("abuse-or-link", chatHash, chatHash, msg)
 		return text(refusal(lang))
 	}
-	if IsAdminHelp(msg) {
+	if !explicitVoice(msg) && IsAdminHelp(msg) {
 		return text(adminMenu(lang, false))
 	}
-	if IsHelp(msg) {
+	if !explicitVoice(msg) && IsHelp(msg) {
 		return text(helpMenu(lang))
 	}
 	// a greeting with no «Сива» needed in a 1:1 chat: a warm hello, not the «coming soon» line
-	if IsMenu(msg) && ParseCommand(msg) == CmdNone && !GroupPersonal(msg) {
+	if !explicitVoice(msg) && IsMenu(msg) && ParseCommand(msg) == CmdNone && !GroupPersonal(msg) {
 		return text(publicHello(lang))
 	}
-	if GroupPersonal(msg) || ParseCommand(msg) != CmdNone || IsStop(msg) {
+	if !isLiteralVoice(msg) && (GroupPersonal(msg) || ParseCommand(msg) != CmdNone || IsStop(msg)) {
 		return text(soonText(lang))
 	}
 	if ok, _ := allow(ctx, "wa:sd:"+sndHash, s.SenderDaily, 24*time.Hour); !ok {
@@ -665,9 +702,9 @@ func helpMenu(lang string) string {
 		"\n\n*Общие вопросы.* Отвечаю про учёбу, гранты, стипендии, Platonus, справки, расписание.\nПример: «Сива, как получить справку?»",
 		"\n\n*General questions.* I answer about study, grants, scholarships, Platonus, certificates, the timetable.\nExample: «Siva, how do I get a certificate?»"))
 	if voiceReady() {
-		b.WriteString(tr(lang, "\n\n*Дауыстық жауап:* «Сива, дауыспен жауап бер: 2+3 қанша?» Мәтінін де бірге жіберемін.",
-			"\n\n*Голосовой ответ:* «Сива, ответь голосом: сколько будет 2+3?» Текст тоже пришлю.",
-			"\n\n*Voice replies:* «Siva, reply with voice: what is 2+3?» I also send the text."))
+		b.WriteString(tr(lang, "\n\n*Тек дауыспен:* «Сива, гс1 <сұрақ>» — түсіндіріп жауап беру; «Сива, гс2 <мәтін>» — мәтінді ғана дыбыстау. «Дауыспен жауап бер: …» де жұмыс істейді.",
+			"\n\n*Только голосом:* «Сива, гс1 <вопрос>» — ответ с объяснением; «Сива, гс2 <текст>» — озвучить без объяснений. Можно также «ответь голосом: …».",
+			"\n\n*Voice only:* «Siva, gs1 <question>» explains the answer; «Siva, gs2 <text>» reads the text without explaining. «Reply with voice: …» also works."))
 	}
 	if features.Enabled("whatsapp") {
 		b.WriteString(tr(lang, "\n\n*Топта кесте* (топ әкімшісі):\n• «Сива, кестені жазып тұр <топ коды>» — күнделікті кесте\n• «Сива, кестені тоқтат», «Сива, кесте баптауы»\n• «Сива, еске сал қос» / «өшір»",

@@ -16,6 +16,11 @@ func WithWhatsAppHistory(ctx context.Context, history []Msg) context.Context {
 }
 
 type spokenReplyKey struct{}
+type explainedSpokenReplyKey struct{}
+
+func WithExplainedSpokenReply(ctx context.Context) context.Context {
+	return context.WithValue(WithSpokenReply(ctx), explainedSpokenReplyKey{}, true)
+}
 
 func WithSpokenReply(ctx context.Context) context.Context {
 	return context.WithValue(ctx, spokenReplyKey{}, true)

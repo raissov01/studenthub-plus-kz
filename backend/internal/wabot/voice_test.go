@@ -42,6 +42,7 @@ func setupVoice(t *testing.T, status int) (*int, *map[string]any) {
 		if r.URL.Path != "/test-voice" || r.URL.Query().Get("output_format") != "opus_48000_64" {
 			t.Error("wrong speech endpoint/format")
 		}
+		body = nil
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
@@ -75,10 +76,10 @@ func TestVoiceOnlyOnExplicitRequest(t *testing.T) {
 		t.Fatal("ordinary text triggered speech generation")
 	}
 	replies, ok = answerAIResult(context.Background(), s, "kk", chat.WAGroup, "дауыспен жауап бер: 2+3 қанша?", "sender", true)
-	if !ok || len(replies) != 2 || *calls != 1 || replies[1].Audio == nil || replies[0].Text != ai.answer {
-		t.Fatal("voice request did not return text plus audio")
+	if !ok || len(replies) != 1 || *calls != 1 || replies[0].Audio == nil || replies[0].Text != "" || replies[0].historyText != ai.answer {
+		t.Fatal("voice request did not return audio only")
 	}
-	a := replies[1].Audio
+	a := replies[0].Audio
 	if a.Seconds != 2 || a.Mime != "audio/ogg; codecs=opus" || !bytes.Equal(a.Data, voiceFixture()) {
 		t.Fatal("voice metadata mismatch")
 	}
@@ -90,15 +91,15 @@ func TestVoiceOnlyOnExplicitRequest(t *testing.T) {
 	}
 }
 
-func TestVoiceFailureKeepsTextAndCanBeRetried(t *testing.T) {
+func TestVoiceFailureHasRetryNoticeAndNoDuplicateAnswer(t *testing.T) {
 	s := env(t, false)
 	memLimits(t)
 	ai := useAI(t)
 	ai.answer = "Жауап."
 	calls, _ := setupVoice(t, 503)
 	replies, ok := answerAIResult(context.Background(), s, "kk", chat.WAGroup, "дауыспен жауап бер: грант деген не?", "sender", true)
-	if ok || len(replies) != 1 || !strings.HasPrefix(replies[0].Text, ai.answer) || *calls != 1 {
-		t.Fatal("voice failure dropped usable text or cannot retry")
+	if ok || len(replies) != 1 || strings.Contains(replies[0].Text, ai.answer) || *calls != 1 {
+		t.Fatal("voice failure needs a retry notice without duplicate answer")
 	}
 	if strings.Contains(replies[0].Text, "test-voice-secret") || reTechnicalOutput.MatchString(replies[0].Text) {
 		t.Fatal("provider details leaked")
@@ -117,11 +118,11 @@ func TestVoiceCanReadLastAnswerFromOwnGroupContext(t *testing.T) {
 	calls, _ := setupVoice(t, 200)
 	ctx := chat.WithWhatsAppHistory(context.Background(), []chat.Msg{{Role: "assistant", Content: "Сабақ сегізде басталады."}})
 	replies, ok := answerAIResult(ctx, s, "kk", chat.WAGroup, "дауыспен жауап бер", "sender", true)
-	if !ok || len(replies) != 2 || *calls != 1 || ai.calls != 0 {
+	if !ok || len(replies) != 1 || *calls != 1 || ai.calls != 0 {
 		t.Fatal("reading previous answer failed")
 	}
 	replies, ok = answerAIResult(context.Background(), s, "kk", chat.WAGroup, "дауыспен жауап бер", "sender", true)
-	if !ok || len(replies) != 2 || replies[1].Audio == nil || *calls != 2 || ai.calls != 0 {
+	if !ok || len(replies) != 1 || replies[0].Audio == nil || *calls != 2 || ai.calls != 0 {
 		t.Fatal("voice request without text/history should send a spoken greeting")
 	}
 }
@@ -185,7 +186,7 @@ func TestNaturalVoiceRequestFromWhatsApp(t *testing.T) {
 	for _, q := range []string{"Сива, дауыстық хабарлама жіберші", "Сива, голосовой жиберші", "Сива, отправь голосовое"} {
 		who := nextChat(false)
 		replies := Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: q})
-		if len(replies) != 2 || replies[1].Audio == nil || !strings.Contains(replies[0].Text, "Сива") {
+		if len(replies) != 1 || replies[0].Audio == nil || replies[0].Text != "" {
 			t.Fatalf("natural voice command missed: %q", q)
 		}
 	}
