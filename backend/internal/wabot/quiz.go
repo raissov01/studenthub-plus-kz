@@ -1,0 +1,192 @@
+package wabot
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+)
+
+type QuizRequest struct {
+	Topic, FileName, Lang string
+	Data                  []byte
+	Count                 int
+	Notes                 bool
+}
+type QuizResult struct {
+	URL   string
+	Count int
+	Error string
+}
+
+var CreateQuiz func(context.Context, *auth.User, QuizRequest) QuizResult
+
+type pendingQuiz struct {
+	count int
+	notes bool
+	topic string
+	at    time.Time
+}
+
+var quizDialogs = struct {
+	sync.Mutex
+	items map[string]pendingQuiz
+}{items: map[string]pendingQuiz{}}
+var quizCount = regexp.MustCompile(`(?i)(\d{1,4})\s*(?:сұрақ[а-яәғқңөұүі]*|сурак[а-я]*|вопрос[а-я]*|questions?)`)
+
+func quizTopic(q string) string {
+	if addressed, ok := Trigger(q); ok {
+		q = addressed
+	}
+	q = quizCount.ReplaceAllString(q, "")
+	ignored := map[string]bool{}
+	for _, word := range strings.Fields("квиз куиз тест quiz жаса жасап жасашы жасай жасайсын жасайсынба жасайаласынба жасайаласын жасау жасауга жасапберши жасапбер квизжаса квизжасапбер курастыр курастырып курастыршы курастырыпбер создай создать сделай сделать составь составить create make generate дайын готовый готовых готовые сурак questions question берши бер маган мне пожалуйста can you please a an for me по на из алaсын аласын ба ма бе ме") {
+		ignored[word] = true
+	}
+	words := []string{}
+	for _, word := range strings.Fields(q) {
+		word = strings.Trim(word, " ,.!?:;—-\n\"«»")
+		if !ignored[commandLetters.Replace(strings.ToLower(word))] {
+			words = append(words, word)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+func quizQuestion(q string) bool {
+	q = commandLetters.Replace(strings.ToLower(q))
+	if word(q) == "5" {
+		return true
+	}
+	has := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(q, w) {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("квиз", "куиз", "тест", "quiz") {
+		return false
+	}
+	if has("калай", "как ", "деген не", "болад", "бола ма") {
+		return false
+	}
+	return has("жаса", "курастыр", "созда", "сдела", "состав", "create", "make", "generate") || anyOf(q, "квиз", "куиз", "quiz", "тест", "5")
+}
+func quizPending(key string) (pendingQuiz, bool) {
+	quizDialogs.Lock()
+	defer quizDialogs.Unlock()
+	for k, v := range quizDialogs.items {
+		if time.Since(v.at) > 15*time.Minute {
+			delete(quizDialogs.items, k)
+		}
+	}
+	v, ok := quizDialogs.items[key]
+	return v, ok
+}
+func quizWait(key string, state pendingQuiz) {
+	quizDialogs.Lock()
+	defer quizDialogs.Unlock()
+	if len(quizDialogs.items) >= 256 {
+		for k := range quizDialogs.items {
+			delete(quizDialogs.items, k)
+			break
+		}
+	}
+	state.at = time.Now()
+	quizDialogs.items[key] = state
+}
+func quizClear(key string) { quizDialogs.Lock(); delete(quizDialogs.items, key); quizDialogs.Unlock() }
+func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, lang string) ([]Reply, bool) {
+	if explicitVoice(q) {
+		return nil, false
+	}
+	key := s.HashHex("chat", in.Chat)
+	pending, waiting := quizPending(key)
+	initial := quizQuestion(q)
+	if !initial && !waiting && in.Document == nil {
+		return nil, false
+	}
+	if !initial && !waiting && in.Document != nil {
+		return text(tr(lang, "Осы файлдан квиз жасау үшін «квиз жаса» деп жазыңыз, содан кейін файлды қайта жіберіңіз.", "Чтобы сделать квиз из файла, напишите «создай квиз», затем отправьте файл ещё раз.", "To make a quiz from this file, send ‘create quiz’, then resend the file.")), true
+	}
+	if !initial && in.Document == nil && (ParseCommand(q) != CmdNone || isGradeQuestion(q) || IsHelp(q) || IsMenu(q) || IsStop(q)) {
+		quizClear(key)
+		return nil, false
+	}
+	if CreateQuiz == nil {
+		return text(tr(lang, "Квиз қазір қолжетімсіз.", "Квизы сейчас недоступны.", "Quizzes are unavailable right now.")), true
+	}
+	if u.NeedsConsent() {
+		return text(tr(lang, "Алдымен сайтқа кіріп, деректерді өңдеуге келісіңіз:", "Сначала войдите на сайт и дайте согласие:", "First sign in and accept consent on the site:") + "\n" + config.SiteURL() + "/quiz/new"), true
+	}
+	request := QuizRequest{Lang: lang, Count: 10}
+	if waiting {
+		request.Count = pending.count
+		request.Notes = pending.notes
+	}
+	if waiting && pending.topic != "" {
+		if count, err := strconv.Atoi(strings.TrimSpace(q)); err == nil {
+			request.Topic = pending.topic
+			request.Count = count
+		}
+	}
+	if m := quizCount.FindStringSubmatch(q); m != nil {
+		request.Count, _ = strconv.Atoi(m[1])
+	}
+	folded := commandLetters.Replace(strings.ToLower(q))
+	if strings.Contains(folded, "конспект") || strings.Contains(folded, "lecture") || strings.Contains(folded, "notes") {
+		request.Notes = true
+	}
+	if in.Document != nil {
+		request.FileName = filepath.Base(in.Document.FileName)
+		request.Data = in.Document.Data
+		if in.Document.Error != "" || len(request.Data) == 0 || len(request.Data) > 4<<20 {
+			return text(tr(lang, "Файл жүктелмеді. Word (.docx), PDF немесе Excel (.xlsx), 4 МБ-қа дейін жіберіңіз.", "Не удалось загрузить файл. Пришлите Word (.docx), PDF или Excel (.xlsx) до 4 МБ.", "File download failed. Send Word (.docx), PDF or Excel (.xlsx), up to 4 MB.")), true
+		}
+	} else if request.Topic == "" {
+		topic := quizTopic(q)
+		if len([]rune(topic)) < 3 || (request.Notes && initial) || strings.Contains(folded, "файл") || strings.Contains(folded, "pdf") || strings.Contains(folded, "ворд") {
+			quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes})
+			return text(tr(lang, "Қай тақырыптан квиз керек? Мысалы: «Философиядан 10 сұрақ». Немесе дайын тесттің Word/PDF/Excel файлын жіберіңіз. Конспекттен сұрақ құрастыру үшін «конспекттен квиз жаса» деп жазыңыз.", "На какую тему сделать квиз? Например: «Философия, 10 вопросов». Или пришлите Word/PDF/Excel с готовым тестом. Для генерации из конспекта напишите «создай квиз из конспекта».", "What topic? For example: ‘Philosophy, 10 questions’. Or send a Word/PDF/Excel ready-made test. To generate from notes, send ‘create quiz from notes’.")), true
+		}
+		request.Topic = topic
+	}
+	if (len(request.Data) == 0 || request.Notes) && (request.Count < 1 || request.Count > 20) {
+		quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes, topic: request.Topic})
+		return text(tr(lang, "Тақырып не конспект бойынша бір ретте 1–20 сұрақ жасаймын. Қажетті санын жазыңыз.", "Из темы или конспекта создаю 1–20 вопросов за раз. Укажите количество.", "For a topic or notes, choose 1–20 questions per request.")), true
+	}
+	if ok, _ := allow(ctx, "wa:quiz:"+key, 10, time.Hour); !ok {
+		return text(tr(lang, "Квиз сұраулары тым жиі. Кейінірек көріңіз.", "Слишком много запросов квиза. Попробуйте позже.", "Too many quiz requests. Try again later.")), true
+	}
+	message := in.ID
+	if message == "" {
+		message = q + request.FileName + fmt.Sprint(len(request.Data))
+	}
+	dedupe := "wa:quiz:request:" + s.HashHex("quiz", in.Chat+"\x00"+message)
+	if ok, _ := allow(ctx, dedupe, 1, 24*time.Hour); !ok {
+		return nil, true
+	}
+	cctx, cancel := context.WithTimeout(ctx, 110*time.Second)
+	defer cancel()
+	result := CreateQuiz(cctx, u, request)
+	if result.Error != "" {
+		ratelimit.Reset(ctx, dedupe)
+		return text(Format(result.Error)), true
+	}
+	quizClear(key)
+	link := config.SiteURL() + result.URL
+	if strings.HasPrefix(result.URL, "/quiz/new?import=") {
+		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Алдын ала қарап, қажетті сұрақтарды таңдаңыз:\n%s\nБұл сілтемені 15 минут ішінде ашыңыз. Квиз тек сақтағаннан кейін жасалады.", result.Count, link), fmt.Sprintf("В файле найдено %d вопросов. Проверьте и выберите нужные:\n%s\nОткройте ссылку в течение 15 минут. Квиз создастся после сохранения.", result.Count, link), fmt.Sprintf("Found %d questions. Review and select them:\n%s\nOpen within 15 minutes. The quiz is created when you save.", result.Count, link))), true
+	}
+	return text(tr(lang, fmt.Sprintf("%d сұрақтық жеке жоба дайын:\n%s\nЖИ құрастырған сұрақтар мен дұрыс жауаптарды тексеріп, сақтаңыз.", result.Count, link), fmt.Sprintf("Личный черновик на %d вопросов готов:\n%s\nПроверьте вопросы и ответы ИИ, затем сохраните.", result.Count, link), fmt.Sprintf("Your private %d-question draft is ready:\n%s\nReview the AI-generated questions and answers, then save.", result.Count, link))), true
+}

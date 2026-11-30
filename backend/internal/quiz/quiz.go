@@ -84,6 +84,7 @@ func Routes(mux httpx.Router) {
 	h("GET /api/quiz/media/{name}", serveMedia)
 	h("POST /api/quiz/import/xlsx", w(importXLSX))
 	h("POST /api/quiz/import/ready", w(importReady))
+	h("GET /api/quiz/import/draft/{code}", auth.Need(getReadyDraft))
 	h("GET /api/quiz/import/template.xlsx", template)
 	// AI
 	h("GET /api/quiz/generate/usage", auth.Need(aiUsage))

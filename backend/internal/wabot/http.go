@@ -111,7 +111,7 @@ func internal(h func(http.ResponseWriter, *http.Request, Settings)) http.Handler
 
 func postMessage(w http.ResponseWriter, r *http.Request, s Settings) {
 	var in Incoming
-	if err := httpx.Decode(r, &in, 16<<10); err != nil {
+	if err := httpx.Decode(r, &in, 6<<20); err != nil {
 		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
 		return
 	}

@@ -21,7 +21,7 @@ const blank = (): QuizInput => ({
   version: 0,
   questions: [emptyQuestion()],
 });
-export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean }) {
+export function QuizEditor({ id, notes = false, importCode = '' }: { id?: string; notes?: boolean; importCode?: string }) {
   const { tt, lang } = useApp();
   const router = useRouter();
   const task = useTask();
@@ -36,7 +36,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
   const [sel, setSel] = useState(0);
   const [invalidQuestion, setInvalidQuestion] = useState(0),
     [conflict, setConflict] = useState(false);
-  const [mode, setMode] = useState<'manual' | 'text' | 'files' | 'ready'>(notes ? 'files' : 'manual');
+  const [mode, setMode] = useState<'manual' | 'text' | 'files' | 'ready'>(importCode ? 'ready' : notes ? 'files' : 'manual');
   const [importSource, setImportSource] = useState('');
   const [text, setText] = useState(''),
     [files, setFiles] = useState<File[]>([]),
@@ -54,6 +54,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
         if (active) {
           setDoc({ ...r.quiz, questions: r.questions });
           setReview(r.quiz.isDraft && r.quiz.source.startsWith('ai_'));
+          setImportSource(r.quiz.source === 'ai_topic' ? 'ai_topic' : '');
           setLoaded(true);
         }
       },
@@ -152,7 +153,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
               : tt('Квиз жасау', 'Создать квиз')}
         </h1>
         <p className="muted">
-          {review && importSource === 'document' ? tt('Таңдалған сұрақтар импортталды. Атауын, дұрыс жауаптарын және көріну баптауын тексеріп, сақтаңыз.', 'Выбранные вопросы импортированы. Проверьте название, ответы и доступ, затем сохраните.') : review
+          {review && importSource === 'ai_topic' ? tt('ЖИ құрастырған сұрақтар мен дұрыс жауаптарды тексеріп, қажет болса түзетіңіз.', 'Проверьте вопросы и правильные ответы ИИ, при необходимости исправьте.') : review && importSource === 'document' ? tt('Таңдалған сұрақтар импортталды. Атауын, дұрыс жауаптарын және көріну баптауын тексеріп, сақтаңыз.', 'Выбранные вопросы импортированы. Проверьте название, ответы и доступ, затем сохраните.') : review
             ? tt(
                 'Әр жауапты конспект үзіндісімен салыстырыңыз. Сұрақтарды өзгертіп не жойып, содан кейін сақтаңыз.',
                 'Сверьте каждый ответ с цитатой из конспекта. Измените или удалите вопросы, затем сохраните.',
@@ -311,7 +312,7 @@ export function QuizEditor({ id, notes = false }: { id?: string; notes?: boolean
           </button>
         </form>
       ) : mode === 'ready' ? (
-        <ReadyImport capacity={MAX_QUIZ_QUESTIONS - doc.questions.filter(q => q.prompt.trim()).length} apply={(questions, name) => {
+        <ReadyImport code={importCode} capacity={MAX_QUIZ_QUESTIONS - doc.questions.filter(q => q.prompt.trim()).length} apply={(questions, name) => {
           patch({ questions: [...doc.questions.filter(q => q.prompt.trim()), ...questions], title: doc.title || name.slice(0, 200) });
           setImportSource('document'); setReview(true); setMode('manual'); setSel(0);
           setNotice(tt(`Қосылды: ${questions.length} сұрақ. Сақтар алдында тексеріңіз.`, `Добавлено: ${questions.length} вопросов. Проверьте перед сохранением.`));

@@ -40,6 +40,9 @@ func calcContains(q string, words ...string) bool {
 }
 func examCalcQuestion(q string) bool {
 	q = commandLetters.Replace(strings.ToLower(q))
+	if calcContains(q, "gpa", "гпа", "жпа") && !calcContains(q, "емес", "не gpa", "не гпа", "not gpa") {
+		return false
+	}
 	return calcContains(q, "сесси", "емтихан", "экзамен", "exam", "session") && calcContains(q, "балл", "канша", "неше", "сколько", "need", "калькулятор", "calculator", "алу", "алгым", "жету", "жетк", "оценк", "багак")
 }
 func calcScore(s string) *float64 {

@@ -29,15 +29,16 @@ import (
 
 // Incoming is one WhatsApp message as the transport forwards it.
 type Incoming struct {
-	Joined     bool   `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
-	ID         string `json:"id"`
-	Chat       string `json:"chat"`   // the chat: «…@s.whatsapp.net» (private) or «…@g.us» (group)
-	Sender     string `json:"sender"` // the author (the same as Chat in a private chat)
-	Group      bool   `json:"group"`
-	Text       string `json:"text"`
-	Mentioned  bool   `json:"mentioned"`  // the bot's own id is in the mention list
-	ReplyToBot bool   `json:"replyToBot"` // a reply to one of the bot's messages
-	FromMe     bool   `json:"fromMe"`     // sent by the bot's own account (never answered)
+	Document   *Document `json:"document,omitempty"`
+	Joined     bool      `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
+	ID         string    `json:"id"`
+	Chat       string    `json:"chat"`   // the chat: «…@s.whatsapp.net» (private) or «…@g.us» (group)
+	Sender     string    `json:"sender"` // the author (the same as Chat in a private chat)
+	Group      bool      `json:"group"`
+	Text       string    `json:"text"`
+	Mentioned  bool      `json:"mentioned"`  // the bot's own id is in the mention list
+	ReplyToBot bool      `json:"replyToBot"` // a reply to one of the bot's messages
+	FromMe     bool      `json:"fromMe"`     // sent by the bot's own account (never answered)
 	// SenderAdmin: the author is an admin of the WhatsApp group (the transport reads the group's participants)
 	SenderAdmin bool `json:"senderAdmin"`
 	Forwarded   bool `json:"forwarded"`
@@ -45,6 +46,7 @@ type Incoming struct {
 
 // Document is a file to send.
 type Document struct {
+	Error    string `json:"error,omitempty"`
 	FileName string `json:"fileName"`
 	Mime     string `json:"mime"`
 	Data     []byte `json:"data"` // base64 in JSON
@@ -96,7 +98,7 @@ func Handle(ctx context.Context, s Settings, in Incoming) []Reply {
 		in.Sender = in.Chat
 	}
 	switch {
-	case in.FromMe || in.Chat == "" || strings.TrimSpace(Normalize(in.Text)) == "" || HasControl(in.Text):
+	case in.FromMe || in.Chat == "" || (strings.TrimSpace(Normalize(in.Text)) == "" && in.Document == nil) || HasControl(in.Text):
 		return nil // own messages (loop protection), status / broadcast / newsletters, media without text, crafted text
 	case in.Group != strings.HasSuffix(in.Chat, "@g.us"):
 		return nil
@@ -231,6 +233,9 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		if IsHelp(q) {
 			return reply(helpMenu(lang))
 		}
+	}
+	if !explicitVoice(q) && quizQuestion(q) {
+		return reply(tr(lang, "Квиз жасау үшін маған жекеге тақырыпты немесе Word/PDF/Excel файлын жіберіңіз.", "Для создания квиза напишите мне в личку тему или пришлите Word/PDF/Excel.", "To create a quiz, send me the topic or Word/PDF/Excel file in private."))
 	}
 	if !isLiteralVoice(q) && (GroupPersonal(q) || isGradeQuestion(q)) {
 		return reply(privateHint(lang))
@@ -421,9 +426,9 @@ func linkHelp(lang string, _ Settings) string {
 }
 
 func menu(lang string) string {
-	return tr(lang, "*SIVA мәзірі* — нөмірін жазыңыз:\n1. Бүгінгі кесте\n2. Ертеңгі кесте\n3. Бағалар\n4. Справка\n\nСұрағыңызды жай жаза беріңіз. Ажырату: *тоқтат*",
-		"*Меню SIVA* — напишите номер:\n1. Расписание на сегодня\n2. Расписание на завтра\n3. Оценки\n4. Справка\n\nВопрос можно просто написать. Отвязать: *стоп*",
-		"*SIVA menu* — send the number:\n1. Today's timetable\n2. Tomorrow's timetable\n3. Grades\n4. Certificate\n\nOr just ask a question. Unlink: *stop*")
+	return tr(lang, "*SIVA мәзірі* — нөмірін жазыңыз:\n1. Бүгінгі кесте\n2. Ертеңгі кесте\n3. Бағалар\n4. Справка\n5. Квиз жасау\n\nСұрағыңызды жай жаза беріңіз. Ажырату: *тоқтат*",
+		"*Меню SIVA* — напишите номер:\n1. Расписание на сегодня\n2. Расписание на завтра\n3. Оценки\n4. Справка\n5. Создать квиз\n\nВопрос можно просто написать. Отвязать: *стоп*",
+		"*SIVA menu* — send the number:\n1. Today's timetable\n2. Tomorrow's timetable\n3. Grades\n4. Certificate\n5. Create quiz\n\nOr just ask a question. Unlink: *stop*")
 }
 
 func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
@@ -472,7 +477,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		if replies, ok := examCalcReply(ctx, chatHash, accountQ, lang); ok {
 			return replies
 		}
-		if ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
+		if quizQuestion(accountQ) || in.Document != nil || ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
 			if ok, _ := allow(ctx, "wa:help:"+chatHash, 10, time.Hour); !ok {
 				return nil
 			}
@@ -560,6 +565,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return text(helpMenu(lang))
 	}
 	if replies, ok := examCalcReply(ctx, chatHash, msg, lang); ok {
+		return replies
+	}
+	if replies, ok := quizReply(ctx, s, u, in, msg, lang); ok {
 		return replies
 	}
 	if !isLiteralVoice(msg) && (isGradeQuestion(msg) || gradeFollowup(msg, sess)) {
