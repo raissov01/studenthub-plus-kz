@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,20 +19,25 @@ import (
 
 var (
 	msgCertKeyReused = httpx.Msg{KK: "Бұл сұраныс кілті басқа өтінішке тиесілі.", RU: "Этот ключ запроса относится к другой заявке."}
-	msgCertPrevious  = httpx.Msg{KK: "Алдыңғы өтініш Platonus-та табылды. Нөмірі: %d.", RU: "Предыдущая заявка найдена в Platonus. Номер: %d."}
+	msgCertAccount   = httpx.Msg{
+		KK: "Өтінішті тексеру үшін оны бастаған Platonus есептік жазбасын қосыңыз.",
+		RU: "Чтобы проверить заявку, подключите учётную запись Platonus, в которой она была начата.",
+	}
+	msgCertPrevious = httpx.Msg{KK: "Алдыңғы өтініш Platonus-та табылды. Нөмірі: %d.", RU: "Предыдущая заявка найдена в Platonus. Номер: %d."}
 )
 
 var errCertCheckpoint = errors.New("platonus: certificate checkpoint failed")
 
 type certRun struct {
-	w   http.ResponseWriter
-	r   *http.Request
-	ctx context.Context
-	uid int64
-	in  instituteInfo
-	row *certRequest
-	t   *tracked
-	cl  *ssc.Client
+	w     http.ResponseWriter
+	r     *http.Request
+	ctx   context.Context
+	uid   int64
+	in    instituteInfo
+	row   *certRequest
+	t     *tracked
+	owner []byte
+	cl    *ssc.Client
 }
 
 func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key string, in instituteInfo, req ssc.CertificateRequest, row *certRequest) {
@@ -66,14 +70,36 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		httpx.Error(w, r, http.StatusConflict, "cert_in_progress", msgInProgress)
 		return
 	}
-	t, err := open(ctx, uid)
+	c := certRun{w: w, r: r, ctx: ctx, uid: uid, in: in, row: row}
+	if row != nil && row.providerOwner == nil {
+		// Historical rows cannot establish which account an unfinished write affected.
+		c.unknown(0)
+		return
+	}
+	t, err := openCertificate(ctx, uid)
 	if err != nil {
 		fail(w, r, "cert open", err)
 		return
 	}
-	c := certRun{w: w, r: r, ctx: ctx, uid: uid, in: in, row: row, t: t}
+	c.t = t
+	c.owner, err = certificateOwner(ctx, uid, t)
+	if err != nil {
+		c.upstreamFailure("cert owner", err)
+		return
+	}
+	if (row != nil && !hmac.Equal(c.owner, row.providerOwner)) ||
+		(original != nil && !hmac.Equal(c.owner, original.providerOwner)) {
+		httpx.Error(w, r, http.StatusConflict, "cert_account_changed", msgCertAccount)
+		return
+	}
+	if row != nil && row.state == "creating" {
+		// The university has not returned an application ID. Its list has
+		// no field linking an independently created application to this POST.
+		c.unknown(0)
+		return
+	}
 	c.cl = t.sscClient(platonusLang, ssc.WithPollInterval(CertPoll), ssc.WithBeforeSubmit(func(ctx context.Context, id int) error {
-		if err := c.row.checkpoint(ctx, "submitting", id, nil, nil); err != nil {
+		if err := c.row.checkpoint(ctx, "submitting", id); err != nil {
 			return fmt.Errorf("%w: %w", errCertCheckpoint, err)
 		}
 		return nil
@@ -88,9 +114,6 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 	apps, err := c.cl.ListApplications(ctx)
 	if err != nil {
 		if row.state != "preflight" {
-			if t.isExpired(err) {
-				markExpired(ctx, uid)
-			}
 			c.unknown(row.appID)
 		} else {
 			c.upstreamFailure("cert list", err)
@@ -98,44 +121,9 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		return
 	}
 
-	// Legacy incomplete rows never recorded which POST had been attempted.
-	// They can be reconciled by a verified advanced state, but never retried
-	// from a saved draft alone.
-	switch row.state {
-	case "submitting", "unknown", "reserved", "failed":
-		if row.appID == 0 {
-			a := findNewCertApplication(apps, row)
-			if ssc.SubmittedStatus(a.StatusID) || a.Failed() {
-				c.finish("rejected", a.ID, c.previous(a), 0)
-			} else {
-				c.unknown(0)
-			}
-			return
-		}
+	if row.state == "submitting" {
 		c.reconcile(findCertApplication(apps, row.appID, row.service), row.key == key)
 		return
-	case "creating":
-		a := findNewCertApplication(apps, row)
-		if a.ID == 0 {
-			c.unknown(0)
-			return
-		}
-		owner, err := c.createOwner([]ssc.Application{a})
-		if err != nil || !hmac.Equal(owner, row.createOwner) {
-			c.unknown(0)
-			return
-		}
-		if ssc.SubmittedStatus(a.StatusID) || a.Failed() {
-			c.finish("rejected", a.ID, c.previous(a), 0)
-			return
-		}
-		if a.StatusID != ssc.StatusSaved {
-			c.unknown(a.ID)
-			return
-		}
-		if !c.saveDraft(a.ID) {
-			return
-		}
 	}
 
 	if row.state == "draft" {
@@ -181,18 +169,7 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		return
 	}
 
-	var priorIDs = []int{}
-	for _, a := range apps {
-		if a.ServiceID == req.ServiceID && a.ID > 0 {
-			priorIDs = append(priorIDs, a.ID)
-		}
-	}
-	owner, err := c.createOwner(apps)
-	if err != nil {
-		c.upstreamFailure("cert owner", err)
-		return
-	}
-	if err := c.row.checkpoint(ctx, "creating", 0, priorIDs, owner); err != nil {
+	if err := c.row.checkpoint(ctx, "creating", 0); err != nil {
 		certPersistenceFailure(w, r, 0, err)
 		return
 	}
@@ -219,14 +196,11 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		c.reject(0, pe.Text)
 		return
 	}
-	if t.isExpired(err) {
-		markExpired(ctx, uid)
-	}
 	c.unknown(0)
 }
 
 func (c *certRun) reserve(key string, req ssc.CertificateRequest, fingerprint []byte, take, resume *certRequest, replaced certResponse) bool {
-	row, capped, err := reserveCert(c.ctx, c.uid, key, req, fingerprint, take, resume, replaced)
+	row, capped, err := reserveCert(c.ctx, c.uid, key, req, fingerprint, c.owner, take, resume, replaced)
 	if err != nil {
 		appID := 0
 		if take != nil {
@@ -248,41 +222,32 @@ func (c *certRun) dailyLimit() {
 	httpx.Error(c.w, c.r, http.StatusTooManyRequests, "cert_daily_limit", msgCertLimit)
 }
 
-func (c *certRun) createOwner(apps []ssc.Application) ([]byte, error) {
-	var studentID int64
-	for _, a := range apps {
-		if a.StudentID > 0 {
-			studentID = a.StudentID
-			break
-		}
+func certificateOwner(ctx context.Context, uid int64, t *tracked) ([]byte, error) {
+	rest, err := t.restClient(platonusLang)
+	if err != nil {
+		return nil, err
 	}
-	if studentID == 0 {
-		rest, err := c.t.restClient(platonusLang)
+	card, err := rest.StudentCard(ctx)
+	if err != nil {
+		return nil, err
+	}
+	studentID := card.StudentID
+	if studentID <= 0 {
+		studentID, err = rest.PersonID(ctx)
 		if err != nil {
 			return nil, err
 		}
-		card, err := rest.StudentCard(c.ctx)
-		if err != nil {
-			return nil, err
-		}
-		studentID = card.StudentID
 		if studentID <= 0 {
-			studentID, err = rest.PersonID(c.ctx)
-			if err != nil {
-				return nil, err
-			}
-			if studentID <= 0 {
-				return nil, errors.New("platonus: certificate account identity missing")
-			}
+			return nil, errors.New("platonus: certificate account identity missing")
 		}
 	}
 	mac := hmac.New(sha256.New, auth.PlatonusSessionKey())
-	fmt.Fprintf(mac, "platonus-certificate-owner-v1:%d:%s:%d", c.uid, c.t.Base(), studentID)
+	fmt.Fprintf(mac, "platonus-certificate-owner-v1:%d:%s:%d", uid, t.Base(), studentID)
 	return mac.Sum(nil), nil
 }
 
 func (c *certRun) saveDraft(id int) bool {
-	if err := c.row.checkpoint(c.ctx, "draft", id, nil, nil); err != nil {
+	if err := c.row.checkpoint(c.ctx, "draft", id); err != nil {
 		certPersistenceFailure(c.w, c.r, id, err)
 		return false
 	}
@@ -317,9 +282,6 @@ func (c *certRun) submit(req ssc.CertificateRequest) {
 				storeCertList(c.ctx, c.uid, applicationsView(apps))
 				c.reconcile(findCertApplication(apps, row.appID, row.service), true)
 			} else {
-				if c.t.isExpired(err) {
-					markExpired(c.ctx, c.uid)
-				}
 				c.unknown(row.appID)
 			}
 		default:
@@ -360,7 +322,6 @@ func (c *certRun) submit(req ssc.CertificateRequest) {
 
 func (c *certRun) upstreamFailure(what string, err error) {
 	if c.t.isExpired(err) {
-		markExpired(c.ctx, c.uid)
 		fail(c.w, c.r, what, ErrExpired)
 		return
 	}
@@ -375,31 +336,6 @@ func findCertApplication(apps []ssc.Application, id, service int) ssc.Applicatio
 		}
 	}
 	return ssc.Application{}
-}
-
-// SSC's list timestamps have minute precision in Kazakhstan time. Combine
-// the time window with the preflight baseline so an old or competing draft
-// is never chosen as the result of an ambiguous create.
-func findNewCertApplication(apps []ssc.Application, row *certRequest) ssc.Application {
-	const format = "02-01-2006 15:04"
-	katu := time.FixedZone("UTC+5", 5*60*60)
-	since := row.started.Truncate(time.Minute)
-	until := row.started.Add(pendingBlock).Truncate(time.Minute)
-	var candidate ssc.Application
-	for _, a := range apps {
-		if a.ID <= 0 || a.ServiceID != row.service || slices.Contains(row.priorIDs, a.ID) {
-			continue
-		}
-		created, err := time.ParseInLocation(format, a.Created, katu)
-		if err != nil || created.Before(since) || created.After(until) {
-			continue
-		}
-		if candidate.ID != 0 {
-			return ssc.Application{}
-		}
-		candidate = a
-	}
-	return candidate
 }
 
 func (c *certRun) reconcile(a ssc.Application, sameKey bool) {
@@ -486,7 +422,7 @@ func storeCertList(ctx context.Context, uid int64, apps Applications) {
 
 // Only a fresh provider list can advance an uncertain submission. The same
 // lock serializes this with POST replay and keeps service proof exactly once.
-func reconcileListedCertificates(r *http.Request, uid int64, apps []ssc.Application) {
+func reconcileListedCertificates(r *http.Request, uid int64, t *tracked, apps []ssc.Application) {
 	ids := make([]int, 0, len(apps))
 	for _, a := range apps {
 		if a.ID > 0 && (ssc.SubmittedStatus(a.StatusID) || a.Failed()) {
@@ -507,31 +443,43 @@ func reconcileListedCertificates(r *http.Request, uid int64, apps []ssc.Applicat
 		return
 	}
 	defer release()
-	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select `+certRequestColumns+` from platonus_cert_requests
-			where user_id = $1 and state in ('submitting', 'unknown') and application_id = any($2)`, uid, ids)
-		if err != nil {
-			return err
-		}
-		pending, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*certRequest, error) {
-			return scanCertRequest(row)
-		})
-		if err != nil {
-			return err
-		}
-		for _, row := range pending {
-			a := findCertApplication(apps, row.appID, row.service)
-			in := instituteInfo{Key: instituteOfService(row.service), Service: row.service}
-			state, response, proven, confirmed := reconciledCertOutcome(r, row, a, in)
-			if confirmed {
-				if err := writeCertOutcome(ctx, tx, row.id, row.state, state, a.ID, response, proven); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+	pool, err := db.Pool(ctx)
+	if err != nil {
+		log.Printf("platonus live: cert reconciliation: %s", errClass(err))
+		return
+	}
+	rows, err := pool.Query(ctx, `select `+certRequestColumns+` from platonus_cert_requests
+		where user_id = $1 and state = 'submitting' and provider_owner is not null and application_id = any($2)`, uid, ids)
+	if err != nil {
+		log.Printf("platonus live: cert reconciliation: %s", errClass(err))
+		return
+	}
+	pending, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*certRequest, error) {
+		return scanCertRequest(row)
 	})
 	if err != nil {
 		log.Printf("platonus live: cert reconciliation: %s", errClass(err))
+		return
+	}
+	if len(pending) == 0 {
+		return
+	}
+	owner, err := certificateOwner(ctx, uid, t)
+	if err != nil {
+		log.Printf("platonus live: cert reconciliation owner: %s", errClass(err))
+		return
+	}
+	for _, row := range pending {
+		if !hmac.Equal(owner, row.providerOwner) {
+			continue
+		}
+		a := findCertApplication(apps, row.appID, row.service)
+		in := instituteInfo{Key: instituteOfService(row.service), Service: row.service}
+		state, response, proven, confirmed := reconciledCertOutcome(r, row, a, in)
+		if confirmed {
+			if err := row.resolve(ctx, state, a.ID, response, proven); err != nil {
+				log.Printf("platonus live: cert reconciliation: %s", errClass(err))
+			}
+		}
 	}
 }

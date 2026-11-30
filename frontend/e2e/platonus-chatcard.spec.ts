@@ -19,20 +19,22 @@ async function base(page: Page, lang: string) {
   await page.route('**/api/me/platonus/regions**', route => route.fulfill({ json: { items: [{ id: 1889, name: '710000000 г.Астана' }] } }));
 }
 
-test('chat card: errors keep the draft editable, only an accepted request shows «sent»', async ({ page, lang }) => {
+test('chat card: errors keep the draft editable and an unconfirmed application stays pending', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await page.clock.install();
   await base(page, lang);
   await page.route('**/api/chat', route => route.fulfill({ json: { text: 'Draft ready', action: { type: 'platonus_certificate', draft: { languages: [2], orgName: 'Halyk Bank', orgType: 3, regionQuery: 'Астана' } } } }));
   const replies: { status: number; json: unknown }[] = [
     { status: 409, json: { error: { code: 'platonus_expired', message: 'expired' } } },
     { status: 409, json: { error: { code: 'cert_in_progress', message: 'another request is running' } } },
     { status: 202, json: { state: 'unknown' } }, // no application id: not proof of anything
-    { status: 201, json: { application: app, state: 'pending' } },
+    { status: 202, json: { applicationId: app.id, state: 'unknown' } },
   ];
   let posts = 0;
+  let confirmed = false;
   await page.route('**/api/me/platonus/certificates', async route => {
     if (route.request().method() === 'POST') { const r = replies[Math.min(posts++, replies.length - 1)]; return route.fulfill(r); }
-    return route.fulfill({ json: { items: posts >= replies.length ? [app] : [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } });
+    return route.fulfill({ json: { items: confirmed ? [app] : [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } });
   });
   await page.goto('/chat');
   await page.locator('#chatIn').fill('справка');
@@ -40,6 +42,7 @@ test('chat card: errors keep the draft editable, only an accepted request shows 
   const card = page.locator('#certChatCard');
   await expect(card).toBeVisible();
   await expect(card.locator('#certOrgShown')).toHaveText('Halyk Bank');
+  await page.clock.runFor(500);
   await card.getByRole('button', { name: '710000000 г.Астана' }).click();
   const confirm = card.locator('#certConfirm');
   await expect(confirm, 'disabled until «ознакомлен» is ticked').toBeDisabled();
@@ -64,8 +67,13 @@ test('chat card: errors keep the draft editable, only an accepted request shows 
   expect(posts).toBe(3);
 
   await confirm.click();
-  await expect(page.locator('#certChatDone')).toContainText(t('Анықтама өтінімі жіберілді', 'Заявка на справку отправлена'));
-  await expect(page.locator('#certChatDone')).toContainText(t('Анықтама', 'Справка'));
+  const tracking = page.locator('#certChatDone');
+  const sent = t('Анықтама өтінімі жіберілді', 'Заявка на справку отправлена');
+  await expect(tracking).toContainText(t('Өтінімнің күйі тексерілуде', 'Статус заявки проверяется'));
+  await expect(tracking).not.toContainText(sent);
+  confirmed = true;
+  await page.clock.runFor(20_500);
+  await expect(tracking).toContainText(sent);
   expect(posts).toBe(4);
 });
 

@@ -242,22 +242,70 @@ func parseMessage(body []byte) Message {
 		}
 	}
 	m.Reasons = rs
-	switch h := strings.TrimSpace(m.Header); {
-	case h != "" && len(rs) > 0:
-		m.Text = h + ": " + strings.Join(rs, "; ")
-	case h != "":
-		m.Text = h
-	case len(rs) > 0:
-		m.Text = strings.Join(rs, "; ")
-	default:
-		m.Text = strings.TrimSpace(plain)
-	}
+	m.Text = messageText(m.Header, plain, m.Reasons)
 	if t, ok := obj["messageType"]; ok {
 		_ = json.Unmarshal(t, &m.Type)
 	} else if t, ok := top["messageType"]; ok {
 		_ = json.Unmarshal(t, &m.Type)
 	}
 	return m
+}
+
+func messageText(header, plain string, reasons []string) string {
+	switch h := strings.TrimSpace(header); {
+	case h != "" && len(reasons) > 0:
+		return h + ": " + strings.Join(reasons, "; ")
+	case h != "":
+		return h
+	case len(reasons) > 0:
+		return strings.Join(reasons, "; ")
+	default:
+		return strings.TrimSpace(plain)
+	}
+}
+
+type writeAcknowledgment struct {
+	ApplicationID        int             `json:"application_id"`
+	CompanionRequiresAck bool            `json:"companionRequiresAck"`
+	Message              json.RawMessage `json:"message"`
+}
+
+// decodeWriteAcknowledgment recognizes the nested SSC write contract. Every
+// field that can change the write outcome must decode before it can be trusted.
+func decodeWriteAcknowledgment(body []byte) (writeAcknowledgment, Message, error) {
+	var ack *writeAcknowledgment
+	if err := json.Unmarshal(body, &ack); err != nil {
+		return writeAcknowledgment{}, Message{}, err
+	}
+	if ack == nil {
+		return writeAcknowledgment{}, Message{}, errors.New("SSC write acknowledgment is empty")
+	}
+	var message Message
+	if ack.Message != nil {
+		var wire *struct {
+			Type    int       `json:"messageType"`
+			Header  string    `json:"messageHeader"`
+			Plain   string    `json:"message"`
+			Reasons []*string `json:"reasonList"`
+		}
+		if err := json.Unmarshal(ack.Message, &wire); err != nil {
+			return writeAcknowledgment{}, Message{}, err
+		}
+		if wire == nil {
+			return writeAcknowledgment{}, Message{}, errors.New("SSC write acknowledgment message is null")
+		}
+		message.Type, message.Header = wire.Type, wire.Header
+		for _, reason := range wire.Reasons {
+			if reason == nil {
+				return writeAcknowledgment{}, Message{}, errors.New("SSC write acknowledgment reason is null")
+			}
+			if text := strings.TrimSpace(*reason); text != "" {
+				message.Reasons = append(message.Reasons, text)
+			}
+		}
+		message.Text = messageText(wire.Header, wire.Plain, message.Reasons)
+	}
+	return *ack, message, nil
 }
 
 var (

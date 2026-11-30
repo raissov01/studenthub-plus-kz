@@ -130,7 +130,7 @@ export function Chat() {
             {m.role === 'user' ? m.content : <MdLite s={m.content} />}
             {m.role === 'assistant' && m.action?.type === 'platonus_certificate' ? (
               <CertChatCard draft={m.action.draft} appId={m.action.appId}
-                onSubmitted={id => upd(s => { const x = s.chat[i]?.action; if (x) { x.done = true; x.appId = id; } })} />
+                onSubmitted={(id, state) => upd(s => { const x = s.chat[i]?.action; if (x) { x.done = state !== 'unknown'; x.appId = id; } })} />
             ) : null}
           </div>
         ))}

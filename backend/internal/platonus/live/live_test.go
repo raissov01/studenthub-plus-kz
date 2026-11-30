@@ -52,9 +52,11 @@ type mini struct {
 	statusAfterSubmit               atomic.Int32
 	createReply, submitReply        atomic.Value
 	listFailOnce, draftLoadFail     atomic.Bool
+	listEmpty                       atomic.Bool
+	independentStatus               atomic.Int32
 	dropCreateReply, createdVisible atomic.Bool
 	createdService, createdAtSubmit atomic.Int32
-	draftStudentID                  atomic.Int64
+	providerStudentID               atomic.Int64
 	createDelay                     atomic.Int64 // ms
 	lastSubmit                      atomic.Value // the last submitted application object (map)
 	submitFail, personDown          atomic.Bool
@@ -119,10 +121,15 @@ func newMini(t *testing.T) *mini {
 		case r.URL.Path == "/rest/api/person/personID":
 			w.Write(fixture(t, "client/testdata/person.json"))
 		case r.URL.Path == "/rest/integralGpa/selfStudentCard/ru":
-			if m.cardZeroIDs.Load() {
+			if m.cardZeroIDs.Load() || m.providerStudentID.Load() != 0 {
 				var c map[string]any
 				_ = json.Unmarshal(fixture(t, "client/testdata/gpa_card.json"), &c)
-				c["facultyID"], c["cafedraID"], c["professionID"], c["courseNumber"] = 0, 0, 0, 0
+				if m.cardZeroIDs.Load() {
+					c["facultyID"], c["cafedraID"], c["professionID"], c["courseNumber"] = 0, 0, 0, 0
+				}
+				if id := m.providerStudentID.Load(); id != 0 {
+					c["studentID"] = id
+				}
 				b, _ := json.Marshal(c)
 				w.Write(b)
 				return
@@ -173,6 +180,10 @@ func newMini(t *testing.T) *mini {
 		case r.URL.Path == "/calendarview":
 			jsp(fixture(t, "legacy/testdata/calendarview.html"))
 		case r.URL.Path == p+"ru/applications":
+			if m.listEmpty.Load() {
+				w.Write([]byte(`{"applications":[]}`))
+				return
+			}
 			if m.listFailOnce.Swap(false) {
 				w.WriteHeader(http.StatusBadGateway)
 				return
@@ -212,13 +223,16 @@ func newMini(t *testing.T) *mini {
 				apps := top["applications"].([]any)
 				if m.submits.Load() == 0 {
 					st = 1
+					if independent := m.independentStatus.Load(); independent > 0 {
+						st = int(independent)
+					}
 				}
 				created := time.Now().In(time.FixedZone("UTC+5", 5*60*60)).Format("02-01-2006 15:04")
 				status := "Выполнена"
 				if st == 1 {
 					status = "Сохранена"
 				}
-				studentID := m.draftStudentID.Load()
+				studentID := m.providerStudentID.Load()
 				if studentID == 0 {
 					studentID = 1001
 				}
@@ -348,6 +362,7 @@ func newMini(t *testing.T) *mini {
 		}
 		return fakeSession{base: m.srv.URL, cl: cl}, nil
 	}
+	openCertificateSession = Open
 	return m
 }
 

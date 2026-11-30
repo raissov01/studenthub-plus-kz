@@ -49,6 +49,18 @@ var Open = func(ctx context.Context, userID int64) (Session, error) {
 	return connSession{c}, nil
 }
 
+var openCertificateSession = func(ctx context.Context, userID int64) (Session, error) {
+	c, err := auth.OpenPinnedPlatonusConn(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pinnedCertificateSession{c}, nil
+}
+
+type pinnedCertificateSession struct{ *auth.PinnedPlatonusConn }
+
+func (s pinnedCertificateSession) Base() string { return strings.TrimRight(s.URL(""), "/") }
+
 type connSession struct{ c *auth.PlatonusConn }
 
 func (s connSession) Do(r *http.Request) (*http.Response, error) { return s.c.Do(r) }
@@ -165,7 +177,14 @@ func markExpired(ctx context.Context, userID int64) {
 
 // open returns the tracked session or a classified error (ErrExpired, auth.ErrPlatonusNotConnected, ...).
 func open(ctx context.Context, userID int64) (*tracked, error) {
-	s, err := Open(ctx, userID)
+	return track(Open(ctx, userID))
+}
+
+func openCertificate(ctx context.Context, userID int64) (*tracked, error) {
+	return track(openCertificateSession(ctx, userID))
+}
+
+func track(s Session, err error) (*tracked, error) {
 	if errors.Is(err, auth.ErrSessionExpired) {
 		return nil, ErrExpired
 	}

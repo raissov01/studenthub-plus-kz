@@ -543,6 +543,10 @@ func TestSubmitRequiresAcknowledgmentOrVerifiedStatus(t *testing.T) {
 		{"malformed", `{"message":`, StatusSaved, ErrSubmissionUnconfirmed},
 		{"unrecognized", `{"success":true}`, StatusSaved, ErrSubmissionUnconfirmed},
 		{"missing message text", `{"message":{"messageType":4}}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"malformed refusal", `{"message":false,"messageType":1}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"empty refusal", `{"message":{"messageType":1}}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"malformed reasons", `{"message":{"messageType":4,"reasonList":[2,"ok"]}}`, StatusSaved, ErrSubmissionUnconfirmed},
+		{"null reason", `{"message":{"messageType":4,"reasonList":[null,"ok"]}}`, StatusSaved, ErrSubmissionUnconfirmed},
 		{"bad message type", `{"message":{"messageType":"4"}}`, StatusSaved, ErrSubmissionUnconfirmed},
 		{"malformed nested message", `{"message":false,"messageType":4}`, StatusSaved, ErrSubmissionUnconfirmed},
 		{"verified acknowledgment", `{"message":{"messageHeader":"Заявка подана","messageType":4}}`, StatusSaved, nil},
@@ -557,5 +561,22 @@ func TestSubmitRequiresAcknowledgmentOrVerifiedStatus(t *testing.T) {
 				t.Fatalf("result %+v, error %v, creates %d, submits %d", res, err, f.creates.Load(), f.submits.Load())
 			}
 		})
+	}
+}
+
+func TestCreateDraftRequiresAValidReceiptOrExplicitRefusal(t *testing.T) {
+	for _, reply := range []string{
+		`{"message":false,"messageType":1}`,
+		`{"message":{"messageType":1}}`,
+		`{"application_id":900777,"message":{"messageType":4,"reasonList":[2,"ok"]}}`,
+		`{"application_id":900777,"message":{"messageType":1,"message":"refused"}}`,
+	} {
+		f := &fakeServer{t: t, createReply: reply}
+		srv := httptest.NewServer(f.handler())
+		id, err := New(&authDoer{}, srv.URL).CreateDraft(context.Background(), ServiceBusinessIT)
+		srv.Close()
+		if id != 0 || !errors.Is(err, ErrCreationUnconfirmed) || f.creates.Load() != 1 {
+			t.Fatalf("unconfirmed receipt %s: ID %d, error %v, attempts %d", reply, id, err, f.creates.Load())
+		}
 	}
 }

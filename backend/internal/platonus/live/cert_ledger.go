@@ -25,27 +25,26 @@ type certResponse struct {
 }
 
 type certRequest struct {
-	id          int64
-	key         string
-	service     int
-	languages   []int
-	state       string
-	appID       int
-	started     time.Time
-	priorIDs    []int
-	createOwner []byte
-	fingerprint []byte
-	response    certResponse
+	id            int64
+	key           string
+	service       int
+	languages     []int
+	state         string
+	appID         int
+	started       time.Time
+	providerOwner []byte
+	fingerprint   []byte
+	response      certResponse
 }
 
 const certRequestColumns = `id, coalesce(idempotency_key, ''), service_id, languages, state, coalesce(application_id, 0),
-	coalesce(create_started_at, created_at), prior_application_ids, create_owner, request_fingerprint, response`
+	created_at, provider_owner, request_fingerprint, response`
 
 func scanCertRequest(dbRow pgx.Row) (*certRequest, error) {
 	var row certRequest
 	var body []byte
 	err := dbRow.Scan(&row.id, &row.key, &row.service, &row.languages, &row.state, &row.appID,
-		&row.started, &row.priorIDs, &row.createOwner, &row.fingerprint, &body)
+		&row.started, &row.providerOwner, &row.fingerprint, &body)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -101,7 +100,7 @@ func certFingerprint(uid int64, req ssc.CertificateRequest) []byte {
 // reserveCert writes the audit and the preflight together. A takeover of a
 // recovered, still unsubmitted draft uses the original application and moves
 // its daily-limit slot to the new key in the same transaction.
-func reserveCert(ctx context.Context, uid int64, key string, req ssc.CertificateRequest, fingerprint []byte, take, resume *certRequest, replaced certResponse) (row *certRequest, capped bool, err error) {
+func reserveCert(ctx context.Context, uid int64, key string, req ssc.CertificateRequest, fingerprint, providerOwner []byte, take, resume *certRequest, replaced certResponse) (row *certRequest, capped bool, err error) {
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var n int
 		var excluding int64
@@ -126,7 +125,8 @@ func reserveCert(ctx context.Context, uid int64, key string, req ssc.Certificate
 			if resume != nil {
 				var err error
 				row, err = scanCertRequest(tx.QueryRow(ctx, `update platonus_cert_requests set state = 'draft',
-					application_id = $2, created_at = now() where id = $1 and state = 'preflight' returning `+certRequestColumns, resume.id, appID))
+					application_id = $2, created_at = now() where id = $1 and state = 'preflight' and provider_owner = $3 returning `+certRequestColumns,
+					resume.id, appID, providerOwner))
 				if err == nil && row == nil {
 					return pgx.ErrNoRows
 				}
@@ -135,9 +135,9 @@ func reserveCert(ctx context.Context, uid int64, key string, req ssc.Certificate
 		}
 		var err error
 		row, err = scanCertRequest(tx.QueryRow(ctx, `insert into platonus_cert_requests
-			(user_id, idempotency_key, service_id, languages, request_fingerprint, state, application_id)
-			values ($1, nullif($2, ''), $3, $4, $5, $6, nullif($7, 0)) returning `+certRequestColumns,
-			uid, key, req.ServiceID, req.Languages, fingerprint, state, appID))
+			(user_id, idempotency_key, service_id, languages, request_fingerprint, provider_owner, state, application_id)
+			values ($1, nullif($2, ''), $3, $4, $5, $6, $7, nullif($8, 0)) returning `+certRequestColumns,
+			uid, key, req.ServiceID, req.Languages, fingerprint, providerOwner, state, appID))
 		if err != nil {
 			return err
 		}
@@ -149,20 +149,18 @@ func reserveCert(ctx context.Context, uid int64, key string, req ssc.Certificate
 	return
 }
 
-func (row *certRequest) checkpoint(ctx context.Context, state string, appID int, priorIDs []int, owner []byte) error {
+func (row *certRequest) checkpoint(ctx context.Context, state string, appID int) error {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `update platonus_cert_requests set state = $2, application_id = nullif($3, 0),
-			prior_application_ids = $4, create_owner = $5,
-			created_at = case when state = 'preflight' then now() else created_at end,
-			create_started_at = case when $2 = 'creating' then now() else create_started_at end
-			where id = $1 and state = $6`, row.id, state, appID, priorIDs, owner, row.state)
+			created_at = case when state = 'preflight' then now() else created_at end
+			where id = $1 and state = $4 and provider_owner is not null`, row.id, state, appID, row.state)
 		if err == nil && tag.RowsAffected() != 1 {
 			return pgx.ErrNoRows
 		}
 		return err
 	})
 	if err == nil {
-		row.state, row.appID, row.priorIDs = state, appID, priorIDs
+		row.state, row.appID = state, appID
 	}
 	return err
 }
@@ -181,7 +179,7 @@ func writeCertOutcome(ctx context.Context, tx pgx.Tx, id int64, priorState, stat
 		return err
 	}
 	tag, err := tx.Exec(ctx, `update platonus_cert_requests set state = $2, application_id = nullif($3, 0),
-		response = $4::jsonb, resolved_at = now(), prior_application_ids = null, create_owner = null, request_fingerprint = null where id = $1 and state = $5`,
+		response = $4::jsonb, resolved_at = now(), provider_owner = null, request_fingerprint = null where id = $1 and state = $5`,
 		id, state, appID, string(b), priorState)
 	if err != nil {
 		return err

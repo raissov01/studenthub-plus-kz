@@ -39,25 +39,34 @@ func TestCertificateRetryAfterInterruptedPreflight(t *testing.T) {
 	}
 }
 
-func TestCertificateReconcilesDroppedCreateResponse(t *testing.T) {
+func TestCertificateDroppedCreateCannotAdoptIndependentApplications(t *testing.T) {
 	m := newMini(t)
 	uid := readyStudent(t, m, "business")
 	m.dropCreateReply.Store(true)
-	m.statusAfterSubmit.Store(ssc.StatusAccepted)
 	const key = "lost-create"
-	for _, k := range []string{key, key, "other-create"} {
+	assertUnknown := func(k string) {
+		t.Helper()
 		w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, k)
 		if w.Code != 202 || w.json(t)["state"] != "unknown" || w.json(t)["applicationId"] != nil {
-			t.Fatalf("invisible draft: %d %s", w.Code, w.Body)
+			t.Fatalf("ambiguous create: %d %s", w.Code, w.Body)
 		}
 		if m.creates.Load() != 1 || m.submits.Load() != 0 {
 			t.Fatalf("unexpected retry: creates %d submits %d", m.creates.Load(), m.submits.Load())
 		}
 	}
+	assertUnknown(key)
+	assertUnknown("other-create")
+
+	// The original POST has no receipt. A sole matching application made
+	// directly in the portal cannot be attributed to SIVA, in any status.
 	m.createdVisible.Store(true)
-	m.draftStudentID.Store(2002)
-	if w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key); w.Code != 202 || m.submits.Load() != 0 {
-		t.Fatalf("draft belongs to a different provider account: %d %s", w.Code, w.Body)
+	for _, status := range []int{ssc.StatusSaved, ssc.StatusIssued} {
+		m.independentStatus.Store(int32(status))
+		assertUnknown(key)
+		assertUnknown("other-create")
+	}
+	if state := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); state != "creating" {
+		t.Fatalf("fence released: %s", state)
 	}
 	other := student(t, false, "business")
 	if err := db.WithUser(ctx(), other, func(tx pgx.Tx) error {
@@ -72,15 +81,18 @@ func TestCertificateReconcilesDroppedCreateResponse(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	m.draftStudentID.Store(0)
-	if w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key); w.Code != 201 || w.json(t)["applicationId"] != float64(900777) {
-		t.Fatalf("recovered draft: %d %s", w.Code, w.Body)
-	}
-	if w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key); w.Code != 201 || w.Header().Get("Idempotent-Replay") != "true" {
-		t.Fatalf("replay: %d %s", w.Code, w.Body)
-	}
-	if m.creates.Load() != 1 || m.submits.Load() != 1 {
-		t.Fatalf("creates %d submits %d", m.creates.Load(), m.submits.Load())
+}
+
+func TestCertificateMalformedRefusalDoesNotReleaseCreateFence(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	m.listEmpty.Store(true)
+	m.createReply.Store(`{"message":false,"messageType":1}`)
+	for _, key := range []string{"malformed-create", "malformed-create", "separate-key"} {
+		w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
+		if w.Code != 202 || w.json(t)["state"] != "unknown" || m.creates.Load() != 1 || m.submits.Load() != 0 {
+			t.Fatalf("malformed refusal: %d %s", w.Code, w.Body)
+		}
 	}
 }
 
@@ -95,6 +107,14 @@ func TestCertificateRetriesKnownDraftBeforeSubmit(t *testing.T) {
 	if w.Code != 502 || m.creates.Load() != 1 || m.submits.Load() != 0 {
 		t.Fatalf("draft load: %d %s", w.Code, w.Body)
 	}
+	m.providerStudentID.Store(2002)
+	for _, k := range []string{key, "takeover-draft"} {
+		w = call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, k)
+		if w.Code != 409 || w.code() != "cert_account_changed" || m.submits.Load() != 0 {
+			t.Fatalf("draft belongs to original account: %d %s", w.Code, w.Body)
+		}
+	}
+	m.providerStudentID.Store(0)
 	w = call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
 	if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
 		t.Fatalf("draft retry: %d %s", w.Code, w.Body)
@@ -130,6 +150,35 @@ func TestCertificateDraftOnlyIsReconciledWithoutResubmission(t *testing.T) {
 	}
 	if m.creates.Load() != 1 || m.submits.Load() != 1 || certServiceProof(t) != before+1 {
 		t.Fatalf("creates %d submits %d proof %d (before %d)", m.creates.Load(), m.submits.Load(), certServiceProof(t), before)
+	}
+}
+
+func TestCertificateReconciliationRequiresOriginalProviderOwner(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	before := certServiceProof(t)
+	m.submitReply.Store(`{"message":{"messageType":1}}`)
+	m.statusAfterSubmit.Store(ssc.StatusSaved)
+	const key = "bound-submission"
+	w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
+	if w.Code != 202 {
+		t.Fatalf("uncertain submission: %d %s", w.Code, w.Body)
+	}
+	m.providerStudentID.Store(2002)
+	m.statusAfterSubmit.Store(ssc.StatusIssued)
+	if w := call(t, http.MethodGet, certPath, uid, nil); w.Code != 200 {
+		t.Fatalf("other account list: %d %s", w.Code, w.Body)
+	}
+	if w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key); w.Code != 409 || w.code() != "cert_account_changed" {
+		t.Fatalf("other account reconciliation: %d %s", w.Code, w.Body)
+	}
+	if state := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); state != "submitting" || certServiceProof(t) != before {
+		t.Fatalf("other account resolved the ledger: %s", state)
+	}
+	m.providerStudentID.Store(0)
+	w = call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
+	if w.Code != 201 || w.json(t)["state"] != "ready" || m.submits.Load() != 1 || certServiceProof(t) != before+1 {
+		t.Fatalf("original account reconciliation: %d %s", w.Code, w.Body)
 	}
 }
 

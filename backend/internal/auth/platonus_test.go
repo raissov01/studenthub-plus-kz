@@ -33,6 +33,7 @@ type fakePlatonus struct {
 	srv        *httptest.Server
 	logins     atomic.Int64
 	probes     atomic.Int64
+	certWrites atomic.Int64
 	trap       atomic.Int64 // hits of the redirect target
 	mu         sync.Mutex
 	acceptSeen []string
@@ -88,7 +89,10 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 				http.SetCookie(w, &http.Cookie{Name: "plt_lang", Value: "ru"})
 				json.NewEncoder(w).Encode(map[string]any{"login_status": "success", "sid": fmt.Sprintf("sid-%d-SECRET", n), "auth_token": fmt.Sprintf("tok-%d-SECRET", n)})
 			}
-		case PlatonusHealthPath, "/rest/known":
+		case PlatonusHealthPath, "/rest/known", "/rest/test-certificate-write":
+			if r.Method == http.MethodPost && r.URL.Path == "/rest/test-certificate-write" {
+				f.certWrites.Add(1)
+			}
 			f.probes.Add(1)
 			f.mu.Lock()
 			revoked := f.revoked
@@ -897,6 +901,57 @@ func TestPlatonusAutoReloginOnExpiry(t *testing.T) {
 	raw, _ := json.Marshal(st)
 	if strings.Contains(string(raw), testPlatonusPass) || strings.Contains(string(raw), "pw1:") || st["reason"] != "session" {
 		t.Fatalf("status: %s", raw)
+	}
+}
+
+func TestPinnedPlatonusCertificatePOSTDoesNotReloginOrReplay(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	_, uid, _ := connected(t, f)
+	ctx := context.Background()
+	conn, err := OpenPinnedPlatonusConn(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expireBelow.Store(f.sidSeq.Load() + 1)
+	logins := f.logins.Load()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, conn.URL("/rest/test-certificate-write"), strings.NewReader(`{"fixture":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Do(req); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("expired pinned submission: %v", err)
+	}
+	if f.logins.Load() != logins || f.certWrites.Load() != 1 {
+		t.Fatalf("expired mutation dispatched %d writes and %d re-logins", f.certWrites.Load(), f.logins.Load()-logins)
+	}
+	if _, err := OpenPinnedPlatonusConn(ctx, uid); !errors.Is(err, ErrSessionExpired) || f.logins.Load() != logins {
+		t.Fatalf("opening an expired pinned session: %v", err)
+	}
+}
+
+func TestPinnedPlatonusCertificatePOSTStopsAfterLinkReplacement(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	cookie, uid, _ := connected(t, f)
+	ctx := context.Background()
+	conn, err := OpenPinnedPlatonusConn(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _ := platonusCall(t, "POST", "/api/me/platonus", connBody("Another.Provider", testPlatonusPass), cookie)
+	if code != 200 {
+		t.Fatalf("replace link: HTTP %d", code)
+	}
+	logins := f.logins.Load()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, conn.URL("/rest/test-certificate-write"), strings.NewReader(`{"fixture":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Do(req); !errors.Is(err, ErrSessionExpired) || f.certWrites.Load() != 0 || f.logins.Load() != logins {
+		t.Fatalf("stale link dispatched a request: writes %d, relogins %d, err %v", f.certWrites.Load(), f.logins.Load()-logins, err)
 	}
 }
 

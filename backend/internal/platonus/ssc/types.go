@@ -7,7 +7,6 @@ import (
 
 // Application is one row of the applications list.
 type Application struct {
-	StudentID             int64  `json:"student_id"`
 	ID                    int    `json:"id"`
 	CryptID               string `json:"cryptID"`
 	ServiceID             int    `json:"service_id"`

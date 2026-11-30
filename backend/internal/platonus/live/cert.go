@@ -215,19 +215,18 @@ func listCertificates(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	live, _ := ratelimit.Allow(ctx, "platonus:certlist:"+strconv.FormatInt(u.ID, 10), 1, ListEvery)
 	if live || !had {
-		t, err := open(ctx, u.ID)
+		t, err := openCertificate(ctx, u.ID)
 		if err == nil {
 			var apps []ssc.Application
 			apps, err = t.sscClient(platonusLang).ListApplications(ctx)
 			if err == nil {
 				stored, had = applicationsView(apps), true
 				storeCertList(ctx, u.ID, stored)
-				reconcileListedCertificates(r, u.ID, apps)
+				reconcileListedCertificates(r, u.ID, t, apps)
 				out["cached"] = false
 				goto done
 			}
 			if t.isExpired(err) {
-				markExpired(ctx, u.ID)
 				err = ErrExpired
 			}
 		}
@@ -276,8 +275,7 @@ const (
 	// IdempotencyHeader: an optional client key (8-64 of A-Z a-z 0-9 _ -) per certificate request; a repeat with
 	// the same key replays the first answer instead of creating another application.
 	IdempotencyHeader = "Idempotency-Key"
-	// pendingBlock is the legacy reservation grace period and the maximum
-	// creation window for matching a newly visible Platonus draft.
+	// pendingBlock is the grace period for an older writer's reservation.
 	pendingBlock = 2 * time.Minute
 )
 

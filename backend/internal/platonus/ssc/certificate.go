@@ -244,21 +244,18 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 	}
 	sbody, _, submitErr := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/submit",
 		url.Values{"acknowledged": {"false"}}, obj)
-	var ack struct {
-		CompanionRequiresAck bool `json:"companionRequiresAck"`
-		Message              *struct {
-			Type int `json:"messageType"`
-		} `json:"message"`
-	}
-	ackErr := json.Unmarshal(sbody, &ack)
-	m := parseMessage(sbody)
-	res.Message = m.Text
-	if submitErr == nil && (ack.CompanionRequiresAck || m.IsError()) {
-		text := m.Text
-		if ack.CompanionRequiresAck && text == "" {
-			text = "companion service requires acknowledgement"
+	ack, message, ackErr := decodeWriteAcknowledgment(sbody)
+	if submitErr == nil && ackErr == nil && (ack.ApplicationID == 0 || ack.ApplicationID == res.ApplicationID) {
+		res.Message = message.Text
+		if ack.CompanionRequiresAck || (message.IsError() && message.Text != "") {
+			text := message.Text
+			if ack.CompanionRequiresAck && text == "" {
+				text = "companion service requires acknowledgement"
+			}
+			return res, &PlatonusError{Text: text, Raw: snippet(sbody)}
 		}
-		return res, &PlatonusError{Text: text, Raw: snippet(sbody)}
+	} else {
+		message = Message{}
 	}
 
 	// A status read can establish acceptance even if the acknowledgment was lost or malformed.
@@ -272,7 +269,7 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 			return res, &PlatonusError{Text: after.Status}
 		}
 	}
-	if submitErr == nil && ackErr == nil && ack.Message != nil && ack.Message.Type == MsgSuccess && m.Text != "" {
+	if message.Type == MsgSuccess && message.Text != "" {
 		return res, nil
 	}
 	if submitErr != nil {

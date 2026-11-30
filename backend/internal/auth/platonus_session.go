@@ -207,12 +207,13 @@ func storePlatonusSession(ctx context.Context, userID int64, uni PlatonusUnivers
 
 // PlatonusConn is a decrypted session of one user. Keep it for one request chain, not in a global.
 type PlatonusConn struct {
-	UserID int64
-	uni    PlatonusUniversity
-	mu     sync.Mutex
-	sid    string
-	token  string
-	cookie string // "JSESSIONID=...; plt_auth_cookie=...", empty when none were kept
+	UserID     int64
+	uni        PlatonusUniversity
+	mu         sync.Mutex
+	sid        string
+	token      string
+	cookie     string // "JSESSIONID=...; plt_auth_cookie=...", empty when none were kept
+	ciphertext string // identifies the original link session for the pinned transport
 	// relogged: this connection already signed in again once (never twice in one request chain)
 	relogged bool
 }
@@ -227,6 +228,10 @@ func (c *PlatonusConn) URL(path string) string { return c.uni.BaseURL + path }
 // the link is expired and no automatic re-login was possible now; ErrPlatonusNotConfigured: no key. An expired link
 // with a stored password is signed in again first (relogin rules).
 func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) {
+	return openPlatonusConn(ctx, userID, true)
+}
+
+func openPlatonusConn(ctx context.Context, userID int64, refreshExpired bool) (*PlatonusConn, error) {
 	key := PlatonusSessionKey()
 	if key == nil {
 		return nil, ErrPlatonusNotConfigured
@@ -241,7 +246,7 @@ func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) 
 		return nil, ErrPlatonusNotConnected
 	case err != nil:
 		return nil, err
-	case status != "active" && !hasPw:
+	case status != "active" && (!refreshExpired || !hasPw):
 		return nil, ErrSessionExpired
 	}
 	s, err := decryptPlatonusSession(userID, ct, key)
@@ -250,7 +255,7 @@ func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) 
 	}
 	for _, u := range PlatonusUniversities() { // a university switched off by PLATONUS_UNIVERSITIES is not used
 		if u.Host() == s.Host {
-			c := &PlatonusConn{UserID: userID, uni: u, sid: s.SID, token: s.AuthToken, cookie: cookieHeader(s.Cookies)}
+			c := &PlatonusConn{UserID: userID, uni: u, sid: s.SID, token: s.AuthToken, cookie: cookieHeader(s.Cookies), ciphertext: ct}
 			if status != "active" {
 				if err := c.relogin(ctx); err != nil {
 					return nil, err
@@ -260,6 +265,51 @@ func OpenPlatonusConn(ctx context.Context, userID int64) (*PlatonusConn, error) 
 		}
 	}
 	return nil, ErrPlatonusNotConnected // the university left the registry
+}
+
+// PinnedPlatonusConn keeps the exact session that was opened for a certificate
+// operation. It never replaces that session or replays a provider request.
+type PinnedPlatonusConn struct{ conn *PlatonusConn }
+
+func OpenPinnedPlatonusConn(ctx context.Context, userID int64) (*PinnedPlatonusConn, error) {
+	c, err := openPlatonusConn(ctx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	return &PinnedPlatonusConn{c}, nil
+}
+
+func (p *PinnedPlatonusConn) URL(path string) string { return p.conn.URL(path) }
+
+func (p *PinnedPlatonusConn) Do(req *http.Request) (*http.Response, error) {
+	ctx, c := req.Context(), p.conn
+	var current bool
+	if err := db.QueryRow(ctx, `select exists (select 1 from platonus_links
+		where user_id = $1 and session_ciphertext = $2 and status = 'active')`, c.UserID, c.ciphertext).Scan(&current); err != nil {
+		return nil, err
+	}
+	if !current {
+		return nil, ErrSessionExpired
+	}
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		req = req.Clone(ctx)
+		req.GetBody = nil
+	}
+	resp, err := c.send(req)
+	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden) {
+		return resp, err
+	}
+	if expired, _ := c.probeStatus(ctx); !expired {
+		return resp, nil
+	}
+	resp.Body.Close()
+	_ = db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update platonus_links set status = 'expired', last_checked_at = now(),
+			expired_reason = coalesce(expired_reason, 'session') where user_id = $1 and session_ciphertext = $2`,
+			c.UserID, c.ciphertext)
+		return err
+	})
+	return nil, ErrSessionExpired
 }
 
 // Verified live 2026-11-23 (docs/PLATONUS_API.md): authenticated REST calls carry the headers `sid: <sid>` and
@@ -359,6 +409,17 @@ func (c *PlatonusConn) send(req *http.Request) (*http.Response, error) {
 // probe runs the health check: expired when Platonus refuses the session (401/403); 2xx stamps last_checked_at;
 // anything else is an error that says nothing about the session.
 func (c *PlatonusConn) probe(ctx context.Context) (bool, error) {
+	expired, err := c.probeStatus(ctx)
+	if err == nil && !expired {
+		_ = db.Tx(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `update platonus_links set last_checked_at = now() where user_id = $1`, c.UserID)
+			return err
+		})
+	}
+	return expired, err
+}
+
+func (c *PlatonusConn) probeStatus(ctx context.Context) (bool, error) {
 	hc, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL(PlatonusHealthPath), nil)
 	if err != nil {
 		return false, err
@@ -375,10 +436,6 @@ func (c *PlatonusConn) probe(ctx context.Context) (bool, error) {
 	case resp.StatusCode/100 != 2:
 		return false, fmt.Errorf("%w: %s health answered %d", errPlatonusUnexpected, c.uni.Host(), resp.StatusCode)
 	}
-	_ = db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update platonus_links set last_checked_at = now() where user_id = $1`, c.UserID)
-		return err
-	})
 	return false, nil
 }
 
