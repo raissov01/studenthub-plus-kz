@@ -12,7 +12,7 @@ import (
 )
 
 func TestPublicGroupCodesAreNotContacts(t *testing.T) {
-	for _, q := range []string{"кестені еске салып тұр 01-077-26-24", "кесте қос 06-057-25-02", "кестені жіберіп тұр 06 057 25 02"} {
+	for _, q := range []string{"кестені еске салып тұр 01-077-26-24", "кесте қос 06-057-25-02", "кесте қос 06-057-25-02.", "кесте қос 06-057-25-02. Рақмет", "кестені жіберіп тұр 06 057 25 02"} {
 		if AsksContact(q) {
 			t.Errorf("public code treated as contact: %q", q)
 		}
