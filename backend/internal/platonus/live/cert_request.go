@@ -228,7 +228,11 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 func (c *certRun) reserve(key string, req ssc.CertificateRequest, fingerprint []byte, take, resume *certRequest, replaced certResponse) bool {
 	row, capped, err := reserveCert(c.ctx, c.uid, key, req, fingerprint, take, resume, replaced)
 	if err != nil {
-		certPersistenceFailure(c.w, c.r, 0, err)
+		appID := 0
+		if take != nil {
+			appID = take.appID
+		}
+		certPersistenceFailure(c.w, c.r, appID, err)
 		return false
 	}
 	if capped {

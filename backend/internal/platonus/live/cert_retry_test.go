@@ -145,7 +145,7 @@ func TestCertificateReplaysAfterDatabaseFailureFollowingSubmit(t *testing.T) {
 	t.Cleanup(func() { exec(t, `drop function test_fail_cert_resolution() cascade`) })
 	const key = "write-failure"
 	w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
-	if w.Code != 503 || w.code() != "cert_persistence_failed" || !strings.Contains(w.Body.String(), "900777") || certServiceProof(t) != before {
+	if w.Code != 503 || w.code() != "cert_persistence_failed" || !strings.Contains(w.Body.String(), "№900777") || certServiceProof(t) != before {
 		t.Fatalf("persistence failure: %d %s", w.Code, w.Body)
 	}
 	if id := scalar[int](t, `select application_id from platonus_cert_requests where user_id = $1 and state = 'submitting'`, uid); id != 900777 {

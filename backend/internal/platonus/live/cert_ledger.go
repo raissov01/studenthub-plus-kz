@@ -204,16 +204,23 @@ func (row *certRequest) resolve(ctx context.Context, state string, appID int, re
 	})
 }
 
-var msgCertPersist = httpx.Msg{
-	KK: "SIVA өтініш күйін сақтай алмады. Өтініштер тізімін тексеріп, осы сұранысты қайталаңыз.",
-	RU: "SIVA не сохранила состояние заявки. Проверьте список заявок и повторите этот запрос.",
-}
+var (
+	msgCertPersist = httpx.Msg{
+		KK: "SIVA өтініш күйін сақтай алмады. Өтініштер тізімін тексеріп, осы сұранысты қайталаңыз.",
+		RU: "SIVA не сохранила состояние заявки. Проверьте список заявок и повторите этот запрос.",
+	}
+	msgCertPersistKnown = httpx.Msg{
+		KK: "SIVA №%d өтінішінің күйін сақтай алмады. Өтініштер тізімін тексеріп, осы сұранысты қайталаңыз.",
+		RU: "SIVA не сохранила состояние заявки №%d. Проверьте список заявок и повторите этот запрос.",
+	}
+)
 
 func certPersistenceFailure(w http.ResponseWriter, r *http.Request, appID int, err error) {
 	log.Printf("platonus live: cert ledger: %s", errClass(err))
 	body := map[string]any{"code": "cert_persistence_failed", "message": msgText(r, msgCertPersist)}
 	if appID > 0 {
 		body["applicationId"] = appID
+		body["message"] = fmt.Sprintf(msgText(r, msgCertPersistKnown), appID)
 	}
 	httpx.JSON(w, http.StatusServiceUnavailable, map[string]any{"error": body})
 }
