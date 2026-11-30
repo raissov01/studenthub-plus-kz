@@ -5,12 +5,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useConfig } from '@/lib/config';
 import { useApp, copyText, type App } from '@/components/app';
 import { track } from '@/features/analytics/track';
-import { ConfirmSheet, Icon, Row, Seg } from '@/components/ui';
+import { ConfirmSheet, Icon, Row, Seg, ViewLink } from '@/components/ui';
 import { PlanRow } from '@/components/views/opps';
 import { CourseSheet } from '@/components/views/sheets';
 import { StudyFromFilesSheet } from '@/components/views/study-files';
 import { COURSES, INTERVIEW, SKILLS, SPECS } from '@/lib/data/static';
-import { allDecks, buildPlan, cardsFromText, matchJob, planDay, resumeText } from '@/lib/domain';
+import { allDecks, buildPlan, cardsFromText, matchJob, planDay, resolveMatchJob, resumeText } from '@/lib/domain';
 import { dOff, diffDays, isoLocal, plural } from '@/lib/format';
 import { getState, getUi, setUi, update } from '@/lib/store';
 import { withPortfolioLink } from '@/lib/portfolio';
@@ -431,9 +431,26 @@ export function Study() {
 /* ---------- job match ---------- */
 export function Match({ id }: { id?: string }) {
   const { S, ui, tt, L, go, openSheet, content } = useApp();
-  const jid = id || ui.matchId;
-  const j = content.jobs.find(x => x.id === jid) || content.jobs[0];
-  if (!j) return content.source === 'loading' ? <ScreenLoading /> : null;
+  const j = resolveMatchJob(content.jobs, id, ui.matchId);
+  if (!j) {
+    if (content.source === 'loading') return <ScreenLoading />;
+    const [heading, detail] = content.source === 'unavailable'
+      ? [tt('Вакансиялар жүктелмеді', 'Не удалось загрузить вакансии'),
+        tt('Интернет байланысын тексеріп, кейінірек қайталап көріңіз.', 'Проверьте подключение к интернету и попробуйте позже.')]
+      : id !== undefined
+        ? [tt('Бұл вакансия қолжетімсіз', 'Эта вакансия недоступна'),
+          tt('Сәйкестікті тексеру үшін тізімнен басқа вакансияны таңдаңыз.', 'Выберите другую вакансию из списка, чтобы проверить соответствие.')]
+        : [tt('Әзірге вакансия жоқ', 'Вакансий пока нет'),
+          tt('Вакансиялар жарияланғаннан кейін сәйкестікті тексере аласыз.', 'Проверить соответствие можно будет, когда появятся вакансии.')];
+    return (
+      <section className="empty" aria-labelledby="match-empty-title">
+        <Icon n="briefcase" s={28} />
+        <h2 id="match-empty-title">{heading}</h2>
+        <p>{detail}</p>
+        <ViewLink className="btn" to="opps:jobs">{tt('Вакансиялар тізімін ашу', 'Открыть список вакансий')}</ViewLink>
+      </section>
+    );
+  }
   const m = matchJob(j, S.profile);
   const tips = m.miss.map(k => ({ k, c: COURSES.find(c => c.skills.includes(k)) }));
   return (

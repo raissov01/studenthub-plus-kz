@@ -1,10 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { notifs, payText, typeLabel, unreadCount } from "./domain";
+import { notifs, payText, resolveMatchJob, typeLabel, unreadCount } from "./domain";
 import type { I18n } from "./format";
 import type { AppState, Content, Job } from "./types";
 
 const I = { lang: "ru", tt: (_kk: string, ru: string) => ru } as unknown as I18n;
+
+test("a job match link can resolve only its requested job", () => {
+  const first = { id: "first" } as Job;
+  const second = { id: "second" } as Job;
+  const jobs = [first, second];
+  assert.equal(resolveMatchJob(jobs, second.id, first.id), second);
+  assert.equal(resolveMatchJob(jobs, "missing", first.id), undefined);
+  assert.equal(resolveMatchJob([], second.id, first.id), undefined);
+});
+
+test("the general matcher uses a remembered vacancy or the first available job", () => {
+  const first = { id: "first" } as Job;
+  const second = { id: "second" } as Job;
+  const jobs = [first, second];
+  assert.equal(resolveMatchJob(jobs, undefined, second.id), second);
+  assert.equal(resolveMatchJob(jobs, undefined, "removed"), first);
+  assert.equal(resolveMatchJob([], undefined, ""), undefined);
+});
 
 test("a job without a stated salary shows «По договорённости», never 0 ₸", () => {
   const t = payText({ pay: 0, per: "month", hours: 0 } as Job, I);

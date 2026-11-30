@@ -81,6 +81,11 @@ export function qualify(o: Opportunity, p: Profile, I: I18n) {
   return { res, ok: res.every(x => x.ok) };
 }
 
+export function resolveMatchJob(jobs: readonly Job[], requestedId: string | undefined, rememberedId: string): Job | undefined {
+  if (requestedId !== undefined) return jobs.find(job => job.id === requestedId);
+  return jobs.find(job => job.id === rememberedId) ?? jobs[0];
+}
+
 export function matchJob(j: Job, p: Profile) {
   const have = j.skills.filter(k => p.skills.includes(k)), miss = j.skills.filter(k => !p.skills.includes(k));
   let total = j.skills.length, got = have.length;
