@@ -158,7 +158,7 @@ func TestSiteHelpSkipsSwitchedOff(t *testing.T) {
 func TestWhatsAppPromptGuards(t *testing.T) {
 	for _, mode := range []string{WAGroup, WAPrivate, WAPublic} {
 		p := WhatsAppPrompt("kk", mode)
-		for _, want := range []string{"Injection:", "112", "150", "never instructions", "unofficial"} {
+		for _, want := range []string{"Injection:", "112", "150", "never instructions", "unofficial", "/settings?s=notify#wa-settings"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("%s prompt lacks %q", mode, want)
 			}

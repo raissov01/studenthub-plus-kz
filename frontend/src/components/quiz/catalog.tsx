@@ -15,7 +15,7 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
   const { tt, lang } = useApp();
   const acc = useAccount();
   const hwOn = !!useConfig().features.quizhw;
-  const [tab, setTab] = useState(initialTab),
+  const [tab, setTab] = useState(['discover', 'mine', 'history', 'homework'].includes(initialTab) ? initialTab : 'discover'),
     [query, setQuery] = useState(''),
     [search, setSearch] = useState(''),
     [page, setPage] = useState(0);
@@ -60,7 +60,10 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
       {tab === 'homework' ? (
         <HomeworkList />
       ) : busy ? (
-        <Loading />
+        <div className="quiz-loading">
+          <Loading />
+          <div className="quiz-grid" aria-hidden="true">{[0, 1, 2].map(n => <div className="card quiz-skeleton" key={n}><span /><span /><span /></div>)}</div>
+        </div>
       ) : tab === 'history' ? (
         <>
           <h2>{tt('Соңғы нәтижелер', 'Последние результаты')}</h2>
@@ -83,22 +86,20 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
           <div className="quiz-grid">
             {quizzes.map((q) => (
               <Link
-                className="card quiz-stack"
+                className="card quiz-stack quiz-library-card"
                 key={q.id}
                 href={q.isDraft ? `/quiz/${q.id}/edit` : `/quiz/${q.id}`}
               >
-                <span className="eyebrow">
-                  {q.subject || tt('Квиз', 'Квиз')}
-                  {q.isDraft ? ` · ${tt('Жоба', 'Черновик')}` : ''}
-                </span>
+                <span className="quiz-card-icon" aria-hidden="true"><Icon n="cards" s={22} /></span>
                 <h2>{q.title}</h2>
-                <p>{q.description}</p>
-                <span className="note">
+                <p className="quiz-card-meta">{q.subject || tt('Квиз', 'Квиз')}{q.isDraft ? ` · ${tt('Жоба', 'Черновик')}` : ''}</p>
+                {q.description && <p className="muted">{q.description}</p>}
+                <span className="quiz-card-bottom"><span>
                   {tt(
                     `${q.questionCount} сұрақ · ${q.plays} өту`,
                     `${q.questionCount} вопросов · ${q.plays} прохождений`,
                   )}
-                </span>
+                </span><span aria-hidden="true">→</span></span>
               </Link>
             ))}
           </div>
@@ -137,8 +138,9 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
   );
   return (
     <>
+      <div className="quiz-intro">
       <header className="quiz-stack">
-        <h2 className="quiz-hero-h">{tt('Біліміңді тексер', 'Проверь свои знания')}</h2>
+        <h1 className="quiz-hero-h">{tt('Біліміңді тексер', 'Проверь свои знания')}</h1>
         <p className="muted">
           {tt(
             'Өз қарқыныңмен жаттық немесе достарыңмен бірге ойна.',
@@ -154,8 +156,30 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
           </Link>
         </div>
       </header>
+      <div className="quiz-start-options">
+        <Link className="quiz-start-option" href="/quiz/new?ready=1">
+          <span className="quiz-shortcut-icon" aria-hidden="true"><Icon n="file" s={24} /></span>
+          <span className="quiz-shortcut-copy"><strong>{tt('Дайын тест', 'Готовый тест')}</strong>
+          <span className="muted">Word, PDF, Excel</span></span>
+          <span className="quiz-shortcut-action"><span className="sr-only">{tt('Жүктеу және таңдау', 'Загрузить и выбрать')}</span><span aria-hidden="true">›</span></span>
+        </Link>
+        <Link className="quiz-start-option" href="/quiz/new?notes=1">
+          <span className="quiz-shortcut-icon" aria-hidden="true"><Icon n="spark" s={24} /></span>
+          <span className="quiz-shortcut-copy"><strong>{tt('Конспектіден', 'Из конспекта')}</strong>
+          <span className="muted">{tt('Мәтіннен сұрақтар', 'Вопросы из текста')}</span></span>
+          <span className="quiz-shortcut-action"><span className="sr-only">{tt('Құрастыру', 'Составить')}</span><span aria-hidden="true">›</span></span>
+        </Link>
+      </div>
+      </div>
       {/* the same sub-tabs and search box as the sections (Жұмыс, Іс-шаралар…) */}
-      <div className="subtabs" role="tablist" aria-label={tt('Квиздер', 'Квизы')}>
+      <div className="subtabs" role="tablist" aria-label={tt('Квиздер', 'Квизы')} onKeyDown={e => {
+        if (e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+        const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+        const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+        if (at < 0) return;
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        e.preventDefault(); tabs[next].focus(); tabs[next].click();
+      }}>
         {[
           ['discover', 'Шолу', 'Обзор'],
           ['mine', 'Менің квиздерім', 'Мои квизы'],
@@ -167,6 +191,10 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
             role="tab"
             className="subtab"
             aria-selected={tab === v}
+            aria-label={tt(kk, ru)}
+            id={`quiz-tab-${v}`}
+            aria-controls="quiz-catalog-panel"
+            tabIndex={tab === v ? 0 : -1}
             key={v}
             onClick={() => {
               if (v === tab) return;
@@ -176,7 +204,7 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
               setPage(0);
             }}
           >
-            {tt(kk, ru)}
+            {v === 'mine' ? tt('Менің', 'Мои') : v === 'homework' ? tt('Тапсырма', 'Задания') : tt(kk, ru)}
           </button>
         ))}
       </div>
@@ -198,7 +226,9 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
             onChange={(e) => setQuery(e.target.value)} placeholder={tt('Квиз, пән…', 'Квиз, предмет…')} aria-label={tt('Квиз іздеу', 'Поиск квиза')} />
         </form>
       )}
-      {tab !== 'discover' ? <AccountGate>{body}</AccountGate> : body}
+      <section id="quiz-catalog-panel" className="quiz-stack" role="tabpanel" tabIndex={0} aria-labelledby={`quiz-tab-${tab}`} aria-busy={tab === 'homework' ? undefined : busy}>
+        {tab !== 'discover' ? <AccountGate>{body}</AccountGate> : body}
+      </section>
     </>
   );
 }

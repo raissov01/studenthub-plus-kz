@@ -65,12 +65,39 @@ test('part links retain share access and submit only the selected question IDs',
   await page.getByLabel(t('Бастапқы сұрақ', 'С вопроса'), { exact: true }).fill('51');
   await page.getByLabel(t('Соңғы сұрақ', 'По вопрос'), { exact: true }).fill('52');
   await page.getByRole('link', { name: t('Осы аралықты бастау', 'Начать этот диапазон'), exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original question 51?');
+  await expect(page.getByRole('heading', { level: 1, name: 'Original question 51?', exact: true })).toBeVisible();
   await page.getByRole('button', { name: t('Келесі', 'Далее'), exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original question 52?');
+  await expect(page.getByRole('heading', { level: 1, name: 'Original question 52?', exact: true })).toBeVisible();
   await page.getByRole('button', { name: t('Аяқтау', 'Завершить'), exact: true }).click();
   await expect(page.getByRole('heading', { name: t('Нәтиже', 'Результат'), exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: t('Нәтиже', 'Результат'), exact: true })).toBeFocused();
   expect(submission?.questionIds).toEqual([1050, 1051]);
+  await fits(page);
+});
+
+test('catalog keyboard tabs load the selected collection and ready shortcut opens file import', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang);
+  await page.route('**/api/quiz/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/attempts')) return route.fulfill({ json: { attempts: [] } });
+    return route.fulfill({ json: { quizzes: [], hasMore: false } });
+  });
+  await onboard(page, lang);
+  await page.goto('/quiz');
+  const browse = page.getByRole('tab', { name: t('Шолу', 'Обзор'), exact: true });
+  const mine = page.getByRole('tab', { name: t('Менің квиздерім', 'Мои квизы'), exact: true });
+  await browse.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(mine).toBeFocused();
+  await expect(mine).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'quiz-tab-mine');
+  await page.keyboard.press('Home');
+  await expect(browse).toBeFocused();
+  await expect(browse).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('link', { name: /Word, PDF, Excel/ }).click();
+  await expect(page).toHaveURL(/\/quiz\/new\?ready=1$/);
+  await expect(page.getByLabel(t('Дайын тест файлы', 'Файл готового теста'), { exact: true })).toBeVisible();
   await fits(page);
 });
 

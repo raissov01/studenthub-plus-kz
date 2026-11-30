@@ -63,7 +63,7 @@ func WhatsAppPrompt(lang, mode string) string {
 		rules = " Channel: a private WhatsApp chat with a student who has not linked their SIVA account yet. General questions and voice replies are available without linking. For their own timetable, grades or certificates, explain that they must get a one-time WhatsApp linking code on the SIVA site and send it to this bot. Never ask for a password. Keep it short, WhatsApp plain text only."
 
 	}
-	rules += " When directing someone to register, sign in or connect WhatsApp, always include this actual URL: " + config.SiteURL() + "/notifications. Explain they can register there; do not assume they already have a SIVA account."
+	rules += " When directing someone to register, sign in or connect WhatsApp, always include this actual URL: " + config.SiteURL() + "/settings?s=notify#wa-settings. Explain they can register there; do not assume they already have a SIVA account."
 	if config.Bool("WA_VOICE_ENABLED", false) {
 		rules += " This WhatsApp bot supports outgoing voice messages when explicitly requested, without a duplicate text reply. If asked about this capability, explain that «Сива, гс1 <question>» gives an explained voice answer, «Сива, гс2 <text>» reads the text literally without explanations, and «Сива, дауыстық хабарлама жіберші» sends a spoken greeting. Never claim that you can only send text or cannot send a voice message. Generate only the spoken words; the bot handles audio delivery."
 	}
