@@ -47,6 +47,15 @@ async function setup(page: Page, lang: E2ELang) {
     if (path.endsWith('/host-token')) return route.fulfill({ json: { hostToken: 'host', wsUrl } });
     throw new Error(`Unexpected quiz API request ${path}`);
   });
+  await page.addInitScript(() => {
+    const send = ServiceWorker.prototype.postMessage;
+    ServiceWorker.prototype.postMessage = function (message) {
+      Reflect.apply(send, this, arguments);
+      if (message?.type === 'SKIP_WAITING') {
+        sessionStorage.setItem('quiz-pwa-test-request', JSON.stringify({ path: location.pathname, script: this.scriptURL }));
+      }
+    };
+  });
   await onboard(page, lang);
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state), { timeout: 20_000 }).toBe('activated');
   return submitted;
@@ -68,6 +77,13 @@ async function expectWaiting(page: Page) {
     return worker?.state === 'installed' ? new URL(worker.scriptURL).searchParams.get('v') : null;
   }), { timeout: 20_000 }).toBe(updateName);
   expect(await controllerVersion(page)).not.toBe(updateName);
+  expect(await page.evaluate(() => sessionStorage.getItem('quiz-pwa-test-request'))).toBeNull();
+}
+
+async function expectActivationOnExit(page: Page, name: string, path: string) {
+  await page.getByRole('link', { name, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('quiz-pwa-test-request') ?? 'null'))
+    .catch(() => null)).toEqual({ path, script: expect.stringContaining(`v=${updateName}&`) });
 }
 
 async function expectReloadOnExit(page: Page, name: string, path: string) {
@@ -120,7 +136,7 @@ test('practice keeps selected answers and time through an update and result revi
     { questionId: 102, answer: 1, timeSpent: 5 },
     { questionId: 103, answer: 2, timeSpent: 7 },
   ]]);
-  await expectReloadOnExit(page, t('Квизге оралу', 'К квизу'), '/quiz/71');
+  await expectActivationOnExit(page, t('Квизге оралу', 'К квизу'), '/quiz/71');
 });
 
 for (const guest of [false, true]) {
@@ -149,7 +165,7 @@ for (const guest of [false, true]) {
     expect(submitted.map(answers => answers.map(({ questionId, answer }) => ({ questionId, answer })))).toEqual([[
       { questionId: 101, answer: 0 }, { questionId: 102, answer: 2 },
     ]]);
-    await expectReloadOnExit(page, t('Квизге оралу', 'К квизу'), guest ? '/quiz' : '/quiz/71');
+    await expectActivationOnExit(page, t('Квизге оралу', 'К квизу'), guest ? '/quiz' : '/quiz/71');
   });
 }
 
@@ -242,5 +258,5 @@ test('the live host defers activation from the lobby through reveal and final ra
   end(room);
   await expect(page.getByText('1. Player')).toBeVisible();
   await expectWaiting(page);
-  await expectReloadOnExit(page, t('Квиздерге оралу', 'К квизам'), '/quiz');
+  await expectActivationOnExit(page, t('Квиздерге оралу', 'К квизам'), '/quiz');
 });

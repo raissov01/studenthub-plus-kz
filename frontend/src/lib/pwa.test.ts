@@ -24,10 +24,14 @@ test('a waiting update respects editing and active work even after activation wa
     postMessage(message: unknown) { this.messages.push(message); }
   }
   const next = new WorkerFixture();
-  const registration = Object.assign(new EventTarget(), { waiting: null, installing: next });
+  const registration = Object.assign(new EventTarget(), {
+    waiting: null as WorkerFixture | null,
+    installing: next,
+  });
   const container = Object.assign(new EventTarget(), {
     controller: null as WorkerFixture | null,
     register: async () => registration,
+    getRegistration: async () => registration,
   });
   const doc = Object.assign(new EventTarget(), {
     activeElement: null as { tagName: string } | null,
@@ -77,14 +81,20 @@ test('a waiting update respects editing and active work even after activation wa
   releaseFirst();
   acceptUpdate();
   assert.deepEqual(next.messages, [], 'one active deferral is enough to keep the update waiting');
+  next.state = 'redundant';
+  next.dispatchEvent(new Event('statechange'));
+  const replacement = new WorkerFixture();
+  replacement.state = 'installed';
+  registration.waiting = replacement;
   releaseSecond();
   t.mock.timers.tick(1);
+  await Promise.resolve();
   acceptUpdate();
-  assert.deepEqual(next.messages, [{ type: 'SKIP_WAITING' }], 'activation is requested once');
+  assert.deepEqual(replacement.messages, [{ type: 'SKIP_WAITING' }], 'the current waiting worker is found and requested once');
 
   const releaseLatest = deferPwaReload();
-  next.state = 'activated';
-  container.controller = next;
+  replacement.state = 'activated';
+  container.controller = replacement;
   container.dispatchEvent(new Event('controllerchange'));
   assert.equal(reload.mock.callCount(), 0, 'a screen can become protected while activation is in flight');
 
