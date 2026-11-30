@@ -82,7 +82,7 @@ test('SAT: answer, flag, reload resumes, offline queue, time-up auto-submit, res
 
   // S01 catalogue: the form card and the disclaimer
   await page.goto('/sim');
-  await expect(page.getByRole('heading', { name: 'Емтихан симуляторлары', level: 1 })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Емтихан симуляторлары', level: 1, exact: true })).toBeVisible();
   await expect(page.getByText('SIVA — студенттер жасаған бейресми қосымша', { exact: false })).toBeVisible();
   await expect(page.getByText('Тыңдалым · жақында').first()).toBeVisible();
   await shot(page, 'catalog', project);
