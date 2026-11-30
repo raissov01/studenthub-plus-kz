@@ -1,0 +1,9 @@
+# SIVA quiz reference reconstruction
+
+Reference: https://yellow-daily-control-center.solidradish4.chatgpt.site/ (public page inspected 2026-11-30). Screenshot is local `/tmp/siva-quiz-reference-desktop.png`; it is evidence, not a shipped asset. The user explicitly chose this iPhone-like control-center material for every quiz screen. Do not alter the source Site or replace SIVA navigation.
+
+Measured DOM: native Apple/system sans; 16px body, 36px task heading /690, 21px section /650; desktop white panels radius20px,18–24px padding; segmented track radius24px and4px inset,14px labels; selected segment radius21px; pill primary action39px high in the reference. SIVA raises interactive controls to44–48px. Desktop two-column task panels sit18px apart on a pale blue atmospheric canvas; rows use1px separators. There is no product photography. Background wash and inset white/glass controls carry the requested iPhone quality.
+
+Implementation scope: `/quiz` catalog, creation, import/selection, solo and live play. Reuse native elements and existing icon library. Keep SIVA indigo, own content, own sound assets and current shell. No source logos, proprietary fonts, artwork or sample attendee facts are copied. The user's explicit reference supersedes the earlier module-only flat-material brief: pale wash,20px panels, white inset pill controls, small offset soft elevation. Dark mode translates these roles. Code-led implementation using existing primitives; no invented comp or generation step.
+
+Inventory: catalog introduction/actions, grouped import shortcuts, segmented collections, search, quiz rows/cards; editor modes, form fields and top/bottom Save; ready-file details, answer keys and ranges; answer choices, progress/timer, audio toggles, five powers, immediate feedback, final accuracy, live scoreboard. Every action retains keyboard, loading, disabled and error behavior.

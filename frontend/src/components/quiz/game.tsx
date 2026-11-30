@@ -107,9 +107,9 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
   const backCode = share || (data.quiz.visibility === 'unlisted' ? data.quiz.shareCode : '');
   const back = guest ? '/quiz' : backCode ? `/quiz/s/${encodeURIComponent(backCode)}` : `/quiz/${id}`;
   return <>
-    <header className="quiz-stack">
-      <p className="muted">{data.quiz.title}</p>
+    <header className="quiz-stack quiz-game-header" data-phase={phase}>
       <h1 ref={heading} tabIndex={-1}>{phase === 'ready' ? tt('Ойын режимі', 'Игровой режим') : phase === 'result' ? tt('Ойын нәтижесі', 'Результат игры') : q.prompt}</h1>
+      <p className="muted">{data.quiz.title}</p>
     </header>
     <GameAudioControls audio={audio} />
     {phase === 'ready' ? <section className="card quiz-stack">
