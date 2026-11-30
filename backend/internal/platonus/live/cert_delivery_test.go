@@ -47,7 +47,7 @@ func TestWACertificatePDFRejectsRelinkWithCollidingApplicationID(t *testing.T) {
 	beforeDetail := m.appGets.Load()
 	beforePDF := m.count("GET /rest/student_service_centre/ssc_application_card/downloadReadyDoc/")
 	for _, trackingRef := range []string{"", ref} {
-		res := WACertificatePDF(ctx(), u, appID, "kz", trackingRef)
+		res := WACertificatePDF(ctx(), u, appID, "en", trackingRef)
 		if res.Status != http.StatusGone || res.LinkGeneration != "" || m.appGets.Load() != beforeDetail ||
 			m.count("GET /rest/student_service_centre/ssc_application_card/downloadReadyDoc/") != beforePDF {
 			t.Fatalf("wrong provider or missing binding reached the PDF: status %d", res.Status)
@@ -56,7 +56,7 @@ func TestWACertificatePDFRejectsRelinkWithCollidingApplicationID(t *testing.T) {
 	m.providerStudentID.Store(0)
 	for _, status := range []int32{ssc.StatusSaved, ssc.StatusInWork, 99} {
 		m.pdfDetailStatus.Store(status)
-		res := WACertificatePDF(ctx(), u, appID, "kz", ref)
+		res := WACertificatePDF(ctx(), u, appID, "en", ref)
 		if res.Status != http.StatusConflict || m.count("GET /rest/student_service_centre/ssc_application_card/downloadReadyDoc/") != beforePDF {
 			t.Fatalf("status %d reached the PDF preview: %d", status, res.Status)
 		}
@@ -64,12 +64,12 @@ func TestWACertificatePDFRejectsRelinkWithCollidingApplicationID(t *testing.T) {
 	m.pdfDetailStatus.Store(0)
 	// Reconnecting the original provider allows a new fetch with its current
 	// generation. It cannot authorize the old generation already in outbox.
-	res := WACertificatePDF(ctx(), u, appID, "kz", ref)
+	res := WACertificatePDF(ctx(), u, appID, "en", ref)
 	if res.Status != http.StatusOK || res.LinkGeneration == "" || res.LinkGeneration == generation || !strings.HasPrefix(string(res.Body), "%PDF-") {
 		t.Fatalf("restored account could not fetch bound PDF: status %d, generation %q", res.Status, res.LinkGeneration)
 	}
 	exec(t, `update platonus_links set session_ciphertext='v1:fixture:refreshed' where user_id=$1`, uid)
-	refreshed := WACertificatePDF(ctx(), u, appID, "kz", ref)
+	refreshed := WACertificatePDF(ctx(), u, appID, "en", ref)
 	if refreshed.Status != http.StatusOK || refreshed.LinkGeneration != res.LinkGeneration {
 		t.Fatalf("routine refresh changed the delivery binding: status %d", refreshed.Status)
 	}

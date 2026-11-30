@@ -103,14 +103,14 @@ func TestCapitalCertificateConfirmationAndSecondYes(t *testing.T) {
 	uid := newUser(t, "kk")
 	who := nextChat(false)
 	linkChat(t, s, uid, who)
-	f.submit = SubmitResult{Status: 201, AppID: 501, State: "ready", Downloadable: true}
-	f.pdfStatus = 200
+	f.submit = SubmitResult{Status: 201, AppID: 501, State: "ready", Downloadable: true, TrackingRef: testCertificateTrackingRef}
+	t.Cleanup(func() { agentFixtureExec(t, `delete from wa_cert_pending where user_id=$1`, uid) })
 	if err := saveSession(context.Background(), s, who, uid, confirmSession(1)); err != nil {
 		t.Fatal(err)
 	}
 	replies := Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: "Иә"})
-	if !strings.Contains(joined(replies), "Дайын") || len(f.submits) != 1 {
-		t.Fatal("capital Иә did not confirm exactly once")
+	if !strings.Contains(joined(replies), "қабылданды") || len(f.submits) != 1 || len(f.pdfRefs) != 0 || testPendingCount(t, uid) != 1 {
+		t.Fatal("capital Иә did not confirm and queue exactly once")
 	}
 	replies = Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: "иә"})
 	if !strings.Contains(joined(replies), "растауды күтіп") || ai.calls != 0 || len(f.submits) != 1 {

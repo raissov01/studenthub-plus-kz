@@ -144,6 +144,7 @@ func TestPendingCertificateScopesRepeatedApplicationNumbers(t *testing.T) {
 	ctx := context.Background()
 	s := env(t, true)
 	uid := newUser(t, "ru")
+	t.Cleanup(func() { agentFixtureExec(t, `delete from wa_cert_pending where user_id=$1`, uid) })
 	address := nextChat(false)
 	linkChat(t, s, uid, address)
 	for _, ref := range []string{testCertificateTrackingRef, otherCertificateTrackingRef} {
