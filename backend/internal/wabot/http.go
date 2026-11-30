@@ -115,6 +115,18 @@ func postMessage(w http.ResponseWriter, r *http.Request, s Settings) {
 		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
 		return
 	}
+	if in.Joined {
+		if !in.Group || !strings.HasSuffix(NormalizeChat(in.Chat), "@g.us") {
+			httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
+			return
+		}
+		if err := WelcomeGroup(r.Context(), s, in.Chat); err != nil {
+			fail(w, r, "group welcome", err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"replies": []Reply{}})
+		return
+	}
 	replies := Handle(r.Context(), s, in)
 	if replies == nil {
 		replies = []Reply{}

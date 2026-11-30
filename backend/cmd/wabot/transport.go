@@ -8,6 +8,7 @@ import (
 
 // Incoming is the JSON body sent to the API (mirrors backend/internal/wabot.Incoming).
 type Incoming struct {
+	Joined     bool   `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
 	ID         string `json:"id"`
 	Chat       string `json:"chat"`
 	Sender     string `json:"sender"`
@@ -31,6 +32,7 @@ type Document struct {
 
 // Outgoing is one message to send to a chat.
 type Outgoing struct {
+	ID          string // stable outbox delivery id across retries
 	Text        string
 	Document    *Document
 	QuoteID     string
@@ -45,6 +47,7 @@ type Transport interface {
 	OnMessage(func(Incoming))
 	// OnGone registers a callback for groups the bot can no longer post to.
 	OnGone(func(chat string))
+	OnJoined(func(chat string))
 	// Enrich fills fields that need network lookups (senderAdmin); called from workers, never from the event handler.
 	Enrich(in Incoming) Incoming
 	SelfIDs() []string

@@ -234,7 +234,7 @@ func TestSettingsEmptyEnvIsUnset(t *testing.T) {
 	if s.Ready() || s.Paused || s.Key != nil || len(s.GroupAllow) != 0 || len(s.GroupBlock) != 0 || len(s.BotIDs) != 0 {
 		t.Fatalf("empty env changed something: %+v", s)
 	}
-	if s.GroupDaily != 60 || s.SenderDaily != 20 || s.AIDaily != 500 || s.MaxLen != 500 || s.SenderCooldown.Seconds() != 30 {
+	if s.GroupDaily != 200 || s.SenderDaily != 100 || s.AIDaily != 500 || s.MaxLen != 2000 || s.SenderCooldown.Seconds() != 5 {
 		t.Fatalf("defaults: %+v", s)
 	}
 	t.Setenv("FEATURE_WHATSAPP", "true")

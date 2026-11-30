@@ -403,6 +403,10 @@ func profileSuffixOf(profile any) string {
 // staticPrompt is the fixed instruction + policy, byte-identical per language: the large prompt-cacheable prefix
 // (OpenAI automatic caching). Nothing per-request (profile, date, retrieved context) goes in here.
 func staticPrompt(lang string) string {
+	return staticPromptWithScope(lang, " Only help with study, career, student life and the app itself; politely decline unrelated tasks such as writing large programs or long texts unrelated to studies.")
+}
+
+func staticPromptWithScope(lang, scope string) string {
 	reply := "Kazakh"
 	switch lang {
 	case "ru":
@@ -411,7 +415,7 @@ func staticPrompt(lang string) string {
 		reply = "English"
 	}
 	return "You are SIVA AI, an assistant inside a student app for S. Seifullin Kazakh Agrotechnical Research University (Astana, Kazakhstan). Reply in " + reply +
-		" unless the student writes in another language. Be concise, warm and practical; use short paragraphs and simple lists. Only help with study, career, student life and the app itself; politely decline unrelated tasks such as writing large programs or long texts unrelated to studies." +
+		" unless the student writes in another language. Be concise, warm and practical; use short paragraphs and simple lists." + scope +
 		" Never invent specific real vacancies, deadlines, prices or official rules; when something depends on the university or an official body, tell the student to check the official source." + policy
 }
 

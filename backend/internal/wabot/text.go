@@ -532,4 +532,4 @@ func GroupChatter(text string) bool {
 	return reGroupChatter.MatchString(t)
 }
 
-var reGroupChatter = regexp.MustCompile(`(?i)^(рахмет|рақмет|спасибо|спс|thanks|thank you|ок|окей|okay|ok|түсінікті|понятно|ясно|жақсы|ладно|аха[ха]*|[ах]{3,}|[ha]{3,}|lol|lmao)[.!?, ]*$`)
+var reGroupChatter = regexp.MustCompile(`(?i)^(рахмет|рақмет|спасибо|спс|thanks|thank you|м+ ок|м+ окей|м+|ок|окей|okay|ok|түсінікті|понятно|ясно|жақсы|ладно|аха[ха]*|[ах]{3,}|[ha]{3,}|lol|lmao)[.!?, ]*$`)

@@ -26,15 +26,16 @@ const sendGap = 700 * time.Millisecond
 
 // WA is the whatsmeow Transport.
 type WA struct {
-	cli     *whatsmeow.Client
-	dataDir string
-	botName string
-	logQR   bool
-	log     *slog.Logger
-	onMsg   func(Incoming)
-	onGone  func(chat string)
-	groups  *groupCache
-	fatal   func(code int) // called on LoggedOut
+	cli      *whatsmeow.Client
+	dataDir  string
+	botName  string
+	logQR    bool
+	log      *slog.Logger
+	onMsg    func(Incoming)
+	onGone   func(chat string)
+	onJoined func(chat string)
+	groups   *groupCache
+	fatal    func(code int) // called on LoggedOut
 
 	mu   sync.Mutex
 	last map[string]time.Time // per-chat last send, for the throttle
@@ -84,9 +85,10 @@ func (w *WA) Enrich(in Incoming) Incoming {
 	}
 	return in
 }
-func (w *WA) OnGone(f func(string)) { w.onGone = f }
-func (w *WA) Connected() bool       { return w.cli.IsConnected() && w.cli.IsLoggedIn() }
-func (w *WA) Close()                { w.cli.Disconnect() }
+func (w *WA) OnGone(f func(string))   { w.onGone = f }
+func (w *WA) OnJoined(f func(string)) { w.onJoined = f }
+func (w *WA) Connected() bool         { return w.cli.IsConnected() && w.cli.IsLoggedIn() }
+func (w *WA) Close()                  { w.cli.Disconnect() }
 
 func (w *WA) selfJIDs() []types.JID {
 	var out []types.JID
@@ -170,6 +172,10 @@ func (w *WA) handle(evt any) {
 		}
 		if ok && w.onMsg != nil {
 			w.onMsg(in)
+		}
+	case *events.JoinedGroup:
+		if e.JID.Server == types.GroupServer && w.onJoined != nil {
+			w.onJoined(e.JID.ToNonAD().String())
 		}
 	case *events.GroupInfo:
 		key := e.JID.ToNonAD().String()
@@ -265,7 +271,7 @@ func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
 	} else {
 		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(m.Text), ContextInfo: ci}}
 	}
-	_, err = w.cli.SendMessage(ctx, jid, msg)
+	_, err = w.cli.SendMessage(ctx, jid, msg, whatsmeow.SendRequestExtra{ID: outboxMessageID(m.ID)})
 	return err
 }
 
@@ -290,4 +296,9 @@ func (w *WA) applyName(ctx context.Context) {
 	} else {
 		w.log.Info("push name set", "name", w.botName)
 	}
+}
+
+// A delivery keeps its WhatsApp message ID if the acknowledgement is lost and the outbox offers it again.
+func outboxMessageID(id string) types.MessageID {
+	return types.MessageID(strings.ToUpper(strings.ReplaceAll(id, "-", "")))
 }

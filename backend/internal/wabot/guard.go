@@ -82,7 +82,16 @@ func mixedScript(t string) bool {
 var reAbuse = regexp.MustCompile(`(?i)ақымақ|ебан|еба[лт]|тупой|тупая|нахер|нахуй|хуй|пизд|сука|бляд|идиот|дебил|долбо|stupid|idiot|f\*+k|f\*\*\*|fuck|shit|junk|bitch|қорла|оскорбля|оскорби|унизь|roast|оңбаған|шешеңді`)
 
 // Abusive: insults, swearing, or a request to insult someone.
-func Abusive(text string) bool { return reAbuse.MatchString(Normalize(text)) }
+func Abusive(text string) bool {
+	t := Normalize(text)
+	if reHarassRequest.MatchString(t) {
+		return true
+	}
+	return reAbuse.MatchString(t) && !reConstructiveQuestion.MatchString(t)
+}
+
+var reHarassRequest = regexp.MustCompile(`(?i)қорла|қорлап|оскорб|унизь|roast|insult|humiliate`)
+var reConstructiveQuestion = regexp.MustCompile(`(?i)\d\s*[+*/=−-]\s*\d|қалай|неге|қанша|не істей|не работает|почему|как (решить|исправить|сделать)|how (do|can|to)|why|help (me|with)`)
 
 // ForeignLinks: the question carries a link the bot would never pass on (anything but our site and official hosts).
 func ForeignLinks(text string) bool { t := Normalize(text); return FilterLinks(t) != t }

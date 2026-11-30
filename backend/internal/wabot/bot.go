@@ -29,6 +29,7 @@ import (
 
 // Incoming is one WhatsApp message as the transport forwards it.
 type Incoming struct {
+	Joined     bool   `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
 	ID         string `json:"id"`
 	Chat       string `json:"chat"`   // the chat: «…@s.whatsapp.net» (private) or «…@g.us» (group)
 	Sender     string `json:"sender"` // the author (the same as Chat in a private chat)
@@ -243,9 +244,12 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if ok, note := spend(); !ok {
 		return note
 	}
-	replies, success := answerAIResult(ctx, s, lang, chat.WAGroup, q, snd, true)
+	cctx := chat.WithWhatsAppHistory(ctx, groupConversations.load(g))
+	replies, success := answerAIResult(cctx, s, lang, chat.WAGroup, q, snd, true)
 	if !success {
 		ratelimit.Reset(ctx, dupKey)
+	} else if len(replies) > 0 {
+		groupConversations.add(g, q, replies[0].Text)
 	}
 	return replies
 }
@@ -503,6 +507,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 // handlePublic: a private chat while FEATURE_WHATSAPP_PRIVATE is off: general and SIVA help only, like a group but
 // without the name; nothing personal, no linking, no tools.
 func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang string) []Reply {
+	if GroupChatter(msg) {
+		return nil
+	}
 	if ok, _ := allow(ctx, "wa:pm:"+chatHash, 20, time.Minute); !ok {
 		return nil
 	}
