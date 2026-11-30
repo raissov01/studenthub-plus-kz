@@ -40,7 +40,9 @@ test('refund route preserves upstream errors and requires a positive acknowledge
 
   const outcomes = [
     ['acknowledgement', 200, '{"StatusCode":0,"Data":{}}', 200, 'confirmed', 0],
-    ['refusal', 200, '{"StatusCode":-7,"Message":"Нет прав"}', 200, 'refused', -7],
+    ['undocumented code', 200, '{"StatusCode":391}', 502, 'unknown'],
+    ['response reports an error', 200, '{"StatusCode":-7,"Message":"Нет прав"}', 502, 'unknown'],
+    ['session eviction during refund', 200, '{"StatusCode":-101001}', 502, 'unknown'],
     ['server error', 500, '{"error":"unavailable"}', 500, 'unknown'],
     ['server error despite success code', 503, '{"StatusCode":0}', 503, 'unknown'],
     ['provider auth HTTP error', 401, '{"error":"unauthorized"}', 401, 'unknown'],
@@ -52,9 +54,15 @@ test('refund route preserves upstream errors and requires a positive acknowledge
     ['trailing JSON', 200, '{"StatusCode":0}{}', 502, 'unknown'],
     ['error JSON on 200', 200, '{"error":"unavailable"}', 502, 'unknown'],
     ['conflicting error field', 200, '{"StatusCode":0,"error":"unavailable"}', 502, 'unknown'],
+    ['nested error field', 200, '{"StatusCode":0,"Data":{"Error":"unavailable"}}', 502, 'unknown'],
     ['conflicting success flag', 200, '{"StatusCode":0,"Success":false}', 502, 'unknown'],
+    ['duplicate success flag', 200, '{"StatusCode":0,"Success":false,"Success":true}', 502, 'unknown'],
     ['string zero', 200, '{"StatusCode":"0"}', 502, 'unknown'],
     ['fractional code', 200, '{"StatusCode":0.1}', 502, 'unknown'],
+    ['rounded code', 200, '{"StatusCode":1e-400}', 502, 'unknown'],
+    ['duplicate code', 200, '{"StatusCode":-7,"StatusCode":0}', 502, 'unknown'],
+    ['escaped duplicate code', 200, '{"\\u0053tatusCode":-7,"StatusCode":0}', 502, 'unknown'],
+    ['nested duplicate code', 200, '{"Data":{"StatusCode":0},"StatusCode":1e-400}', 502, 'unknown'],
   ];
   for (const [name, upstreamStatus, raw, status, outcome, code] of outcomes) {
     await t.test(name, async () => {

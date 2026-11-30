@@ -384,6 +384,7 @@ func refreshDue(id int64) bool {
 
 // refund returns the money of a paid, cancelled order (all of it).
 func refund(ctx context.Context, orderID int64, actor *int64, by string) {
+	ctx = context.WithoutCancel(ctx)
 	var cafeID, total int64
 	var op *string
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
@@ -429,29 +430,45 @@ func refundOperation(ctx context.Context, orderID, cafeID int64, op string, amou
 			markBroken(ctx, cafeID, rerr)
 		}
 	}
+	var currentPaidOp bool
+	var manualOp string
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		detail := map[string]any{"operationId": op, "amount": amount}
 		if unknown {
 			return event(ctx, tx, orderID, actor, kind, "refund_outcome_unknown", detail)
 		}
 		var cur *string
-		if err := tx.QueryRow(ctx, `select kaspi_operation_id from cafe_orders where id = $1 for update`, orderID).Scan(&cur); err != nil {
+		var paidAmount *int64
+		var paidStatus string
+		if err := tx.QueryRow(ctx, `select kaspi_operation_id, paid_amount, payment_status from cafe_orders where id = $1 for update`, orderID).Scan(&cur, &paidAmount, &paidStatus); err != nil {
 			return err
 		}
-		mainOp := cur != nil && *cur == op
-		if rerr == nil {
-			if mainOp {
-				if _, err := tx.Exec(ctx, `update cafe_orders set payment_status = 'refunded', updated_at = now() where id = $1`, orderID); err != nil {
-					return err
-				}
-			}
-			return event(ctx, tx, orderID, actor, kind, "refunded", detail)
+		currentPaidOp = cur != nil && *cur == op && paidStatus == "paid" && paidAmount != nil && *paidAmount == amount
+		outcome := "refunded"
+		if rerr != nil {
+			outcome = "refund_manual"
+			detail["reason"] = trim(rerr.Error(), 200)
+			detail["knownFailure"] = true
 		}
-		detail["reason"] = trim(rerr.Error(), 200)
-		if _, err := tx.Exec(ctx, `update cafe_orders set refund_manual = true, updated_at = now() where id = $1`, orderID); err != nil {
+		if err := event(ctx, tx, orderID, actor, kind, outcome, detail); err != nil {
 			return err
 		}
-		return event(ctx, tx, orderID, actor, kind, "refund_manual", detail)
+		if currentPaidOp && rerr == nil {
+			_, err := tx.Exec(ctx, `update cafe_orders set payment_status = 'refunded', refund_manual = false, updated_at = now() where id = $1`, orderID)
+			return err
+		}
+		if cur == nil || paidAmount == nil || paidStatus != "paid" {
+			return nil
+		}
+		allowed, err := shopkit.CanConfirmManualRefund(ctx, tx, "cafe_order_events", "order_id", orderID, *cur, *paidAmount)
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `update cafe_orders set refund_manual = $2, updated_at = now() where id = $1 and refund_manual <> $2`, orderID, allowed)
+		if err == nil && allowed && tag.RowsAffected() == 1 {
+			manualOp = *cur
+		}
+		return err
 	})
 	if err != nil {
 		log.Printf("cafe: refund bookkeeping order %d operation %s: %v", orderID, op, err)
@@ -463,10 +480,17 @@ func refundOperation(ctx context.Context, orderID, cafeID int64, op string, amou
 		return
 	}
 	if rerr != nil {
-		log.Printf("cafe: refund order %d needs the café: %v", orderID, rerr)
-		notifyManagers(ctx, cafeID, "refund_manual", orderID)
+		log.Printf("cafe: refund order %d operation %s requires merchant review: %v", orderID, op, rerr)
+		if manualOp != op {
+			notifyManagersForOperation(ctx, cafeID, "refund_review", orderID, op)
+		}
+	} else if currentPaidOp {
+		notifyStudent(ctx, orderID, "refunded")
 	}
-	notifyStudent(ctx, orderID, map[bool]string{true: "refunded", false: "refund_manual"}[rerr == nil])
+	if manualOp != "" {
+		notifyManagersForOperation(ctx, cafeID, "refund_manual", orderID, manualOp)
+		notifyStudent(ctx, orderID, "refund_manual")
+	}
 }
 
 func trim(s string, n int) string { return shopkit.Trim(s, n) }

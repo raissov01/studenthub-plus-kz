@@ -324,9 +324,12 @@ func markRefunded(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var o *Order
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var manual bool
-		var role *string
-		err := tx.QueryRow(ctx, `select o.refund_manual, (select s.role from cafe_staff s where s.cafe_id = o.cafe_id and s.user_id = $2)
-			from cafe_orders o where o.id = $1 for update of o`, id, u.ID).Scan(&manual, &role)
+		var op, role *string
+		var paidAmount *int64
+		var pay string
+		err := tx.QueryRow(ctx, `select o.refund_manual, o.kaspi_operation_id, o.paid_amount, o.payment_status,
+			(select s.role from cafe_staff s where s.cafe_id = o.cafe_id and s.user_id = $2)
+			from cafe_orders o where o.id = $1 for update of o`, id, u.ID).Scan(&manual, &op, &paidAmount, &pay, &role)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && role == nil && u.Role != "admin") {
 			return refuse(http.StatusNotFound, "not_found", httpx.MsgNotFound)
 		}
@@ -336,7 +339,14 @@ func markRefunded(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if u.Role != "admin" && *role != "manager" {
 			return refuse(http.StatusForbidden, "manager_only", MsgManager)
 		}
-		if !manual {
+		if !manual || op == nil || paidAmount == nil || pay != "paid" {
+			return refuse(http.StatusConflict, "bad_state", MsgState)
+		}
+		allowed, err := shopkit.CanConfirmManualRefund(ctx, tx, "cafe_order_events", "order_id", id, *op, *paidAmount)
+		if err != nil {
+			return err
+		}
+		if !allowed {
 			return refuse(http.StatusConflict, "bad_state", MsgState)
 		}
 		if _, err := tx.Exec(ctx, `update cafe_orders set refund_manual = false, payment_status = 'refunded', updated_at = now() where id = $1`, id); err != nil {
@@ -346,7 +356,7 @@ func markRefunded(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if role == nil {
 			kind = "admin"
 		}
-		if err := event(ctx, tx, id, uid(u), kind, "refunded_manually", nil); err != nil {
+		if err := event(ctx, tx, id, uid(u), kind, "refunded_manually", map[string]any{"operationId": *op, "amount": *paidAmount}); err != nil {
 			return err
 		}
 		o, err = loadOrder(ctx, tx, id)

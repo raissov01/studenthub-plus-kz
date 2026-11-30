@@ -308,12 +308,44 @@ func ClaimRefund(ctx context.Context, tx pgx.Tx, parent, table, fk string, id in
 	return true, Event(ctx, tx, table, fk, lockedID, actor, kind, "refund_started", map[string]any{"operationId": op, "amount": amount})
 }
 
+// CanConfirmManualRefund requires one unresolved refund and binds it to the current paid
+// operation and amount. The caller holds the order or job row lock.
+func CanConfirmManualRefund(ctx context.Context, tx pgx.Tx, table, fk string, id int64, op string, amount int64) (bool, error) {
+	var allowed bool
+	err := tx.QueryRow(ctx, `with latest as (
+		select distinct on (detail->>'operationId') kind, detail from `+table+` where `+fk+` = $1
+		and kind in ('refund_started', 'refund_outcome_unknown', 'refund_manual', 'refunded', 'refunded_manually')
+		and detail ? 'operationId' order by detail->>'operationId', id desc
+	), unresolved as (
+		select kind, detail from latest where kind in ('refund_started', 'refund_outcome_unknown', 'refund_manual')
+	)
+	select (select count(*) from unresolved) = 1 and exists (
+		select 1 from unresolved where kind = 'refund_manual' and detail->>'operationId' = $2
+		and detail->'amount' = to_jsonb($3::bigint) and detail->'knownFailure' = 'true'::jsonb
+	)`, id, op, amount).Scan(&allowed)
+	return allowed, err
+}
+
 // RefundReviewText asks the merchant to verify the original operation before any further transfer.
 func RefundReviewText(lang, code, op string) string {
 	code, op = html.EscapeString(code), html.EscapeString(op)
 	return Pick(lang,
 		fmt.Sprintf("<b>Қайтару нәтижесі белгісіз</b> · Тапсырыс №%s, Kaspi операциясы %s. Қайта қайтармас бұрын Kaspi Pay тарихынан осы операцияны тексеріңіз.", code, op),
 		fmt.Sprintf("<b>Результат возврата неизвестен</b> · Заказ №%s, операция Kaspi %s. Проверьте эту операцию в истории Kaspi Pay перед повторным возвратом.", code, op))
+}
+
+func RefundManualReviewText(lang, code, op string) string {
+	code, op = html.EscapeString(code), html.EscapeString(op)
+	return Pick(lang,
+		fmt.Sprintf("<b>Қайтаруды тексеріңіз</b> · Тапсырыс №%s, Kaspi операциясы %s. Осы операцияны Kaspi Pay тарихынан тексеріңіз.", code, op),
+		fmt.Sprintf("<b>Проверьте возврат</b> · Заказ №%s, операция Kaspi %s. Проверьте эту операцию в истории Kaspi Pay.", code, op))
+}
+
+func RefundManualText(lang, code, op string) string {
+	code, op = html.EscapeString(code), html.EscapeString(op)
+	return Pick(lang,
+		fmt.Sprintf("<b>Ақшаны қолмен қайтару керек</b> · Тапсырыс №%s, Kaspi операциясы %s. Осы операцияны Kaspi Pay-де тексеріп, қайтарымды орындаған соң тақтада белгілеңіз.", code, op),
+		fmt.Sprintf("<b>Нужен ручной возврат</b> · Заказ №%s, операция Kaspi %s. Проверьте эту операцию в Kaspi Pay и отметьте возврат на доске после его выполнения.", code, op))
 }
 
 // ---------- Telegram buttons ----------

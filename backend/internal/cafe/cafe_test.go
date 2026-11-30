@@ -558,6 +558,25 @@ func TestUnknownRefundKeepsCafePaymentAndPreventsRepeat(t *testing.T) {
 	if _, n := fake.count(); n != 1 {
 		t.Fatalf("refunds dispatched %d times, want one", n)
 	}
+
+	// A known failure or confirmation for a different charge cannot resolve the primary payment.
+	fake.set(func(f *fakeKaspi) { f.refundErr = payments.ErrInvalid })
+	const secondaryOp = "88000422"
+	refundOperation(bg(), o.ID, f.cafe, secondaryOp, o.Total, nil, "system")
+	if scalar[bool](t, `select refund_manual from cafe_orders where id = $1`, o.ID) ||
+		sentTo(f.staff, fmt.Sprintf("cafe:refund_review:%d:%d:%s", f.cafe, o.ID, secondaryOp)) != 1 {
+		t.Fatal("secondary failure needs operation-specific review")
+	}
+	// Legacy data may still have an order-wide flag for a different charge.
+	exec(t, `update cafe_orders set refund_manual = true where id = $1`, o.ID)
+	if w := do(t, "POST", fmt.Sprintf("/api/cafe/staff/orders/%d/refunded", o.ID), f.staff, nil); w.Code != 409 {
+		t.Fatalf("secondary refund must leave the original payment unresolved: %d %s", w.Code, w.Body)
+	}
+	fake.set(func(f *fakeKaspi) { f.refundErr = nil })
+	refundOperation(bg(), o.ID, f.cafe, "88000423", o.Total, nil, "system")
+	if state := scalar[string](t, `select payment_status from cafe_orders where id = $1`, o.ID); state != "paid" || sentTo(student, "cafe:refunded:") != 0 {
+		t.Fatal("secondary confirmation changed or announced the primary payment")
+	}
 }
 
 // operationIDFromPay reads the operation id the pay endpoint stored (the reply only carries the links).

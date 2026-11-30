@@ -977,9 +977,23 @@ func TestOldQRPaidAfterPickupSwitchOrPriceChange(t *testing.T) {
 	eventually(t, "stale payment refunded", func() bool {
 		return scalar[int](t, `select count(*) from print_job_events where job_id = $1 and kind in ('refunded', 'refund_manual')`, j.ID) == 1
 	})
+	if w := do(t, "POST", fmt.Sprintf("/api/print/jobs/%d/price", j.ID), student, map[string]any{"accept": true}); w.Code != 200 {
+		t.Fatalf("accept revised price: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, "POST", fmt.Sprintf("/api/print/jobs/%d/pay", j.ID), student, nil); w.Code != 200 || decode[jobReply](t, w).Job.PaymentStatus != "pending" {
+		t.Fatalf("pay revised price: %d %s", w.Code, w.Body)
+	}
+	replacementOp := scalar[string](t, `select kaspi_operation_id from print_jobs where id = $1`, j.ID)
+	if replacementOp == op {
+		t.Fatal("job reused the refunded QR")
+	}
+	webhookCall(t, map[string]any{"event": "payment.success", "paymentId": replacementOp, "status": "Processed", "amount": float64(j.Total) * 2 / 100})
+	if w := do(t, "POST", fmt.Sprintf("/api/print/staff/jobs/%d/printing", j.ID), f.operator, nil); w.Code != 200 {
+		t.Fatalf("print after revised price paid: %d %s", w.Code, w.Body)
+	}
 }
 
-func TestPrintRefundDistinguishesUnknownFromRefusal(t *testing.T) {
+func TestPrintRefundDistinguishesUnknownFromKnownFailure(t *testing.T) {
 	testdb.Need(t)
 	for _, tc := range []struct {
 		name  string
@@ -987,7 +1001,7 @@ func TestPrintRefundDistinguishesUnknownFromRefusal(t *testing.T) {
 		event string
 	}{
 		{"unknown", payments.ErrTimeout, "refund_outcome_unknown"},
-		{"refused", payments.ErrRefundNotAllowed, "refund_manual"},
+		{"not sent", payments.ErrInvalid, "refund_manual"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fk := useFakes()
@@ -1015,7 +1029,17 @@ func TestPrintRefundDistinguishesUnknownFromRefusal(t *testing.T) {
 			if sentTo(student, "print:refunded:") != 0 || (sentTo(student, "print:refund_manual:") == 1) != manual {
 				t.Fatal("unexpected student notification")
 			}
-			if !manual {
+			if manual {
+				path := fmt.Sprintf("/api/print/staff/jobs/%d/refunded", j.ID)
+				exec(t, `update print_jobs set paid_amount = paid_amount + 100 where id = $1`, j.ID)
+				if w := do(t, "POST", path, f.manager, nil); w.Code != 409 {
+					t.Fatalf("mark refunded with different paid amount: %d %s", w.Code, w.Body)
+				}
+				exec(t, `update print_jobs set paid_amount = $2 where id = $1`, j.ID, j.Total)
+				if w := do(t, "POST", path, f.manager, nil); w.Code != 200 {
+					t.Fatalf("mark known exact refund: %d %s", w.Code, w.Body)
+				}
+			} else {
 				if sentTo(f.manager, fmt.Sprintf("print:refund_outcome_unknown:%d:%d:%s", f.shop, j.ID, op)) != 1 || sentTo(f.manager, "print:refund_manual:") != 0 {
 					t.Fatal("manager needs a review alert for the original operation")
 				}
@@ -1030,13 +1054,22 @@ func TestPrintRefundDistinguishesUnknownFromRefusal(t *testing.T) {
 					}()
 				}
 				attempts.Wait()
+				fk.mu.Lock()
+				fk.refundErr = payments.ErrInvalid
+				fk.mu.Unlock()
+				const notSentOp = "66000422"
+				refundOperation(bg(), j.ID, f.shop, notSentOp, j.Total, nil, "system")
+				if scalar[bool](t, `select refund_manual from print_jobs where id = $1`, j.ID) ||
+					sentTo(f.manager, fmt.Sprintf("print:refund_review:%d:%d:%s", f.shop, j.ID, notSentOp)) != 1 {
+					t.Fatal("secondary failure should leave primary unknown and request operation-specific review")
+				}
 			}
 			refundOperation(bg(), j.ID, f.shop, op, j.Total, nil, "system")
 			fk.mu.Lock()
 			defer fk.mu.Unlock()
 			wantCalls := 1
 			if !manual {
-				wantCalls++
+				wantCalls += 2
 			}
 			if len(fk.refunds) != wantCalls {
 				t.Fatalf("wrong refund dispatches: %v", fk.refunds)

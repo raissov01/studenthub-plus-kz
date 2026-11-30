@@ -99,17 +99,18 @@ func (k *Kaspi) request(ctx context.Context, method, path string, query url.Valu
 		return nil, 0, fmt.Errorf("%w: kaspi-pos unreachable", ErrUpstream)
 	}
 	defer res.Body.Close()
-	out := jsonObj{}
 	r := &io.LimitedReader{R: res.Body, N: 1 << 20}
 	dec := json.NewDecoder(r)
 	dec.UseNumber() // Kaspi operation ids are long integers
-	decodeErr := dec.Decode(&out)
 	if isRefund {
-		if decodeErr != nil || out == nil || dec.Decode(new(json.RawMessage)) != io.EOF || r.N == 0 {
+		out := decodeRefundReply(dec)
+		if out == nil || r.N == 0 {
 			return nil, res.StatusCode, fmt.Errorf("%w: invalid kaspi-pos refund response", ErrUpstream)
 		}
 		return out, res.StatusCode, nil
 	}
+	out := jsonObj{}
+	_ = dec.Decode(&out)
 	sidecarErr, _ := out["error"].(string)
 	switch {
 	case res.StatusCode == http.StatusUnauthorized && sidecarErr == "unauthorized":
@@ -123,6 +124,36 @@ func (k *Kaspi) request(ctx context.Context, method, path string, query url.Valu
 		return nil, res.StatusCode, fmt.Errorf("%w: kaspi-pos HTTP %d %s", ErrUpstream, res.StatusCode, clip(sidecarErr))
 	}
 	return out, res.StatusCode, nil
+}
+
+// decodeRefundReply only accepts a complete JSON object with unique field names.
+func decodeRefundReply(dec *json.Decoder) jsonObj {
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	out := jsonObj{}
+	for dec.More() {
+		token, err := dec.Token()
+		key, ok := token.(string)
+		if err != nil || !ok {
+			return nil
+		}
+		if _, duplicate := out[key]; duplicate {
+			return nil
+		}
+		var value any
+		if err := dec.Decode(&value); err != nil {
+			return nil
+		}
+		out[key] = value
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil
+	}
+	return out
 }
 
 // data checks a raw Kaspi answer ({StatusCode, Data, Message}) and returns Data.
@@ -251,10 +282,10 @@ func (k *Kaspi) Refund(ctx context.Context, m Merchant, operationID string, amou
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRefundUnknown, err)
 	}
-	if status == http.StatusUnauthorized && body["error"] == "unauthorized" {
+	if status == http.StatusUnauthorized && len(body) == 1 && body["error"] == "unauthorized" {
 		return ErrNotConfigured // the sidecar's own API key check runs before the refund route
 	}
-	if body["refundOutcome"] == "not_sent" {
+	if msg, _ := body["error"].(string); len(body) == 2 && body["refundOutcome"] == "not_sent" && msg != "" {
 		switch status {
 		case http.StatusBadRequest:
 			return ErrInvalid
@@ -262,18 +293,8 @@ func (k *Kaspi) Refund(ctx context.Context, m Merchant, operationID string, amou
 			return ErrSessionExpired
 		}
 	}
-	if status == http.StatusOK {
-		raw, _ := body["StatusCode"].(json.Number)
-		if code, err := raw.Int64(); err == nil {
-			switch {
-			case body["refundOutcome"] == "confirmed" && code == 0 && body["error"] == nil:
-				return nil
-			case body["refundOutcome"] == "refused" && code == sessionEvicted:
-				return ErrSessionExpired
-			case body["refundOutcome"] == "refused" && code != 0:
-				return fmt.Errorf("%w: Kaspi StatusCode %d", ErrRefundNotAllowed, code)
-			}
-		}
+	if status == http.StatusOK && len(body) == 2 && body["refundOutcome"] == "confirmed" && body["StatusCode"] == json.Number("0") {
+		return nil
 	}
 	return fmt.Errorf("%w: kaspi-pos HTTP %d", ErrRefundUnknown, status)
 }

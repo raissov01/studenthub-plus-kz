@@ -8,6 +8,27 @@ const notSent = (res, status, error) => res.status(status).json({ refundOutcome:
 const unknown = (res, status = 502) =>
   res.status(status).json({ refundOutcome: 'unknown', error: 'Refund outcome unknown. Check Kaspi Pay history before returning money.' });
 
+const refundAcknowledged = (raw) => {
+  const body = JSON.parse(raw);
+  if (body?.StatusCode !== 0) return false;
+
+  // JSON.parse rounds some nonzero values to zero and keeps only the last duplicate key.
+  // Scan complete JSON string tokens after validating the body. Nested status codes are ambiguous too.
+  const seen = new Set();
+  for (const token of raw.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+    const key = JSON.parse(token[0]);
+    const isError = ['error', 'errors', 'Error', 'Errors'].includes(key);
+    if (!isError && key !== 'StatusCode' && key !== 'success' && key !== 'Success') continue;
+    const rest = raw.slice(token.index + token[0].length).trimStart();
+    if (!rest.startsWith(':')) continue;
+    if (isError) return false;
+    const expected = key === 'StatusCode' ? /^:\s*0\s*[,}]/ : /^:\s*true\s*[,}]/;
+    if (seen.has(key) || !expected.test(rest)) return false;
+    seen.add(key);
+  }
+  return seen.has('StatusCode');
+};
+
 // Extract session from request headers
 const extractSession = (req) => ({
   tokenSN: req.headers['x-token-sn'] || null,
@@ -55,14 +76,9 @@ export const createRefundRouter = (fetchRefund = loggedFetch) => {
         resp.body?.destroy?.();
         return unknown(res, resp.ok ? 502 : resp.status);
       }
-      const body = await resp.json();
       // The existing Kaspi POS integration uses numeric StatusCode 0 as its acknowledgement.
-      if (!Number.isSafeInteger(body?.StatusCode) || body.success === false || body.Success === false ||
-          ['error', 'errors', 'Error', 'Errors'].some((key) => Object.hasOwn(body, key))) {
-        return unknown(res);
-      }
-      const { StatusCode } = body;
-      return res.status(200).json({ refundOutcome: StatusCode === 0 ? 'confirmed' : 'refused', StatusCode });
+      if (!refundAcknowledged(await resp.text())) return unknown(res);
+      return res.status(200).json({ refundOutcome: 'confirmed', StatusCode: 0 });
     } catch {
       return unknown(res);
     }

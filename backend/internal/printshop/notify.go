@@ -240,10 +240,11 @@ func notifyManagersForOperation(ctx context.Context, shopID int64, kind string, 
 			text = pick(s.lang, "<b>Kaspi байланысы үзілді.</b> Kaspi арқылы төлем уақытша өшірілді. Әкімші кассир нөмірімен қайта кіруі керек; оған дейін кассада төлеу жұмыс істейді.",
 				"<b>Связь с Kaspi прервалась.</b> Оплата через Kaspi временно отключена. Администратор должен заново войти номером кассира; до этого работает оплата на кассе.")
 		case "refund_manual":
-			text = pick(s.lang, fmt.Sprintf("<b>Ақшаны қолмен қайтару керек:</b> тапсырыс №%s болдырылмады, ал Kaspi қайтаруды автоматты жасамады. Kaspi Pay-де қайтарыңыз да, тақтада «Қайтарылды» деп белгілеңіз.", code),
-				fmt.Sprintf("<b>Нужен ручной возврат:</b> заказ №%s отменён, а Kaspi не вернул деньги автоматически. Верните в Kaspi Pay и отметьте «Возвращено» на доске.", code))
+			text = shopkit.RefundManualText(s.lang, code, op)
 		case "refund_outcome_unknown":
 			text = shopkit.RefundReviewText(s.lang, code, op)
+		case "refund_review":
+			text = shopkit.RefundManualReviewText(s.lang, code, op)
 		case "amount_mismatch":
 			text = pick(s.lang, fmt.Sprintf("<b>Kaspi сомасы сәйкес емес:</b> тапсырыс №%s. Төлемді Kaspi Pay-де тексеріңіз.", code),
 				fmt.Sprintf("<b>Сумма Kaspi не совпадает:</b> заказ №%s. Проверьте платёж в Kaspi Pay.", code))
