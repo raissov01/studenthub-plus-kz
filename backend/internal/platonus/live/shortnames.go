@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -137,11 +138,13 @@ func loadShortCache(ctx context.Context, codes []string) map[[2]string][2]string
 	return out
 }
 
-func saveShortCache(ctx context.Context, rows [][4]string) {
+type shortCacheTransaction func(context.Context, func(pgx.Tx) error) error
+
+func saveShortCache(ctx context.Context, rows [][4]string, write shortCacheTransaction) {
 	if len(rows) == 0 {
 		return
 	}
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	err := write(ctx, func(tx pgx.Tx) error {
 		for _, r := range rows { // code, lang, full, short
 			if _, err := tx.Exec(ctx, `insert into platonus_short_names (ru_code, lang, full_name, short_name) values ($1, $2, $3, $4)
 				on conflict (ru_code, lang) do update set full_name = excluded.full_name, short_name = excluded.short_name, created_at = now()`,
@@ -151,7 +154,7 @@ func saveShortCache(ctx context.Context, rows [][4]string) {
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errSyncSuperseded) {
 		log.Printf("platonus: short names save: %v", err)
 	}
 }
@@ -171,6 +174,10 @@ func fullName(v SubjectName, lang string) string {
 // applyShortNames fills ShortKK/ShortRU/ShortEN of every subject: from the shared cache, else from one model call for
 // the subjects not cached yet, else by rule. Short names equal to the full name are left empty.
 func applyShortNames(ctx context.Context, n *Names) {
+	applyShortNamesForLink(ctx, n, nil)
+}
+
+func applyShortNamesForLink(ctx context.Context, n *Names, link *syncLink) {
 	if len(n.ByCode) == 0 {
 		return
 	}
@@ -202,6 +209,9 @@ func applyShortNames(ctx context.Context, n *Names) {
 	if len(miss) > 0 && config.Str("OPENAI_API_KEY", "") != "" {
 		var save [][4]string
 		for i := 0; i < len(miss); i += shortChunk {
+			if link != nil && link.check(ctx) != nil {
+				break
+			}
 			chunk := miss[i:min(i+shortChunk, len(miss))]
 			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			got, err := shortenLLM(cctx, chunk)
@@ -219,7 +229,11 @@ func applyShortNames(ctx context.Context, n *Names) {
 				}
 			}
 		}
-		saveShortCache(ctx, save)
+		write := db.Tx
+		if link != nil {
+			write = link.tx
+		}
+		saveShortCache(ctx, save, write)
 	}
 	for _, code := range codes {
 		v := n.ByCode[code]

@@ -3,7 +3,9 @@ package live
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -157,5 +159,113 @@ func TestSyncNoticeAcceptanceChecksLinkGeneration(t *testing.T) {
 	}
 	if n := scalar[int](t, `select count(*) from notifications where user_id = $1`, uid); n != 1 {
 		t.Fatalf("current notice wrote %d inbox rows", n)
+	}
+}
+
+func TestSyncDiscardsShortNamesCacheAfterRelink(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-key")
+	newMini(t)
+	uid := student(t, true, "")
+	t.Cleanup(func() { exec(t, `delete from users where id = $1`, uid) })
+	type cacheEntry struct{ code, lang, full string }
+	started := make(chan cacheEntry, 1)
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	originalModel := shortenLLM
+	defer func() { shortenLLM = originalModel }()
+	shortenLLM = func(ctx context.Context, items []shortReq) (map[string]map[string]string, error) {
+		for _, item := range items {
+			for lang, full := range item.Names {
+				word, _, _ := strings.Cut(full, " ")
+				if !shortOK(full, word) {
+					continue
+				}
+				select {
+				case started <- cacheEntry{item.Code, lang, full}:
+				default:
+				}
+				select {
+				case <-gate:
+					return map[string]map[string]string{item.Code: {lang: word}}, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+		}
+		return nil, errors.New("fixture has no valid short name")
+	}
+	cctx, cancel := context.WithTimeout(ctx(), 8*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Sync(cctx, uid, ModeInitial)
+		done <- err
+	}()
+	var entry cacheEntry
+	select {
+	case entry = <-started:
+	case err := <-done:
+		t.Fatalf("sync ended before the mock model response: %v", err)
+	case <-cctx.Done():
+		t.Fatal("mock model request did not reach the barrier")
+	}
+	wctx, writeCancel := context.WithTimeout(cctx, 2*time.Second)
+	defer writeCancel()
+	if err := db.Tx(wctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(wctx, `update platonus_links set link_generation = gen_random_uuid() where user_id = $1`, uid)
+		return err
+	}); err != nil {
+		t.Fatalf("replace link while the model was paused: %v", err)
+	}
+	release()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errSyncSuperseded) {
+			t.Fatalf("obsolete sync: %v", err)
+		}
+	case <-cctx.Done():
+		t.Fatal("obsolete sync did not finish")
+	}
+	if n := scalar[int](t, `select count(*) from platonus_short_names where ru_code = $1 and lang = $2 and full_name = $3`, entry.code, entry.lang, entry.full); n != 0 {
+		t.Fatalf("obsolete model response wrote %d cache rows", n)
+	}
+	if kinds(t, uid)[KindNames] {
+		t.Fatal("obsolete model response wrote a names snapshot")
+	}
+}
+
+func TestSyncStopsShorteningAfterLinkChanges(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-key")
+	uid := student(t, true, "")
+	t.Cleanup(func() { exec(t, `delete from users where id = $1`, uid) })
+	link, err := claim(ctx(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := Names{ByCode: make(map[string]SubjectName, shortChunk+1)}
+	for i := 0; i <= shortChunk; i++ {
+		names.ByCode[fmt.Sprintf("sync-fixture-%d-%d", uid, i)] = SubjectName{EN: "Programming in Rust"}
+	}
+	originalModel := shortenLLM
+	defer func() { shortenLLM = originalModel }()
+	calls := 0
+	shortenLLM = func(ctx context.Context, _ []shortReq) (map[string]map[string]string, error) {
+		calls++
+		if calls == 1 {
+			wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			if err := db.Tx(wctx, func(tx pgx.Tx) error {
+				_, err := tx.Exec(wctx, `update platonus_links set link_generation = gen_random_uuid() where user_id = $1`, uid)
+				return err
+			}); err != nil {
+				t.Fatalf("replace link during the first model call: %v", err)
+			}
+		}
+		return nil, nil
+	}
+	applyShortNamesForLink(ctx(), &names, &link)
+	if calls != 1 {
+		t.Fatalf("model calls after starting the first batch: %d", calls)
 	}
 }

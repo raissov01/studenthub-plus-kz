@@ -458,7 +458,7 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return true, "", err
 		}
 		names := buildNames(tr, trKZ, trEN, pairs)
-		applyShortNames(ctx, &names) // never fails the sync: a model that is down leaves the rule-based short names
+		applyShortNamesForLink(ctx, &names, &r.link)
 		if err := r.link.saveSnapshot(ctx, KindNames, names, ""); errors.Is(err, errSyncSuperseded) {
 			return true, "", err
 		} else if err != nil {
