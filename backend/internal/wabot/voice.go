@@ -100,13 +100,13 @@ func synthesize(ctx context.Context, text, lang string) (*Audio, error) {
 	if !voiceReady() {
 		return nil, errors.New("voice not configured")
 	}
-	body := map[string]any{"text": spokenText(text), "model_id": config.Str("ELEVENLABS_MODEL_ID", "eleven_v3"), "voice_settings": map[string]any{"stability": 0.5, "similarity_boost": 0.75}}
+	body := map[string]any{"text": voiceAnswerText(text, lang, false), "model_id": config.Str("ELEVENLABS_MODEL_ID", "eleven_v3"), "voice_settings": map[string]any{"stability": 0.5, "similarity_boost": 0.75}}
 	literal, _ := ctx.Value(literalSpeechKey{}).(bool)
 	if literal {
 		if len([]rune(text)) > 400 {
 			return nil, errors.New("literal speech too long")
 		}
-		body["text"] = text
+		body["text"] = voiceAnswerText(text, lang, true)
 	}
 	if body["text"] == "" {
 		return nil, errors.New("empty spoken answer")

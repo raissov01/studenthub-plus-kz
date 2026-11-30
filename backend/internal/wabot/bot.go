@@ -397,9 +397,7 @@ func privateHint(lang string) string {
 			"Это личные данные: в группе не показываю. Личный чат в WhatsApp скоро появится; пока смотрите на сайте SIVA: "+site,
 			"That's personal data, so not in the group. A private WhatsApp chat is coming soon; meanwhile use the SIVA site: "+site)
 	}
-	return tr(lang, "Бұл жеке деректер: топта көрсетпеймін. Жекеге жазыңыз: SIVA → Баптаулар → Хабарламалар → «WhatsApp қосу», кодты маған жіберіңіз, сосын *мәзір*.",
-		"Это личные данные: в группе не показываю. Напишите в личку: SIVA → Настройки → Уведомления → «Подключить WhatsApp», отправьте мне код, затем *меню*.",
-		"That's personal data, so not in the group. Message me privately: SIVA → Settings → Notifications → «Connect WhatsApp», send me the code, then *menu*.")
+	return tr(lang, "Бұл жеке деректер: топта көрсетпеймін. Жекеге жазыңыз.\n", "Это личные данные: в группе не показываю. Напишите в личку.\n", "Personal data is not shown in the group. Message me privately.\n") + accountHelp(lang)
 }
 
 func groupHello(lang string) string {
@@ -409,13 +407,17 @@ func groupHello(lang string) string {
 	}
 	return tr(lang, "Сәлем! Мен SIVA AI. Сұрағыңызды «Сива, …» деп бастап жазыңыз: оқу, грант, SIVA-ны қалай қолдану. ",
 		"Привет! Я SIVA AI. Начните вопрос со слова «Сива, …»: учёба, гранты, как пользоваться SIVA. ",
-		"Hi! I'm SIVA AI. Start your question with «Siva, …»: study, grants, how to use SIVA. ") + personal
+		"Hi! I'm SIVA AI. Start your question with «Siva, …»: study, grants, how to use SIVA. ") + personal + " " + config.SiteURL()
 }
 
-func linkHelp(lang string, s Settings) string {
-	return tr(lang, "Сәлем! Мен SIVA ботымын (ресми емес студент қосымшасы). Кесте, баға, справка үшін аккаунтыңызды байланыстырыңыз:\n1. SIVA → Баптаулар → Хабарламалар → «WhatsApp қосу»\n2. Шыққан 7 таңбалы кодты осында жіберіңіз.\nҚұпиясөзді ешқашан жібермеңіз.",
-		"Привет! Я бот SIVA (неофициальное студенческое приложение). Для расписания, оценок и справок привяжите аккаунт:\n1. SIVA → Настройки → Уведомления → «Подключить WhatsApp»\n2. Отправьте сюда 7-значный код.\nНикогда не отправляйте пароль.",
-		"Hi! I'm the SIVA bot (an unofficial student app). For your timetable, grades and certificates link your account:\n1. SIVA → Settings → Notifications → «Connect WhatsApp»\n2. Send the 7-character code here.\nNever send a password.")
+func accountHelp(lang string) string {
+	link := config.SiteURL() + "/notifications"
+	return tr(lang, "Сайтты ашып, кіріңіз немесе тіркеліңіз:\n"+link+"\n1. «WhatsApp қосу» батырмасын басыңыз.\n2. Шыққан 7 таңбалы кодты маған жекеге жіберіңіз.\nPlatonus құпиясөзін тек сайтта енгізіңіз, WhatsApp-қа жібермеңіз.",
+		"Откройте сайт и войдите или зарегистрируйтесь:\n"+link+"\n1. Нажмите «Подключить WhatsApp».\n2. Отправьте мне в личные сообщения 7-значный код.\nПароль Platonus вводите только на сайте, не в WhatsApp.",
+		"Open the site and sign in or register:\n"+link+"\n1. Tap «Connect WhatsApp».\n2. Send me the 7-character code privately.\nEnter your Platonus password only on the site, never in WhatsApp.")
+}
+func linkHelp(lang string, _ Settings) string {
+	return tr(lang, "Кесте, баға немесе справка алу үшін:\n", "Для своего расписания, оценок или справки:\n", "For your timetable, grades or certificates:\n") + accountHelp(lang)
 }
 
 func menu(lang string) string {
@@ -708,9 +710,7 @@ func helpMenu(lang string) string {
 			"\n\n*Group timetable* (group admin):\n• «Siva, post timetable <group code>» — daily\n• «Siva, stop timetable», «Siva, timetable settings»\n• «Siva, reminders on» / «off»"))
 	}
 	if privateOn() {
-		b.WriteString(tr(lang, "\n\n*Жекеде.* Аккаунтты байланыстырсаңыз, өз кестеңіз, бағаңыз, справкаңыз: SIVA → Баптаулар → «WhatsApp қосу», кодты маған жіберіңіз, сосын «мәзір».",
-			"\n\n*В личке.* Привяжите аккаунт — ваше расписание, оценки, справки: SIVA → Настройки → «Подключить WhatsApp», отправьте код, затем «меню».",
-			"\n\n*In private.* Link your account for your timetable, grades, certificates: SIVA → Settings → «Connect WhatsApp», send the code, then «menu»."))
+		b.WriteString("\n\n" + accountHelp(lang))
 	} else {
 		b.WriteString(tr(lang, "\n\n*Жеке деректер* (кесте, баға, справка) WhatsApp-та жақында. Әзірге сайтта: "+site,
 			"\n\n*Личные данные* (расписание, оценки, справки) в WhatsApp скоро. Пока на сайте: "+site,
