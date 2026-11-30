@@ -549,13 +549,11 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return text(helpMenu(lang))
 	}
 	if !isLiteralVoice(msg) && (isGradeQuestion(msg) || gradeFollowup(msg, sess)) {
-		if !anyOf(msg, "3", "бағалар", "багалар", "оценки", "grades", "gpa") || gradeFollowup(msg, sess) {
-			replies, next := gradeReply(ctx, u, lang, msg, sess)
-			if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
-				log.Printf("wabot: grade session: %v", err)
-			}
-			return replies
+		replies, next := gradeReply(ctx, u, lang, msg, sess)
+		if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
+			log.Printf("wabot: grade session: %v", err)
 		}
+		return replies
 	}
 	command := ParseCommand(msg)
 	if isLiteralVoice(msg) {
@@ -566,8 +564,6 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return text(timetable(ctx, u, lang, 0))
 	case CmdTomorrow:
 		return text(timetable(ctx, u, lang, 1))
-	case CmdGrades:
-		return text(grades(ctx, u, lang))
 	case CmdCert:
 		replies, next := startCert(ctx, u, lang)
 		if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {

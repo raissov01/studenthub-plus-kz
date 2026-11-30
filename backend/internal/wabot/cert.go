@@ -89,6 +89,8 @@ func langCode(id int) string {
 
 // Session is a private chat's dialog state (wa_sessions.state).
 type Session struct {
+	GradeDay     string   `json:"gradeDay,omitempty"`
+	GradeOffset  int      `json:"gradeOffset,omitempty"`
 	GradeSubject string   `json:"gradeSubject,omitempty"`
 	GradeChoices []string `json:"gradeChoices,omitempty"`
 	GradeKinds   []string `json:"gradeKinds,omitempty"`

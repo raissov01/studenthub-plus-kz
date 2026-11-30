@@ -38,7 +38,7 @@ func TestPrivateSubjectGradesAndFollowup(t *testing.T) {
 		return joined(Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: q}))
 	}
 	result := send("Сива, жоғары математикадан практикадан қанша алдым?")
-	for _, part := range []string{"Жоғары математика", "Практика", "1: 85", "2: 0", "3: н.п.", "4: —", "әлі баға қойылмаған", "Жаңартылғаны:"} {
+	for _, part := range []string{"Жоғары математика", "Практика", "1-апта — *85*", "2-апта — *0*", "н.п.", "Баға күтіледі", "Platonus-та тексерілгені:"} {
 		if !strings.Contains(result, part) {
 			t.Errorf("missing %q: %s", part, result)
 		}
@@ -47,15 +47,15 @@ func TestPrivateSubjectGradesAndFollowup(t *testing.T) {
 		t.Fatal("wrong subject/lesson shown")
 	}
 	result = send("ал лекциядан 2 аптада ше?")
-	if !strings.Contains(result, "Дәріс · 2: әлі баға қойылмаған") || strings.Contains(result, "Практика:") {
+	if !strings.Contains(result, "2-апта — әлі баға қойылмаған") || strings.Contains(result, "Практика:") {
 		t.Fatal(result)
 	}
 	result = send("ал практикадан 2 аптада ше?")
-	if !strings.Contains(result, "Практика · 2: 0") {
+	if !strings.Contains(result, "2-апта — 0") {
 		t.Fatal("zero lost: " + result)
 	}
 	result = send("математикадан зертханадан қанша алдым?")
-	if !strings.Contains(result, "Қай пән") {
+	if !strings.Contains(result, "пәнді таңдаңыз") {
 		t.Fatal("ambiguous subject guessed: " + result)
 	}
 	result = send("1")
@@ -99,11 +99,11 @@ func TestGradeAmbiguityWeekAndStaleCopy(t *testing.T) {
 	gradeFixture(t, 77)
 	u := &auth.User{ID: 77}
 	replies, next := gradeReply(context.Background(), u, "kk", "математикадан практикадан 1 аптада қанша алдым?", nil)
-	if next == nil || len(next.GradeChoices) != 2 || !strings.Contains(joined(replies), "Қай пән") {
+	if next == nil || len(next.GradeChoices) != 2 || !strings.Contains(joined(replies), "пәнді таңдаңыз") {
 		t.Fatal("ambiguous subject not clarified")
 	}
 	replies, _ = gradeReply(context.Background(), u, "kk", "2", next)
-	if !strings.Contains(joined(replies), "Практика · 1: 95") {
+	if !strings.Contains(joined(replies), "1-апта — 95") {
 		t.Fatal("selection lost lesson/week: " + joined(replies))
 	}
 	if gradeFollowup("Астана ауа райы", next) {

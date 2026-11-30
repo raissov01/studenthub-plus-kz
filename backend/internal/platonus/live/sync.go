@@ -293,6 +293,9 @@ func (r *runner) all(mode Mode) (daily bool, semKey string, err error) {
 			return err
 		}
 		next := gradebookView(g)
+		if err := observeGradebook(ctx, uid, next); err != nil {
+			return err
+		}
 		if err := saveSnapshot(ctx, uid, KindGradebook, next, ""); err != nil {
 			return err
 		}

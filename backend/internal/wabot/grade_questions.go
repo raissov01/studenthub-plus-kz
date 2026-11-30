@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
@@ -59,6 +60,9 @@ func isGradeQuestion(q string) bool {
 func gradeFollowup(q string, previous *Session) bool {
 	if previous == nil || previous.Flow != "grades" {
 		return false
+	}
+	if isGradeDayFollowup(q) || (previous.Step == "daily" && isGradeNext(q)) {
+		return true
 	}
 	if len(requestedGradeKinds(q)) > 0 || gradeWeek.MatchString(q) {
 		return true
@@ -132,6 +136,9 @@ func matchingGradeSubjects(q string, subjects []GradeLine) []GradeLine {
 
 // gradeReply reads only this linked student's journal. It never passes marks to a language model or TTS.
 func gradeReply(ctx context.Context, u *auth.User, lang, q string, previous *Session) ([]Reply, *Session) {
+	if addressed, ok := Trigger(q); ok {
+		q = addressed
+	}
 	if Grades == nil {
 		return text(tr(lang, "Бағалар қазір қолжетімсіз.", "Оценки сейчас недоступны.", "Grades are unavailable right now.")), nil
 	}
@@ -144,6 +151,15 @@ func gradeReply(ctx context.Context, u *auth.User, lang, q string, previous *Ses
 	}
 	if !data.Synced || len(data.Subjects) == 0 {
 		return text(tr(lang, "Журнал әлі жүктелмеген. SIVA → Бағалар бөлімінде жаңартыңыз.", "Журнал ещё не загружен. Обновите SIVA → Оценки.", "The journal is not loaded. Refresh SIVA → Grades.")), nil
+	}
+	if day, daily := requestedGradeDay(q); daily {
+		return gradeDayReply(ctx, u, data, lang, q, day, 0)
+	}
+	if previous != nil && previous.Flow == "grades" && previous.Step == "daily" && isGradeNext(q) {
+		day, err := time.ParseInLocation("2006-01-02", previous.GradeDay, almaty)
+		if err == nil {
+			return gradeDayReply(ctx, u, data, lang, q, day, previous.GradeOffset+5)
+		}
 	}
 	kinds := requestedGradeKinds(q)
 	week := requestedGradeWeek(q)
@@ -179,16 +195,10 @@ func gradeReply(ctx context.Context, u *auth.User, lang, q string, previous *Ses
 			next.GradeKinds = append(next.GradeKinds, kind)
 		}
 		next.GradeWeek = week
-		var b strings.Builder
-		b.WriteString(tr(lang, "Қай пән бойынша? Нөмірін немесе атауын жазыңыз:", "По какому предмету? Напишите номер или название:", "Which subject? Send its number or name:"))
-		for i, s := range choices {
-			if i == 12 {
-				break
-			}
-			next.GradeChoices = append(next.GradeChoices, s.Name)
-			fmt.Fprintf(&b, "\n%d. %s", i+1, clipRunes(s.Name, 70))
+		for _, subject := range choices {
+			next.GradeChoices = append(next.GradeChoices, subject.Name)
 		}
-		return text(clipRunes(b.String(), MaxReply)), next
+		return gradeSubjectMenu(choices, data, lang), next
 	}
 	subject := matches[0]
 	next := &Session{Flow: "grades", Step: "shown", GradeSubject: subject.Name}
@@ -211,80 +221,86 @@ func requestedGradeWeek(q string) string {
 
 func renderGradeSubject(subject GradeLine, data GradesSummary, kinds map[string]bool, week, lang string) []Reply {
 	var b strings.Builder
-	fmt.Fprintf(&b, "*%s*", clipRunes(subject.Name, 100))
-	count := 0
-	legend := false
+	fmt.Fprintf(&b, "📚 *%s*", clipRunes(subject.Name, 100))
+	found := false
+	hiddenNP := false
 	for _, lesson := range subject.Groups {
 		if len(kinds) > 0 && !kinds[lesson.Kind] {
 			continue
 		}
-		count++
-		label := gradeKindLabel(lesson.Kind, lang)
+		found = true
+		fmt.Fprintf(&b, "\n\n%s *%s*", gradeKindEmoji(lesson.Kind), gradeKindLabel(lesson.Kind, lang))
 		if len(lesson.Weeks) == 0 {
-			fmt.Fprintf(&b, "\n%s: %s", label, tr(lang, "журналда апта дерегі жоқ", "нет данных по неделям", "no weekly data"))
+			b.WriteString("\n" + tr(lang, "Апта дерегі жоқ", "Нет данных по неделям", "No weekly data"))
 			continue
 		}
 		if week != "" {
-			value, present := lesson.Weeks[week]
-			if !present {
-				fmt.Fprintf(&b, "\n%s · %s: %s", label, week, tr(lang, "бұл апта дерегі жоқ", "нет данных за эту неделю", "no data for this week"))
+			v, ok := lesson.Weeks[week]
+			if !ok {
+				b.WriteString("\n" + tr(lang, "Бұл апта дерегі жоқ", "Нет данных за эту неделю", "No data for this week"))
 			} else {
-				fmt.Fprintf(&b, "\n%s · %s: %s", label, week, gradeCell(value, lang))
+				fmt.Fprintf(&b, "\n%s — %s", gradeWeekLabel(week, lang), gradeCell(v, lang))
 			}
 			continue
 		}
-		weeks := make([]int, 0, len(lesson.Weeks))
+		var weeks []int
 		for w := range lesson.Weeks {
-			if n, err := strconv.Atoi(w); err == nil {
+			if n, e := strconv.Atoi(w); e == nil {
 				weeks = append(weeks, n)
 			}
 		}
 		sort.Ints(weeks)
-		var parts []string
+		var pending []int
+		marks := 0
 		for _, w := range weeks {
 			value := strings.TrimSpace(lesson.Weeks[strconv.Itoa(w)])
 			if value == "" {
-				value = "—"
-				legend = true
+				pending = append(pending, w)
+				continue
 			}
 			if isGradeNotProvided(value) {
-				value = "н.п."
-				legend = true
+				hiddenNP = true
+				continue
 			}
-			parts = append(parts, fmt.Sprintf("%d: %s", w, value))
+			fmt.Fprintf(&b, "\n%s — *%s*", gradeWeekLabel(strconv.Itoa(w), lang), gradeCell(value, lang))
+			marks++
 		}
-		fmt.Fprintf(&b, "\n%s: %s", label, strings.Join(parts, " · "))
-		if lesson.TK1 != "" {
-			fmt.Fprintf(&b, "\n  ТК1: %s", lesson.TK1)
+		if marks == 0 && len(pending) == 0 {
+			b.WriteString("\n" + tr(lang, "Бұл апталарда бағалау қарастырылмаған", "В эти недели оценивание не предусмотрено", "No assessment scheduled for these weeks"))
 		}
-		if lesson.TK2 != "" {
-			fmt.Fprintf(&b, " · ТК2: %s", lesson.TK2)
+		if len(pending) > 0 {
+			fmt.Fprintf(&b, "\n⏳ %s: %s", tr(lang, "Баға күтіледі, апта", "Оценки ещё нет, недели", "Grade not assigned, weeks"), gradeWeekRanges(pending))
 		}
 	}
-	if count == 0 && len(kinds) > 0 {
-		b.WriteString("\n" + tr(lang, "Бұл сабақ түрінің жолы журналда табылмады. Баға қойылмаған деп болжай алмаймын.", "Строка такого вида занятий в журнале не найдена. Это не означает, что оценка не выставлена.", "That lesson type is not present in the journal. That does not mean its grade is unassigned."))
+	if !found {
+		b.WriteString("\n\n" + tr(lang, "Бұл сабақ түрінің жолы журналда табылмады. Баға қойылмаған деп болжай алмаймын.", "Строка такого вида занятий в журнале не найдена.", "That lesson type is not present in the journal."))
 	}
 	if len(kinds) == 0 {
 		if subject.R1 != "" {
-			fmt.Fprintf(&b, "\nР1: %s", subject.R1)
+			fmt.Fprintf(&b, "\n\n📊 %s: *%s*", tr(lang, "1-рейтинг", "Рейтинг 1", "Rating 1"), subject.R1)
 		}
 		if subject.R2 != "" {
-			fmt.Fprintf(&b, " · Р2: %s", subject.R2)
-		}
-		if subject.Final != "" {
-			fmt.Fprintf(&b, "\n%s: %s %s", tr(lang, "Қорытынды", "Итог", "Final"), subject.Final, subject.Letter)
+			fmt.Fprintf(&b, "\n📊 %s: *%s*", tr(lang, "2-рейтинг", "Рейтинг 2", "Rating 2"), subject.R2)
 		}
 	}
-	if legend {
-		b.WriteString("\n" + tr(lang, "—: әлі баға қойылмаған. н.п.: осы аптада бағалау қарастырылмаған. 0: нақты қойылған нөл.", "—: оценка не выставлена. н.п.: оценивание на этой неделе не предусмотрено. 0: выставленный ноль.", "—: grade not assigned. н.п.: no assessment scheduled for that week. 0: an assigned zero."))
+	if hiddenNP {
+		b.WriteString("\n\nℹ️ " + tr(lang, "Бағалау қарастырылмаған апталар көрсетілмеді (н.п.).", "Недели без оценивания (н.п.) скрыты.", "Weeks without scheduled assessment (н.п.) are hidden."))
 	}
-	if !data.FetchedAt.IsZero() {
-		b.WriteString("\n" + tr(lang, "Жаңартылғаны: ", "Обновлено: ", "Updated: ") + data.FetchedAt.In(almaty).Format("02.01 15:04"))
+	b.WriteString(gradeFreshness(data, lang))
+	return gradeTextReplies(b.String())
+}
+func gradeKindEmoji(kind string) string {
+	switch kind {
+	case "lecture":
+		return "🎓"
+	case "practice":
+		return "📝"
+	case "lab":
+		return "🔬"
+	case "srsp":
+		return "📖"
 	}
-	if data.Stale {
-		b.WriteString("\n" + tr(lang, "Жаңарту қазір орындалмады: соңғы сақталған көшірме көрсетілді. SIVA сайтында Platonus байланысын тексеріңіз.", "Обновить сейчас не удалось: показана последняя сохранённая копия. Проверьте подключение Platonus в SIVA.", "Refresh failed: this is the last saved copy. Check your Platonus connection in SIVA."))
-	}
-	return text(clipRunes(b.String(), MaxReply))
+	return "📋"
 }
 func gradeKindLabel(kind, lang string) string {
 	switch kind {
@@ -299,10 +315,85 @@ func gradeKindLabel(kind, lang string) string {
 	}
 	return tr(lang, "Сабақ", "Занятие", "Lesson")
 }
+func gradeWeekLabel(week, lang string) string {
+	return tr(lang, week+"-апта", week+" неделя", "Week "+week)
+}
+func gradeWeekRanges(weeks []int) string {
+	var out []string
+	for i := 0; i < len(weeks); {
+		start, end := weeks[i], weeks[i]
+		i++
+		for i < len(weeks) && weeks[i] == end+1 {
+			end = weeks[i]
+			i++
+		}
+		v := strconv.Itoa(start)
+		if end != start {
+			v += "–" + strconv.Itoa(end)
+		}
+		out = append(out, v)
+	}
+	return strings.Join(out, ", ")
+}
+func gradeFreshness(data GradesSummary, lang string) string {
+	out := ""
+	if !data.FetchedAt.IsZero() {
+		out = "\n\n🔄 " + tr(lang, "Platonus-та тексерілгені: ", "Проверено в Platonus: ", "Checked in Platonus: ") + data.FetchedAt.In(almaty).Format("02.01 15:04")
+	}
+	if data.Stale {
+		out += "\n⚠️ " + tr(lang, "Қазір жаңарту орындалмады. Соңғы сақталған көшірме көрсетілді.", "Обновить сейчас не удалось. Показана сохранённая копия.", "Refresh failed. Showing the last saved copy.")
+	}
+	return out
+}
+func gradeTextReplies(message string) []Reply {
+	var out []Reply
+	var current string
+	for _, line := range strings.Split(message, "\n") {
+		if len([]rune(current))+len([]rune(line))+1 > MaxReply && current != "" {
+			out = append(out, Reply{Text: strings.TrimSpace(current)})
+			current = ""
+		}
+		if current != "" {
+			current += "\n"
+		}
+		current += line
+	}
+	if strings.TrimSpace(current) != "" {
+		out = append(out, Reply{Text: strings.TrimSpace(current)})
+	}
+	return out
+}
+func gradeSubjectMenu(subjects []GradeLine, data GradesSummary, lang string) []Reply {
+	var b strings.Builder
+	b.WriteString(tr(lang, "📚 *Бағалар · пәнді таңдаңыз*", "📚 *Оценки · выберите предмет*", "📚 *Grades · choose a subject*"))
+	if data.HasGPA {
+		fmt.Fprintf(&b, "\n🎯 GPA: *%.2f*", data.GPA)
+	}
+	emoji := []string{"1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"}
+	for i, s := range subjects {
+		number := strconv.Itoa(i+1) + ")"
+		if i < len(emoji) {
+			number = emoji[i]
+		}
+		fmt.Fprintf(&b, "\n\n%s *%s*", number, clipRunes(s.Name, 100))
+		if s.R1 != "" {
+			fmt.Fprintf(&b, "\n   📊 %s: *%s*", tr(lang, "1-рейтинг", "Рейтинг 1", "Rating 1"), s.R1)
+		}
+		if s.R2 != "" {
+			fmt.Fprintf(&b, " · %s: *%s*", tr(lang, "2-рейтинг", "Рейтинг 2", "Rating 2"), s.R2)
+		}
+	}
+	b.WriteString("\n\n" + tr(lang, "Пәннің нөмірін жазыңыз.\n🗓 Жаңа бағалар: «Бүгін жаңа баға бар ма?»", "Напишите номер предмета.\n🗓 Новые оценки: «Есть новые оценки сегодня?»", "Send the subject number.\n🗓 New marks: «Any new grades today?»"))
+	b.WriteString(gradeFreshness(data, lang))
+	return gradeTextReplies(b.String())
+}
 func isGradeNotProvided(value string) bool {
 	return strings.EqualFold(strings.ReplaceAll(strings.TrimSpace(value), " ", ""), "н.п.")
 }
 func gradeCell(value, lang string) string {
+	if strings.EqualFold(strings.TrimSpace(value), "н") {
+		return tr(lang, "қатыспаған (н)", "отсутствие (н)", "absent (н)")
+	}
 	if strings.TrimSpace(value) == "" {
 		return tr(lang, "әлі баға қойылмаған", "оценка ещё не выставлена", "grade not assigned yet")
 	}

@@ -426,6 +426,10 @@ func gradebookTerm(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	v := gradebookView(g)
+	if err := observeGradebook(ctx, u.ID, v); err != nil {
+		fail(w, r, "grade history", err)
+		return
+	}
 	if err := saveSnapshot(ctx, u.ID, kind, v, ""); err != nil {
 		fail(w, r, "gradebook save", err)
 		return

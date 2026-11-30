@@ -57,6 +57,14 @@ func init() {
 		}
 		return out, nil
 	}
+	wabot.GradesHistory = func(ctx context.Context, uid int64, year, term int, day time.Time) (wabot.GradeHistorySummary, error) {
+		changes, since, err := live.WAGradeHistory(ctx, uid, year, term, day, day.AddDate(0, 0, 1))
+		out := wabot.GradeHistorySummary{Since: since}
+		for _, c := range changes {
+			out.Entries = append(out.Entries, wabot.GradeChange{Subject: c.Subject, Kind: wabot.GradeLessonKind(c.Group), Column: c.Column, Old: c.Old, New: c.New, At: c.ObservedAt})
+		}
+		return out, err
+	}
 	wabot.Grades = func(ctx context.Context, uid int64) (wabot.GradesSummary, error) {
 		var g wabot.GradesSummary
 		st, err := live.WALinkState(ctx, uid)
