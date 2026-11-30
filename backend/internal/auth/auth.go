@@ -242,6 +242,12 @@ func Need(h Handler) http.HandlerFunc {
 			httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
 			return
 		}
+		// Device queues can outlive the cookie they were opened with, including across tabs.
+		// The optional owner is a precondition only. Touch supplies the authenticated identity.
+		if owner := r.Header.Get("X-Siva-Account"); owner != "" && owner != strconv.FormatInt(u.ID, 10) {
+			httpx.Error(w, r, http.StatusPreconditionFailed, "account_changed", httpx.MsgForbid)
+			return
+		}
 		h(w, r, u)
 	}
 }

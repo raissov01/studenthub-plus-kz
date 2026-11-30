@@ -193,3 +193,30 @@ test('certificates: signed out, the file stays on the device and survives a relo
   await page.reload();
   await expect(page.getByText(EMPTY_TEXT(lang))).toBeVisible();
 });
+
+test('device erase clears the local certificate blob and refreshes an open portfolio', async ({ page, lang, context }) => {
+  const title = 'Synthetic device certificate';
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, portfolio: true } } }));
+  await onboard(page, lang);
+  await page.goto('/portfolio');
+  await addPdf(page, lang, title);
+  const card = page.locator('.cf-card', { hasText: title });
+  await expect(card).toBeVisible();
+  const settings = await context.newPage();
+  await settings.goto('/settings');
+  await settings.getByText(t('Барлық деректерді өшіру', 'Удалить все данные'), { exact: true }).click();
+  await settings.getByRole('dialog').getByRole('button', { name: t('Иә, жою', 'Да, удалить') }).click();
+  await expect(card).toHaveCount(0);
+  await expect(settings).not.toHaveURL(/\/settings/);
+  await page.reload();
+  expect(await page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const db = indexedDB.open('studenthub-certs');
+    db.onsuccess = () => {
+      const count = db.result.transaction('certs').objectStore('certs').count();
+      count.onsuccess = () => { db.result.close(); resolve(count.result); };
+      count.onerror = () => reject(count.error);
+    };
+    db.onerror = () => reject(db.error);
+  }))).toBe(0);
+});

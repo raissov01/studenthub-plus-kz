@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { i18n, type I18n } from '@/lib/format';
 import { dictVersion, loadEnglish, subscribeDict } from '@/lib/i18n';
 import { openOpps } from '@/lib/domain';
-import { useAccount } from '@/lib/account';
+import { getDeviceSession, subscribeAccount, useAccount } from '@/lib/account';
 import { jobsForViewer } from '@/lib/b2b';
 import { parseView, pathOf, ROOTS } from '@/lib/routes';
 import { setUi, update, useAppState, useUi, type UiState } from '@/lib/store';
@@ -146,6 +146,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), action ? 6000 : 2400);
   }, []);
+
+  // Homework detail sheets, edit forms and undo actions can hold records after their calendar is replaced.
+  useEffect(() => {
+    let owner = getDeviceSession();
+    return subscribeAccount(() => {
+      const next = getDeviceSession();
+      if (owner !== next && owner.ready && (owner.uid || owner.uid === next.uid)) {
+        closeSheetDom();
+        setToastMsg(null);
+      }
+      owner = next;
+    });
+  }, [closeSheetDom]);
 
   const setActiveTab = useCallback((t: string) => { activeTab.current = t; }, []);
   const fromOf = useCallback((path: string) => froms()[path] ?? '', []);

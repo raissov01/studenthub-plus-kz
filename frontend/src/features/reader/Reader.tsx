@@ -6,7 +6,8 @@
    draws the marks into a copy of the file (export.ts). Loaded only on this route: nothing here is in the shared bundle. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, copyText } from '@/components/app';
-import { useAccount } from '@/lib/account';
+import { useDeviceSession, type DeviceSession } from '@/lib/account';
+import { ScreenLoading } from '@/components/ScreenLoading';
 import { useConfig } from '@/lib/config';
 import { findQuote, itemRects } from './anchor';
 import { bookById, textUrl } from './books';
@@ -16,7 +17,7 @@ import { RIcon, type ReaderIcon } from './icons';
 import { PageView, type Selected, type Tool } from './PageView';
 import { openPdf, pageItems, type PDFDocumentProxy } from './pdf';
 import { REFLOW } from './reflow-index';
-import { autoSync, pull, putMark, saveProgress } from './sync';
+import { readerData } from './sync';
 import { AskPanel } from '@/features/notebook/AskPanel';
 import { pageFromHash, type Cite } from '@/features/notebook/logic';
 import { TextView, type ReflowDoc, type TextSelected } from './TextView';
@@ -49,8 +50,13 @@ function IB({ n, label, pressed, onClick, disabled, className, id }: { n: Reader
 }
 
 export function Reader({ id }: { id: string }) {
+  const session = useDeviceSession();
+  return session.ready ? <BookReader key={`${id}:${session.generation}`} id={id} session={session} /> : <ScreenLoading />;
+}
+
+function BookReader({ id, session }: { id: string; session: DeviceSession }) {
   const { tt, lang, go, back, toast, S, update } = useApp();
-  const acc = useAccount();
+  const data = readerData(session);
   const cfg = useConfig();
   const book = useMemo(() => bookById(id), [id]);
   /** text mode is offered only for a book whose conversion is rated «ok» (reflow-index.ts) AND whose JSON is really
@@ -94,33 +100,33 @@ export function Reader({ id }: { id: string }) {
   const [startPage, setStartPage] = useState(0);
   const [undo, setUndo] = useState<Undo[]>([]);
   const [redo, setRedo] = useState<Undo[]>([]);
-  const signed = !!acc.user;
+  const signed = session.canSync;
   /** send the queue soon after a change (the background loop also retries) */
   const kickRef = useRef<(() => void) | null>(null);
   const kickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
-    if (!book || !acc.loaded) return;
+    if (!book) return;
     let on = true;
-    void pull(id, lang).then(r => {
+    void data.pull(id, lang).then(r => {
       if (!on) return;
-      setMarks(r.marks);
+      setMarks(current => mergeMarks(current, r.marks));
       // a citation link (/read/<id>#page=N) opens at its page, otherwise where the student stopped
       setStartPage(p => p || pageFromHash(window.location.hash) || r.progress?.page || 1);
       if (r.progress?.mode === 'text' && REFLOW[id] === 'ok' && !pageFromHash(window.location.hash)) setMode('text');
     });
-    const auto = autoSync(id, lang, ms => { if (on) setMarks(ms); }, s => { if (on) setSync(s); });
+    const auto = data.autoSync(id, lang, ms => { if (on) setMarks(current => mergeMarks(current, ms)); }, s => { if (on) setSync(s); });
     kickRef.current = auto.kick;
-    return () => { on = false; auto.stop(); kickRef.current = null; };
-  }, [book, id, lang, acc.loaded, signed]);
+    return () => { on = false; auto.stop(); clearTimeout(kickTimer.current); kickRef.current = null; };
+  }, [book, id, lang, data]);
 
   const save = useCallback((m: Mark) => {
     setMarks(ms => mergeMarks(ms, [m]));
-    void putMark(id, m).then(() => {
+    void data.putMark(id, m).then(() => {
       clearTimeout(kickTimer.current);
       kickTimer.current = setTimeout(() => kickRef.current?.(), 1500);
     });
     setSync(s => (s === 'signedout' || !signed ? 'signedout' : 'pending'));
-  }, [id, signed]);
+  }, [data, id, signed]);
   const commit = useCallback((after: Mark, before: Mark | null) => {
     save(after);
     setUndo(u => [...u.slice(-99), { before, after }]);
@@ -254,8 +260,8 @@ export function Reader({ id }: { id: string }) {
   // the position goes to the device at once and to the account a few seconds later
   useEffect(() => {
     if (!doc || !startPage) return;
-    void saveProgress(id, { page: pageNow, pages, zoom, mode, at: Date.now() }, lang);
-  }, [pageNow, zoom, mode, doc, id, pages, lang, startPage]);
+    void data.saveProgress(id, { page: pageNow, pages, zoom, mode, at: Date.now() }, lang);
+  }, [data, pageNow, zoom, mode, doc, id, pages, lang, startPage]);
 
   // pinch zoom on touch screens (two fingers; one finger scrolls)
   const pinch = useRef<{ d: number; z: number } | null>(null);
@@ -491,9 +497,9 @@ export function Reader({ id }: { id: string }) {
           <IB id="rdMarks" n="list" label={tt('Белгілер', 'Пометки')} pressed={panel === 'marks'} onClick={() => setPanel(p => (p === 'marks' ? null : 'marks'))} />
           <IB id="rdMore" n="more" label={tt('Баптаулар', 'Настройки')} pressed={panel === 'more'} onClick={() => setPanel(p => (p === 'more' ? null : 'more'))} />
         </div>
-        {!signed && acc.loaded && shown.length ? (
+        {!signed && shown.length ? (
           <div className="rd-banner" id="rdSignIn">
-            <p>{tt('Белгілер тек осы құрылғыда сақталады. Кірсеңіз, барлық құрылғыңызда көрінеді.', 'Пометки хранятся только на этом устройстве. Войдите, чтобы они были на всех устройствах.')}</p>
+            <p>{tt('Белгілер осы құрылғыда сақталады.', 'Пометки хранятся на этом устройстве.')}</p>
             <button className="btn secondary" type="button" onClick={() => go('profile')}>{tt('Кіру', 'Войти')}</button>
           </div>
         ) : null}

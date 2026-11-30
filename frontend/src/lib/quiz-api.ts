@@ -1,7 +1,7 @@
 /* Quiz HTTP contract. Keep wire types, paths and adaptation here. Source: backend/internal/quiz in the
    backend worktree (read-only). source_quote from the model is exposed as sourceQuote. */
 import type { GamePower, GameState } from './quiz-game';
-import { api, apiUpload, apiBlob } from './account';
+import { api, apiUpload, apiBlob, deviceApi, getDeviceSession } from './account';
 import { tr } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
 import type { PointsAward } from '@/lib/points';
@@ -482,7 +482,7 @@ export function readLiveIdentity(role: LiveIdentity['role'], code: string): Live
 
 /* ---------- quiz homework (FEATURE_QUIZHW, lib/quizhw.ts) ---------- */
 export const hwApi = {
-  mine: (lang: Lang) => api<HomeworkMine>(`${root}/homework/mine`, { lang, cache: 'no-store' }),
+  mine: (lang: Lang, session = getDeviceSession()) => deviceApi<HomeworkMine>(session, `${root}/homework/mine`, { lang, cache: 'no-store' }),
   create: (quizId: number, body: { groupId: number | null; dueAt: string; maxAttempts: number; subject: string; note: string }, lang: Lang) =>
     api<{ homework: Homework; url: string }>(`${root}/quizzes/${quizId}/homework`, { method: 'POST', body, lang }),
   open: (code: string, lang: Lang) =>

@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { test, expect, onboard, fits, label, deviceState } from './fixtures';
+import { test, expect, onboard, fits, label } from './fixtures';
 import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
@@ -154,10 +154,11 @@ test('quiz homework: the starosta assigns a quiz to the group; a member plays it
   await fits(page);
 
   // it is an assignment on the device (with the subject and the link), marked submitted after the attempt
-  await expect.poll(async () => ((await deviceState(page)).deadlines ?? []).find((d: { id: string }) => d.id === 'qhw-11')?.status).toBe('submitted');
-  const task = ((await deviceState(page)).deadlines as { id: string; date: string; time: string; link: string }[]).find(d => d.id === 'qhw-11')!;
-  expect(task).toMatchObject({ date: inDays(3), time: '18:30' });
-  expect(task.link).toMatch(/\/quiz\/hw\/HWCODE2345$/);
+  const savedTask = () => page.evaluate(uid => {
+    const tasks = JSON.parse(localStorage.getItem('studenthub.homework.v1.' + uid) || '[]') as { id: string; status: string; date: string; time: string; link: string }[];
+    return tasks.find(d => d.id === 'qhw-11');
+  }, m.s.user.id);
+  await expect.poll(savedTask).toMatchObject({ status: 'submitted', date: inDays(3), time: '18:30', link: expect.stringMatching(/\/quiz\/hw\/HWCODE2345$/) });
   await page.goto('/calendar');
   await page.getByRole('button', { name: t('Тапсырмалар', 'Задачи'), exact: true }).click();
   await expect(page.locator('details.task-g-done .task-title')).toHaveText(['Жасуша биологиясы']);

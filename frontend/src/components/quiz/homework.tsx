@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/components/app';
 import { Empty } from '@/components/ui';
-import { useAccount } from '@/lib/account';
+import { useDeviceSession, type DeviceSession } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { useMyGroups } from '@/lib/groupstore';
 import { homeworkChanged } from '@/lib/homeworkstore';
@@ -398,18 +398,22 @@ function ReportInner({ id }: { id: string }) {
 
 /** the «Тапсырмалар» tab of /quiz: homework given to me and homework I gave */
 export function HomeworkList() {
+  const session = useDeviceSession();
+  return <StudentHomeworkList key={session.generation} session={session} />;
+}
+
+function StudentHomeworkList({ session }: { session: DeviceSession }) {
   const { tt, lang } = useApp();
   const due = useDue();
-  const acc = useAccount();
   const on = !!useConfig().features.quizhw;
   const [data, setData] = useState<HomeworkMine | null>(null),
     [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    if (!acc.user || !on) return;
-    hwApi.mine(lang).then((r) => { if (active) setData(r); }, (e) => { if (active) setError(e.message); });
+    if (!on) return;
+    hwApi.mine(lang, session).then((r) => { if (active) setData(r); }, (e) => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [acc.user, on, lang]);
+  }, [session, on, lang]);
   if (!on) return <Empty icon="cards">{tt('Тапсырмалар әзірге қолжетімсіз.', 'Задания пока недоступны.')}</Empty>;
   if (error) return <ErrorText error={error} />;
   if (!data) return <Loading />;

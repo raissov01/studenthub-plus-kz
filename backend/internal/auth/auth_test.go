@@ -110,6 +110,26 @@ func count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
+func TestExpectedDeviceAccount(t *testing.T) {
+	for _, tc := range []struct {
+		owner string
+		want  int
+	}{{"", 204}, {"31", 204}, {"42", 412}, {"guest", 412}} {
+		r := httptest.NewRequest("POST", "/device-sync", nil)
+		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, &cached{u: &User{ID: 31}}))
+		r.Header.Set("X-Siva-Account", tc.owner)
+		w := httptest.NewRecorder()
+		called := false
+		Need(func(w http.ResponseWriter, _ *http.Request, _ *User) {
+			called = true
+			w.WriteHeader(http.StatusNoContent)
+		})(w, r)
+		if w.Code != tc.want || called != (tc.want == http.StatusNoContent) {
+			t.Errorf("expected owner %q, status %d (want %d), handler called %t", tc.owner, w.Code, tc.want, called)
+		}
+	}
+}
+
 func TestWebAppLoginCookieAndUser(t *testing.T) {
 	testdb.Need(t)
 	w, out := loginWebApp(t, 1001)

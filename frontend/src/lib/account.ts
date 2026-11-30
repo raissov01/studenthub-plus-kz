@@ -65,8 +65,26 @@ let state: AccountState = { loaded: false, user: null, needsConsent: false, inbo
 const SERVER: AccountState = state;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+/** Identifies the owner of device work. Each sign-out, owner/consent change or explicit erase retires pending work. */
+export interface DeviceSession { uid: number; ready: boolean; canSync: boolean; generation: number }
+const initialSession: DeviceSession = { uid: 0, ready: false, canSync: false, generation: 0 };
+let deviceSession = initialSession;
+export const getDeviceSession = () => deviceSession;
+export const useDeviceSession = () => useSyncExternalStore(subscribe, getDeviceSession, () => initialSession);
+export const subscribeAccount = subscribe;
+export function retireDeviceWork() {
+  deviceSession = { ...deviceSession, generation: deviceSession.generation + 1 };
+  listeners.forEach(l => l());
+  if (!deviceSession.ready) void loadMe(true);
+}
+
 function set(next: Partial<AccountState>) {
   state = { ...state, ...next };
+  const uid = state.user?.id ?? 0;
+  const canSync = !!uid && !state.needsConsent;
+  if (deviceSession.uid !== uid || deviceSession.ready !== state.loaded || deviceSession.canSync !== canSync) {
+    deviceSession = { uid, ready: state.loaded, canSync, generation: deviceSession.generation + 1 };
+  }
   listeners.forEach(l => l());
 }
 export const getAccount = () => state;
@@ -131,7 +149,16 @@ function readSignal(signal?: AbortSignal): AbortSignal | undefined {
   return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, t]) : signal;
 }
 
+// A cookie session is shared by every tab. This marker only invalidates stale views; GET /api/me resolves identity.
+export const COOKIE_OWNER = 'studenthub.cookieOwner';
 const storage = (): KV | null => { try { return typeof window === 'undefined' ? null : window.localStorage; } catch { return null; } };
+
+function cookieOwner(): string | null {
+  try { return storage()?.getItem(COOKIE_OWNER) ?? null; } catch { return null; }
+}
+function publishCookieOwner(uid: number) {
+  try { if (!token) storage()?.setItem(COOKIE_OWNER, String(uid)); } catch { /* storage unavailable */ }
+}
 
 /** Mini App sessions slide: a Bearer request may come back with a fresh token in X-Session-Token (docs/ACCOUNTS.md).
     It replaces the in-memory token (never stored); cookie sessions are renewed by the server itself. */
@@ -146,6 +173,7 @@ function renew(r: Response) {
 
 /** fetch against our API with the session (cookie, or the in-memory Mini App token) and the UI language */
 export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; lang?: Lang; cache?: RequestCache; signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
+  const started = deviceSession;
   // extra headers first: accept, content-type and the session token always win (exam simulator: X-Exam-Session)
   const headers: Record<string, string> = { ...opts.headers, accept: 'application/json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
@@ -162,7 +190,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     if (read && err.code !== 'aborted') reportFail(err.kind);
     throw err;
   }
-  renew(r);
+  if (started === deviceSession) renew(r);
   let j: unknown = null;
   try { j = await r.json(); } catch { /* empty body */ }
   if (!r.ok) {
@@ -172,7 +200,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     let text = e?.message || tr(opts.lang ?? 'kk', 'Болмады. Кейінірек қайталаңыз.', 'Не получилось. Попробуйте позже.');
     // a crash, a proxy's 502 page or a timeout says what happened in words, not «error»; an endpoint's own 5xx reason stays
     if ((kind === 'server' || kind === 'timeout') && (!e?.message || code === 'internal' || code === 'unavailable' || code.startsWith('http_'))) text = msg(kind, opts.lang);
-    if (kind === 'session' && state.user && !/^\/api\/(?:me|auth\/)/.test(path)) {
+    if (started === deviceSession && kind === 'session' && state.user && !/^\/api\/(?:me|auth\/)/.test(path)) {
       text = msg('session', opts.lang);
       if (!state.sessionExpired) set({ sessionExpired: true });
       // the student just pressed «send»: ask to sign in again right away (a background read only shows the bar)
@@ -185,7 +213,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     throw err;
   }
   reportOk();
-  if (read && readCacheable(path) && offlineReadsOn()) {
+  if (started === deviceSession && read && readCacheable(path) && offlineReadsOn()) {
     const uid = path === '/api/me' ? (j as MeResp | null)?.user?.id : state.user?.id;
     const ls = storage();
     // a session token never goes to storage (sign-in replies carry one; GET /api/me does not, but be sure)
@@ -193,6 +221,17 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     if (ls && uid) writeCached(ls, path, uid, keep, Date.now());
   }
   return j as T;
+}
+
+/** Reject retired work locally. The server also compares the expected account with the actual cookie or Bearer. */
+export async function deviceApi<T>(session: DeviceSession, path: string, opts: Parameters<typeof api>[1] = {}): Promise<T> {
+  const check = () => {
+    if (!session.canSync || session !== deviceSession) throw new ApiError(412, 'account_changed', 'Account changed');
+  };
+  check();
+  const data = await api<T>(path, { ...opts, headers: { ...opts.headers, 'X-Siva-Account': String(session.uid) } });
+  check();
+  return data;
 }
 
 /** A read of an essential screen (lib/offline.ts readCacheable): the live answer, or — when the device is offline or
@@ -275,25 +314,39 @@ type MeResp = { user: AccountUser | null; needsConsent: boolean; token?: string;
 /* replies other than GET /api/me carry no scopes / block: keep the last known ones for the same account */
 const withRights = (u: AccountUser | null): AccountUser | null =>
   u && u.scopes == null && state.user?.id === u.id ? { ...u, scopes: state.user.scopes, blocked: state.user.blocked } : u;
-const apply = (r: MeResp) => set({
-  loaded: true, savedAt: 0, sessionExpired: false, user: withRights(r.user), needsConsent: !!r.user && r.needsConsent,
-  inboxUnread: !r.user ? 0 : typeof r.inboxUnread === 'number' ? r.inboxUnread : state.user?.id === r.user.id ? state.inboxUnread : 0,
-  console: !r.user ? false : typeof r.console === 'boolean' ? r.console : state.user?.id === r.user.id ? state.console : false,
-  studentVerified: !r.user ? false : typeof r.studentVerified === 'boolean' ? r.studentVerified : state.user?.id === r.user.id ? state.studentVerified : false,
-  verifiedUntil: !r.user ? null : r.studentVerified !== undefined ? r.verifiedUntil ?? null : state.user?.id === r.user.id ? state.verifiedUntil ?? null : null,
-});
+const apply = (r: MeResp, live = true) => {
+  if (live) publishCookieOwner(r.user?.id ?? 0);
+  set({
+    loaded: true, savedAt: 0, sessionExpired: false, user: withRights(r.user), needsConsent: !!r.user && r.needsConsent,
+    inboxUnread: !r.user ? 0 : typeof r.inboxUnread === 'number' ? r.inboxUnread : state.user?.id === r.user.id ? state.inboxUnread : 0,
+    console: !r.user ? false : typeof r.console === 'boolean' ? r.console : state.user?.id === r.user.id ? state.console : false,
+    studentVerified: !r.user ? false : typeof r.studentVerified === 'boolean' ? r.studentVerified : state.user?.id === r.user.id ? state.studentVerified : false,
+    verifiedUntil: !r.user ? null : r.studentVerified !== undefined ? r.verifiedUntil ?? null : state.user?.id === r.user.id ? state.verifiedUntil ?? null : null,
+  });
+};
 
 /** GET /api/me once on start; failures mean «not signed in». A definite «nobody» from the server also drops the
     offline ticket copies (lib/tickets.ts); a network failure keeps them. */
 let loading: Promise<void> | null = null;
 export function loadMe(force = false): Promise<void> {
   if (loading && !force) return loading;
-  loading = api<MeResp>('/api/me').then(r => { if (!r.user) forget(); apply(r); }, e => {
+  const started = deviceSession;
+  loading = api<MeResp>('/api/me').then(r => {
+    if (started !== deviceSession) return;
+    if (!r.user) forget();
+    apply(r);
+  }, e => {
+    if (started !== deviceSession) return;
     // the server could not be reached (offline, down, slow): open with the account saved here, so the student's
     // groups, card and timetable stay on screen. A definite answer later (refreshMe) replaces it.
     const ls = storage();
     const saved = e instanceof ApiError && isTransient(e.kind) && ls && offlineReadsOn() ? savedAccount<MeResp>(ls, Date.now()) : null;
-    if (saved?.data?.user) { apply(saved.data); set({ savedAt: saved.at }); return; }
+    const owner = token ? null : cookieOwner();
+    if (saved?.data?.user && (owner === null || owner === String(saved.data.user.id))) {
+      apply(saved.data, false);
+      set({ savedAt: saved.at });
+      return;
+    }
     set({ loaded: true, user: null, needsConsent: false, inboxUnread: 0 });
   });
   return loading;
@@ -310,9 +363,24 @@ function forget() {
 let refreshing: Promise<void> | null = null;
 export function refreshMe(): Promise<void> {
   if (refreshing) return refreshing;
-  refreshing = api<MeResp>('/api/me').then(r => { if (!r.user) forget(); apply(r); }, () => { /* keep the state */ })
+  const started = deviceSession;
+  refreshing = api<MeResp>('/api/me').then(r => {
+    if (started !== deviceSession) return;
+    if (!r.user) forget();
+    apply(r);
+  }, () => { /* keep the state */ })
     .finally(() => { refreshing = null; });
   return refreshing;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key !== COOKIE_OWNER || token) return;
+    const owner = cookieOwner();
+    if (owner === null || (deviceSession.ready && owner === String(deviceSession.uid))) return;
+    set({ loaded: false, user: null, needsConsent: false, inboxUnread: 0 });
+    void loadMe(true);
+  });
 }
 
 const refParam = () => {
@@ -444,6 +512,7 @@ export async function signOut(all: boolean, lang: Lang): Promise<void> {
   await api('/api/auth/logout', { method: 'POST', body: { all }, lang });
   token = '';
   forget();
+  publishCookieOwner(0);
   set({ user: null, needsConsent: false, inboxUnread: 0 });
 }
 
@@ -476,5 +545,6 @@ export async function deleteAccount(lang: Lang): Promise<void> {
   await api('/api/me', { method: 'DELETE', body: { confirm: 'DELETE' }, lang });
   token = '';
   forget();
+  publishCookieOwner(0);
   set({ user: null, needsConsent: false, inboxUnread: 0 });
 }

@@ -4,6 +4,10 @@
 import { useSyncExternalStore } from 'react';
 import { emptyRoadmap, migrateDone, ROADMAP_V, type RoadmapState } from '@/features/roadmap/logic';
 import { cleanDeadlines, cleanPins } from '@/lib/calendar';
+import { COOKIE_OWNER, getDeviceSession, retireDeviceWork, subscribeAccount } from '@/lib/account';
+import { isHomeworkTask } from '@/lib/quizhw';
+import { deviceCerts, forgetDeviceCerts } from '@/lib/certstore';
+import { deviceKV } from '@/features/reader/storage';
 import type { AppState } from '@/lib/types';
 import { defaults, dropDemo, UI_INIT, type UiState } from '@/lib/defaults';
 import { clearTickets } from '@/lib/tickets';
@@ -92,41 +96,94 @@ export function cleanRoadmap(r: unknown, stamp = 1): RoadmapState {
 
 /* ---------- persisted store ---------- */
 let state: AppState | null = null;
+const ERASE_KEY = 'studenthub.deviceErase';
+const HOMEWORK_PREFIX = 'studenthub.homework.v1.';
+const homeworkFallback = new Map<number, AppState['deadlines']>();
+let stateOwner = 0;
 const SERVER_STATE = defaults('kk');
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(l => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 export function getState(): AppState {
-  if (state == null) state = load();
+  const session = getDeviceSession();
+  const uid = session.canSync ? session.uid : 0;
+  if (state === null || stateOwner !== uid) {
+    const base = state ?? load();
+    // Older versions mixed unowned qhw records into the device list. Recover confirmed assignments from the API.
+    const manual = base.deadlines.filter(d => !isHomeworkTask(d));
+    let homework = uid ? homeworkFallback.get(uid) ?? [] : [];
+    if (uid) {
+      try {
+        const raw = window.localStorage.getItem(HOMEWORK_PREFIX + uid);
+        if (raw !== null) homework = cleanDeadlines(JSON.parse(raw)).filter(isHomeworkTask);
+      } catch { /* unavailable storage: keep the in-memory working copy */ }
+    }
+    state = { ...base, deadlines: [...manual, ...homework] };
+    stateOwner = uid;
+  }
   return state;
 }
 
 /** Apply a change. The mutator gets a deep copy, so React sees a new object and nothing shared is mutated. */
 export function update(mutate: (s: AppState) => void) {
-  const next = structuredClone(getState());
+  const previous = getState();
+  const next = structuredClone(previous);
   mutate(next);
+  const manual = next.deadlines.filter(d => !isHomeworkTask(d));
+  if (stateOwner) {
+    const homework = next.deadlines.filter(isHomeworkTask);
+    if (JSON.stringify(homework) !== JSON.stringify(previous.deadlines.filter(isHomeworkTask))) {
+      homeworkFallback.set(stateOwner, homework);
+      try { window.localStorage.setItem(HOMEWORK_PREFIX + stateOwner, JSON.stringify(homework)); } catch { /* memory only */ }
+    }
+  } else next.deadlines = manual;
   state = next;
-  lsSet(JSON.stringify(next));
+  lsSet(JSON.stringify({ ...next, deadlines: manual }));
   emit();
 }
 
 /** wipe everything (settings → delete all data) */
-export function resetState() {
-  try { window.localStorage.removeItem(KEY); } catch { /* ignore */ }
+export async function resetState() {
+  retireDeviceWork();
+  homeworkFallback.clear();
+  try {
+    const ls = window.localStorage;
+    for (let i = ls.length - 1; i >= 0; i--) {
+      const key = ls.key(i);
+      if (key && (key === KEY || key === COOKIE_OWNER || OLD_KEYS.includes(key) || key.startsWith(HOMEWORK_PREFIX) || key.startsWith('studenthub.taskrem.'))) ls.removeItem(key);
+    }
+    ls.setItem(ERASE_KEY, String(Date.now()));
+  } catch { /* no storage */ }
   clearTickets();
   try { clearReadCache(window.localStorage); } catch { /* no storage */ } // saved API answers (lib/offline.ts)
-  void clearStudyData(); // notes, photos, subjects, review states (IndexedDB)
+  const cleared = Promise.all([clearStudyData(), deviceCerts.clear(), deviceKV().then(db => db.clear())]);
   clearDrafts(); // unsent form drafts (lib/draft.ts)
   state = defaults();
   state.onboarded = false;
   lsSet(JSON.stringify(state));
   emit();
+  await cleared;
 }
 
 if (typeof window !== 'undefined') {
   // another tab changed the data
-  window.addEventListener('storage', e => { if (e.key === KEY) { state = load(); emit(); } });
+  subscribeAccount(() => {
+    const session = getDeviceSession();
+    if (stateOwner !== (session.canSync ? session.uid : 0)) emit();
+  });
+  window.addEventListener('storage', e => {
+    if (e.key === ERASE_KEY) {
+      retireDeviceWork();
+      homeworkFallback.clear();
+      forgetDeviceCerts();
+    }
+    if (e.key === null || e.key === KEY || e.key === HOMEWORK_PREFIX + stateOwner) {
+      if (e.key !== KEY) homeworkFallback.delete(stateOwner);
+      state = null;
+      emit();
+    }
+  });
 }
 
 export function useAppState(): AppState {

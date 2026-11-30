@@ -16,6 +16,8 @@ export interface KV {
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
   del(key: string): Promise<void>;
+  /** Atomic read/modify/write, including across browser tabs. An undefined result removes the key. */
+  update<T>(key: string, change: (old: T | undefined) => T | undefined): Promise<T | undefined>;
   keys(prefix: string): Promise<string[]>;
 }
 
@@ -34,12 +36,18 @@ export type Send = (file: string, batch: Batch) => Promise<Mark[]>;
 export interface FlushResult { sent: number; dropped: number; server: Mark[]; error?: SendError; retryAfter?: number; left: number }
 
 /** an in-memory KV (tests; and the fallback when IndexedDB is unavailable, e.g. a private window) */
-export function memoryKV(): KV {
+export function memoryKV(): KV & { clear(): Promise<void> } {
   const m = new Map<string, unknown>();
   return {
     get: async <T,>(k: string) => (m.has(k) ? (structuredClone(m.get(k)) as T) : undefined),
     set: async (k, v) => { m.set(k, structuredClone(v)); },
     del: async k => { m.delete(k); },
+    async update<T>(k: string, change: (old: T | undefined) => T | undefined) {
+      const value = change(structuredClone(m.get(k)) as T | undefined);
+      if (value === undefined) m.delete(k); else m.set(k, structuredClone(value));
+      return value;
+    },
+    clear: async () => { m.clear(); },
     keys: async p => [...m.keys()].filter(k => k.startsWith(p)),
   };
 }
@@ -57,13 +65,12 @@ export class Queue {
 
   /** queue a change; an older one of the same mark is replaced, an older revision never replaces a newer one */
   async push(file: string, op: Op): Promise<void> {
-    const ops = await this.pending(file);
-    const i = ops.findIndex(o => idOf(o) === idOf(op));
-    if (i >= 0) {
-      if (revOf(ops[i]) >= revOf(op)) return;
-      ops[i] = op;
-    } else ops.push(op);
-    await this.kv.set(qkey(file), ops);
+    await this.kv.update<Op[]>(qkey(file), (ops = []) => {
+      const i = ops.findIndex(o => idOf(o) === idOf(op));
+      if (i < 0) ops.push(op);
+      else if (revOf(ops[i]) < revOf(op)) ops[i] = op;
+      return ops;
+    });
   }
 
   /** the books with queued changes */
@@ -75,9 +82,11 @@ export class Queue {
 
   private async removeSent(file: string, sent: Op[]): Promise<number> {
     const done = new Map(sent.map(o => [idOf(o), revOf(o)]));
-    const left = (await this.pending(file)).filter(o => !(done.has(idOf(o)) && revOf(o) <= done.get(idOf(o))!));
-    if (left.length) await this.kv.set(qkey(file), left); else await this.kv.del(qkey(file));
-    return left.length;
+    const left = await this.kv.update<Op[]>(qkey(file), (ops = []) => {
+      const keep = ops.filter(o => !(done.has(idOf(o)) && revOf(o) <= done.get(idOf(o))!));
+      return keep.length ? keep : undefined;
+    });
+    return left?.length ?? 0;
   }
 
   private static batch(ops: Op[]): Batch {

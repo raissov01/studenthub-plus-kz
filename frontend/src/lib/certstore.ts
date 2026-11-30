@@ -119,13 +119,20 @@ const SERVER_SNAP = snap;
 const subs = new Set<() => void>();
 const emit = (next: Partial<DeviceSnap>) => { snap = { ...snap, ...next }; subs.forEach(l => l()); };
 let started = false;
+let revision = 0;
+
+export function forgetDeviceCerts() {
+  revision++;
+  emit({ ready: true, list: [] });
+}
 
 async function load() {
+  const before = revision;
   try {
     const all = (await run<DeviceCert[]>('readonly', s => s.getAll() as IDBRequest<DeviceCert[]>)) ?? [];
-    emit({ ready: true, durable: true, list: all.sort((a, b) => b.created - a.created) });
+    if (before === revision) emit({ ready: true, durable: true, list: all.sort((a, b) => b.created - a.created) });
   } catch {
-    emit({ ready: true, durable: false, list: [] });
+    if (before === revision) emit({ ready: true, durable: false, list: [] });
   }
 }
 
@@ -138,18 +145,24 @@ export function useDeviceCerts(): DeviceSnap {
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`);
 
 export const deviceCerts = {
+  async clear(): Promise<void> {
+    forgetDeviceCerts();
+    if (typeof indexedDB !== 'undefined') await run('readwrite', s => s.clear());
+  },
   async add(meta: CertMeta, f: PickedFile): Promise<DeviceCert> {
+    const before = revision;
     const rec: DeviceCert = { ...meta, id: newId(), kind: f.kind, mime: f.mime, bytes: f.bytes, width: f.width, height: f.height, blob: f.blob, created: Date.now() };
     await run('readwrite', s => s.put(rec));
-    emit({ list: [rec, ...snap.list] });
+    if (before === revision) emit({ list: [rec, ...snap.list] });
     return rec;
   },
   async update(id: string, meta: CertMeta): Promise<void> {
+    const before = revision;
     const cur = snap.list.find(c => c.id === id);
     if (!cur) return;
     const rec = { ...cur, ...meta };
     await run('readwrite', s => s.put(rec));
-    emit({ list: snap.list.map(c => (c.id === id ? rec : c)) });
+    if (before === revision) emit({ list: snap.list.map(c => (c.id === id ? rec : c)) });
   },
   async remove(id: string): Promise<void> {
     await run('readwrite', s => s.delete(id));

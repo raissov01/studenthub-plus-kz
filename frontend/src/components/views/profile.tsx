@@ -517,8 +517,8 @@ export function Settings() {
     <section className="section"><h2>{tt('Деректер', 'Данные')}</h2>
       <div className="group">
         <Row onClick={() => { update(s => { s.chat = []; }); setUi({ chatErr: '' }); toast(tt('Чат тазаланды', 'Чат очищен')); }} icon="chat" title={tt('Чат тарихын тазалау', 'Очистить историю чата')} chev={false} />
-        <Row onClick={() => openSheet(<ConfirmSheet msg={tt('Барлық деректер өшіріледі. Жалғастыру керек пе?', 'Все данные будут удалены. Продолжить?')} yes={() => {
-          resetState();
+        <Row onClick={() => openSheet(<ConfirmSheet msg={tt('Барлық деректер өшіріледі. Жалғастыру керек пе?', 'Все данные будут удалены. Продолжить?')} yes={async () => {
+          try { await resetState(); } catch { toast(tt('Өшірілмеді', 'Не удалено')); return; }
           go('home', { replace: true });
           setTimeout(() => openSheet(<Onboarding />), 60);
         }} />)} icon="trash" tone="bad" title={tt('Барлық деректерді өшіру', 'Удалить все данные')} sub={tt('Профиль, өтінімдер, жоспарлар, карточкалар', 'Профиль, отклики, планы, карточки')} chev={false} />

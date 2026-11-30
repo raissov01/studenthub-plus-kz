@@ -9,10 +9,10 @@ import { useApp } from '@/components/app';
 import { Chip, Empty, Icon, SectionHead, ViewLink } from '@/components/ui';
 import { FILES, FILE_GROUPS, fileUrl, telegramUrl, type FileGroup, type FileItem } from '@/lib/data/files-swr';
 import { matches } from '@/lib/search';
-import { useAccount } from '@/lib/account';
+import { useDeviceSession, type DeviceSession } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { bookById, bookIdOf } from '@/features/reader/books';
-import { allRecent, type Recent } from '@/features/reader/sync';
+import { readerData, type Recent } from '@/features/reader/sync';
 
 /** «Кітаптан сұра» own uploads (FEATURE_NOTEBOOK): its own chunk, loaded only on the «Менің кітаптарым» tab */
 const MyUploads = dynamic(() => import('@/features/notebook/Uploads').then(m => m.MyUploads), { ssr: false });
@@ -58,18 +58,18 @@ function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
     when there is something to show; as a tab of «Оқу құралдары» (`tab`) it lists more and explains how to start. */
 export function MyBooks({ tab = false }: { tab?: boolean }) {
   const notebook = useConfig().features.notebook === true && tab;
-  return notebook ? <><RecentBooks tab={tab} /><MyUploads /></> : <RecentBooks tab={tab} />;
+  const session = useDeviceSession();
+  return <>{session.ready && <RecentBooks key={session.generation} session={session} tab={tab} />}{notebook && <MyUploads />}</>;
 }
 
-function RecentBooks({ tab }: { tab: boolean }) {
+function RecentBooks({ tab, session }: { tab: boolean; session: DeviceSession }) {
   const { tt, lang, go } = useApp();
-  const acc = useAccount();
   const [list, setList] = useState<Recent[] | null>(null);
   useEffect(() => {
     let on = true;
-    void allRecent(lang).then(r => { if (on) setList(r.filter(x => bookById(x.file)).slice(0, tab ? 30 : 6)); }, () => { if (on) setList([]); });
+    void readerData(session).allRecent(lang).then(r => { if (on) setList(r.filter(x => bookById(x.file)).slice(0, tab ? 30 : 6)); }, () => { if (on) setList([]); });
     return () => { on = false; };
-  }, [lang, acc.user?.id, tab]);
+  }, [lang, session, tab]);
   if (!list) return null;
   if (!list.length) {
     return tab ? (
