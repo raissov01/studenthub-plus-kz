@@ -541,8 +541,11 @@ func platonusLink(w http.ResponseWriter, r *http.Request, cur *User) {
 	ctx := r.Context()
 	var u *User
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
 		var owner int64
-		err := tx.QueryRow(ctx, `select id from users where platonus_subject = $1 for update`, subject).Scan(&owner)
+		err := tx.QueryRow(ctx, `select id from users where platonus_subject = $1`, subject).Scan(&owner)
 		switch {
 		case err == nil && owner != cur.ID:
 			return errPlatonusTaken

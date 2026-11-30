@@ -199,6 +199,37 @@ func attach(r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, lookup(r)))
 }
 
+var errSessionEnded = errors.New("auth: session ended")
+
+// lockSessionUser serializes a credential change with unlink and logout, then checks
+// the session that originally authorized the request.
+func lockSessionUser(ctx context.Context, tx pgx.Tx) error {
+	c, _ := ctx.Value(ctxKey{}).(*cached)
+	if c == nil || c.u == nil {
+		return errSessionEnded
+	}
+	var version int
+	err := tx.QueryRow(ctx, `select session_version from users where id = $1 and deleted_at is null for no key update`, c.u.ID).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errSessionEnded
+	}
+	if err != nil {
+		return err
+	}
+	if version != c.claims.Version {
+		return errSessionEnded
+	}
+	// A separate statement sees a revocation committed while the row lock was blocked.
+	var revoked bool
+	if err := tx.QueryRow(ctx, `select exists(select 1 from revoked_sessions where sid = $1 and user_id = $2)`, c.claims.sid(), c.u.ID).Scan(&revoked); err != nil {
+		return err
+	}
+	if revoked {
+		return errSessionEnded
+	}
+	return nil
+}
+
 // Touch resolves the signed-in user (nil when signed out) and slides the session: a
 // student's or ambassador's token older than half its lifetime (and at least
 // RefreshMinInterval old) is re-issued with a fresh expiry — as the cookie when it came in
@@ -229,6 +260,11 @@ func Touch(w http.ResponseWriter, r *http.Request) (*http.Request, *User) {
 		}
 	}
 	return r, c.u
+}
+
+func discardSessionRefresh(w http.ResponseWriter) {
+	w.Header().Del("Set-Cookie")
+	w.Header().Del(TokenHeader)
 }
 
 // Handler receives the signed-in user.
@@ -478,10 +514,13 @@ func linkTelegram(w http.ResponseWriter, r *http.Request, cur *User, tg TGUser, 
 	ctx := r.Context()
 	var u *User
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
 		var otherID int64
 		var otherConsent *time.Time
 		var otherEmail *string
-		err := tx.QueryRow(ctx, `select id, consent_at, email from users where telegram_id = $1 for update`, tg.ID).
+		err := tx.QueryRow(ctx, `select id, consent_at, email from users where telegram_id = $1`, tg.ID).
 			Scan(&otherID, &otherConsent, &otherEmail)
 		switch {
 		case err == nil && otherConsent == nil && otherEmail == nil:
@@ -516,8 +555,7 @@ func linkTelegram(w http.ResponseWriter, r *http.Request, cur *User, tg TGUser, 
 		httpx.Error(w, r, http.StatusConflict, "telegram_taken", MsgTGTaken)
 		return
 	case err != nil:
-		log.Printf("auth: link telegram to %d: %v", cur.ID, err)
-		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+		fail(w, r, "link telegram", err)
 		return
 	}
 	startSession(w, r, u, webapp)
@@ -592,18 +630,25 @@ func logout(w http.ResponseWriter, r *http.Request) {
 	r = attach(r)
 	if c, _ := r.Context().Value(ctxKey{}).(*cached); c != nil && c.u != nil {
 		u := c.u
-		err := db.WithUser(r.Context(), u.ID, func(tx pgx.Tx) error {
+		ctx := r.Context()
+		err := db.WithUser(ctx, u.ID, func(tx pgx.Tx) error {
+			if err := lockSessionUser(ctx, tx); err != nil {
+				if errors.Is(err, errSessionEnded) {
+					return nil
+				}
+				return err
+			}
 			if body.All {
 				// "Log out everywhere": every token carries the old session_version and stops working.
-				_, err := tx.Exec(r.Context(), `update users set session_version = session_version + 1 where id = app_user_id()`)
+				_, err := tx.Exec(ctx, `update users set session_version = session_version + 1 where id = app_user_id()`)
 				return err
 			}
 			// This device only: the session id is revoked on the server, so a copy of the token
 			// (or a refreshed X-Session-Token of the same session) gets 401 from now on.
-			if _, err := tx.Exec(r.Context(), `delete from revoked_sessions where user_id = app_user_id() and expires_at < now()`); err != nil {
+			if _, err := tx.Exec(ctx, `delete from revoked_sessions where user_id = app_user_id() and expires_at < now()`); err != nil {
 				return err
 			}
-			_, err := tx.Exec(r.Context(), `insert into revoked_sessions (sid, user_id, expires_at)
+			_, err := tx.Exec(ctx, `insert into revoked_sessions (sid, user_id, expires_at)
 				values ($1, app_user_id(), now() + make_interval(secs => $2)) on conflict (sid) do nothing`,
 				c.claims.sid(), int64(StudentSessionTTL.Seconds()))
 			return err

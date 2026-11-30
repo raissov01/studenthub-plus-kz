@@ -122,6 +122,11 @@ func mailOn(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	if errors.Is(err, errSessionEnded) {
+		discardSessionRefresh(w)
+		httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
+		return
+	}
 	log.Printf("auth: %s: %v", what, err)
 	httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
 }
@@ -402,17 +407,18 @@ func emailLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	var u *User
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		if rehash {
-			if h, err := HashPassword(body.Password); err == nil {
-				if err := setPassword(ctx, tx, a.ID, h); err != nil {
-					return err
-				}
-			}
-		}
 		var err error
 		u, err = ScanUser(tx.QueryRow(ctx, `update users set last_seen_at = now() where id = $1 returning `+UserColumns, a.ID))
 		if err != nil {
 			return err
+		}
+		if rehash {
+			if h, err := HashPassword(body.Password); err == nil {
+				if _, err := tx.Exec(ctx, `update user_passwords set hash = $2, updated_at = now()
+					where user_id = $1 and hash = $3`, a.ID, h, hash); err != nil {
+					return err
+				}
+			}
 		}
 		return bootstrapAdmin(ctx, tx, u)
 	})
@@ -554,15 +560,15 @@ func resetConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	var u *User
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		if err := setPassword(ctx, tx, a.ID, hash); err != nil {
-			return err
-		}
 		// The code proves the mailbox, so an unfinished sign-up is confirmed too.
 		var err error
 		u, err = ScanUser(tx.QueryRow(ctx, `update users set session_version = session_version + 1,
 			email_verified_at = coalesce(email_verified_at, now()), last_seen_at = now()
 			where id = $1 returning `+UserColumns, a.ID))
 		if err != nil {
+			return err
+		}
+		if err := setPassword(ctx, tx, a.ID, hash); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `delete from auth_codes where user_id = $1 and purpose <> 'change_email'`, a.ID); err != nil {
@@ -626,6 +632,9 @@ func changePassword(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	var out *User
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
 		if err := setPassword(ctx, tx, u.ID, hash); err != nil {
 			return err
 		}
@@ -711,7 +720,10 @@ func linkEmail(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	var msg *sendmail.Message
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		a, err := findAccount(ctx, tx, email, true)
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
+		a, err := findAccount(ctx, tx, email, false)
 		if err != nil {
 			return err
 		}
@@ -768,7 +780,13 @@ func confirmEmail(w http.ResponseWriter, r *http.Request, u *User) {
 	var out *User
 	errTaken := errors.New("taken")
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
-		a, err := findAccount(ctx, tx, c.Email, true)
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
+		a, err := findAccount(ctx, tx, c.Email, false)
+		if err == nil && a != nil && a.ID != u.ID && a.pending() {
+			a, err = findAccount(ctx, tx, c.Email, true)
+		}
 		if err != nil {
 			return err
 		}
@@ -780,12 +798,9 @@ func confirmEmail(w http.ResponseWriter, r *http.Request, u *User) {
 				return err
 			}
 		}
-		bump := 0
-		if u.Email != nil {
-			bump = 1
-		}
 		out, err = ScanUser(tx.QueryRow(ctx, `update users set email = $2, email_verified_at = now(),
-			session_version = session_version + $3 where id = $1 returning `+UserColumns, u.ID, c.Email, bump))
+			session_version = session_version + case when email is null then 0 else 1 end
+			where id = $1 returning `+UserColumns, u.ID, c.Email))
 		if err != nil {
 			return err
 		}

@@ -290,7 +290,6 @@ var (
 	errGoogleEmailTaken = errors.New("google: email held by an unverified account")
 	errGoogleBlocked    = errors.New("google: account deleted")
 	errGoogleReconnect  = errors.New("google: account owner disconnected Google")
-	errGoogleSession    = errors.New("google: session ended")
 	errGoogleUnverified = errors.New("google: email not verified")
 	errGoogleToken      = errors.New("google: invalid id token")
 )
@@ -613,7 +612,7 @@ func googleFailCode(err error) string {
 		return "blocked"
 	case errors.Is(err, errGoogleReconnect):
 		return "reconnect"
-	case errors.Is(err, errGoogleSession):
+	case errors.Is(err, errSessionEnded):
 		return "session"
 	}
 	return "unavailable"
@@ -701,7 +700,8 @@ func googleSignIn(w http.ResponseWriter, r *http.Request, f googleFlow, id googl
 // googleLink attaches the Google identity to the signed-in account that started the flow. A Telegram-only
 // account also gets the Google-verified email when no real account holds it (so ADMIN_EMAILS applies).
 func googleLink(w http.ResponseWriter, r *http.Request, f googleFlow, id googleIdentity) {
-	c := lookup(r)
+	r = attach(r)
+	c := r.Context().Value(ctxKey{}).(*cached)
 	cur := c.u
 	if cur == nil || cur.ID != f.Link || c.claims.sid() != f.LinkSession {
 		googleBack(w, f.Next, "session")
@@ -709,20 +709,11 @@ func googleLink(w http.ResponseWriter, r *http.Request, f googleFlow, id googleI
 	}
 	ctx := r.Context()
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		// Serialize with unlink and recheck the session version after taking the row lock.
-		var version int
-		err := tx.QueryRow(ctx, `select session_version from users where id = $1 and deleted_at is null for update`, cur.ID).Scan(&version)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errGoogleSession
-		}
-		if err != nil {
+		if err := lockSessionUser(ctx, tx); err != nil {
 			return err
 		}
-		if version != cur.SessionVersion {
-			return errGoogleSession
-		}
 		var owner int64
-		err = tx.QueryRow(ctx, `select id from users where google_sub = $1`, id.Sub).Scan(&owner)
+		err := tx.QueryRow(ctx, `select id from users where google_sub = $1`, id.Sub).Scan(&owner)
 		switch {
 		case err == nil && owner == cur.ID:
 			return nil // already linked
@@ -781,15 +772,15 @@ func googleUnlink(w http.ResponseWriter, r *http.Request, u *User) {
 	var out *User
 	var unlinked bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
 		var linked, hasTG, emailPw, hasPlatonus bool
 		err := tx.QueryRow(ctx, `select google_sub is not null, telegram_id is not null,
 				email is not null and email_verified_at is not null and exists(select 1 from user_passwords p where p.user_id = users.id),
 				platonus_subject is not null
-			from users where id = $1 and session_version = $2 and deleted_at is null for update`, u.ID, u.SessionVersion).
+			from users where id = $1`, u.ID).
 			Scan(&linked, &hasTG, &emailPw, &hasPlatonus)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errGoogleSession
-		}
 		if err != nil {
 			return err
 		}
@@ -812,14 +803,11 @@ func googleUnlink(w http.ResponseWriter, r *http.Request, u *User) {
 	switch {
 	case errors.Is(err, errLastMethod):
 		httpx.Error(w, r, http.StatusConflict, "last_method", MsgGoogleLast)
-	case errors.Is(err, errGoogleSession):
-		httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
 	case err != nil:
 		fail(w, r, "google unlink", err)
 	default:
 		if unlinked {
-			w.Header().Del("Set-Cookie") // Need may have refreshed the session that just ended.
-			w.Header().Del(TokenHeader)
+			discardSessionRefresh(w)
 			ClearCookie(w, r)
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"user": out, "signedOut": unlinked})

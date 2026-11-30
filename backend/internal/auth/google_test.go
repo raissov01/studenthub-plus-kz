@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
@@ -581,6 +582,10 @@ func TestGoogleUnlinkRequiresAuthenticatedReconnect(t *testing.T) {
 	if whoami(oldEmail) != "nobody" || whoami(oldGoogle) != "nobody" {
 		t.Fatal("an existing session survived unlink")
 	}
+	oldClaims, err := Parse(oldEmail.Value, time.Now())
+	if err != nil || count(t, `select count(*) from users where id = $1 and session_version = $2`, id, oldClaims.Version+1) != 1 {
+		t.Fatal("a new-handler unlink must advance the session version once")
+	}
 	if s, loc := g.login(t, "/", sub, email); loc != "/?google=reconnect" || s != nil {
 		t.Fatalf("fresh Google sign-in after unlink: %s", loc)
 	}
@@ -654,63 +659,75 @@ func TestGoogleLinkRechecksSessionAfterWaitingForUnlink(t *testing.T) {
 	}
 	rd := g.start(t, "link=1&next=/settings", session)
 	callback := g.callbackPath(rd, g.idToken(g.claims(rd.nonce, sub, email)))
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	pool, err := db.Pool(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var callbackDone sync.WaitGroup
-	defer func() {
-		_ = tx.Rollback(context.Background())
-		callbackDone.Wait()
-	}()
-	// Hold the unlink write open until the callback has authenticated and reached the user row lock.
-	if _, err := tx.Exec(ctx, `update users set google_sub = null, google_unlinked = true,
-		session_version = session_version + 1 where id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan *httptest.ResponseRecorder, 1)
-	callbackDone.Add(1)
-	go func() {
-		defer callbackDone.Done()
-		done <- get(callback, rd.flow, session)
-	}()
-	for {
-		var waiting bool
-		if err := pool.QueryRow(ctx, `select exists(select from pg_stat_activity where datname = current_database()
-			and query like 'select session_version from users %' and $1 = any(pg_blocking_pids(pid)))`, tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		select {
-		case w := <-done:
-			t.Fatalf("callback completed before the user row unlocked: %d %s", w.Code, w.Header().Get("Location"))
-		case <-ctx.Done():
-			t.Fatal("callback did not reach user row lock")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case w := <-done:
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings?google=session" || cookieNamed(w, CookieName) != nil {
-			t.Fatalf("callback after unlink: %d %s", w.Code, w.Header().Get("Location"))
-		}
-	case <-ctx.Done():
-		t.Fatal("callback did not finish")
+	w := finishAfterUserLock(t, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update users set google_sub = null, google_unlinked = true,
+			session_version = session_version + 1 where id = $1`, id)
+		return err
+	}, func() *httptest.ResponseRecorder { return get(callback, rd.flow, session) })
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings?google=session" || cookieNamed(w, CookieName) != nil {
+		t.Fatalf("callback after unlink: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	if count(t, `select count(*) from users where id = $1 and google_sub is null and google_unlinked`, id) != 1 {
 		t.Fatal("a callback authorized before unlink restored the link")
+	}
+}
+
+func TestGoogleLinkRechecksDeviceRevocationAfterWaitingForLogout(t *testing.T) {
+	testdb.Need(t)
+	g := newGoogle(t)
+	email, sub := newEmail(), newSub()
+	session, loc := g.login(t, "/", sub, email)
+	if loc != "/?google=ok" || whoami(session) == "nobody" {
+		t.Fatalf("Google sign-in: %s", loc)
+	}
+	claims, err := Parse(session.Value, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd := g.start(t, "link=1&next=/settings", session)
+	callback := g.callbackPath(rd, g.idToken(g.claims(rd.nonce, sub, email)))
+	w := finishAfterUserLock(t, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select id from users where id = $1 for no key update`, claims.UserID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into revoked_sessions (sid, user_id, expires_at) values ($1, $2, now() + interval '90 days')`, claims.sid(), claims.UserID)
+		return err
+	}, func() *httptest.ResponseRecorder { return get(callback, rd.flow, session) })
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings?google=session" || cookieNamed(w, CookieName) != nil {
+		t.Fatalf("callback after device logout: %d %s", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestGoogleLegacyUnlinkDuringMigrationCutover(t *testing.T) {
+	testdb.Need(t)
+	g := newGoogle(t)
+	in := fakeResend(t)
+	email, sub := strings.ToLower(newEmail()), newSub()
+	_, id := signUp(t, in, email, goodPw)
+	session, loc := g.login(t, "/", sub, email)
+	if loc != "/?google=ok" || whoami(session) != fmt.Sprint(id) {
+		t.Fatalf("Google sign-in: %s", loc)
+	}
+	claims, err := Parse(session.Value, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		// The previous API cleared only the subject and wrote the audit event.
+		if _, err := tx.Exec(ctx, `update users set google_sub = null where id = $1`, id); err != nil {
+			return err
+		}
+		return auditGoogle(ctx, tx, id, "google_unlink")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if whoami(session) != "nobody" || count(t, `select count(*) from users where id = $1 and google_sub is null
+		and google_unlinked and session_version = $2`, id, claims.Version+1) != 1 {
+		t.Fatal("the legacy unlink did not persist the marker or end the old session")
+	}
+	if s, loc := g.login(t, "/", sub, email); loc != "/?google=reconnect" || s != nil {
+		t.Fatalf("Google sign-in after legacy unlink: %s", loc)
 	}
 }
 

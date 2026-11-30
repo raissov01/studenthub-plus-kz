@@ -128,6 +128,11 @@ type usedCode struct {
 func checkCode(ctx context.Context, userID int64, purpose, code string, extraOK bool) (*usedCode, error) {
 	var out *usedCode
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if purpose == PurposeChange {
+			if err := lockSessionUser(ctx, tx); err != nil {
+				return err
+			}
+		}
 		var (
 			id            int64
 			email         string
