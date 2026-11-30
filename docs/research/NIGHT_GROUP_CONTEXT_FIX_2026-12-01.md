@@ -1,0 +1,15 @@
+# WhatsApp group context on the server
+
+Migration `20261205001400_wa_group_context.sql` adds a short-lived PostgreSQL window for each group. The API looks up the group with a dedicated HMAC and encrypts its question/answer pairs with a key derived for that group and revision. The database stores the HMAC, revision, ciphertext and retention timestamps. The `app_user` role has no access.
+
+An accepted exchange renews the 30-minute inactivity window. Reads leave the expiry time alone. Each stored window has at most six exchanges and 6,000 Unicode characters. The oldest group window is evicted when a new group needs one of the 256 slots. Each ciphertext is capped at 50 KiB, so the table contains at most 12.5 MiB of text payloads. The existing periodic worker removes expired rows. The migration creates empty storage, with no history import.
+
+The existing group routing, rate limits, and moderation still determine whether the bot answers. Storage accepts successful general exchanges explicitly addressed to SIVA and the safe text of generated voice answers. Passive chatter, unaddressed keyword replies, personal questions, refusal/failure replies, attachment-backed turns and literal GS2 speech are excluded. The API still handles an eligible photo within its original turn. Group storage has no sender or event fields and is independent of the private agent and its training opt-in.
+
+Concurrent writes compare the latest revision and may retry against a newer window. `GroupGone` clears the local cache and deletes the stored window. The removal transaction advances a generation so in-flight completion cannot recreate a removed group, including a first answer with no previously stored row. An overlapping removal can invalidate a concurrent first write or stale retry in another group. Its existing history remains available.
+
+During a database outage, the API uses its bounded local cache for the requested group. The database becomes authoritative when it responds again. Exchanges answered using only the cache are ephemeral. A successful store read reporting an expired, missing or unreadable row replaces the cached window with an empty one.
+
+The WhatsApp transport reports a removal on a membership event or a confirmed membership or permission error from lookup or sending. It retries transient `/gone` failures up to two times and stops on cancellation or an authorization rejection. A removal received during an outage clears the local cache and returns an error if PostgreSQL could not confirm deletion. If every retry fails, the remaining row is subject to its existing expiry. Deploy the updated API with migration `01400` and the updated WhatsApp transport to enable retries and attachment-caption markers.
+
+The `internal/wabot`, `internal/chat` and `internal/server` suites passed against a local PostgreSQL instance. The focused tests reset the API cache, exercise the authenticated removal handler, swap ciphertexts, simulate concurrent writes, and make the context query time out under a PostgreSQL table lock. All group exchanges used synthetic fixtures.

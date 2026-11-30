@@ -108,13 +108,17 @@ func (w *WA) senderAdmin(group types.JID, ids ...types.JID) bool {
 		info, err := w.cli.GetGroupInfo(ctx, group.ToNonAD())
 		if err != nil {
 			w.log.Warn("group info failed", "chat", shortHash(key), "err", err)
-			if isGoneErr(err) && w.onGone != nil {
-				w.onGone(key)
-			}
+			w.reportGone(group, err)
 			return false
 		}
 		parts = info.Participants
 		w.groups.put(key, parts)
 	}
 	return isGroupAdmin(parts, ids...)
+}
+
+func (w *WA) reportGone(group types.JID, err error) {
+	if group.Server == types.GroupServer && w.onGone != nil && isGoneErr(err) {
+		w.onGone(group.ToNonAD().String())
+	}
 }

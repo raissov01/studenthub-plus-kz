@@ -140,6 +140,10 @@ func (a *API) Ack(ctx context.Context, ids []string) error {
 	}{ids}, nil)
 }
 
+type goneStatusError int
+
+func (s goneStatusError) Error() string { return fmt.Sprintf("api status %d", s) }
+
 // Gone tells the API the bot can no longer post to a group. The response body is ignored.
 func (a *API) Gone(ctx context.Context, chat string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -163,7 +167,7 @@ func (a *API) Gone(ctx context.Context, chat string) error {
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("api status %d", resp.StatusCode)
+		return goneStatusError(resp.StatusCode)
 	}
 	return nil
 }

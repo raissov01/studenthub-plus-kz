@@ -132,12 +132,12 @@ func TestAudioOnlyAnswerKeepsOwnGroupContext(t *testing.T) {
 	if len(r) != 1 || r[0].Audio == nil || r[0].Text != "" {
 		t.Fatal("voice reply not audio only")
 	}
-	history := groupConversations.load(s.HashHex("chat", group))
+	history := groupContexts.load(context.Background(), s, group).turns
 	if len(history) != 2 || history[1].Content != ai.answer {
 		t.Fatal("audio-only answer lost its conversational context")
 	}
 	send("Сива, гс2 бағалар")
-	if len(groupConversations.load(s.HashHex("chat", group))) != 2 {
+	if len(groupContexts.load(context.Background(), s, group).turns) != 2 {
 		t.Fatal("literal user text added to model context")
 	}
 }

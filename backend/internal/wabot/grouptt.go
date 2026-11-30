@@ -300,10 +300,13 @@ func notAdmin(lang string) string {
 	return tr(lang, "Кестені тек топ әкімшісі қосып-өшіре алады.", "Расписание может включать и выключать только админ группы.", "Only a group admin can change the timetable.")
 }
 
-// GroupGone turns the group's timetable off (the bot was removed or cannot post there).
+// GroupGone clears context and turns the timetable off when the bot is removed or cannot post.
 func GroupGone(ctx context.Context, s Settings, chat string) error {
-	hash := s.HashHex("chat", NormalizeChat(chat))
-	groupConversations.forget(hash)
+	group := NormalizeChat(chat)
+	if err := groupContexts.forget(ctx, s, group); err != nil {
+		return err
+	}
+	hash := s.HashHex("chat", group)
 	return db.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `delete from wa_outbox where id = (select outbox_id from wa_group_welcomes where group_hash=$1)`, hash); err != nil {
 			return err

@@ -108,8 +108,25 @@ func group(msg *waE2E.Message) *events.Message {
 
 func TestPlainGroupText(t *testing.T) {
 	in, ok := parseMessage(group(&waE2E.Message{Conversation: proto.String("hi")}), self, nil)
-	if !ok || in.Text != "hi" || !in.Group || in.Chat != "120363@g.us" || in.Sender != "77005550000@s.whatsapp.net" || in.Mentioned || in.ReplyToBot {
+	if !ok || in.Text != "hi" || !in.Group || in.Chat != "120363@g.us" || in.Sender != "77005550000@s.whatsapp.net" || in.Mentioned || in.ReplyToBot || in.HasAttachment {
 		t.Fatalf("%+v ok=%v", in, ok)
+	}
+}
+
+func TestGroupAttachmentCaptionsCarryOnlyTextAndPresence(t *testing.T) {
+	const caption = "Siva, how do fractions work?"
+	for _, msg := range []*waE2E.Message{
+		{DocumentMessage: &waE2E.DocumentMessage{Caption: proto.String(caption), FileName: proto.String("synthetic.pdf"), MediaKey: []byte("synthetic-key")}},
+		{VideoMessage: &waE2E.VideoMessage{Caption: proto.String(caption), MediaKey: []byte("synthetic-key")}},
+	} {
+		in, ok := parseMessage(group(msg), self, nil)
+		raw, err := json.Marshal(in)
+		if !ok || in.Text != caption || !in.HasAttachment || in.Document != nil || in.documentMessage != nil || err != nil {
+			t.Fatal("caption handling lost text or exposed attachment metadata")
+		}
+		if !strings.Contains(string(raw), `"hasAttachment":true`) || strings.Contains(string(raw), `"document":`) || strings.Contains(string(raw), "synthetic") {
+			t.Fatal("transport did not send only the text and attachment presence")
+		}
 	}
 }
 

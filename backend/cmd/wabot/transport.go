@@ -22,6 +22,7 @@ type Incoming struct {
 	ReplyToBot      bool                   `json:"replyToBot"`
 	FromMe          bool                   `json:"fromMe"`
 	Forwarded       bool                   `json:"forwarded"`
+	HasAttachment   bool                   `json:"hasAttachment,omitempty"`
 	// senderIDs are the sender JIDs (phone/LID) used by Enrich; never serialized.
 	senderIDs   []types.JID `json:"-"`
 	SenderAdmin bool        `json:"senderAdmin"`

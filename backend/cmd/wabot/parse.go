@@ -119,10 +119,11 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		return j
 	}
 	in := Incoming{
-		ID:     e.Info.ID,
-		Group:  group,
-		Text:   text,
-		FromMe: e.Info.IsFromMe,
+		ID:            e.Info.ID,
+		Group:         group,
+		Text:          text,
+		FromMe:        e.Info.IsFromMe,
+		HasAttachment: group && (m.GetImageMessage() != nil || m.GetVideoMessage() != nil || m.GetDocumentMessage() != nil),
 	}
 	if !group && m.GetDocumentMessage() != nil {
 		doc := m.GetDocumentMessage()

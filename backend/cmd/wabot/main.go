@@ -2,19 +2,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"runtime/debug"
 	"strconv"
-	"strings"
+	"sync"
 	"syscall"
 	"time"
 
-	"go.mau.fi/whatsmeow/types"
 	_ "modernc.org/sqlite"
 )
 
@@ -98,13 +99,14 @@ func main() {
 	tr = wa
 	api := NewAPI(cfg.APIURL, cfg.Secret)
 
+	var goneInFlight sync.Map
 	reportGone := func(chat string) {
+		if _, pending := goneInFlight.LoadOrStore(chat, struct{}{}); pending {
+			return
+		}
 		go func() {
-			if err := api.Gone(ctx, chat); err != nil {
-				log.Warn("gone report failed", "chat", shortHash(chat), "err", err)
-				return
-			}
-			log.Info("reported group gone", "chat", shortHash(chat))
+			defer goneInFlight.Delete(chat)
+			handleGone(ctx, log, api, chat)
 		}()
 	}
 	tr.OnGone(reportGone)
@@ -135,7 +137,7 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("wabot started", "workers", cfg.Workers)
-	go outboxLoop(ctx, log, api, tr, cfg.OutboxEvery, reportGone)
+	go outboxLoop(ctx, log, api, tr, cfg.OutboxEvery)
 
 	code := 0
 	select {
@@ -176,7 +178,7 @@ func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in In
 	}
 }
 
-func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, every time.Duration, reportGone func(string)) {
+func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -202,15 +204,32 @@ func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, e
 				}
 			} else {
 				log.Warn("outbox send failed", "chat", shortHash(m.Chat), "err", err)
-				if strings.HasSuffix(m.Chat, "@"+types.GroupServer) && isGoneErr(err) {
-					reportGone(m.Chat)
-				}
 			}
 		}
 		if len(sent) > 0 {
 			if err := api.Ack(ctx, sent); err != nil {
 				log.Warn("outbox ack failed", "err", err)
 			}
+		}
+	}
+}
+
+func handleGone(ctx context.Context, log *slog.Logger, api *API, chat string) {
+	for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {
+		err := api.Gone(ctx, chat)
+		if err == nil {
+			log.Info("reported group gone", "chat", shortHash(chat))
+			return
+		}
+		log.Warn("gone report failed", "chat", shortHash(chat), "err", err)
+		var status goneStatusError
+		if attempt == 2 || (errors.As(err, &status) && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(attempt+1) * time.Second):
 		}
 	}
 }

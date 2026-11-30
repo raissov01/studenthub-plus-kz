@@ -400,6 +400,7 @@ func LoadQuizArtifact(code string) ([]byte, error) {
 // Called by the server's periodic worker even when WhatsApp is paused or has no key.
 // Expired rows are inaccessible immediately. Each pass bounds locks and delete work.
 func sweepAgentState(ctx context.Context) error {
+	groupContexts.cache.expire()
 	return db.Tx(ctx, func(tx pgx.Tx) error {
 		for _, q := range []string{
 			`delete from wa_sessions where chat_hash in
@@ -408,6 +409,8 @@ func sweepAgentState(ctx context.Context) error {
 				(select chat_hash,scope_id from wa_agent_threads where expires_at <= now() order by expires_at limit 256 for update skip locked)`,
 			`delete from wa_agent_artifacts where code_hash in
 				(select code_hash from wa_agent_artifacts where expires_at <= now() order by expires_at limit 256 for update skip locked)`,
+			`delete from wa_group_context where group_hash in
+				(select group_hash from wa_group_context where expires_at <= now() order by expires_at limit 256 for update skip locked)`,
 			`delete from wa_outbox where id in
 				(select id from wa_outbox where created_at <= now() - interval '24 hours' order by created_at limit 256 for update skip locked)`,
 		} {

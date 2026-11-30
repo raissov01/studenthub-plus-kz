@@ -4,8 +4,8 @@
 // answers. Everything else — who may be answered, limits, linking, the dialogs, the AI — is decided here.
 //
 //   - Groups: only messages that start with «Сива» / «SIVA» or @mention the bot or reply to it; general and SIVA
-//     questions answered by SIVA AI (chat.WhatsAppAnswer); personal questions get «жекеге жазыңыз». No data lookup,
-//     no certificate, no message stored. Per-sender cooldown, per-sender / per-group / whole-bot daily caps,
+//     questions answered by SIVA AI (chat.WhatsAppAnswer); personal questions get «жекеге жазыңыз». A short,
+//     encrypted context keeps successful exchanges. Per-sender cooldown, per-sender / per-group / whole-bot daily caps,
 //     duplicate suppression, refusal cooldown, an allow / block list and the owner's kill switch.
 //   - Private chat: linking by a one-time code from SIVA settings, «тоқтат» unlinks; the menu (timetable, grades,
 //     certificates). A password is never asked for or accepted.
@@ -42,6 +42,8 @@ type Incoming struct {
 	// SenderAdmin: the author is an admin of the WhatsApp group (the transport reads the group's participants)
 	SenderAdmin bool `json:"senderAdmin"`
 	Forwarded   bool `json:"forwarded"`
+	// HasAttachment marks a group caption even when the transport omits the attachment.
+	HasAttachment bool `json:"hasAttachment,omitempty"`
 }
 
 // Document is a file to send.
@@ -259,7 +261,8 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if ok, note := spend(); !ok {
 		return note
 	}
-	cctx := chat.WithWhatsAppHistory(ctx, groupConversations.load(g))
+	groupContext := groupContexts.load(ctx, s, in.Chat)
+	cctx := chat.WithWhatsAppHistory(ctx, groupContext.turns)
 	if hasImage {
 		if ReadImage == nil || in.Document.Error != "" || len(in.Document.Data) == 0 || len(in.Document.Data) > 4<<20 {
 			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
@@ -283,13 +286,13 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	replies, success := answerAIResult(cctx, s, lang, chat.WAGroup, q, snd, true)
 	if !success {
 		ratelimit.Reset(ctx, dupKey)
-	} else if len(replies) > 0 {
+	} else if addressed && len(replies) > 0 && !in.HasAttachment && in.Document == nil {
 		answer := replies[0].Text
 		if answer == "" {
 			answer = replies[0].historyText
 		}
 		if answer != "" {
-			groupConversations.add(g, q, answer)
+			groupContexts.add(ctx, s, groupContext, q, answer)
 		}
 	}
 	return replies

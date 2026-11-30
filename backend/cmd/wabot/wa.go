@@ -289,6 +289,7 @@ func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
 		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(m.Text), ContextInfo: ci}}
 	}
 	_, err = w.cli.SendMessage(ctx, jid, msg, whatsmeow.SendRequestExtra{ID: outboxMessageID(m.ID)})
+	w.reportGone(jid, err)
 	return err
 }
 
