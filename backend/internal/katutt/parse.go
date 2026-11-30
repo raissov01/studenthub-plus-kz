@@ -252,6 +252,7 @@ var (
 	reCourseF  = regexp.MustCompile(`(\d)\s*-?\s*(?:курс|kurs)`)
 	reCourseS  = regexp.MustCompile(`^\s*(\d)\s*\D`)
 	reProgCode = regexp.MustCompile(`[ВBвb]\s?\d{3}`)
+	reProgHead = regexp.MustCompile(`^\s*[ВBвb]\s?(\d{3})\s+\S`)
 	reSpaces3  = regexp.MustCompile(`\s{3,}|\s*\n\s*`)
 	reDecimal0 = regexp.MustCompile(`^(\d+)\.0+$`)
 	// a Zoom login / password that slipped out of its column («7373619639 пароль R562Bj»): never stored
@@ -646,8 +647,8 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 					if m := reSubParen.FindStringSubmatch(v); m != nil && blockSub == "" {
 						blockSub = subLetter(m[1]) // «“Радиотехника және электроника” (Б)» above the code
 					}
-					if programme == "" && (reProgCode.MatchString(v) || strings.ContainsAny(v, "\"“”«»")) && utf8.RuneCountInString(v) <= 160 {
-						programme = clip(strings.Join(strings.Fields(v), " "), 120)
+					if programme == "" && (reProgCode.MatchString(v) || strings.ContainsAny(v, "\"“”«»")) {
+						programme = programmeLabel(v)
 					}
 				}
 			}
@@ -687,7 +688,11 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 				if f, t := period(h.text, o.AcadStart); f != nil {
 					from, to = f, t
 				}
-				g := GroupTT{Code: h.code, Programme: programme, Lang: h.lang, Course: course, From: from, To: to,
+				label := programme
+				if label == "" {
+					label = sharedProgramme(rows[sg.bandFrom:top], h.code[3:6])
+				}
+				g := GroupTT{Code: h.code, Programme: label, Lang: h.lang, Course: course, From: from, To: to,
 					Lessons: lessons, File: o.File, Sheet: strings.TrimSpace(sh.Name)}
 				if g.Course == 0 {
 					g.Course = courseFromCode(h.code, o.AcadStart)
@@ -697,6 +702,41 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 		}
 	}
 	return out, problems, st
+}
+
+func programmeLabel(v string) string {
+	if utf8.RuneCountInString(v) > 160 {
+		return ""
+	}
+	// The approval and blank signature date can both be quoted in a table header.
+	heading := strings.Trim(fold(v), "\"“”«» ")
+	if heading == "бекитемин" || heading == "утверждаю" || strings.HasPrefix(heading, "___") {
+		return ""
+	}
+	return clip(strings.Join(strings.Fields(v), " "), 120)
+}
+
+// Some adjacent tables share a heading in one table's columns. Only inherit a
+// heading in the same band whose programme number matches the group code.
+func sharedProgramme(band [][]string, programmeNumber string) string {
+	var label string
+	for _, row := range band {
+		for _, v := range row {
+			m := reProgHead.FindStringSubmatch(v)
+			if m == nil || m[1] != programmeNumber {
+				continue
+			}
+			candidate := programmeLabel(v)
+			if candidate == "" {
+				continue
+			}
+			if label != "" && label != candidate {
+				return ""
+			}
+			label = candidate
+		}
+	}
+	return label
 }
 
 func nearestBlock(blocks []block, col int) int {

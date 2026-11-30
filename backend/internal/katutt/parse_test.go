@@ -160,6 +160,43 @@ func TestParseISiLHPeriods(t *testing.T) {
 	}
 }
 
+func TestParseSharedProgrammeBesideApprovalStamp(t *testing.T) {
+	// The Agriculture and Forestry workbook puts its programme heading over the left
+	// table and the approval stamp over the right table for group 01-077-26-24.
+	const programme = "В077 “Өсімдік қорғау және карантин”"
+	header := []string{"Апта күндері", "Сабақ уақыты", "Пән атауы", "Сабақ түрі"}
+	times := []string{"8:00-8:50", "9:00-9:50", "10:00-10:50", "11:00-11:50", "12:00-12:50", "13:00-13:50"}
+	for _, tc := range []struct {
+		name, rightCode, extraHeading, want string
+	}{
+		{name: "matching programme", rightCode: "01-077-26-24", want: programme},
+		{name: "other programme", rightCode: "01-078-26-24"},
+		{name: "conflicting headings", rightCode: "01-077-26-24", extraHeading: "В077 “Басқа бағдарлама”"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := [][]string{
+				{"", "", "", "", "", "", "", `"Бекітемін"`},
+				{"", "", "", "", "", "", "", `"_____" __________ 2026 ж.`},
+				{programme},
+				{tc.extraHeading},
+				{"01-077-26-23 қазақ тобы", "", "", "", tc.rightCode + " қазақ тобы"},
+				append(append([]string{}, header...), header...),
+			}
+			for _, span := range times {
+				rows = append(rows, []string{"Дүйсенбі", span, "Пән 1", "Л", "Дүйсенбі", span, "Пән 2", "СЗ"})
+			}
+			groups, problems, _ := ParseSheet(Sheet{Name: "1 ЗиКР.каз", Rows: rows}, ParseOptions{AcadStart: 2026})
+			if len(problems) != 0 || len(groups) != 2 {
+				t.Fatalf("got %d groups and problems %v", len(groups), problems)
+			}
+			if groups[0].Programme != programme || groups[1].Code != tc.rightCode || groups[1].Programme != tc.want {
+				t.Fatalf("got programme %q for %s and %q for %s, want %q and %q",
+					groups[0].Programme, groups[0].Code, groups[1].Programme, groups[1].Code, programme, tc.want)
+			}
+		})
+	}
+}
+
 // Animal science and veterinary: two blocks ten columns apart, the code above the second block.
 func TestParseInZhV(t *testing.T) {
 	got, probs := parseFixture(t, "inzhv.json")
