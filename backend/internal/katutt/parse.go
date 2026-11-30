@@ -32,6 +32,13 @@ import (
 type Sheet struct {
 	Name string     `json:"name"`
 	Rows [][]string `json:"rows"`
+
+	programmeHeadings []programmeHeading
+}
+
+type programmeHeading struct {
+	row, firstCol, lastCol int
+	number, label          string
 }
 
 // Lesson is one weekly class of a group. Weekday: Monday = 0 … Sunday = 6; times HH:MM.
@@ -73,10 +80,11 @@ type Problem struct {
 
 // Limits of one entry (the group timetable's columns).
 const (
-	maxSubject = 120
-	maxRoom    = 40
-	maxRaw     = 300
-	maxTeacher = 80
+	maxSubject   = 120
+	maxRoom      = 40
+	maxRaw       = 300
+	maxTeacher   = 80
+	maxProgramme = 160
 )
 
 // fold lowercases and maps the Kazakh letters to their nearest Russian ones, so «Апта кундері» and «Апта
@@ -419,6 +427,7 @@ func noise(s string) bool {
 
 type block struct {
 	dayCol, timeCol, end int
+	segments             []segment
 }
 
 // findBlocks: every column of time ranges (at least 6) with a weekday name somewhere in the column before it.
@@ -624,8 +633,15 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 	}
 	var out []GroupTT
 	var problems []Problem
-	for _, b := range blocks {
-		for _, sg := range segments(rows, b) {
+	for i := range blocks {
+		blocks[i].segments = segments(rows, blocks[i])
+	}
+	for i, b := range blocks {
+		var left *block
+		if i > 0 {
+			left = &blocks[i-1]
+		}
+		for _, sg := range b.segments {
 			st.Blocks++
 			// group codes and the programme above the header, within the block's columns
 			top := sg.first
@@ -634,6 +650,7 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 			}
 			var hits []codeHit
 			programme, blockSub := "", ""
+			foundLabel := false
 			for r := sg.bandFrom; r < top; r++ {
 				for c := b.dayCol; c < b.end; c++ {
 					v := cell(rows, r, c)
@@ -647,8 +664,13 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 					if m := reSubParen.FindStringSubmatch(v); m != nil && blockSub == "" {
 						blockSub = subLetter(m[1]) // «“Радиотехника және электроника” (Б)» above the code
 					}
-					if programme == "" && (reProgCode.MatchString(v) || strings.ContainsAny(v, "\"“”«»")) {
-						programme = programmeLabel(v)
+					if !foundLabel && (reProgCode.MatchString(v) || strings.ContainsAny(v, "\"“”«»")) && utf8.RuneCountInString(v) <= maxProgramme {
+						foundLabel = true
+						// A sign-off ends the permissive search. Recovery below needs a
+						// numbered heading that was explicitly merged over the table.
+						if !isApprovalLabel(v) {
+							programme = clip(strings.Join(strings.Fields(v), " "), 120)
+						}
 					}
 				}
 			}
@@ -690,7 +712,7 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 				}
 				label := programme
 				if label == "" {
-					label = sharedProgramme(rows[sg.bandFrom:top], h.code[3:6])
+					label = mergedProgramme(sh.programmeHeadings, b, sg, left, h.code[3:6])
 				}
 				g := GroupTT{Code: h.code, Programme: label, Lang: h.lang, Course: course, From: from, To: to,
 					Lessons: lessons, File: o.File, Sheet: strings.TrimSpace(sh.Name)}
@@ -704,39 +726,52 @@ func ParseSheet(sh Sheet, o ParseOptions) ([]GroupTT, []Problem, Stats) {
 	return out, problems, st
 }
 
-func programmeLabel(v string) string {
-	if utf8.RuneCountInString(v) > 160 {
-		return ""
-	}
+func isApprovalLabel(v string) bool {
 	// The approval and blank signature date can both be quoted in a table header.
 	heading := strings.Trim(fold(v), "\"“”«» ")
-	if heading == "бекитемин" || heading == "утверждаю" || strings.HasPrefix(heading, "___") {
-		return ""
-	}
-	return clip(strings.Join(strings.Fields(v), " "), 120)
+	return heading == "бекитемин" || heading == "утверждаю" || strings.HasPrefix(heading, "___")
 }
 
-// Some adjacent tables share a heading in one table's columns. Only inherit a
-// heading in the same band whose programme number matches the group code.
-func sharedProgramme(band [][]string, programmeNumber string) string {
-	var label string
-	for _, row := range band {
-		for _, v := range row {
-			m := reProgHead.FindStringSubmatch(v)
-			if m == nil || m[1] != programmeNumber {
-				continue
+func (sg segment) hasTableHeader(b block) bool {
+	return sg.header >= 0 && sg.cols[b.dayCol] == colDay && sg.cols[b.timeCol] == colTime
+}
+
+// A merged heading may belong to this table or start at the aligned table on
+// its left. The merge must cover this table's full set of labelled columns.
+func mergedProgramme(headings []programmeHeading, b block, sg segment, left *block, programmeNumber string) string {
+	if len(headings) == 0 || !sg.hasTableHeader(b) {
+		return ""
+	}
+	leftCol, leftBandFrom := -1, 0
+	if left != nil {
+		for _, lg := range left.segments {
+			if lg.header == sg.header && lg.hasTableHeader(*left) {
+				leftCol, leftBandFrom = left.dayCol, lg.bandFrom
+				break
 			}
-			candidate := programmeLabel(v)
-			if candidate == "" {
-				continue
-			}
-			if label != "" && label != candidate {
-				return ""
-			}
-			label = candidate
 		}
 	}
-	return label
+	lastCol := b.timeCol
+	for c := range sg.cols {
+		lastCol = max(lastCol, c)
+	}
+	var label string
+	for _, heading := range headings {
+		if heading.number != programmeNumber || heading.row < sg.bandFrom || heading.row >= sg.header || heading.lastCol < lastCol {
+			continue
+		}
+		if heading.firstCol != b.dayCol && (heading.firstCol != leftCol || heading.row < leftBandFrom) {
+			continue
+		}
+		if label != "" && label != heading.label {
+			return ""
+		}
+		label = heading.label
+	}
+	if utf8.RuneCountInString(label) > maxProgramme {
+		return ""
+	}
+	return clip(label, 120)
 }
 
 func nearestBlock(blocks []block, col int) int {

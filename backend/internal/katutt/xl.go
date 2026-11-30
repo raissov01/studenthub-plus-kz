@@ -86,7 +86,7 @@ func ReadWorkbook(name string, data []byte) (sheets []Sheet, err error) {
 		for col.Next() && len(sh.Rows) < maxRows {
 			sh.Rows = append(sh.Rows, rowText(col))
 		}
-		resolveMerged(sh.Rows)
+		sh.programmeHeadings = resolveMerged(sh.Rows)
 		sheets = append(sheets, sh)
 	}
 	return sheets, nil
@@ -117,7 +117,8 @@ func rowText(col grate.Collection) []string {
 	return txt
 }
 
-func resolveMerged(rows [][]string) {
+func resolveMerged(rows [][]string) []programmeHeading {
+	var headings []programmeHeading
 	for r, row := range rows {
 		for c, v := range row {
 			switch v {
@@ -129,7 +130,33 @@ func resolveMerged(rows [][]string) {
 				}
 			case mergedRight, mergedRightEnd:
 				row[c] = ""
+			default:
+				if heading, ok := readProgrammeHeading(row, r, c); ok {
+					headings = append(headings, heading)
+				}
 			}
 		}
 	}
+	return headings
+}
+
+// Keep the range of numbered horizontal heading cells before clearing the
+// continuation markers used by grate for both Excel formats.
+func readProgrammeHeading(row []string, r, c int) (programmeHeading, bool) {
+	if c+1 >= len(row) || (row[c+1] != mergedRight && row[c+1] != mergedRightEnd) {
+		return programmeHeading{}, false
+	}
+	last := c + 1
+	for last < len(row) && row[last] == mergedRight {
+		last++
+	}
+	if last == len(row) || row[last] != mergedRightEnd {
+		return programmeHeading{}, false
+	}
+	label := strings.Join(strings.Fields(row[c]), " ")
+	match := reProgHead.FindStringSubmatch(label)
+	if match == nil || len(reProgCode.FindAllString(label, 2)) > 1 || reSecret.MatchString(label) {
+		return programmeHeading{}, false
+	}
+	return programmeHeading{row: r, firstCol: c, lastCol: last, number: match[1], label: label}, true
 }

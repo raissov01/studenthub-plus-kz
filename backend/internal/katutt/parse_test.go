@@ -161,37 +161,86 @@ func TestParseISiLHPeriods(t *testing.T) {
 }
 
 func TestParseSharedProgrammeBesideApprovalStamp(t *testing.T) {
-	// The Agriculture and Forestry workbook puts its programme heading over the left
-	// table and the approval stamp over the right table for group 01-077-26-24.
+	// The official workbook merges the B077 heading across both tables, with
+	// separate group codes below the merge and a sign-off over the right table.
 	const programme = "В077 “Өсімдік қорғау және карантин”"
+	const rightGroup = "01-077-26-24"
 	header := []string{"Апта күндері", "Сабақ уақыты", "Пән атауы", "Сабақ түрі"}
 	times := []string{"8:00-8:50", "9:00-9:50", "10:00-10:50", "11:00-11:50", "12:00-12:50", "13:00-13:50"}
+	span := func(first, last int, value string) []string {
+		cells := make([]string, last+1)
+		cells[first] = value
+		for i := first + 1; i < last; i++ {
+			cells[i] = mergedRight
+		}
+		cells[last] = mergedRightEnd
+		return cells
+	}
+	long := "В077 " + strings.Repeat("ө", 120)
 	for _, tc := range []struct {
-		name, rightCode, extraHeading, want string
+		name, leftCode, rightCode, beforeQuote, afterQuote, want string
+		headings                                                 [][]string
+		leftStartsEarlier                                        bool
 	}{
-		{name: "matching programme", rightCode: "01-077-26-24", want: programme},
-		{name: "other programme", rightCode: "01-078-26-24"},
-		{name: "conflicting headings", rightCode: "01-077-26-24", extraHeading: "В077 “Басқа бағдарлама”"},
+		{name: "matching programme", rightCode: rightGroup, headings: [][]string{span(0, 7, programme)}, want: programme},
+		{name: "other programme number", rightCode: "01-078-26-24", headings: [][]string{span(0, 7, programme)}},
+		{name: "parallel programmes in the same category", leftCode: "01-079-26-23", rightCode: "01-079-26-24",
+			headings: [][]string{span(0, 3, "В079 “Лесное хозяйство”")}, afterQuote: `Институт сельского и лесного хозяйства "Лесное хозяйство" B079`},
+		{name: "unmerged heading of a different table", rightCode: rightGroup, headings: [][]string{{programme}}},
+		{name: "unterminated merge", rightCode: rightGroup, headings: [][]string{{programme, mergedRight, mergedRight, mergedRight, mergedRight, mergedRight, mergedRight, mergedRight}}},
+		{name: "programme in unrelated column", rightCode: rightGroup, headings: [][]string{span(3, 7, programme)}},
+		{name: "programme after sign-off from own merged heading", rightCode: rightGroup, headings: [][]string{span(4, 7, programme)}, want: programme},
+		{name: "merged cell listing two programmes", rightCode: rightGroup, headings: [][]string{span(0, 7, programme+" / В079 Орман шаруашылығы")}},
+		{name: "credential-shaped merged cell", rightCode: rightGroup, headings: [][]string{span(0, 7, "В077 Zoom пароль 000000")}},
+		{name: "programme-shaped subject in neighbor lesson", rightCode: rightGroup, leftStartsEarlier: true},
+		{name: "conflicting headings", rightCode: rightGroup, headings: [][]string{span(0, 7, programme), span(0, 7, "В077 “Басқа бағдарлама”")}},
+		{name: "conflict beyond display limit", rightCode: rightGroup, headings: [][]string{span(0, 7, long+" А"), span(0, 7, long+" Б")}},
+		{name: "oversized merged heading", rightCode: rightGroup, headings: [][]string{span(0, 7, long+strings.Repeat("ө", 40))}},
+		{name: "matching headings differ by whitespace", rightCode: rightGroup,
+			headings: [][]string{span(0, 7, programme), span(0, 7, strings.ReplaceAll(programme, " ", "  "))}, want: programme},
+		{name: "legitimate local label selected before sign-off", rightCode: rightGroup,
+			beforeQuote: `"Нөмірсіз бағдарлама"`, want: `"Нөмірсіз бағдарлама"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := [][]string{
 				{"", "", "", "", "", "", "", `"Бекітемін"`},
 				{"", "", "", "", "", "", "", `"_____" __________ 2026 ж.`},
-				{programme},
-				{tc.extraHeading},
-				{"01-077-26-23 қазақ тобы", "", "", "", tc.rightCode + " қазақ тобы"},
-				append(append([]string{}, header...), header...),
+			}
+			leftCode := tc.leftCode
+			if leftCode == "" {
+				leftCode = "01-077-26-23"
+			}
+			rows = append(rows, tc.headings...)
+			if tc.beforeQuote != "" {
+				rows = append([][]string{{"", "", "", "", "", "", tc.beforeQuote}}, rows...)
+			}
+			if tc.afterQuote != "" {
+				rows = append(rows, []string{"", "", "", "", "", "", tc.afterQuote})
+			}
+			rows = append(rows, []string{leftCode + " қазақ тобы", "", "", "", tc.rightCode + " қазақ тобы"})
+			if tc.leftStartsEarlier {
+				rows = append(rows, header, []string{"Дүйсенбі", "7:00-7:50", "В077 Пән атауының коды", "Л"})
+				rows = append(rows, []string{"", "", "", "", header[0], header[1], header[2], header[3]})
+			} else {
+				rows = append(rows, append(append([]string{}, header...), header...))
 			}
 			for _, span := range times {
 				rows = append(rows, []string{"Дүйсенбі", span, "Пән 1", "Л", "Дүйсенбі", span, "Пән 2", "СЗ"})
 			}
-			groups, problems, _ := ParseSheet(Sheet{Name: "1 ЗиКР.каз", Rows: rows}, ParseOptions{AcadStart: 2026})
+			sheet := Sheet{Name: "1 ЗиКР.каз", Rows: rows, programmeHeadings: resolveMerged(rows)}
+			groups, problems, _ := ParseSheet(sheet, ParseOptions{AcadStart: 2026})
 			if len(problems) != 0 || len(groups) != 2 {
 				t.Fatalf("got %d groups and problems %v", len(groups), problems)
 			}
-			if groups[0].Programme != programme || groups[1].Code != tc.rightCode || groups[1].Programme != tc.want {
-				t.Fatalf("got programme %q for %s and %q for %s, want %q and %q",
-					groups[0].Programme, groups[0].Code, groups[1].Programme, groups[1].Code, programme, tc.want)
+			g := groups[1]
+			if groups[0].Code != leftCode || g.Code != tc.rightCode || g.Course != 1 {
+				t.Fatalf("got groups %q, %q and course %d for the second group", groups[0].Code, g.Code, g.Course)
+			}
+			if g.Programme != tc.want {
+				t.Fatalf("got programme %q for %s, want %q", g.Programme, g.Code, tc.want)
+			}
+			if len(g.Lessons) != 1 || g.Lessons[0].Starts != "08:00" || g.Lessons[0].Ends != "13:50" {
+				t.Fatalf("unexpected lesson times %+v", g.Lessons)
 			}
 		})
 	}
