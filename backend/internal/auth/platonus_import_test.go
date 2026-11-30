@@ -207,3 +207,121 @@ func TestPlatonusImportAndDisconnectSerialize(t *testing.T) {
 		})
 	}
 }
+
+func TestPlatonusPendingSettingsImportRejectsChangedConnection(t *testing.T) {
+	testdb.Need(t)
+	for _, tc := range []struct {
+		name       string
+		initial    string
+		foreground string
+	}{
+		{"disconnect without a link", "none", "disconnect"},
+		{"disconnect without stored credentials", "identity", "disconnect"},
+		{"disconnect with stored credentials", "connected", "disconnect"},
+		{"newer settings connection", "connected", "settings"},
+		{"newer provider sign-in import", "connected", "sign-in"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			login := fmt.Sprintf("held%d", tgSeq.Add(1))
+			providerStarted := make(chan struct{}, 1)
+			resumeProvider := make(chan struct{})
+			release := sync.OnceFunc(func() { close(resumeProvider) })
+			var holdNext atomic.Bool
+			newPlatonusWithLoginHook(t, func(received string) {
+				if received == login && holdNext.Swap(false) {
+					providerStarted <- struct{}{}
+					<-resumeProvider
+				}
+			}).use(t)
+			cookie := platonusUser(t)
+			id := mustAtoi(whoami(cookie))
+			payload := connBody(login, testPlatonusPass)
+			if tc.initial != "none" {
+				initial := connBody(login, testPlatonusPass)
+				if tc.initial == "identity" {
+					delete(initial, "import")
+				}
+				if code, out := platonusCall(t, "POST", "/api/me/platonus", initial, cookie); code != http.StatusOK {
+					t.Fatalf("setup link: %d %v", code, out)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			var originalRevision int64
+			if err := db.QueryRow(ctx, `select platonus_connection_revision from users where id = $1`, id).Scan(&originalRevision); err != nil {
+				t.Fatal(err)
+			}
+			oldHook := OnPlatonusSessionStored
+			t.Cleanup(func() { OnPlatonusSessionStored = oldHook })
+			var syncs atomic.Int64
+			OnPlatonusSessionStored = func(int64) { syncs.Add(1) }
+
+			type response struct {
+				code int
+				out  map[string]any
+			}
+			done := make(chan response, 1)
+			var pending sync.WaitGroup
+			defer func() { release(); pending.Wait() }()
+			holdNext.Store(true)
+			pending.Add(1)
+			go func() {
+				defer pending.Done()
+				code, out := platonusCall(t, "POST", "/api/me/platonus", payload, cookie)
+				done <- response{code, out}
+			}()
+			select {
+			case <-providerStarted:
+			case <-ctx.Done():
+				t.Fatal("settings request did not reach the provider")
+			}
+
+			var newGeneration string
+			if tc.foreground == "disconnect" {
+				code, out := platonusCall(t, "DELETE", "/api/me/platonus", nil, cookie)
+				if code != http.StatusOK || out["signInKept"] != false {
+					t.Fatalf("disconnect: %d %v", code, out)
+				}
+			} else {
+				var code int
+				var out map[string]any
+				if tc.foreground == "settings" {
+					code, out = platonusCall(t, "POST", "/api/me/platonus", payload, cookie)
+				} else {
+					var fresh *http.Cookie
+					code, out, fresh = signIn(t, login, testPlatonusPass, "session")
+					if whoami(fresh) != fmt.Sprint(id) {
+						t.Fatalf("provider sign-in did not authenticate the account: %d %v", code, out)
+					}
+				}
+				if result, _ := out["platonusImport"].(map[string]any); code != http.StatusOK || result["status"] != "active" {
+					t.Fatalf("new import: %d %v", code, out)
+				}
+				if err := db.QueryRow(ctx, `select link_generation::text from platonus_links where user_id = $1`, id).Scan(&newGeneration); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			release()
+			select {
+			case stale := <-done:
+				if stale.code != http.StatusConflict || pErrCode(stale.out) != "platonus_connection_changed" || stale.out["platonusImport"] != nil {
+					t.Fatalf("pending settings request: %d %v", stale.code, stale.out)
+				}
+			case <-ctx.Done():
+				t.Fatal("pending settings request did not finish")
+			}
+			if count(t, `select count(*) from users where id = $1 and platonus_connection_revision = $2`, id, originalRevision+1) != 1 {
+				t.Fatal("expected one committed connection revision change")
+			}
+			if tc.foreground == "disconnect" {
+				if syncs.Load() != 0 || count(t, `select count(*) from platonus_links where user_id = $1`, id) != 0 ||
+					count(t, `select count(*) from users where id = $1 and platonus_subject is null`, id) != 1 {
+					t.Fatal("the stale request reattached the disconnected account")
+				}
+			} else if syncs.Load() != 1 || count(t, `select count(*) from platonus_links where user_id = $1 and link_generation = $2::uuid`, id, newGeneration) != 1 {
+				t.Fatal("the stale request replaced the newer generation")
+			}
+		})
+	}
+}

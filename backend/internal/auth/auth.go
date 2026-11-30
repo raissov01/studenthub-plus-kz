@@ -128,9 +128,10 @@ var (
 type ctxKey struct{}
 
 type cached struct {
-	u      *User
-	claims Claims
-	bearer bool // the token came in "Authorization: Bearer", not the cookie
+	u                          *User
+	claims                     Claims
+	bearer                     bool // the token came in "Authorization: Bearer", not the cookie
+	platonusConnectionRevision int64
 }
 
 // Current returns the signed-in user or nil. The token's session_version must match the
@@ -154,6 +155,7 @@ func lookup(r *http.Request) *cached {
 	}
 	var u *User
 	var revoked bool
+	var platonusRevision int64
 	err = db.WithUser(r.Context(), c.UserID, func(tx pgx.Tx) error {
 		// one round trip (columns in ScanUser order, then the session checks): every signed-in request runs this,
 		// and the 9:00 rush is bound by database round trips, not CPU (scripts/load)
@@ -163,12 +165,12 @@ func lookup(r *http.Request) *cached {
 		err := tx.QueryRow(r.Context(), "select "+UserColumns+`,
 				exists(select 1 from revoked_sessions where sid = $1),
 				exists(select 1 from user_blocks where user_id = app_user_id()),
-				array(select scope from admin_grants where user_id = app_user_id() order by scope)
+				array(select scope from admin_grants where user_id = app_user_id() order by scope), platonus_connection_revision
 			from users where id = app_user_id()`, c.sid()).
 			Scan(&x.ID, &x.TelegramID, &x.Email, &x.EmailVerified, &x.Username, &x.Name, &x.Lang, &x.University, &x.Faculty,
 				&x.Course, &x.City, &x.Role, &x.ConsentAt, &x.IsAdult, &x.CreatedAt, &x.SessionVersion, &x.DeletedAt, &x.GoogleLinked,
 				&x.PlatonusLinked, &vID, &vVia, &vAt, &x.StudyGroup, &x.Speciality, &x.ProfileSource, &x.ProfileImportedAt,
-				&revoked, &x.Blocked, &x.Scopes)
+				&revoked, &x.Blocked, &x.Scopes, &platonusRevision)
 		if err != nil {
 			return err
 		}
@@ -188,7 +190,7 @@ func lookup(r *http.Request) *cached {
 		return &cached{}
 	}
 	recordActive(r.Context(), u.ID, now)
-	return &cached{u: u, claims: c, bearer: bearer}
+	return &cached{u: u, claims: c, bearer: bearer, platonusConnectionRevision: platonusRevision}
 }
 
 // attach resolves the user once and caches it in the request context.

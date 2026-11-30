@@ -631,6 +631,9 @@ func platonusDisconnect(w http.ResponseWriter, r *http.Request, u *User) {
 		if err := lockSessionUser(ctx, tx); err != nil {
 			return err
 		}
+		if err := advancePlatonusConnectionRevision(ctx, tx, u.ID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `delete from platonus_links where user_id = $1`, u.ID); err != nil {
 			return err
 		}

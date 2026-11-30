@@ -48,6 +48,11 @@ type fakePlatonus struct {
 
 func newPlatonus(t *testing.T) *fakePlatonus {
 	t.Helper()
+	return newPlatonusWithLoginHook(t, nil)
+}
+
+func newPlatonusWithLoginHook(t *testing.T, beforeLogin func(string)) *fakePlatonus {
+	t.Helper()
 	f := &fakePlatonus{}
 	trap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.trap.Add(1) }))
 	t.Cleanup(trap.Close)
@@ -64,6 +69,9 @@ func newPlatonus(t *testing.T) *fakePlatonus {
 			}
 			var in struct{ Login, Password string }
 			_ = json.NewDecoder(r.Body).Decode(&in)
+			if beforeLogin != nil {
+				beforeLogin(in.Login)
+			}
 			switch {
 			case strings.HasPrefix(in.Login, "redir"):
 				http.Redirect(w, r, trap.URL+"/steal", http.StatusFound)

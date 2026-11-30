@@ -427,9 +427,10 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 }
 
 var (
-	errPlatonusTaken    = errors.New("platonus: linked to another user")
-	errPlatonusMismatch = errors.New("platonus: user linked to another Platonus account")
-	errPlatonusBlocked  = errors.New("platonus: account deleted")
+	errPlatonusTaken             = errors.New("platonus: linked to another user")
+	errPlatonusMismatch          = errors.New("platonus: user linked to another Platonus account")
+	errPlatonusBlocked           = errors.New("platonus: account deleted")
+	errPlatonusConnectionChanged = errors.New("platonus: connection changed during authentication")
 )
 
 func platonusFail(w http.ResponseWriter, r *http.Request, what string, err error) {
@@ -441,6 +442,11 @@ func platonusFail(w http.ResponseWriter, r *http.Request, what string, err error
 		httpx.Error(w, r, http.StatusConflict, "platonus_mismatch", MsgPlatonusMismatch)
 	case errors.Is(err, errPlatonusBlocked):
 		httpx.Error(w, r, http.StatusForbidden, "account_blocked", MsgDeleted)
+	case errors.Is(err, errPlatonusConnectionChanged):
+		httpx.Error(w, r, http.StatusConflict, "platonus_connection_changed", httpx.Msg{
+			KK: "Platonus байланысы өзгерді. Баптауларды жаңартып, қайталап көріңіз.",
+			RU: "Подключение Platonus изменилось. Обновите настройки и попробуйте снова.",
+		})
 	default:
 		fail(w, r, what, err)
 	}
@@ -514,6 +520,9 @@ func platonusSignInTx(r *http.Request, body platonusBody, uni PlatonusUniversity
 			return err
 		}
 		result = keepPlatonusSession(ctx, tx, u, uni, sess, body.Import)
+		if result != nil && result.Status == "active" {
+			return advancePlatonusConnectionRevision(ctx, tx, u.ID)
+		}
 		return nil
 	})
 	return u, result, err
@@ -535,20 +544,30 @@ func finishPlatonusSignIn(w http.ResponseWriter, r *http.Request, u *User, resul
 // POST /api/me/platonus: link Platonus to the signed-in account, which becomes a verified student. The same
 // Platonus account again refreshes the verification (and runs the import the student ticked).
 func platonusLink(w http.ResponseWriter, r *http.Request, cur *User) {
+	ctx := r.Context()
+	// Need captured this revision during SIVA authentication, before the provider request.
+	revision := ctx.Value(ctxKey{}).(*cached).platonusConnectionRevision
 	body, uni, subject, sess, ok := platonusAttempt(w, r)
 	if !ok {
 		return
 	}
 	defer clear(sess.password)
-	ctx := r.Context()
 	var u *User
 	var result *platonusImportResult
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		if err := lockSessionUser(ctx, tx); err != nil {
 			return err
 		}
+		tag, err := tx.Exec(ctx, `update users set platonus_connection_revision = platonus_connection_revision + 1
+			where id = $1 and platonus_connection_revision = $2`, cur.ID, revision)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errPlatonusConnectionChanged
+		}
 		var owner int64
-		err := tx.QueryRow(ctx, `select id from users where platonus_subject = $1`, subject).Scan(&owner)
+		err = tx.QueryRow(ctx, `select id from users where platonus_subject = $1`, subject).Scan(&owner)
 		switch {
 		case err == nil && owner != cur.ID:
 			return errPlatonusTaken
@@ -585,6 +604,11 @@ func platonusLink(w http.ResponseWriter, r *http.Request, cur *User) {
 	resp := map[string]any{"user": u}
 	finishPlatonusImport(ctx, resp, u, result)
 	httpx.JSON(w, http.StatusOK, resp)
+}
+
+func advancePlatonusConnectionRevision(ctx context.Context, tx pgx.Tx, userID int64) error {
+	_, err := tx.Exec(ctx, `update users set platonus_connection_revision = platonus_connection_revision + 1 where id = $1`, userID)
+	return err
 }
 
 func reloadUser(ctx context.Context, id int64) (*User, error) {
