@@ -84,3 +84,28 @@ func TestQuizTopicKeepsSubjectWordsAndStripsOnlyCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestReadyQuestionsRequestNeverGeneratesInventedTopic(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	who := nextChat(false)
+	linkChat(t, s, newUser(t, "kk"), who)
+	old := CreateQuiz
+	t.Cleanup(func() { CreateQuiz = old })
+	CreateQuiz = func(_ context.Context, _ *auth.User, q QuizRequest) QuizResult {
+		if len(q.Data) == 0 || q.Notes {
+			t.Fatal("ready questions were sent to AI generation")
+		}
+		return QuizResult{URL: "/quiz/new?import=ready", Count: 10}
+	}
+	for _, msg := range []string{"Сива, дайын сұрақтардан квиз жаса", "осылардан", "Создай квиз из готовых вопросов"} {
+		out := joined(Handle(context.Background(), s, Incoming{ID: msg, Chat: who, Sender: who, Text: msg}))
+		if !strings.Contains(out, "Word") || strings.Contains(out, "/quiz/42") {
+			t.Fatal("ready file not requested", out)
+		}
+	}
+	out := joined(Handle(context.Background(), s, Incoming{ID: "ready-document", Chat: who, Sender: who, Document: &Document{FileName: "test.pdf", Data: []byte("pdf")}}))
+	if !strings.Contains(out, "/quiz/new?import=ready") {
+		t.Fatal("file preview missing", out)
+	}
+}

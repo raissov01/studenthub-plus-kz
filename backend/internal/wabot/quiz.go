@@ -32,6 +32,7 @@ var CreateQuiz func(context.Context, *auth.User, QuizRequest) QuizResult
 type pendingQuiz struct {
 	count int
 	notes bool
+	ready bool
 	topic string
 	at    time.Time
 }
@@ -144,6 +145,11 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		request.Count, _ = strconv.Atoi(m[1])
 	}
 	folded := commandLetters.Replace(strings.ToLower(q))
+	readyRequest := initial && ((strings.Contains(folded, "дайын") && (strings.Contains(folded, "сурак") || strings.Contains(folded, "тест") || strings.Contains(folded, "квиз"))) || (strings.Contains(folded, "готов") && (strings.Contains(folded, "вопрос") || strings.Contains(folded, "тест"))) || strings.Contains(folded, "ready-made"))
+	if in.Document == nil && (readyRequest || (waiting && pending.ready && !initial)) {
+		quizWait(key, pendingQuiz{count: request.Count, ready: true})
+		return text(tr(lang, "Дайын сұрақтар мен жауаптар бар Word (.docx), PDF немесе Excel (.xlsx) файлын жіберіңіз, 4 МБ-қа дейін. Сұрақтарды өзгертпей оқып, алдын ала қарап таңдауға сілтеме беремін.", "Пришлите Word (.docx), PDF или Excel (.xlsx) с готовыми вопросами и ответами, до 4 МБ. Прочитаю их без генерации и дам ссылку для проверки и выбора.", "Send a Word (.docx), PDF or Excel (.xlsx) file with the existing questions and answers, up to 4 MB. I will import them without generating new questions and give you a review link.")), true
+	}
 	if strings.Contains(folded, "конспект") || strings.Contains(folded, "lecture") || strings.Contains(folded, "notes") {
 		request.Notes = true
 	}
@@ -178,6 +184,13 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	cctx, cancel := context.WithTimeout(ctx, 110*time.Second)
 	defer cancel()
+	if progress, ok := ctx.Value(progressKey{}).(func(string)); ok {
+		message := tr(lang, "Квиз жасалып жатыр, сәл күтіңіз…", "Квиз создаётся, немного подождите…", "Creating your quiz, please wait…")
+		if len(request.Data) > 0 && !request.Notes {
+			message = tr(lang, "Файлдағы сұрақтарды оқып жатырмын, сәл күтіңіз…", "Читаю вопросы из файла, немного подождите…", "Reading the questions from your file, please wait…")
+		}
+		progress(message)
+	}
 	result := CreateQuiz(cctx, u, request)
 	if result.Error != "" {
 		ratelimit.Reset(ctx, dedupe)

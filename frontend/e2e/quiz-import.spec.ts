@@ -38,7 +38,10 @@ test('ready test preview keeps 475 questions, selects a range and saves only che
   await page.getByRole('checkbox', { name: t('51-сұрақты таңдау', 'Выбрать вопрос 51'), exact: true }).uncheck();
   await fits(page);
   await page.getByRole('button', { name: t('Таңдалған 49 сұрақты қосу', 'Добавить выбранные вопросы: 49') }).click();
-  await page.getByRole('button', { name: t('Сақтау', 'Сохранить'), exact: true }).click();
+  const topSave = page.getByRole('button', { name: t('Сақтау', 'Сохранить'), exact: true }).first();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(topSave).toBeInViewport();
+  await topSave.click();
   await expect(page).toHaveURL(/\/quiz\/77$/);
   expect(saved?.questions).toHaveLength(49);
   expect(saved?.questions[0]).toMatchObject({ prompt: 'Original question 52?', correctIndex: 1 });
