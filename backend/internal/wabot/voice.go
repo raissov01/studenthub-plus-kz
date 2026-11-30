@@ -24,6 +24,7 @@ var voiceHTTP = &http.Client{Timeout: 20 * time.Second}
 var voiceBase = "https://api.elevenlabs.io/v1/text-to-speech/"
 var voiceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 var voiceCommand = regexp.MustCompile(`(?i)(дауыспен\s+(жауап\s+бер|айт|оқып\s+бер)|дауыстап\s+(айт|оқып\s+бер)|дауыстық\s+жауап(?:\s+бер)?|ответь\s+голосом|скажи\s+голосом|голосом\s+ответь|озвучь|reply\s+(?:with|by)\s+voice|answer\s+(?:with|by)\s+voice|read\s+aloud)`)
+var voiceSendCommand = regexp.MustCompile(`(?i)(дауысты[қк]\s+(?:хабарлама|хабар)\s+(?:ж[іи]бер(?:ш[іи])?|жолда(?:шы)?)|(?:голосовое|голосовой|гс)\s+(?:сообщение\s+)?(?:ж[іи]бер(?:ш[іи])?|отправь|пришли|скинь)|(?:отправь|пришли|скинь)\s+(?:мне\s+)?(?:голосовое\s+сообщение|голосовое|гс)|send\s+(?:me\s+)?(?:a\s+)?voice\s+message)(?:[^\p{L}\p{N}_]|$)`)
 var voiceCode = regexp.MustCompile("(?s)```.*?```")
 
 // Audio is an Ogg/Opus voice message, not a document attachment.
@@ -37,6 +38,9 @@ func voiceReady() bool {
 	return config.Bool("WA_VOICE_ENABLED", false) && strings.TrimSpace(config.Str("ELEVENLABS_API_KEY", "")) != "" && voiceIDPattern.MatchString(config.Str("ELEVENLABS_VOICE_ID", ""))
 }
 func voiceQuestion(q string) (string, bool) {
+	if voiceSendCommand.MatchString(q) {
+		return strings.TrimSpace(strings.Trim(voiceSendCommand.ReplaceAllString(q, " "), " ,:;.!?—-")), true
+	}
 	if !voiceCommand.MatchString(q) {
 		return q, false
 	}

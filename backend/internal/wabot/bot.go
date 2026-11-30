@@ -276,7 +276,7 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 					return spokenReplies(ctx, lang, safe, quote)
 				}
 			}
-			return []Reply{{Text: tr(lang, "Нені дауыстап айтайын? Сұрағыңызды бірге жазыңыз.", "Что озвучить? Напишите вопрос вместе с просьбой ответить голосом.", "What should I read aloud? Include your question with the voice request."), Quote: quote}}, false
+			return spokenReplies(ctx, lang, tr(lang, "Сәлем! Мен Сива көмекшісімін. Сұрағыңызды жазыңыз, көмектесемін.", "Привет! Я помощник Сива. Напишите свой вопрос, я помогу.", "Hi! I'm Siva, your assistant. Send your question and I'll help."), quote)
 		}
 		q = question
 	}
