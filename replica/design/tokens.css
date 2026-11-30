@@ -1,0 +1,2 @@
+/* Production tokens and component mapping are defined here, avoiding divergent copies. */
+@import "../../frontend/src/app/quiz/quiz.css";

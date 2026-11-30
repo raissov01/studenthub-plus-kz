@@ -264,8 +264,8 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
   return (
     <div className={`quiz-stack ${host ? 'quiz-projector' : 'quiz-player'}`}>
       <header className="quiz-stack">
-        <p className="eyebrow">{host ? tt('Жүргізуші', 'Ведущий') : identity.nickname}</p>
         <h1>{title || tt('Тікелей ойын', 'Игра в прямом эфире')}</h1>
+        <p className="muted">{host ? tt('Жүргізуші', 'Ведущий') : identity.nickname}</p>
         <p role="status">
           {ended
             ? tt('Ойын аяқталды', 'Игра завершена')
