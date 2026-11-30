@@ -58,8 +58,8 @@ type Provider interface {
 	Name() string
 	CreateInvoice(ctx context.Context, m Merchant, orderID int64, amount int64) (*Invoice, error)
 	Status(ctx context.Context, m Merchant, operationID string) (*Status, error)
-	// Refund returns money from the café's account to the payer. ErrRefundNotAllowed means the cashier role
-	// may not do it: the café returns the money by hand.
+	// Refund returns money from the café's account to the payer. A nil error confirms the refund.
+	// ErrRefundUnknown requires checking the original operation before any further transfer.
 	Refund(ctx context.Context, m Merchant, operationID string, amount int64) error
 }
 
@@ -70,9 +70,17 @@ var (
 	ErrInvalid          = errors.New("payments: invalid request")
 	ErrUpstream         = errors.New("payments: provider error")
 	ErrTimeout          = errors.New("payments: provider timeout")
-	ErrRefundNotAllowed = errors.New("payments: refund not allowed for this cashier")
+	ErrRefundNotAllowed = errors.New("payments: provider refused refund")
+	ErrRefundUnknown    = errors.New("payments: refund outcome unknown")
 	ErrNotSupported     = errors.New("payments: not supported by this provider")
 )
+
+// RefundRejected is true for a provider refusal or a known pre-dispatch failure.
+func RefundRejected(err error) bool {
+	return !errors.Is(err, ErrRefundUnknown) && (errors.Is(err, ErrRefundNotAllowed) ||
+		errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrNotConfigured) ||
+		errors.Is(err, ErrNoSession) || errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotSupported))
+}
 
 // Tenge converts a tiyn amount to whole tenge for Kaspi. Menu prices are whole tenge (a CHECK in the
 // migration), so a fractional amount here is a programming error.

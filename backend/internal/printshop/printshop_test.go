@@ -978,3 +978,69 @@ func TestOldQRPaidAfterPickupSwitchOrPriceChange(t *testing.T) {
 		return scalar[int](t, `select count(*) from print_job_events where job_id = $1 and kind in ('refunded', 'refund_manual')`, j.ID) == 1
 	})
 }
+
+func TestPrintRefundDistinguishesUnknownFromRefusal(t *testing.T) {
+	testdb.Need(t)
+	for _, tc := range []struct {
+		name  string
+		err   error
+		event string
+	}{
+		{"unknown", payments.ErrTimeout, "refund_outcome_unknown"},
+		{"refused", payments.ErrRefundNotAllowed, "refund_manual"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fk := useFakes()
+			fk.mu.Lock()
+			fk.refundErr = tc.err
+			fk.mu.Unlock()
+			f := newShop(t, "both")
+			student := newUser(t)
+			up := uploaded(t, student, "a.pdf", makePDF(3))
+			j := place(t, f, student, "kaspi", map[string]any{"fileId": up.ID, "serviceId": f.print, "size": "A4", "copies": 1})
+			if w := do(t, "POST", fmt.Sprintf("/api/print/jobs/%d/pay", j.ID), student, nil); w.Code != 200 {
+				t.Fatalf("pay: %d %s", w.Code, w.Body)
+			}
+			op := scalar[string](t, `select kaspi_operation_id from print_jobs where id = $1`, j.ID)
+			webhookCall(t, map[string]any{"event": "payment.success", "paymentId": op, "status": "Processed", "amount": float64(j.Total) / 100})
+			w := do(t, "POST", fmt.Sprintf("/api/print/jobs/%d/cancel", j.ID), student, nil)
+			manual := tc.event == "refund_manual"
+			if cancelled := decode[jobReply](t, w).Job; w.Code != 200 || cancelled.Status != "cancelled" || cancelled.PaymentStatus != "paid" || cancelled.RefundManual != manual {
+				t.Fatalf("cancel: %d %s", w.Code, w.Body)
+			}
+			if n := scalar[int](t, `select count(*) from print_job_events where job_id = $1 and kind = $2
+				and detail->>'operationId' = $3 and (detail->>'amount')::bigint = $4`, j.ID, tc.event, op, j.Total); n != 1 {
+				t.Fatalf("expected one %s event for operation %s, got %d", tc.event, op, n)
+			}
+			if sentTo(student, "print:refunded:") != 0 || (sentTo(student, "print:refund_manual:") == 1) != manual {
+				t.Fatal("unexpected student notification")
+			}
+			if !manual {
+				if sentTo(f.manager, fmt.Sprintf("print:refund_outcome_unknown:%d:%d:%s", f.shop, j.ID, op)) != 1 || sentTo(f.manager, "print:refund_manual:") != 0 {
+					t.Fatal("manager needs a review alert for the original operation")
+				}
+				// A second, distinct charge can be handled without resending the first one.
+				const secondOp = "66000421"
+				var attempts sync.WaitGroup
+				for i := 0; i < 2; i++ {
+					attempts.Add(1)
+					go func() {
+						defer attempts.Done()
+						refundOperation(bg(), j.ID, f.shop, secondOp, j.Total, nil, "system")
+					}()
+				}
+				attempts.Wait()
+			}
+			refundOperation(bg(), j.ID, f.shop, op, j.Total, nil, "system")
+			fk.mu.Lock()
+			defer fk.mu.Unlock()
+			wantCalls := 1
+			if !manual {
+				wantCalls++
+			}
+			if len(fk.refunds) != wantCalls {
+				t.Fatalf("wrong refund dispatches: %v", fk.refunds)
+			}
+		})
+	}
+}

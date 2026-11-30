@@ -94,7 +94,6 @@ func TestKaspiErrorMapping(t *testing.T) {
 
 func TestKaspiStatusAndRefund(t *testing.T) {
 	status := "Processed"
-	refundCode := 0
 	k := sidecar(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
 		switch r.URL.Path {
 		case "/api/qr/status":
@@ -106,7 +105,7 @@ func TestKaspiStatusAndRefund(t *testing.T) {
 			if body["qrOperationId"] != "555" || body["returnAmount"] != float64(1250) {
 				t.Errorf("refund body: %v", body)
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"StatusCode": refundCode, "Message": "Нет прав"})
+			_, _ = w.Write([]byte(`{"refundOutcome":"confirmed","StatusCode":0}`))
 		}
 	})
 	for raw, want := range map[string]State{"Processed": StatePaid, "Wait": StatePending, "QrTokenCreated": StatePending, "Expired": StateExpired, "CancelledByUser": StateFailed, "Whatever": StateFailed} {
@@ -122,9 +121,69 @@ func TestKaspiStatusAndRefund(t *testing.T) {
 	if err := k.Refund(context.Background(), merchant, "555", 125000); err != nil {
 		t.Fatal(err)
 	}
-	refundCode = -7
-	if err := k.Refund(context.Background(), merchant, "555", 125000); !errors.Is(err, ErrRefundNotAllowed) {
-		t.Fatalf("refused refund: %v", err)
+}
+
+func TestKaspiRefundRequiresConfirmedResponse(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"empty", 200, "", ErrRefundUnknown},
+		{"invalid JSON", 200, `{`, ErrRefundUnknown},
+		{"trailing JSON", 200, `{"refundOutcome":"confirmed","StatusCode":0}{}`, ErrRefundUnknown},
+		{"trailing data beyond size limit", 200, `{"refundOutcome":"confirmed","StatusCode":0}` + strings.Repeat(" ", 1<<20) + `[]`, ErrRefundUnknown},
+		{"null body", 200, `null`, ErrRefundUnknown},
+		{"raw provider error", 200, `{"error":"Internal Server Error"}`, ErrRefundUnknown},
+		{"old sidecar zero", 200, `{"StatusCode":0,"Data":{}}`, ErrRefundUnknown},
+		{"missing code", 200, `{"refundOutcome":"confirmed"}`, ErrRefundUnknown},
+		{"string code", 200, `{"refundOutcome":"confirmed","StatusCode":"0"}`, ErrRefundUnknown},
+		{"fractional code", 200, `{"refundOutcome":"confirmed","StatusCode":0.1}`, ErrRefundUnknown},
+		{"conflicting code", 200, `{"refundOutcome":"confirmed","StatusCode":-1}`, ErrRefundUnknown},
+		{"conflicting error", 200, `{"refundOutcome":"confirmed","StatusCode":0,"error":"failed"}`, ErrRefundUnknown},
+		{"accepted only", 202, `{"refundOutcome":"confirmed","StatusCode":0}`, ErrRefundUnknown},
+		{"provider rejected HTTP", 400, `{"refundOutcome":"unknown"}`, ErrRefundUnknown},
+		{"provider unauthorized HTTP", 401, `{"refundOutcome":"unknown"}`, ErrRefundUnknown},
+		{"upstream error despite code", 502, `{"refundOutcome":"confirmed","StatusCode":0}`, ErrRefundUnknown},
+		{"explicit refusal", 200, `{"refundOutcome":"refused","StatusCode":-7}`, ErrRefundNotAllowed},
+		{"evicted", 200, `{"refundOutcome":"refused","StatusCode":-101001}`, ErrSessionExpired},
+		{"invalid local request", 400, `{"refundOutcome":"not_sent","error":"invalid returnAmount"}`, ErrInvalid},
+		{"invalid local session", 401, `{"refundOutcome":"not_sent","error":"invalid session"}`, ErrSessionExpired},
+		{"incorrect internal key", 401, `{"error":"unauthorized"}`, ErrNotConfigured},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			k := sidecar(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(c.body))
+			})
+			if err := k.Refund(context.Background(), merchant, "555", 125000); !errors.Is(err, c.want) {
+				t.Fatalf("Refund error = %v, want %v", err, c.want)
+			}
+		})
+	}
+}
+
+func TestKaspiRefundDoesNotFollowRedirect(t *testing.T) {
+	k := sidecar(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		if r.URL.Path != refundPath {
+			t.Errorf("refund followed redirect to %s", r.URL.Path)
+			return
+		}
+		http.Redirect(w, r, "/other-refund", http.StatusTemporaryRedirect)
+	})
+	if err := k.Refund(context.Background(), merchant, "555", 125000); !errors.Is(err, ErrRefundUnknown) {
+		t.Fatalf("Refund error = %v, want unknown", err)
+	}
+}
+
+func TestKaspiRefundTimeoutIsUnknown(t *testing.T) {
+	k := sidecar(t, func(_ http.ResponseWriter, r *http.Request, _ map[string]any) { <-r.Context().Done() })
+	k.Timeout = 50 * time.Millisecond
+	err := k.Refund(context.Background(), merchant, "555", 125000)
+	if !errors.Is(err, ErrRefundUnknown) || !errors.Is(err, ErrTimeout) || RefundRejected(err) {
+		t.Fatalf("Refund error = %v, want unknown timeout", err)
 	}
 }
 

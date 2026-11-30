@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +28,7 @@ type Kaspi struct {
 
 // sessionEvicted is Kaspi's StatusCode when the cashier logged in on another device.
 const sessionEvicted = -101001
+const refundPath = "/api/refund/create"
 
 // KaspiFromEnv is nil unless CAFE_KASPI_API_KEY (the sidecar's INTERNAL_API_KEY, 32+ chars) and a valid
 // CAFE_KASPI_SESSION_KEY are set.
@@ -49,6 +49,7 @@ func (k *Kaspi) Name() string { return "kaspi" }
 type jsonObj = map[string]any
 
 func (k *Kaspi) request(ctx context.Context, method, path string, query url.Values, body any, s *Session) (jsonObj, int, error) {
+	isRefund := path == refundPath
 	u := k.BaseURL + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
@@ -85,6 +86,11 @@ func (k *Kaspi) request(ctx context.Context, method, path string, query url.Valu
 	if c == nil {
 		c = http.DefaultClient
 	}
+	if isRefund {
+		client := *c
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		c = &client
+	}
 	res, err := c.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -94,9 +100,16 @@ func (k *Kaspi) request(ctx context.Context, method, path string, query url.Valu
 	}
 	defer res.Body.Close()
 	out := jsonObj{}
-	dec := json.NewDecoder(io.LimitReader(res.Body, 1<<20))
+	r := &io.LimitedReader{R: res.Body, N: 1 << 20}
+	dec := json.NewDecoder(r)
 	dec.UseNumber() // Kaspi operation ids are long integers
-	_ = dec.Decode(&out)
+	decodeErr := dec.Decode(&out)
+	if isRefund {
+		if decodeErr != nil || out == nil || dec.Decode(new(json.RawMessage)) != io.EOF || r.N == 0 {
+			return nil, res.StatusCode, fmt.Errorf("%w: invalid kaspi-pos refund response", ErrUpstream)
+		}
+		return out, res.StatusCode, nil
+	}
 	sidecarErr, _ := out["error"].(string)
 	switch {
 	case res.StatusCode == http.StatusUnauthorized && sidecarErr == "unauthorized":
@@ -220,8 +233,8 @@ func (k *Kaspi) Status(ctx context.Context, m Merchant, operationID string) (*St
 	return st, nil
 }
 
-// Refund asks Kaspi to return the payment. Kaspi does not say whether a refusal is about the cashier's
-// rights, so every refusal is ErrRefundNotAllowed: the café returns the money by hand (docs/cafe.md).
+// Refund asks Kaspi to return the payment and requires an acknowledgement from the sidecar's refund route.
+// An unrecognized response or interrupted connection leaves the outcome unknown.
 func (k *Kaspi) Refund(ctx context.Context, m Merchant, operationID string, amount int64) error {
 	s, err := k.session(m)
 	if err != nil {
@@ -234,22 +247,35 @@ func (k *Kaspi) Refund(ctx context.Context, m Merchant, operationID string, amou
 	if !reDigits.MatchString(operationID) {
 		return ErrInvalid
 	}
-	body, _, err := k.request(ctx, http.MethodPost, "/api/refund/create", nil, jsonObj{"qrOperationId": operationID, "returnAmount": tenge}, s)
+	body, status, err := k.request(ctx, http.MethodPost, refundPath, nil, jsonObj{"qrOperationId": operationID, "returnAmount": tenge}, s)
 	if err != nil {
-		if errors.Is(err, ErrUpstream) || errors.Is(err, ErrInvalid) {
-			return fmt.Errorf("%w: %v", ErrRefundNotAllowed, err)
+		return fmt.Errorf("%w: %w", ErrRefundUnknown, err)
+	}
+	if status == http.StatusUnauthorized && body["error"] == "unauthorized" {
+		return ErrNotConfigured // the sidecar's own API key check runs before the refund route
+	}
+	if body["refundOutcome"] == "not_sent" {
+		switch status {
+		case http.StatusBadRequest:
+			return ErrInvalid
+		case http.StatusUnauthorized:
+			return ErrSessionExpired
 		}
-		return err
 	}
-	code := num(body["StatusCode"])
-	if code == sessionEvicted {
-		return ErrSessionExpired
+	if status == http.StatusOK {
+		raw, _ := body["StatusCode"].(json.Number)
+		if code, err := raw.Int64(); err == nil {
+			switch {
+			case body["refundOutcome"] == "confirmed" && code == 0 && body["error"] == nil:
+				return nil
+			case body["refundOutcome"] == "refused" && code == sessionEvicted:
+				return ErrSessionExpired
+			case body["refundOutcome"] == "refused" && code != 0:
+				return fmt.Errorf("%w: Kaspi StatusCode %d", ErrRefundNotAllowed, code)
+			}
+		}
 	}
-	if code != 0 {
-		msg, _ := body["Message"].(string)
-		return fmt.Errorf("%w: %s", ErrRefundNotAllowed, clip(msg))
-	}
-	return nil
+	return fmt.Errorf("%w: kaspi-pos HTTP %d", ErrRefundUnknown, status)
 }
 
 // ---------- cashier login (admin panel) ----------

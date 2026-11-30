@@ -372,55 +372,67 @@ func refund(ctx context.Context, jobID int64, actor *int64, by string) {
 
 func refundOperation(ctx context.Context, jobID, shopID int64, op string, amount int64, actor *int64, by string) {
 	ctx = context.WithoutCancel(ctx)
+	kind := "staff"
+	if by == "student" || by == "system" || by == "admin" {
+		kind = by
+	}
 	var claimed bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `update print_jobs set pay_claimed_at = now() where id = $1 and (pay_claimed_at is null or pay_claimed_at < now() - interval '2 minutes')`, jobID)
-		claimed = err == nil && tag.RowsAffected() == 1
+		var err error
+		claimed, err = shopkit.ClaimRefund(ctx, tx, "print_jobs", "print_job_events", "job_id", jobID, actor, kind, op, amount)
 		return err
 	})
-	if err != nil || !claimed {
+	if err != nil {
+		log.Printf("print: claim refund job %d operation %s: %v", jobID, op, err)
+		return
+	}
+	if !claimed {
 		return
 	}
 	var rerr error
+	var unknown bool
 	if p := Provider(); p == nil {
 		rerr = payments.ErrNotConfigured
 	} else if m, err := sessions.Merchant(ctx, shopID); err != nil {
 		rerr = err
 	} else {
 		rerr = p.Refund(ctx, m, op, amount)
-		if errors.Is(rerr, payments.ErrSessionExpired) {
+		unknown = rerr != nil && !payments.RefundRejected(rerr)
+		if !unknown && errors.Is(rerr, payments.ErrSessionExpired) {
 			markBroken(ctx, shopID, rerr)
 		}
 	}
-	kind := "staff"
-	if by == "student" || by == "system" || by == "admin" {
-		kind = by
-	}
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		detail := map[string]any{"operationId": op, "amount": amount}
+		if unknown {
+			return event(ctx, tx, jobID, actor, kind, "refund_outcome_unknown", detail)
+		}
 		var cur *string
 		if err := tx.QueryRow(ctx, `select kaspi_operation_id from print_jobs where id = $1 for update`, jobID).Scan(&cur); err != nil {
 			return err
 		}
 		mainOp := cur != nil && *cur == op
-		detail := map[string]any{"operationId": op, "amount": amount}
 		if rerr == nil {
-			set := `pay_claimed_at = null`
 			if mainOp {
-				set = `payment_status = 'refunded', refund_manual = false, pay_claimed_at = null, updated_at = now()`
-			}
-			if _, err := tx.Exec(ctx, `update print_jobs set `+set+` where id = $1`, jobID); err != nil {
-				return err
+				if _, err := tx.Exec(ctx, `update print_jobs set payment_status = 'refunded', updated_at = now() where id = $1`, jobID); err != nil {
+					return err
+				}
 			}
 			return event(ctx, tx, jobID, actor, kind, "refunded", detail)
 		}
 		detail["reason"] = shopkit.Trim(rerr.Error(), 200)
-		if _, err := tx.Exec(ctx, `update print_jobs set refund_manual = true, pay_claimed_at = null, updated_at = now() where id = $1`, jobID); err != nil {
+		if _, err := tx.Exec(ctx, `update print_jobs set refund_manual = true, updated_at = now() where id = $1`, jobID); err != nil {
 			return err
 		}
 		return event(ctx, tx, jobID, actor, kind, "refund_manual", detail)
 	})
 	if err != nil {
-		log.Printf("print: refund bookkeeping job %d: %v", jobID, err)
+		log.Printf("print: refund bookkeeping job %d operation %s: %v", jobID, op, err)
+		return
+	}
+	if unknown {
+		log.Printf("print: refund outcome unknown for job %d operation %s", jobID, op)
+		notifyManagersForOperation(ctx, shopID, "refund_outcome_unknown", jobID, op)
 		return
 	}
 	if rerr != nil {

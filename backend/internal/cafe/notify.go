@@ -159,6 +159,10 @@ func notifyStudent(ctx context.Context, orderID int64, kind string) {
 // notifyManagers: things a café manager must act on (the Kaspi session stopped, a refund to do by hand, an
 // amount that does not match).
 func notifyManagers(ctx context.Context, cafeID int64, kind string, orderID int64) {
+	notifyManagersForOperation(ctx, cafeID, kind, orderID, "")
+}
+
+func notifyManagersForOperation(ctx context.Context, cafeID int64, kind string, orderID int64, op string) {
 	staff, err := staffOf(ctx, cafeID, true)
 	if err != nil {
 		return
@@ -178,6 +182,8 @@ func notifyManagers(ctx context.Context, cafeID int64, kind string, orderID int6
 		case "refund_manual":
 			text = pick(s.lang, fmt.Sprintf("<b>Ақшаны қолмен қайтару керек:</b> тапсырыс №%s болдырылмады, ал Kaspi қайтаруды автоматты жасамады. Kaspi Pay қосымшасында қайтарыңыз да, тақтада «Қайтарылды» деп белгілеңіз.", code),
 				fmt.Sprintf("<b>Нужен ручной возврат:</b> заказ №%s отменён, а Kaspi не вернул деньги автоматически. Верните в Kaspi Pay и отметьте «Возвращено» на доске.", code))
+		case "refund_outcome_unknown":
+			text = shopkit.RefundReviewText(s.lang, code, op)
 		case "amount_mismatch":
 			text = pick(s.lang, fmt.Sprintf("<b>Kaspi сомасы сәйкес емес:</b> тапсырыс №%s. Төлемді Kaspi Pay-де тексеріңіз.", code),
 				fmt.Sprintf("<b>Сумма Kaspi не совпадает:</b> заказ №%s. Проверьте платёж в Kaspi Pay.", code))
@@ -188,6 +194,9 @@ func notifyManagers(ctx context.Context, cafeID int64, kind string, orderID int6
 		if kind == "session_broken" {
 			// once per breakage, not per order
 			opts.Key = fmt.Sprintf("cafe:%s:%d:%s", kind, cafeID, Now().In(almaty).Format("2006-01-02T15"))
+		}
+		if op != "" {
+			opts.Key += ":" + op
 		}
 		if _, err := Send(ctx, s.id, text, opts); err != nil {
 			log.Printf("cafe: notify manager %d (%s): %v", s.id, kind, err)

@@ -23,6 +23,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/cafe/payments"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 )
 
@@ -512,6 +513,50 @@ func TestCancelRules(t *testing.T) {
 	}
 	if st := scalar[string](t, `select payment_status from cafe_orders where id = $1`, manual.ID); st != "refunded" {
 		t.Fatal(st)
+	}
+}
+
+func TestUnknownRefundKeepsCafePaymentAndPreventsRepeat(t *testing.T) {
+	testdb.Need(t)
+	fake := useFakes(t)
+	fake.set(func(f *fakeKaspi) { f.refundErr = payments.ErrRefundUnknown })
+	f := newCafe(t, "both")
+	student := newUser(t, "student")
+	o := place(t, f, student, "kaspi")
+	w := do(t, "POST", fmt.Sprintf("/api/cafe/orders/%d/pay", o.ID), student, nil)
+	op := *decode[orderReply](t, w).Order.operationIDFromPay(t)
+	webhookCall(t, map[string]any{"event": "payment.success", "paymentId": op, "status": "Processed", "amount": float64(o.Total) / 100})
+	w = do(t, "POST", fmt.Sprintf("/api/cafe/orders/%d/cancel", o.ID), student, nil)
+	if cancelled := decode[orderReply](t, w).Order; w.Code != 200 || cancelled.Status != "cancelled" || cancelled.PaymentStatus != "paid" || cancelled.RefundManual {
+		t.Fatalf("cancelled with unknown refund: %d %s", w.Code, w.Body)
+	}
+	if n := scalar[int](t, `select count(*) from cafe_order_events where order_id = $1 and
+		kind in ('refund_started', 'refund_outcome_unknown') and detail->>'operationId' = $2 and (detail->>'amount')::bigint = $3`, o.ID, op, o.Total); n != 2 {
+		t.Fatalf("expected claim and unknown outcome for operation %s, got %d", op, n)
+	}
+	if sentTo(student, "cafe:refunded:") != 0 || sentTo(student, "cafe:refund_manual:") != 0 ||
+		sentTo(f.staff, "cafe:refund_manual:") != 0 || sentTo(f.staff, fmt.Sprintf("cafe:refund_outcome_unknown:%d:%d:%s", f.cafe, o.ID, op)) != 1 {
+		t.Fatal("unexpected notification for unknown refund")
+	}
+	if w := do(t, "POST", fmt.Sprintf("/api/cafe/staff/orders/%d/refunded", o.ID), f.staff, nil); w.Code != 409 {
+		t.Fatalf("mark unknown refund as manually returned: %d %s", w.Code, w.Body)
+	}
+
+	// A committed dispatch claim survives a crash before the outcome is written.
+	const unfinishedOp = "88000421"
+	if err := db.Tx(bg(), func(tx pgx.Tx) error {
+		claimed, err := shopkit.ClaimRefund(bg(), tx, "cafe_orders", "cafe_order_events", "order_id", o.ID, nil, "system", unfinishedOp, o.Total)
+		if err == nil && !claimed {
+			return errors.New("could not persist unfinished refund claim")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refundOperation(bg(), o.ID, f.cafe, op, o.Total, nil, "system")
+	refundOperation(bg(), o.ID, f.cafe, unfinishedOp, o.Total, nil, "system")
+	if _, n := fake.count(); n != 1 {
+		t.Fatalf("refunds dispatched %d times, want one", n)
 	}
 }
 

@@ -40,7 +40,9 @@ createServer((req, res) => {
         const op = url.searchParams.get('qrOperationId') || '';
         return json(res, 200, { StatusCode: 0, Data: { Status: paid.has(op) ? 'Processed' : 'Wait' } });
       }
-      case 'POST /api/refund/create': return json(res, 200, { StatusCode: 0, Data: {} });
+      case 'POST /api/refund/create': return session
+        ? json(res, 200, { refundOutcome: 'confirmed', StatusCode: 0 })
+        : json(res, 401, { refundOutcome: 'not_sent', error: 'Invalid or expired vtokenSecret. Re-authenticate.' });
     }
     return json(res, 404, { error: 'not found' });
   });

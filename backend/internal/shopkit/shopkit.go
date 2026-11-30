@@ -16,6 +16,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"math/big"
 	"strconv"
 	"strings"
@@ -288,6 +290,30 @@ func Event(ctx context.Context, tx pgx.Tx, table, fk string, orderID int64, acto
 	_, err = tx.Exec(ctx, `insert into `+table+` (`+fk+`, actor_id, actor_kind, kind, detail) values ($1, $2, $3, $4, $5)`,
 		orderID, actor, kind, name, string(raw))
 	return err
+}
+
+// ClaimRefund records one dispatch for the original payment operation. A crash after this commit
+// is ambiguous, so the claim has no expiry. All table and column names are package constants.
+func ClaimRefund(ctx context.Context, tx pgx.Tx, parent, table, fk string, id int64, actor *int64, kind, op string, amount int64) (bool, error) {
+	var lockedID int64
+	if err := tx.QueryRow(ctx, `select id from `+parent+` where id = $1 for update`, id).Scan(&lockedID); err != nil {
+		return false, err
+	}
+	var attempted bool
+	err := tx.QueryRow(ctx, `select exists (select 1 from `+table+` where `+fk+` = $1
+		and kind in ('refund_started', 'refund_outcome_unknown', 'refunded', 'refund_manual') and detail->>'operationId' = $2)`, lockedID, op).Scan(&attempted)
+	if err != nil || attempted {
+		return false, err
+	}
+	return true, Event(ctx, tx, table, fk, lockedID, actor, kind, "refund_started", map[string]any{"operationId": op, "amount": amount})
+}
+
+// RefundReviewText asks the merchant to verify the original operation before any further transfer.
+func RefundReviewText(lang, code, op string) string {
+	code, op = html.EscapeString(code), html.EscapeString(op)
+	return Pick(lang,
+		fmt.Sprintf("<b>Қайтару нәтижесі белгісіз</b> · Тапсырыс №%s, Kaspi операциясы %s. Қайта қайтармас бұрын Kaspi Pay тарихынан осы операцияны тексеріңіз.", code, op),
+		fmt.Sprintf("<b>Результат возврата неизвестен</b> · Заказ №%s, операция Kaspi %s. Проверьте эту операцию в истории Kaspi Pay перед повторным возвратом.", code, op))
 }
 
 // ---------- Telegram buttons ----------

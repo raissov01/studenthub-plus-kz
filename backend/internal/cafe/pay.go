@@ -396,60 +396,70 @@ func refund(ctx context.Context, orderID int64, actor *int64, by string) {
 	refundOperation(ctx, orderID, cafeID, *op, total, actor, by)
 }
 
-// refundOperation asks Kaspi to return one operation. When the cashier may not refund (or Kaspi refuses), the
-// order is flagged refund_manual and the café's managers are told to return the money by hand.
+// refundOperation asks Kaspi to return one operation. An uncertain result stays in the audit trail for review.
 func refundOperation(ctx context.Context, orderID, cafeID int64, op string, amount int64, actor *int64, by string) {
 	ctx = context.WithoutCancel(ctx)
-	// one refund attempt at a time per order (pay_claimed_at doubles as the claim)
+	kind := "staff"
+	if by == "student" || by == "system" || by == "admin" {
+		kind = by
+	}
 	var claimed bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `update cafe_orders set pay_claimed_at = now() where id = $1 and (pay_claimed_at is null or pay_claimed_at < now() - interval '2 minutes')`, orderID)
-		claimed = err == nil && tag.RowsAffected() == 1
+		var err error
+		claimed, err = shopkit.ClaimRefund(ctx, tx, "cafe_orders", "cafe_order_events", "order_id", orderID, actor, kind, op, amount)
 		return err
 	})
-	if err != nil || !claimed {
+	if err != nil {
+		log.Printf("cafe: claim refund order %d operation %s: %v", orderID, op, err)
+		return
+	}
+	if !claimed {
 		return
 	}
 	var rerr error
+	var unknown bool
 	if p := Provider(); p == nil {
 		rerr = payments.ErrNotConfigured
 	} else if m, err := merchant(ctx, cafeID); err != nil {
 		rerr = err
 	} else {
 		rerr = p.Refund(ctx, m, op, amount)
-		if errors.Is(rerr, payments.ErrSessionExpired) {
+		unknown = rerr != nil && !payments.RefundRejected(rerr)
+		if !unknown && errors.Is(rerr, payments.ErrSessionExpired) {
 			markBroken(ctx, cafeID, rerr)
 		}
 	}
-	kind := "staff"
-	if by == "student" || by == "system" || by == "admin" {
-		kind = by
-	}
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		detail := map[string]any{"operationId": op, "amount": amount}
+		if unknown {
+			return event(ctx, tx, orderID, actor, kind, "refund_outcome_unknown", detail)
+		}
 		var cur *string
 		if err := tx.QueryRow(ctx, `select kaspi_operation_id from cafe_orders where id = $1 for update`, orderID).Scan(&cur); err != nil {
 			return err
 		}
 		mainOp := cur != nil && *cur == op
-		detail := map[string]any{"operationId": op, "amount": amount}
 		if rerr == nil {
 			if mainOp {
-				if _, err := tx.Exec(ctx, `update cafe_orders set payment_status = 'refunded', refund_manual = false, pay_claimed_at = null, updated_at = now() where id = $1`, orderID); err != nil {
+				if _, err := tx.Exec(ctx, `update cafe_orders set payment_status = 'refunded', updated_at = now() where id = $1`, orderID); err != nil {
 					return err
 				}
-			} else if _, err := tx.Exec(ctx, `update cafe_orders set pay_claimed_at = null where id = $1`, orderID); err != nil {
-				return err
 			}
 			return event(ctx, tx, orderID, actor, kind, "refunded", detail)
 		}
 		detail["reason"] = trim(rerr.Error(), 200)
-		if _, err := tx.Exec(ctx, `update cafe_orders set refund_manual = true, pay_claimed_at = null, updated_at = now() where id = $1`, orderID); err != nil {
+		if _, err := tx.Exec(ctx, `update cafe_orders set refund_manual = true, updated_at = now() where id = $1`, orderID); err != nil {
 			return err
 		}
 		return event(ctx, tx, orderID, actor, kind, "refund_manual", detail)
 	})
 	if err != nil {
-		log.Printf("cafe: refund bookkeeping order %d: %v", orderID, err)
+		log.Printf("cafe: refund bookkeeping order %d operation %s: %v", orderID, op, err)
+		return
+	}
+	if unknown {
+		log.Printf("cafe: refund outcome unknown for order %d operation %s", orderID, op)
+		notifyManagersForOperation(ctx, cafeID, "refund_outcome_unknown", orderID, op)
 		return
 	}
 	if rerr != nil {
