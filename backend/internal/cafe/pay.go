@@ -509,7 +509,7 @@ var webhookStates = map[string]payments.State{
 }
 
 // webhook: the sidecar reports a final status of a QR it tracks. Only the shared secret authenticates it
-// (no session, no browser origin). Every delivery is stored once; a redelivery is a no-op.
+// (no session, no browser origin). Redelivery can reconcile an operation recorded after the first receipt.
 func webhook(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
 	if err != nil || !VerifySignature(raw, r.Header.Get("X-Webhook-Signature"), config.Str("CAFE_KASPI_WEBHOOK_SECRET", "")) {
@@ -539,14 +539,18 @@ func webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	outcome := "duplicate"
+	var previousOutcome string
 	var eff effect
 	var after func(context.Context)
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var hookID int64
 		err := tx.QueryRow(ctx, `insert into cafe_kaspi_webhooks (operation_id, event, status, amount, outcome) values ($1, $2, $3, $4, 'pending')
-			on conflict (operation_id, event) do nothing returning id`, op, p.Event, p.Status, amount).Scan(&hookID)
+			on conflict (operation_id, event) do update set outcome = 'pending'
+			where cafe_kaspi_webhooks.outcome = 'unknown_operation'
+			returning id, coalesce(status, ''), coalesce(amount, 0)`, op, p.Event, p.Status, amount).Scan(&hookID, &p.Status, &amount)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+			return tx.QueryRow(ctx, `select outcome from cafe_kaspi_webhooks where operation_id = $1 and event = $2`,
+				op, p.Event).Scan(&previousOutcome)
 		}
 		if err != nil {
 			return err
@@ -587,6 +591,10 @@ func webhook(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, "webhook", err)
 		return
 	}
+	if outcome == "unknown_operation" {
+		httpx.JSON(w, http.StatusConflict, map[string]any{"ok": false, "outcome": outcome})
+		return
+	}
 	if outcome == "session_expired" && eff.cafeID != 0 {
 		markBroken(ctx, eff.cafeID, payments.ErrSessionExpired)
 		eff = effect{}
@@ -595,7 +603,11 @@ func webhook(w http.ResponseWriter, r *http.Request) {
 	if after != nil {
 		after(context.WithoutCancel(ctx))
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "outcome": outcome})
+	receipt := map[string]any{"ok": true, "outcome": outcome}
+	if outcome == "duplicate" {
+		receipt["previousOutcome"] = previousOutcome
+	}
+	httpx.JSON(w, http.StatusOK, receipt)
 }
 
 var reOp = payments.ReOperation
