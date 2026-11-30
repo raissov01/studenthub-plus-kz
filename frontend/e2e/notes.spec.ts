@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, label, deviceState, seedTimetable } from './fixtures';
+import { config, content } from './content';
 
 const almatyToday = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
 const plusDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
@@ -169,6 +170,95 @@ test('notes: an earlier IndexedDB commit leaves the newer WAL after the clock go
   expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toContain('Synthetic second edit');
   await page.reload();
   await expect(title).toHaveValue('Synthetic second edit');
+});
+
+test('notes: an independent WAL draft survives another tab and can be downloaded or restored', async ({ page, context, lang }) => {
+  test.setTimeout(90_000);
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const saved = new RegExp('^' + t('Сақталды', 'Сохранено'));
+  const title = await openNewLecture(page, lang);
+  await expect(page.locator('#noteStatus')).toHaveText(saved);
+
+  const other = await context.newPage();
+  await other.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path === '/api/config' ? config : path === '/api/content' ? content : path === '/api/me' ? { user: null } : { ok: true };
+    return route.fulfill({ json });
+  });
+  await other.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+  await other.route('https://telegram.org/js/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+  await other.goto(page.url());
+  const otherTitle = other.getByLabel(t('Конспект тақырыбы', 'Тема конспекта'));
+  await expect(otherTitle).toBeVisible();
+
+  for (const value of ['First tab intermediate', 'First tab committed version']) {
+    await title.fill(value);
+    await expect(page.locator('#noteStatus')).toHaveText(saved);
+    expect(await idbAll(page, 'notes')).toMatchObject([{ title: value }]);
+  }
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toBeNull();
+
+  // This tab can still write its WAL but cannot open a notes write transaction or read the first tab's revision.
+  await other.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      if (stores === 'notes' && mode === 'readwrite') throw new DOMException('Synthetic IndexedDB failure', 'InvalidStateError');
+      return transaction.call(this, stores, mode, options);
+    };
+  });
+  await otherTitle.fill('Second tab alternate draft');
+  await expect(other.locator('#noteStatus')).toHaveText(saved);
+  expect(await other.evaluate(key => localStorage.getItem(key), walKey)).toContain('Second tab alternate draft');
+
+  const conflict = other.getByRole('heading', { name: t('Конспектінің екі нұсқасы бар', 'Есть две версии конспекта') });
+  const main = other.getByRole('region', { name: t('Негізгі нұсқа', 'Основная версия') });
+  const alternate = other.getByRole('region', { name: t('Балама нұсқа', 'Другая версия') });
+  const restore = alternate.getByRole('button', { name: t('Баламаны қалдыру', 'Оставить другую версию') });
+  await other.bringToFront();
+  await other.goto('/notes');
+  await other.getByRole('searchbox', { name: t('Конспектілерден іздеу', 'Поиск по конспектам') }).fill('Second tab alternate draft');
+  await other.getByRole('button', { name: /Second tab alternate draft/ }).click();
+  await expect(conflict).toBeFocused();
+  await other.reload();
+  await expect(conflict).toBeFocused();
+  await expect(main.getByText('First tab committed version', { exact: true })).toBeVisible();
+  await expect(alternate.getByText('Second tab alternate draft', { exact: true })).toBeVisible();
+  await alternate.getByText(t('Конспект мәтінін көру', 'Посмотреть текст конспекта'), { exact: true }).press('Enter');
+  await expect(alternate.locator('details')).toHaveAttribute('open', '');
+  const [download] = await Promise.all([other.waitForEvent('download'), alternate.getByRole('button', { name: t('Баламаны жүктеу', 'Скачать другую версию') }).click()]);
+  expect(await readFile(await download.path(), 'utf8')).toContain('# Second tab alternate draft');
+
+  await page.bringToFront();
+  await title.fill('First tab advanced again');
+  await expect(page.locator('#noteStatus')).toHaveText(saved);
+  expect(await idbAll(page, 'notes')).toMatchObject([{ title: 'First tab advanced again' }]);
+  expect(await other.evaluate(key => localStorage.getItem(key), walKey)).toContain('Second tab alternate draft');
+  await other.bringToFront();
+  await restore.click();
+  await expect(other.getByRole('alert')).toContainText(t('Нұсқаны қалдыру мүмкін болмады.', 'Не удалось оставить версию.'));
+  expect(await other.evaluate(key => localStorage.getItem(key), walKey)).toContain('Second tab alternate draft');
+
+  await other.reload();
+  await expect(main.getByText('First tab advanced again', { exact: true })).toBeVisible();
+  await restore.click();
+  await expect(otherTitle).toHaveValue('Second tab alternate draft');
+  await expect(otherTitle).toBeFocused();
+  expect(await idbAll(other, 'notes')).toMatchObject([{ title: 'Second tab alternate draft' }]);
+  await other.reload();
+  await expect(otherTitle).toHaveValue('Second tab alternate draft');
+
+  // A further edit from the first tab is still an independent branch, even with both stores available.
+  await page.bringToFront();
+  await title.fill('Another independent draft');
+  await expect(page.locator('#noteStatus')).toHaveText(saved);
+  expect(await idbAll(page, 'notes')).toMatchObject([{ title: 'Second tab alternate draft' }]);
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toContain('Another independent draft');
+  await page.reload();
+  await expect(page.getByRole('region', { name: t('Балама нұсқа', 'Другая версия') }).getByText('Another independent draft', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: t('Негізгі нұсқаны қалдыру', 'Оставить основную версию') }).click();
+  await expect(title).toHaveValue('Second tab alternate draft');
+  await expect(title).toBeFocused();
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toBeNull();
 });
 
 test('study core: subject page from the menu, Cornell note survives reload, export, AI cards, spaced repetition', async ({ page, lang }) => {

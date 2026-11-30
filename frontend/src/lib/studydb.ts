@@ -8,7 +8,8 @@
               FSRS; rows of the old SM-2 shape are migrated on load and written back, device-only: no account sync)
    Write-ahead: every edit of a note is first written synchronously to localStorage "studenthub.notes.wal"
    (text only, small), then to IndexedDB after a short debounce; the WAL entry is dropped once IndexedDB has it.
-   On start, the higher storage revision wins. Older records without a revision are ordered by edit time.
+   On start, a revision can replace a predecessor it was based on. Independent drafts are kept for the student
+   to compare. Older records without a revision are ordered by edit time.
    Where IndexedDB is unavailable the WAL itself keeps the notes. If neither write succeeds, the note stays in
    memory for retry or export.
    Everything loads into memory once; screens read it with useStudy(). */
@@ -22,10 +23,13 @@ const DB_VERSION = 1;
 export const WAL_KEY = 'studenthub.notes.wal';
 type StoreName = 'notes' | 'images' | 'subjects' | 'srs';
 type NoteWrite = 'saving' | 'error';
-interface NoteRevision { order: number; token: string }
+interface NoteRevision { order: number; token: string; writer?: string; parents?: string[] }
 interface NoteRecord { note: Note; revision?: NoteRevision }
+interface NoteBase { visible: NoteRecord; indexedToken?: string }
 const noteOrders = new Map<string, number>();
 const stagedNotes = new WeakMap<Note, NoteRecord>();
+const noteBases = new Map<string, NoteBase>();
+let noteWriter: string | undefined;
 
 export interface StudySnap {
   /** the first load finished */
@@ -35,11 +39,13 @@ export interface StudySnap {
   notes: Note[];
   /** Notes without a confirmed write yet, or whose last write failed in both stores */
   noteWrites: ReadonlyMap<string, NoteWrite>;
+  /** Durable write-ahead drafts that diverged from the IndexedDB version */
+  noteConflicts: ReadonlyMap<string, NoteRecord>;
   subjects: SubjectMeta[];
   srs: Record<string, SrState>;
 }
 
-let snap: StudySnap = { ready: false, durable: true, notes: [], noteWrites: new Map(), subjects: [], srs: {} };
+let snap: StudySnap = { ready: false, durable: true, notes: [], noteWrites: new Map(), noteConflicts: new Map(), subjects: [], srs: {} };
 const SERVER: StudySnap = snap;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<StudySnap>) => { snap = { ...snap, ...patch }; listeners.forEach(l => l()); };
@@ -89,11 +95,12 @@ const getAll = <T,>(store: StoreName) => tx<T[]>(store, 'readonly', s => s.getAl
 function readWal(): Record<string, unknown> {
   try { const v = JSON.parse(window.localStorage.getItem(WAL_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
-function writeWal(m: Record<string, unknown>) {
+function writeWal(m: Record<string, unknown>): boolean {
   try {
     if (Object.keys(m).length) window.localStorage.setItem(WAL_KEY, JSON.stringify(m));
     else window.localStorage.removeItem(WAL_KEY);
-  } catch { /* the current copy is checked if IndexedDB cannot commit */ }
+    return true;
+  } catch { return false; }
 }
 function readNoteRecord(raw: unknown): NoteRecord | null {
   const note = cleanNote(raw);
@@ -101,7 +108,10 @@ function readNoteRecord(raw: unknown): NoteRecord | null {
   const revision = (raw as { revision?: NoteRevision }).revision;
   if (revision && Number.isSafeInteger(revision.order) && revision.order > 0 && typeof revision.token === 'string' && revision.token) {
     noteOrders.set(note.id, Math.max(noteOrders.get(note.id) ?? 0, revision.order));
-    return { note, revision };
+    const { order, token } = revision;
+    const writer = typeof revision.writer === 'string' ? revision.writer : undefined;
+    const parents = Array.isArray(revision.parents) ? revision.parents.filter(p => typeof p === 'string').slice(0, 3) : [];
+    return { note, revision: { order, token, writer, parents } };
   }
   return { note };
 }
@@ -113,21 +123,34 @@ function compareNoteRecords(a: NoteRecord, b: NoteRecord): number {
 function matchesNoteRecord(a: NoteRecord | null, b: NoteRecord): boolean {
   return !!a && compareNoteRecords(a, b) === 0 && JSON.stringify(a.note) === JSON.stringify(cleanNote(b.note));
 }
+function includesPredecessor(newer: NoteRecord, older: NoteRecord): boolean {
+  const a = newer.revision, b = older.revision;
+  if (!a || !b) return compareNoteRecords(newer, older) >= 0;
+  if (a.token === b.token) return matchesNoteRecord(newer, older);
+  return !!a.parents?.includes(b.token) || (!!a.writer && a.writer === b.writer && a.order > b.order);
+}
 function packNoteRecord({ note, revision }: NoteRecord) {
   return revision ? { ...note, revision } : note;
+}
+const noteToken = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+function nextNoteRecord(note: Note, parents: (string | undefined)[]): NoteRecord {
+  const order = (noteOrders.get(note.id) ?? 0) + 1;
+  noteOrders.set(note.id, order);
+  return { note, revision: { order, token: noteToken(), writer: noteWriter ??= noteToken(), parents: parents.filter((p): p is string => !!p) } };
 }
 function stageNote(n: Note): NoteRecord {
   const m = readWal();
   const previous = readNoteRecord(m[n.id]);
+  const base = noteBases.get(n.id);
+  const visibleToken = base?.visible.revision?.token;
+  // Reading another editor's WAL does not make it part of this editor's draft.
+  const canReplace = !previous?.revision || previous.revision.token === visibleToken || (!!noteWriter && previous.revision.writer === noteWriter);
   let record = stagedNotes.get(n);
   if (!record) {
-    const order = (noteOrders.get(n.id) ?? 0) + 1;
-    const token = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-    record = { note: n, revision: { order, token } };
+    record = nextNoteRecord(n, [visibleToken, base?.indexedToken, canReplace ? previous?.revision?.token : undefined]);
     stagedNotes.set(n, record);
-    noteOrders.set(n.id, order);
   }
-  if (!previous || compareNoteRecords(previous, record) < 0) {
+  if (!snap.noteConflicts.has(n.id) && (!previous || (canReplace && compareNoteRecords(previous, record) < 0))) {
     m[n.id] = packNoteRecord(record);
     writeWal(m);
   }
@@ -136,30 +159,30 @@ function stageNote(n: Note): NoteRecord {
 /** Stage the draft synchronously on every edit, then use the same revision for the IndexedDB write. */
 export function walPut(n: Note): void { stageNote(n); }
 
-function walDrop(record: NoteRecord) {
+function walDrop(record: NoteRecord): boolean {
   const { id } = record.note;
   const m = readWal();
-  if (matchesNoteRecord(readNoteRecord(m[id]), record)) {
-    delete m[id];
-    writeWal(m);
-  }
+  if (!matchesNoteRecord(readNoteRecord(m[id]), record)) return false;
+  delete m[id];
+  return writeWal(m);
 }
 
-/** Compare and write in one transaction so a delayed write cannot replace a higher revision. */
-async function commitNote(record: NoteRecord): Promise<boolean> {
-  let written = false;
+/** Verify the current revision in the same transaction that writes its successor. */
+async function commitNote(record: NoteRecord, permit?: (current: NoteRecord | null) => boolean) {
+  let committed = false;
+  let current: NoteRecord | null = null;
   await tx('notes', 'readwrite', store => {
     const req = store.get(record.note.id);
     req.onsuccess = () => {
-      const current = readNoteRecord(req.result);
-      if (current && compareNoteRecords(current, record) > 0) return;
+      current = readNoteRecord(req.result);
+      if ((current && !includesPredecessor(record, current)) || (permit && !permit(current))) return;
       try {
         store.put(packNoteRecord(record));
-        written = true;
+        committed = true;
       } catch { store.transaction.abort(); }
     };
   });
-  return written;
+  return { committed, current };
 }
 
 /* ---------- load ---------- */
@@ -186,20 +209,30 @@ export function loadStudy(): Promise<void> {
     }
     // replay the write-ahead copy
     const wal = readWal();
-    const records = new Map(notes.map(n => [n.note.id, n]));
+    const indexed = new Map(notes.map(n => [n.note.id, n]));
+    const records = new Map(indexed);
+    const noteConflicts = new Map<string, NoteRecord>();
     for (const raw of Object.values(wal)) {
       const w = readNoteRecord(raw);
       if (!w) continue;
       const id = w.note.id;
       const cur = records.get(id);
       if (snap.notes.some(n => n.id === id)) continue; // an in-session write already owns this draft
-      if (cur && compareNoteRecords(cur, w) >= 0) { if (durable) walDrop(w); continue; }
+      if (cur && includesPredecessor(cur, w)) { if (durable) walDrop(w); continue; }
+      if (cur && !includesPredecessor(w, cur)) {
+        noteConflicts.set(id, w);
+        continue;
+      }
       records.set(id, w);
-      if (durable) void commitNote(w).then(ok => { if (ok) walDrop(w); }, () => {});
+      if (durable) void commitNote(w).then(({ committed }) => { if (committed) walDrop(w); }, () => {});
     }
-    const byId = new Map([...records].map(([id, record]) => [id, record.note]));
-    for (const n of snap.notes) byId.set(n.id, n); // a note can be created while the first load is pending
-    set({ ready: true, durable, notes: [...byId.values()], subjects, srs });
+    const byId = new Map(snap.notes.map(n => [n.id, n])); // a note can be created while the first load is pending
+    for (const [id, record] of records) {
+      if (byId.has(id)) continue;
+      byId.set(id, record.note);
+      noteBases.set(id, { visible: record, indexedToken: indexed.get(id)?.revision?.token });
+    }
+    set({ ready: true, durable, notes: [...byId.values()], noteConflicts, subjects, srs });
   })();
   return loading;
 }
@@ -214,34 +247,66 @@ export const getStudy = () => snap;
 /* ---------- notes ---------- */
 /** Keep the draft in memory and resolve true when either store has this version. */
 export async function saveNote(n: Note): Promise<boolean> {
+  if (snap.noteConflicts.has(n.id)) return false;
   const record = stageNote(n);
   const i = snap.notes.findIndex(x => x.id === n.id);
   const notes = snap.notes.slice();
   if (i < 0) notes.push(n); else notes[i] = n;
   set({ notes, noteWrites: new Map(snap.noteWrites).set(n.id, 'saving') });
   let committed = false;
-  let saved = false;
+  let superseded = false;
   try {
-    committed = await commitNote(record);
-    saved = committed;
-    walDrop(record);
-    if (!committed) stagedNotes.delete(n); // an explicit retry can use the higher known revision
-  } catch {
-    saved = matchesNoteRecord(readNoteRecord(readWal()[n.id]), record);
-  }
+    const result = await commitNote(record);
+    committed = result.committed;
+    superseded = !!result.current && includesPredecessor(result.current, record);
+    if (committed || superseded) walDrop(record);
+  } catch { /* verify the active draft in the other store */ }
+  const saved = committed || (!superseded && matchesNoteRecord(readNoteRecord(readWal()[n.id]), record));
   if (snap.notes.find(x => x.id === n.id) === n) {
     const noteWrites = new Map(snap.noteWrites);
-    if (saved) noteWrites.delete(n.id); else noteWrites.set(n.id, 'error');
+    if (saved) {
+      noteWrites.delete(n.id);
+      if (committed) noteBases.set(n.id, { visible: record, indexedToken: record.revision?.token });
+    } else noteWrites.set(n.id, 'error');
     set({ noteWrites, durable: snap.durable || committed });
   }
   return saved;
+}
+
+/** Keep both versions until the student chooses, and check that choice still identifies the stored versions. */
+export async function resolveNoteConflict(id: string, choice: 'stored' | 'draft'): Promise<boolean> {
+  const stored = noteBases.get(id)?.visible;
+  const draft = snap.noteConflicts.get(id);
+  if (!stored || !draft || !matchesNoteRecord(readNoteRecord(readWal()[id]), draft)) return false;
+  let kept = stored;
+  try {
+    if (choice === 'draft') {
+      kept = nextNoteRecord(draft.note, [stored.revision?.token, draft.revision?.token]);
+      const { committed } = await commitNote(kept, current => (
+        matchesNoteRecord(current, stored) && matchesNoteRecord(readNoteRecord(readWal()[id]), draft)
+      ));
+      if (!committed) return false;
+      walDrop(draft);
+    } else {
+      const current = readNoteRecord(await tx('notes', 'readonly', s => s.get(id)));
+      if (!matchesNoteRecord(current, stored) || !walDrop(draft)) return false;
+    }
+  } catch { return false; }
+  noteBases.set(id, { visible: kept, indexedToken: kept.revision?.token });
+  const noteConflicts = new Map(snap.noteConflicts);
+  noteConflicts.delete(id);
+  set({ noteConflicts, notes: snap.notes.map(n => n.id === id ? kept.note : n) });
+  return true;
 }
 
 export async function deleteNote(id: string): Promise<void> {
   const n = snap.notes.find(x => x.id === id);
   const noteWrites = new Map(snap.noteWrites);
   noteWrites.delete(id);
-  set({ notes: snap.notes.filter(x => x.id !== id), noteWrites });
+  const noteConflicts = new Map(snap.noteConflicts);
+  noteConflicts.delete(id);
+  noteBases.delete(id);
+  set({ notes: snap.notes.filter(x => x.id !== id), noteWrites, noteConflicts });
   const m = readWal(); delete m[id]; writeWal(m);
   try {
     await tx('notes', 'readwrite', s => { s.delete(id); });
@@ -291,7 +356,8 @@ export async function clearStudyData(): Promise<void> {
   urls.forEach(u => URL.revokeObjectURL(u));
   urls.clear();
   noteOrders.clear();
-  set({ notes: [], noteWrites: new Map(), subjects: [], srs: {} });
+  noteBases.clear();
+  set({ notes: [], noteWrites: new Map(), noteConflicts: new Map(), subjects: [], srs: {} });
   try {
     const d = await dbp?.catch(() => null);
     d?.close();

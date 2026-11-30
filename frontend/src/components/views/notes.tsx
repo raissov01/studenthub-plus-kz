@@ -15,7 +15,7 @@ import {
   AI_NOTE_MIN, aiPrompt, block, BLOCK_LABEL, fileName, newId, newNote, noteTitle, noteToMarkdown, noteToText, parseAiResult, plainText,
   searchNotes, TEMPLATE_HINT, TEMPLATE_LABEL, TEMPLATES, ZONE_LABEL, type Block, type BlockType, type Note, type TemplateId, type Zone,
 } from '@/lib/notes';
-import { deleteImage, deleteNote, imageUrl, putImage, saveNote, useStudy, walPut } from '@/lib/studydb';
+import { deleteImage, deleteNote, imageUrl, putImage, resolveNoteConflict, saveNote, useStudy, walPut } from '@/lib/studydb';
 import type { Subject } from '@/lib/subjects';
 import { getState } from '@/lib/store';
 import { apiLang } from '@/lib/i18n';
@@ -41,6 +41,11 @@ function NotesList() {
   const [q, setQ] = useState('');
   const lang = apiLang(S.lang);
   const hits = searchNotes(study.notes, q);
+  if (q.trim() && study.noteConflicts.size) {
+    const matched = new Set(hits.map(({ note }) => note.id));
+    const alternatives = [...study.noteConflicts.values()].map(({ note }) => note);
+    hits.push(...searchNotes(alternatives, q).filter(({ note }) => !matched.has(note.id)));
+  }
   const subjName = (id: string) => list.find(s => s.id === id)?.name ?? '';
   // «Файлдан оқу» in the Оқу tab (lib/nav.ts) lands here as /notes?files=1: open the sheet once the switches allow it
   const filesOn = !!(cfg.features.studyai && cfg.features.quiz);
@@ -71,10 +76,11 @@ function NotesList() {
     <>
       {!study.ready ? <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>
         : hits.length ? (
-          <div className={`group${desktop ? ' desk-cards' : ''}`} id="noteList">{hits.map(({ note, snippet }) => (
-            <Row key={note.id} go={'notes:' + note.id} icon="doc" title={noteTitle(note, lang)}
-              sub={snippet || [subjName(note.subject), L(TEMPLATE_LABEL[note.template]), note.date].filter(Boolean).join(' · ')} />
-          ))}</div>
+          <div className={`group${desktop ? ' desk-cards' : ''}`} id="noteList">{hits.map(({ note, snippet }) => {
+            const detail = snippet || [subjName(note.subject), L(TEMPLATE_LABEL[note.template]), note.date].filter(Boolean).join(' · ');
+            const versions = study.noteConflicts.has(note.id) ? tt('Екі нұсқа бар', 'Две версии') : '';
+            return <Row key={note.id} go={'notes:' + note.id} icon="doc" title={noteTitle(note, lang)} sub={[versions, detail].filter(Boolean).join(' · ')} />;
+          })}</div>
         ) : <Empty icon="doc">{q.trim() ? tt('Ештеңе табылмады.', 'Ничего не найдено.') : tt('Әзірге конспект жоқ. Үлгіні таңдап, бастаңыз.', 'Пока нет конспектов. Выберите шаблон и начните.')}</Empty>}
     </>
   );
@@ -135,7 +141,60 @@ function NoteEditor({ id }: { id: string }) {
   if (!note) {
     return <Empty icon="doc" action={<button className="btn secondary" type="button" onClick={() => go('notes', { replace: true })}>{tt('Конспектілер', 'Конспекты')}</button>}>{tt('Конспект табылмады.', 'Конспект не найден.')}</Empty>;
   }
+  const conflict = study.noteConflicts.get(id);
+  if (conflict) return <NoteConflict key={id} stored={note} draft={conflict.note} />;
   return <Editor key={note.id} stored={note} write={study.noteWrites.get(id)} durable={study.durable} />;
+}
+
+function NoteConflict({ stored, draft }: { stored: Note; draft: Note }) {
+  const { tt, S } = useApp();
+  const lang = apiLang(S.lang);
+  const { list } = useSubjects();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { heading.current?.focus(); }, []);
+
+  const choose = async (choice: 'stored' | 'draft') => {
+    setBusy(true);
+    setFailed(false);
+    if (await resolveNoteConflict(stored.id, choice)) {
+      requestAnimationFrame(() => document.getElementById('noteTitle')?.focus());
+    } else {
+      setFailed(true);
+      setBusy(false);
+    }
+  };
+  const versions = [
+    { key: 'stored', note: stored, label: tt('Негізгі нұсқа', 'Основная версия'), download: tt('Негізгі нұсқаны жүктеу', 'Скачать основную версию'), keep: tt('Негізгі нұсқаны қалдыру', 'Оставить основную версию') },
+    { key: 'draft', note: draft, label: tt('Балама нұсқа', 'Другая версия'), download: tt('Баламаны жүктеу', 'Скачать другую версию'), keep: tt('Баламаны қалдыру', 'Оставить другую версию') },
+  ] as const;
+
+  return (
+    <section className="section" aria-labelledby="note-conflict-heading">
+      <h2 ref={heading} tabIndex={-1} id="note-conflict-heading">{tt('Конспектінің екі нұсқасы бар', 'Есть две версии конспекта')}</h2>
+      <p className="small">{tt('Өңдеуді жалғастыру үшін бір нұсқасын қалдырыңыз. Екі нұсқаның да мәтінін сақтағыңыз келсе, алдымен екеуін де жүктеп алыңыз.', 'Оставьте одну версию, чтобы продолжить редактирование. Чтобы сохранить текст обеих версий, сначала скачайте обе.')}</p>
+      {versions.map(({ key, note, label, download, keep }) => {
+        const meta = { subjectName: list.find(s => s.id === note.subject)?.name ?? '', lang };
+        return (
+          <section key={key} className="card form" aria-labelledby={'note-conflict-' + key}>
+            <h3 id={'note-conflict-' + key}>{label}</h3>
+            <p>{noteTitle(note, lang)}</p>
+            <details>
+              <summary>{tt('Конспект мәтінін көру', 'Посмотреть текст конспекта')}</summary>
+              <p className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{noteToText(note, meta)}</p>
+            </details>
+            <div className="btn-row">
+              <button className="btn ghost" type="button" onClick={() => saveFile(noteToMarkdown(note, meta), fileName(note, lang, 'md'), 'text/markdown;charset=utf-8')}>{download}</button>
+              <button className="btn secondary" type="button" disabled={busy} onClick={() => void choose(key)}>{keep}</button>
+            </div>
+          </section>
+        );
+      })}
+      {busy ? <p role="status" className="small muted">{tt('Сақталуда…', 'Сохраняется…')}</p> : null}
+      {failed ? <p role="alert" className="small urgent">{tt('Нұсқаны қалдыру мүмкін болмады. Екі нұсқаны жүктеп алыңыз немесе бетті қайта ашып көріңіз.', 'Не удалось оставить версию. Скачайте обе версии или попробуйте открыть страницу заново.')}</p> : null}
+    </section>
+  );
 }
 
 /** a textarea that grows with its text */
