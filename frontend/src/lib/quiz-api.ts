@@ -151,6 +151,17 @@ export interface ReviewedAnswer {
   graded: boolean;
   timeSpent: number;
 }
+export interface ReadyImportItem {
+  number: number;
+  page?: number;
+  question: Question;
+  issues: string[];
+}
+export interface ReadyImportResult {
+  kind: 'pdf' | 'docx' | 'xlsx';
+  pages?: number;
+  items: ReadyImportItem[];
+}
 export interface QuizResult {
   attemptId: number | null;
   quizId: number;
@@ -377,6 +388,12 @@ export const quizApi = {
       `${root}/attempts/${attemptId}/explain`,
       { method: 'POST', body: { position, lang: outLang }, lang: uiLang },
     ),
+  importReady: (file: File, lang: Lang) => {
+    uploadLimit([file], lang);
+    const form = new FormData();
+    form.append('file', file);
+    return apiUpload<ReadyImportResult>(`${root}/import/ready`, form, lang);
+  },
   importExcel: (file: File, lang: Lang) => {
     uploadLimit([file], lang);
     const form = new FormData();

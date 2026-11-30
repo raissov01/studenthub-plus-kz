@@ -624,6 +624,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/quiz/generate/study-from-files` | signed-in (consented; AI per-minute limit and daily unit budget) | yes | yes | quiz, studyai |
 | POST | `/api/quiz/hw/{code}/attempts` | group member / link taker (consented), not the owner; before the deadline; attempts limit under an advisory lock; result without keys | yes | yes | quiz+quizhw |
 | POST | `/api/quiz/hw/{code}/join` | signed-in (consented); link homework only adds a taker row | yes | yes | quiz+quizhw |
+| POST | `/api/quiz/import/ready` | consented, signed-in; parse only, no save | yes (shared write budget) | yes (4 MB, 100 PDF pages, 2000 questions; DOCX/PDF/XLSX content sniffing) | quiz |
 | POST | `/api/quiz/import/xlsx` | signed-in | yes | yes | quiz |
 | POST | `/api/quiz/live/join` | anonymous (nickname; session optional; 20 joins/IP/min) | yes | yes | quiz |
 | POST | `/api/quiz/live/sessions` | signed-in (consented; quiz playable by host; max 2 open games per host) | yes | yes | quiz |

@@ -16,7 +16,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
-const maxQuizBody = 1 << 20
+const maxQuizBody = 4 << 20
 
 func viewerID(r *http.Request) int64 {
 	if u := auth.Current(r); u != nil {
@@ -163,7 +163,7 @@ func create(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	source := "manual"
-	if s := r.URL.Query().Get("source"); s == "excel" || s == "cards" {
+	if s := r.URL.Query().Get("source"); s == "excel" || s == "document" || s == "cards" {
 		source = s
 	}
 	id, err := createQuiz(r.Context(), u.ID, in, source, nil)

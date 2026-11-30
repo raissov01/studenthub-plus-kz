@@ -228,6 +228,7 @@ var routePolicies = map[string]RoutePolicy{
 	"POST /api/quiz/media":                                 {"signed-in (consented)", "yes", "yes", "quiz"},
 	"GET /api/quiz/media/{name}":                           {"anonymous (media of published public/unlisted quizzes or open live games; 128-bit random names); owner or admin otherwise", "no", "yes", "quiz"},
 	"POST /api/quiz/import/xlsx":                           {"signed-in", "yes", "yes", "quiz"},
+	"POST /api/quiz/import/ready":                          {"consented, signed-in; parse only, no save", "yes (shared write budget)", "yes (4 MB, 100 PDF pages, 2000 questions; DOCX/PDF/XLSX content sniffing)", "quiz"},
 	"GET /api/quiz/import/template.xlsx":                   {"anonymous", "no", "no (no input)", "quiz"},
 	"GET /api/quiz/generate/usage":                         {"signed-in", "no", "no (no input)", "quiz"},
 	"POST /api/quiz/generate/from-text":                    {"signed-in (consented; AI per-minute limit and daily unit budget)", "yes", "yes", "quiz"},
