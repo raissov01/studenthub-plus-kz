@@ -87,7 +87,7 @@ func (a *API) Message(ctx context.Context, in Incoming) ([]Reply, error) {
 	var out struct {
 		Replies []Reply `json:"replies"`
 	}
-	if err := a.post(ctx, "/api/internal/wa/message", 60*time.Second, in, &out); err != nil {
+	if err := a.post(ctx, "/api/internal/wa/message", 150*time.Second, in, &out); err != nil {
 		return nil, err
 	}
 	return out.Replies, nil

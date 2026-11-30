@@ -158,6 +158,7 @@ export interface ReadyImportItem {
   issues: string[];
 }
 export interface ReadyImportResult {
+  name?: string;
   kind: 'pdf' | 'docx' | 'xlsx';
   pages?: number;
   items: ReadyImportItem[];
@@ -388,6 +389,7 @@ export const quizApi = {
       `${root}/attempts/${attemptId}/explain`,
       { method: 'POST', body: { position, lang: outLang }, lang: uiLang },
     ),
+  importDraft: (code: string, lang: Lang) => api<ReadyImportResult>(`${root}/import/draft/${enc(code)}`, { lang, cache: 'no-store' }),
   importReady: (file: File, lang: Lang) => {
     uploadLimit([file], lang);
     const form = new FormData();

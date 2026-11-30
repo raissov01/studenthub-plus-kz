@@ -69,6 +69,7 @@ func NewWA(ctx context.Context, dataDir, botName string, logQR bool, log *slog.L
 		cli: whatsmeow.NewClient(dev, waLog.Stdout("WA", "ERROR", true)), dataDir: dataDir, logQR: logQR, botName: strings.TrimSpace(botName),
 		log: log, fatal: fatal, last: map[string]time.Time{}, groups: newGroupCache(),
 	}
+	w.cli.SetMediaHTTPClient(boundedMediaClient())
 	w.cli.EnableAutoReconnect = true
 	w.cli.AddEventHandler(w.handle)
 	return w, nil
@@ -82,6 +83,9 @@ func (w *WA) Enrich(in Incoming) Incoming {
 		if gj, err := types.ParseJID(in.Chat); err == nil {
 			in.SenderAdmin = w.senderAdmin(gj, in.senderIDs...)
 		}
+	}
+	if !in.Group && !in.FromMe && in.documentMessage != nil {
+		in = w.enrichDocument(in)
 	}
 	return in
 }

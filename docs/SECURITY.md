@@ -331,6 +331,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/quiz/homework/mine` | signed-in (RLS: own, own groups', opened links) | no | no (no input) | quiz+quizhw |
 | GET | `/api/quiz/homework/{id}/report` | homework owner (RLS); aggregates only, no student's answers | no | yes | quiz+quizhw |
 | GET | `/api/quiz/hw/{code}` | owner; group member (group homework) or any signed-in student (link); questions without keys | no | yes | quiz+quizhw |
+| GET | `/api/quiz/import/draft/{code}` | consented owner of the temporary WhatsApp import preview; 404 for other accounts or expired tokens | no | yes (15-minute expiry, 64 MB global preview cache, at most 2 per owner) | quiz |
 | GET | `/api/quiz/import/template.xlsx` | anonymous | no | no (no input) | quiz |
 | GET | `/api/quiz/live/history` | signed-in (own hosted games, RLS) | no | no (no input) | quiz |
 | GET | `/api/quiz/live/sessions/{code}` | anonymous (6-digit game code; title and counts only) | no | yes | quiz |
@@ -542,7 +543,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/groups/{id}/leave` | group member (a starosta only as the last member) | yes | yes | groups |
 | POST | `/api/groups/{id}/starosta` | group starosta (hands the role to a member) | yes | yes | groups |
 | POST | `/api/internal/wa/gone` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no | yes | whatsapp |
-| POST | `/api/internal/wa/message` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | yes (per sender, group, chat and bot-wide daily budgets) | yes | whatsapp |
+| POST | `/api/internal/wa/message` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | yes (per sender, group, chat and bot-wide daily budgets) | yes (6 MB JSON envelope; private documents at most 4 MB) | whatsapp |
 | POST | `/api/internal/wa/outbox` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no (hands out at most 30 queued messages per call) | no (no input) | whatsapp |
 | POST | `/api/internal/wa/outbox/ack` | wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy) | no | yes (at most 100 ids) | whatsapp |
 | POST | `/api/jobs/{id}/apply` | signed-in | yes | yes | b2b |

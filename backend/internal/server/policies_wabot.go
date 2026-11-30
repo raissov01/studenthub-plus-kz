@@ -9,7 +9,7 @@ func init() {
 		"DELETE /api/me/whatsapp":          {"signed-in; removes the own binding, codes, dialog and pending deliveries", "yes", "no (no input)", "whatsapp_private"},
 		"GET /api/admin/whatsapp":          {"admin; kill switch state and blocked group hashes (no phone numbers, no messages)", "no", "no (no input)", "whatsapp"},
 		"PUT /api/admin/whatsapp":          {"admin; kill switch / group block list, audited (audit_log whatsapp_control)", "yes", "yes", "whatsapp"},
-		"POST /api/internal/wa/message":    {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "yes (per sender, group, chat and bot-wide daily budgets)", "yes", "whatsapp"},
+		"POST /api/internal/wa/message":    {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "yes (per sender, group, chat and bot-wide daily budgets)", "yes (6 MB JSON envelope; private documents at most 4 MB)", "whatsapp"},
 		"POST /api/internal/wa/gone":       {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "no", "yes", "whatsapp"},
 		"POST /api/internal/wa/outbox/ack": {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "no", "yes (at most 100 ids)", "whatsapp"},
 		"POST /api/internal/wa/outbox":     {"wabot container (shared secret WA_BOT_SECRET in a header, constant-time; 404 through the public proxy)", "no (hands out at most 30 queued messages per call)", "no (no input)", "whatsapp"},

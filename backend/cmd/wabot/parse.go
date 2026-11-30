@@ -96,7 +96,7 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		return Incoming{}, false
 	}
 	text, ci := extractText(m)
-	if text == "" {
+	if text == "" && (m.GetDocumentMessage() == nil || e.Info.IsGroup || chat.Server == types.GroupServer) {
 		return Incoming{}, false
 	}
 	group := e.Info.IsGroup || chat.Server == types.GroupServer
@@ -122,6 +122,11 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		Group:  group,
 		Text:   text,
 		FromMe: e.Info.IsFromMe,
+	}
+	if !group && m.GetDocumentMessage() != nil {
+		doc := m.GetDocumentMessage()
+		in.Document = &Document{FileName: doc.GetFileName(), Mime: doc.GetMimetype()}
+		in.documentMessage = doc
 	}
 	if group {
 		in.Chat = chat.ToNonAD().String()

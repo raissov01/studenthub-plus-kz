@@ -73,3 +73,25 @@ test('part links retain share access and submit only the selected question IDs',
   expect(submission?.questionIds).toEqual([1050, 1051]);
   await fits(page);
 });
+
+test('a WhatsApp import link opens its owned preview without uploading again', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang);
+  await page.route('**/api/quiz/import/draft/owned-preview**', route => route.fulfill({ json: { kind: 'docx', name: 'WhatsApp test.docx', items: [{ number: 1, question: { type: 'mcq', prompt: 'Original from WhatsApp?', options: ['First', 'Second'], correctIndex: 1 }, issues: [] }] } }));
+  await onboard(page, lang);
+  await page.goto('/quiz/new?import=owned-preview');
+  await expect(page.getByText('Original from WhatsApp?', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: t('Таңдалған 1 сұрақты қосу', 'Добавить выбранные вопросы: 1') }).click();
+  await expect(page.getByLabel(t('Атауы', 'Название'), { exact: true })).toHaveValue('WhatsApp test');
+  await fits(page);
+});
+
+test('a topic-generated draft asks to review AI answers without claiming a notes citation', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang);
+  await page.route('**/api/quiz/quizzes/88**', route => route.fulfill({ json: { quiz: { ...meta, id: 88, source: 'ai_topic', isDraft: true }, questions: [{ type: 'mcq', prompt: 'Topic question?', options: ['First', 'Second', 'Third', 'Fourth'], correctIndex: 1 }] } }));
+  await onboard(page, lang);
+  await page.goto('/quiz/88/edit');
+  await expect(page.getByText(t('ЖИ құрастырған сұрақтар мен дұрыс жауаптарды тексеріп, қажет болса түзетіңіз.', 'Проверьте вопросы и правильные ответы ИИ, при необходимости исправьте.'), { exact: true })).toBeVisible();
+  await expect(page.getByText(t('Әр жауапты конспект үзіндісімен салыстырыңыз. Сұрақтарды өзгертіп не жойып, содан кейін сақтаңыз.', 'Сверьте каждый ответ с цитатой из конспекта. Измените или удалите вопросы, затем сохраните.'), { exact: true })).toHaveCount(0);
+});
