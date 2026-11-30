@@ -64,6 +64,24 @@ jobs:
           go test ./...
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/wabot .
 
+  kaspi:
+    name: Kaspi sidecar protocol and recovery tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: services/kaspi-pos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/kaspi-pos/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # These tests use synthetic credentials and local HTTP fixtures only.
+      - run: npm test
+
   frontend:
     name: tsc, eslint, unit tests, build
     runs-on: ubuntu-latest
