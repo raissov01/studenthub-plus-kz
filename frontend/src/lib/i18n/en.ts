@@ -2,6 +2,13 @@
    Drafted by tools/i18n-translate.mjs, reviewed by hand; the test src/lib/i18n/en.test.ts fails on a missing key.
    {0} {1} … are the holes of a template string; {0|day|days} picks the word form for the count in hole 0. */
 export const EN: Record<string, string> = {
+  "Менің": "Mine",
+  "Дайын тест": "Ready-made test",
+  "Жүктеу және таңдау": "Upload and select",
+  "Конспектіден": "From notes",
+  "Мәтіннен сұрақтар": "Questions from text",
+  "Құрастыру": "Generate",
+  "Жасау тәсілі": "Creation method",
   "ЖИ құрастырған сұрақтар мен дұрыс жауаптарды тексеріп, қажет болса түзетіңіз.": "Review the AI-generated questions and answers, and edit them if needed.",
   "Word (.docx), PDF немесе Excel (.xlsx), 4 МБ-қа дейін. Мәтіні таңдалатын PDF қажет. Сұрақтар құрастырылмайды: файлдағы мәтін мен жауаптар оқылады.": "Word (.docx), PDF or Excel (.xlsx), up to 4 MB. PDF must contain selectable text. Questions are read from your file without generation.",
   "{0}-сұрақты таңдау": "Select question {0}",

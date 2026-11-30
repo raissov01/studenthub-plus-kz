@@ -21,7 +21,7 @@ const blank = (): QuizInput => ({
   version: 0,
   questions: [emptyQuestion()],
 });
-export function QuizEditor({ id, notes = false, importCode = '' }: { id?: string; notes?: boolean; importCode?: string }) {
+export function QuizEditor({ id, notes = false, importCode = '', ready = false }: { id?: string; notes?: boolean; importCode?: string; ready?: boolean }) {
   const { tt, lang } = useApp();
   const router = useRouter();
   const task = useTask();
@@ -36,7 +36,7 @@ export function QuizEditor({ id, notes = false, importCode = '' }: { id?: string
   const [sel, setSel] = useState(0);
   const [invalidQuestion, setInvalidQuestion] = useState(0),
     [conflict, setConflict] = useState(false);
-  const [mode, setMode] = useState<'manual' | 'text' | 'files' | 'ready'>(importCode ? 'ready' : notes ? 'files' : 'manual');
+  const [mode, setMode] = useState<'manual' | 'text' | 'files' | 'ready'>(importCode || ready ? 'ready' : notes ? 'files' : 'manual');
   const [importSource, setImportSource] = useState('');
   const [text, setText] = useState(''),
     [files, setFiles] = useState<File[]>([]),
@@ -165,7 +165,7 @@ export function QuizEditor({ id, notes = false, importCode = '' }: { id?: string
         </p>
       </header>
       {!id && !review && (
-        <div className="quiz-actions">
+        <div className="quiz-actions qe-modes" role="group" aria-label={tt('Жасау тәсілі', 'Способ создания')}>
           {(
             [
               ['manual', 'Қолмен', 'Вручную'],
@@ -429,8 +429,9 @@ export function QuizEditor({ id, notes = false, importCode = '' }: { id?: string
               </aside>
             </fieldset>
           ) : (
-            <fieldset disabled={task.busy} className="quiz-stack">
-            <legend>{tt('Квиз баптаулары', 'Настройки квиза')}</legend>
+            <fieldset disabled={task.busy} className="quiz-stack qe-mobile">
+            <legend className="sr-only">{tt('Квиз баптаулары', 'Настройки квиза')}</legend>
+            <section className="card quiz-stack"><h2>{tt('Квиз баптаулары', 'Настройки квиза')}</h2>
             <Field
               label={tt('Атауы', 'Название')}
               value={doc.title}
@@ -477,6 +478,7 @@ export function QuizEditor({ id, notes = false, importCode = '' }: { id?: string
               />
               {tt('Жауап нұсқаларын араластыру', 'Перемешивать варианты ответов')}
             </label>
+            </section>
             {doc.questions.length > 30 ? <>
               <Select label={tt('Сұрақты таңдау', 'Выбрать вопрос')} value={cur} onChange={v => setSel(Number(v))}>
                 {doc.questions.map((q, i) => <option key={i} value={i}>{i + 1}. {q.prompt.slice(0, 60)}</option>)}

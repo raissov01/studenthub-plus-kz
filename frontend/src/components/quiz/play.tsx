@@ -54,6 +54,11 @@ export function QuizPlayScreen({
       active = false;
     };
   }, [id, share, attempt, initialLang]);
+  useEffect(() => {
+    if (!result) return;
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [result]);
   const expire = useCallback(() => setExpired(true), []);
   const retry = () =>
     void task.run(async () => {
@@ -83,9 +88,9 @@ export function QuizPlayScreen({
     return (
       <>
         <header className="quiz-stack">
-          <h1>{tt('Нәтиже', 'Результат')}</h1>
+          <h1 ref={heading} tabIndex={-1} aria-describedby="quiz-result-score">{tt('Нәтиже', 'Результат')}</h1>
           <p>{result.quizTitle}</p>
-          <p className="quiz-score">{result.percentage}%</p>
+          <p className="quiz-score" id="quiz-result-score">{result.percentage}%</p>
           <p>
             {tt(
               `Дұрыс: ${result.correctCount} / ${result.maxScore}`,
