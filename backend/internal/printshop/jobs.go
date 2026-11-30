@@ -276,6 +276,16 @@ func createJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		// Account deletion locks the owner before the foreign key updates the files.
+		// Match that order before priced locks the files for this job.
+		var ownerID int64
+		err = tx.QueryRow(ctx, `select id from users where id = $1 for key share`, u.ID).Scan(&ownerID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuse(http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
+		}
+		if err != nil {
+			return err
+		}
 		shop, quoted, err := priced(ctx, tx, u.ID, in.QuoteInput, true)
 		if err != nil {
 			return err

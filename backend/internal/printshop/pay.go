@@ -468,8 +468,8 @@ func refundOperation(ctx context.Context, jobID, shopID int64, op string, amount
 
 // ---------- background ----------
 
-// StartPoller checks pending Kaspi payments every interval, cancels Kaspi jobs left unpaid, and deletes old
-// files (retention) every ten minutes. cmd/server starts it; it does nothing while FEATURE_PRINT is off.
+// StartPoller checks pending Kaspi payments, cancels unpaid Kaspi jobs, and runs
+// file retention every ten minutes. Pending removals are retried even if print is disabled.
 func StartPoller(ctx context.Context, every time.Duration) {
 	go func() {
 		t := time.NewTicker(every)
@@ -480,7 +480,24 @@ func StartPoller(ctx context.Context, every time.Duration) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if !features.Enabled(Feature) {
+				enabled := features.Enabled(Feature)
+				if time.Since(lastRetain) > 10*time.Minute {
+					lastRetain = time.Now()
+					var res RetentionResult
+					var err error
+					if enabled {
+						res, err = Retain(ctx)
+					} else {
+						res, err = purgeDeletedFiles(ctx, nil)
+					}
+					if err != nil && !errors.Is(err, db.ErrNoDB) {
+						log.Printf("print: retention: %v", err)
+					}
+					if res.Files+res.Orphans > 0 {
+						log.Printf("print: retention: expired %d jobs, removed %d job files and %d unplaced uploads", res.Jobs, res.Files, res.Orphans)
+					}
+				}
+				if !enabled {
 					continue
 				}
 				if _, err := Sweep(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
@@ -488,14 +505,6 @@ func StartPoller(ctx context.Context, every time.Duration) {
 				}
 				if _, err := remindReady(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
 					log.Printf("print: reminders: %v", err)
-				}
-				if time.Since(lastRetain) > 10*time.Minute {
-					lastRetain = time.Now()
-					if res, err := Retain(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
-						log.Printf("print: retention: %v", err)
-					} else if res.Files+res.Orphans > 0 {
-						log.Printf("print: retention: %d jobs, %d files, %d unplaced uploads deleted", res.Jobs, res.Files, res.Orphans)
-					}
 				}
 			}
 		}

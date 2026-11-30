@@ -887,20 +887,6 @@ func TestQuotasAndCancelRefund(t *testing.T) {
 	}
 }
 
-func TestAccountDeletionHookRemovesPrintFiles(t *testing.T) {
-	testdb.Need(t)
-	student := newUser(t)
-	up := uploaded(t, student, "x.pdf", makePDF(1))
-	name := scalar[string](t, `select file_name from print_files where id = $1`, up.ID)
-	err := db.Tx(bg(), func(tx pgx.Tx) error { return deleteUserFiles(bg(), tx, student) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(uploadDir, "print", name)); !os.IsNotExist(err) {
-		t.Fatalf("file survived: %v", err)
-	}
-}
-
 // hostilePDFs: a /Prev chain back to itself (looped forever) and an object stream inside itself (overflowed
 // the stack: a fatal error that killed the whole API). Both pass Sniff.
 func hostilePDFs() map[string][]byte {

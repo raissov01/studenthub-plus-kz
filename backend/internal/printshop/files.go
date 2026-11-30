@@ -54,7 +54,6 @@ const (
 	maxPixels    = 120_000_000
 	maxPages     = 5000
 	linkTTL      = 5 * time.Minute
-	orphanAfter  = 24 * time.Hour
 )
 
 func dailyFiles() int     { return config.Int("PRINT_DAILY_FILES", 30) }
@@ -299,6 +298,10 @@ func removeFile(name string) error {
 		return fmt.Errorf("print: invalid file name")
 	}
 	if err := os.Remove(filepath.Join(Dir(), name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return pathErr.Err
+		}
 		return err
 	}
 	return nil
@@ -482,10 +485,9 @@ func deleteUpload(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	ctx := r.Context()
-	var name string
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var job *int64
-		err := tx.QueryRow(ctx, `select file_name, job_id from print_files where id = $1 and user_id = $2 and deleted_at is null for update`, id, u.ID).Scan(&name, &job)
+		err := tx.QueryRow(ctx, `select job_id from print_files where id = $1 and user_id = $2 and deleted_at is null for update`, id, u.ID).Scan(&job)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return refuse(http.StatusNotFound, "file_notfound", fileMsgs["file_notfound"])
 		}
@@ -502,7 +504,7 @@ func deleteUpload(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		reply(w, r, "delete upload", err)
 		return
 	}
-	if err := removeFile(name); err != nil {
+	if _, err := purgeDeletedFiles(ctx, &id); err != nil {
 		log.Printf("print: remove upload %d: %v", id, err)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"deleted": true})
@@ -560,7 +562,7 @@ func serveFile(w http.ResponseWriter, r *http.Request) {
 	var deleted, allowed bool
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `select f.file_name, f.display_name, f.kind, f.deleted_at is not null,
-				f.user_id = $2 or exists (select 1 from print_jobs j join print_staff s on s.shop_id = j.shop_id where j.id = f.job_id and s.user_id = $2)
+				coalesce(f.user_id = $2, false) or exists (select 1 from print_jobs j join print_staff s on s.shop_id = j.shop_id where j.id = f.job_id and s.user_id = $2)
 			from print_files f where f.id = $1`, id, viewer).Scan(&name, &display, &kind, &deleted, &allowed)
 	})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed) {
@@ -605,93 +607,4 @@ var mimeOf = map[string]string{
 	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-}
-
-// ---------- retention ----------
-
-// RetentionResult counts one retention pass.
-type RetentionResult struct {
-	Jobs    int `json:"jobs"`
-	Files   int `json:"files"`
-	Orphans int `json:"orphans"`
-}
-
-// Retain deletes the bytes of closed jobs' files after the shop's retention_days (a cancelled job's at once),
-// and uploads never placed in a job after a day. The rows stay (without bytes) for the audit trail.
-func Retain(ctx context.Context) (RetentionResult, error) {
-	var res RetentionResult
-	now := Now()
-	type gone struct {
-		id   int64
-		name string
-	}
-	var files []gone
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `update print_jobs j set files_deleted_at = now()
-			from print_shops s where s.id = j.shop_id and j.files_deleted_at is null and j.closed_at is not null
-			  and (j.closed_at < $1::timestamptz - make_interval(days => s.retention_days::int) or (j.status = 'cancelled' and j.closed_at < $1::timestamptz - interval '10 minutes'))
-			returning j.id`, now)
-		if err != nil {
-			return err
-		}
-		jobs, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil {
-			return err
-		}
-		res.Jobs = len(jobs)
-		for _, id := range jobs {
-			if err := event(ctx, tx, id, nil, "system", "files_deleted", nil); err != nil {
-				return err
-			}
-		}
-		rows, err = tx.Query(ctx, `update print_files set deleted_at = now()
-			where deleted_at is null and (job_id = any($1) or (job_id is null and created_at < $2)) returning id, file_name, job_id is null`, jobs, now.Add(-orphanAfter))
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var g gone
-			var orphan bool
-			if err := rows.Scan(&g.id, &g.name, &orphan); err != nil {
-				rows.Close()
-				return err
-			}
-			if orphan {
-				res.Orphans++
-			} else {
-				res.Files++
-			}
-			files = append(files, g)
-		}
-		rows.Close()
-		return rows.Err()
-	})
-	if err != nil {
-		return res, err
-	}
-	for _, f := range files {
-		if err := removeFile(f.name); err != nil {
-			log.Printf("print: retention: remove file %d: %v", f.id, err)
-		}
-	}
-	return res, nil
-}
-
-// deleteUserFiles is the account-deletion hook: every file the student uploaded goes (the jobs stay for the
-// shop, anonymized).
-func deleteUserFiles(ctx context.Context, tx pgx.Tx, userID int64) error {
-	rows, err := tx.Query(ctx, `update print_files set deleted_at = now() where user_id = $1 and deleted_at is null returning file_name`, userID)
-	if err != nil {
-		return err
-	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	for _, n := range names {
-		if err := removeFile(n); err != nil {
-			return fmt.Errorf("delete account print file: %w", err)
-		}
-	}
-	return nil
 }

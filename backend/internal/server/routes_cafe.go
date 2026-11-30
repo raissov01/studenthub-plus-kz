@@ -21,7 +21,8 @@ func init() {
 
 // StartBackground starts the in-process jobs of the API: the café payment poller (the backstop for a lost
 // Kaspi webhook, pending → paid/failed, unpaid Kaspi orders cancelled). It does nothing while FEATURE_CAFE
-// is off. The print shop's poller does the same for print jobs and deletes old files (FEATURE_PRINT).
+// is off. The print shop's poller does the same for print jobs and expires old files when FEATURE_PRINT is on.
+// Pending print file removals are retried regardless of that feature flag.
 // cmd/server calls it once.
 func StartBackground(ctx context.Context) {
 	wabot.StartAgentJobs(ctx)

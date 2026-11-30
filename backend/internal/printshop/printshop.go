@@ -114,7 +114,6 @@ func init() {
 		return me.Rows(ctx, tx, `select id, job_id, display_name, kind, bytes, pages, created_at, deleted_at
 			from print_files where user_id = app_user_id() order by id`)
 	})
-	me.RegisterDeleteHook(deleteUserFiles)
 	shopkit.RegisterOperations(reconcileWebhook)
 }
 
