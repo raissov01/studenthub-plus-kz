@@ -39,7 +39,7 @@ func NewAPI(base, secret string) *API {
 	return &API{base: strings.TrimRight(base, "/"), secret: secret, hc: &http.Client{}}
 }
 
-func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, out any) error {
+func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, out any, progress ...func(Reply)) error {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -52,6 +52,9 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-WA-Bot-Secret", a.secret)
+	if len(progress) > 0 {
+		req.Header.Set("Accept", "application/x-ndjson")
+	}
 	resp, err := a.hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", scrub(err))
@@ -60,6 +63,32 @@ func (a *API) post(ctx context.Context, path string, timeout time.Duration, in, 
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 		return fmt.Errorf("api status %d", resp.StatusCode)
+	}
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/x-ndjson") {
+		dec := json.NewDecoder(io.LimitReader(resp.Body, maxBody+1))
+		notified := false
+		for {
+			var frame struct {
+				Progress *Reply          `json:"progress"`
+				Replies  json.RawMessage `json:"replies"`
+			}
+			if err := dec.Decode(&frame); err != nil {
+				return fmt.Errorf("incomplete message response: %w", err)
+			}
+			if frame.Progress != nil && !notified && len(progress) > 0 {
+				notified = true
+				progress[0](*frame.Progress)
+			}
+			if frame.Replies != nil {
+				raw, err := json.Marshal(struct {
+					Replies json.RawMessage `json:"replies"`
+				}{frame.Replies})
+				if err != nil {
+					return err
+				}
+				return json.Unmarshal(raw, out)
+			}
+		}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
@@ -83,11 +112,11 @@ func scrub(err error) error {
 }
 
 // Message sends an incoming message and returns the replies.
-func (a *API) Message(ctx context.Context, in Incoming) ([]Reply, error) {
+func (a *API) Message(ctx context.Context, in Incoming, progress ...func(Reply)) ([]Reply, error) {
 	var out struct {
 		Replies []Reply `json:"replies"`
 	}
-	if err := a.post(ctx, "/api/internal/wa/message", 150*time.Second, in, &out); err != nil {
+	if err := a.post(ctx, "/api/internal/wa/message", 150*time.Second, in, &out, progress...); err != nil {
 		return nil, err
 	}
 	return out.Replies, nil

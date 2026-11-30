@@ -178,6 +178,13 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	cctx, cancel := context.WithTimeout(ctx, 110*time.Second)
 	defer cancel()
+	if progress, ok := ctx.Value(progressKey{}).(func(string)); ok {
+		message := tr(lang, "Квиз жасалып жатыр, сәл күтіңіз…", "Квиз создаётся, немного подождите…", "Creating your quiz, please wait…")
+		if len(request.Data) > 0 && !request.Notes {
+			message = tr(lang, "Файлдағы сұрақтарды оқып жатырмын, сәл күтіңіз…", "Читаю вопросы из файла, немного подождите…", "Reading the questions from your file, please wait…")
+		}
+		progress(message)
+	}
 	result := CreateQuiz(cctx, u, request)
 	if result.Error != "" {
 		ratelimit.Reset(ctx, dedupe)

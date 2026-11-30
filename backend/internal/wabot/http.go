@@ -33,6 +33,7 @@ package wabot
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -109,6 +110,8 @@ func internal(h func(http.ResponseWriter, *http.Request, Settings)) http.Handler
 	}
 }
 
+type progressKey struct{}
+
 func postMessage(w http.ResponseWriter, r *http.Request, s Settings) {
 	var in Incoming
 	if err := httpx.Decode(r, &in, 6<<20); err != nil {
@@ -127,9 +130,30 @@ func postMessage(w http.ResponseWriter, r *http.Request, s Settings) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"replies": []Reply{}})
 		return
 	}
-	replies := Handle(r.Context(), s, in)
+
+	stream := r.Header.Get("Accept") == "application/x-ndjson"
+	ctx := r.Context()
+	enc := json.NewEncoder(w)
+	if stream {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		sent := false
+		ctx = context.WithValue(ctx, progressKey{}, func(message string) {
+			if sent {
+				return
+			}
+			sent = true
+			if enc.Encode(map[string]any{"progress": Reply{Text: message}}) == nil {
+				_ = http.NewResponseController(w).Flush()
+			}
+		})
+	}
+	replies := Handle(ctx, s, in)
 	if replies == nil {
 		replies = []Reply{}
+	}
+	if stream {
+		_ = enc.Encode(map[string]any{"replies": replies})
+		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"replies": replies})
 }

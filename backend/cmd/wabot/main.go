@@ -148,7 +148,16 @@ func main() {
 }
 
 func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in Incoming) {
-	replies, err := api.Message(ctx, in)
+	replies, err := api.Message(ctx, in, func(reply Reply) {
+		if reply.Text == "" {
+			return
+		}
+		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := tr.Send(sendCtx, in.Chat, Outgoing{Text: reply.Text}); err != nil {
+			log.Warn("progress send failed", "chat", shortHash(in.Chat), "err", err)
+		}
+	})
 	if err != nil {
 		log.Warn("api message failed", "chat", shortHash(in.Chat), "err", err)
 		return

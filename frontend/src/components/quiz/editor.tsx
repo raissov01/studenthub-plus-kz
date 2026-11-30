@@ -163,6 +163,9 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
                 'Составьте сами или используйте свой конспект.',
               )}
         </p>
+        {mode === 'manual' && <div className="quiz-actions"><button className="btn" type="submit" form="quiz-editor-form" disabled={task.busy || !doc.questions.length} aria-busy={task.busy}>
+          {tt('Сақтау', 'Сохранить')}
+        </button></div>}
       </header>
       {!id && !review && (
         <div className="quiz-actions qe-modes" role="group" aria-label={tt('Жасау тәсілі', 'Способ создания')}>
@@ -319,6 +322,7 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
         }} />
       ) : (
         <form
+          id="quiz-editor-form"
           className="quiz-stack"
           onSubmit={(e) => {
             e.preventDefault();
