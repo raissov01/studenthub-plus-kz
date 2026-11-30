@@ -198,6 +198,11 @@ func storePlatonusSession(ctx context.Context, tx pgx.Tx, userID int64, uni Plat
 			last_checked_at = now(), expires_hint = null, expired_reason = null,
 			link_generation = excluded.link_generation, password_ciphertext = coalesce(excluded.password_ciphertext, platonus_links.password_ciphertext)`,
 		userID, uni.Host(), maskPlatonusLogin(sess.login), ct, pw)
+	if err != nil {
+		return err
+	}
+	// An explicit connection starts a new generation. Release the previous generation's claim.
+	_, err = tx.Exec(ctx, `update platonus_sync set running_since = null where user_id = $1 and running_since is not null`, userID)
 	return err
 }
 

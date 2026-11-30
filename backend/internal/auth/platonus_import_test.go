@@ -58,6 +58,74 @@ func TestPlatonusImportStorageFailurePreservesIdentity(t *testing.T) {
 	}
 }
 
+func TestPlatonusExplicitImportReleasesPreviousSyncClaim(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	cookie, userID, login := connected(t, f)
+	exec(t, `insert into platonus_sync (user_id, daily_at, semester_at, semester_key, last_status, last_error, running_since, updated_at)
+		values ($1, '2026-10-01T00:00:00Z', '2026-09-01T00:00:00Z', '2026-1', 'partial', 'transcript', now(), '2026-10-01T01:00:00Z')`, userID)
+	exec(t, `insert into platonus_snapshots (user_id, kind, data, semester_key, fetched_at)
+		values ($1, 'transcript', '{"fixture":true}', '2026-1', '2026-10-01T00:00:00Z')`, userID)
+	ctx := context.Background()
+	type state struct {
+		generation, ciphertext, password, cadence, snapshot, running string
+	}
+	read := func() state {
+		t.Helper()
+		var s state
+		err := db.QueryRow(ctx, `select l.link_generation::text, l.session_ciphertext, coalesce(l.password_ciphertext, ''),
+			(to_jsonb(s) - 'running_since')::text, to_jsonb(p)::text, coalesce(s.running_since::text, '')
+			from platonus_links l join platonus_sync s on s.user_id = l.user_id
+			join platonus_snapshots p on p.user_id = l.user_id and p.kind = 'transcript' where l.user_id = $1`, userID).
+			Scan(&s.generation, &s.ciphertext, &s.password, &s.cadence, &s.snapshot, &s.running)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	original := read()
+	conn, err := OpenPlatonusConn(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Refresh(ctx); err != nil {
+		t.Fatalf("routine refresh: %v", err)
+	}
+	refreshed := read()
+	if refreshed.generation != original.generation || refreshed.ciphertext == original.ciphertext ||
+		refreshed.cadence != original.cadence || refreshed.snapshot != original.snapshot || refreshed.running != original.running {
+		t.Fatal("routine refresh disturbed the generation, sync claim, or cache")
+	}
+
+	// Fail the claim reset after the credential upsert to exercise rollback of the entire savepoint.
+	exec(t, fmt.Sprintf(`alter table platonus_sync add constraint require_test_sync_claim
+		check (user_id <> %d or running_since is not null) not valid`, userID))
+	t.Cleanup(func() { exec(t, `alter table platonus_sync drop constraint if exists require_test_sync_claim`) })
+	oldHook := OnPlatonusSessionStored
+	t.Cleanup(func() { OnPlatonusSessionStored = oldHook })
+	syncs := 0
+	OnPlatonusSessionStored = func(int64) { syncs++ }
+	code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), cookie)
+	if result, _ := out["platonusImport"].(map[string]any); code != http.StatusOK || result["status"] != "error" || syncs != 0 {
+		t.Fatalf("optional storage rollback: %d %v, sync calls %d", code, out, syncs)
+	}
+	if after := read(); after != refreshed {
+		t.Fatal("failed claim reset changed the previous credentials, claim, or cache")
+	}
+
+	exec(t, `alter table platonus_sync drop constraint require_test_sync_claim`)
+	code, out = platonusCall(t, "POST", "/api/me/platonus", connBody(login, testPlatonusPass), cookie)
+	if result, _ := out["platonusImport"].(map[string]any); code != http.StatusOK || result["status"] != "active" || syncs != 1 {
+		t.Fatalf("explicit import: %d %v, sync calls %d", code, out, syncs)
+	}
+	current := read()
+	if current.generation == refreshed.generation || current.running != "" ||
+		current.cadence != refreshed.cadence || current.snapshot != refreshed.snapshot {
+		t.Fatal("explicit import did not rotate the generation and clear only the previous sync claim")
+	}
+}
+
 // blockedPlatonusQuery identifies a request waiting on a known transaction, rather than relying on sleep ordering.
 func blockedPlatonusQuery(t *testing.T, ctx context.Context, tx pgx.Tx, pattern string, blocker uint32) uint32 {
 	t.Helper()
