@@ -1,0 +1,9 @@
+[Unit]
+Description=Copy SIVA backups after the VPS nightly backup
+
+[Timer]
+OnCalendar=*-*-* 23:10:00 UTC
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
