@@ -1,10 +1,12 @@
 package auth
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"slices"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
 
@@ -41,8 +43,8 @@ func platonusKeyed(h Handler) Handler {
 	}
 }
 
-// OnPlatonusSessionStored runs after a session was kept (internal/platonus/live starts the first full sync in the
-// background). Set from init only; nil in packages that do not import live.
+// OnPlatonusSessionStored runs after the identity and session commit. The live package uses it to start the first
+// full sync in the background. Set from init only.
 var OnPlatonusSessionStored func(userID int64)
 
 // platonusKeepKind is the opt-in in the request body ("import": ["session"]): the student asked to keep the session.
@@ -53,23 +55,39 @@ func wantsSessionKept(kinds []string) bool {
 	return platonusImportOn() && slices.Contains(kinds, platonusKeepKind)
 }
 
-// platonusImportAfterLogin keeps the session after a successful sign-in or link, only when the student opted in
-// and has given the consent (a brand-new Platonus account has not yet: it connects later from Settings). The
-// answer goes into the response as "platonusImport": {"status": "active" | "skipped" | "error"}. Nil without opt-in.
-func platonusImportAfterLogin(r *http.Request, u *User, uni PlatonusUniversity, sess platonusSession, kinds []string) any {
-	defer clear(sess.password)
+type platonusImportResult struct {
+	Status    string `json:"status"`
+	Reason    string `json:"reason,omitempty"`
+	LoginMask string `json:"loginMask,omitempty"`
+}
+
+// keepPlatonusSession writes the opted-in connection under the identity transaction's user row lock.
+// The savepoint lets a storage error roll back the connection while the identity can still commit.
+func keepPlatonusSession(ctx context.Context, tx pgx.Tx, u *User, uni PlatonusUniversity, sess platonusSession, kinds []string) *platonusImportResult {
 	if !wantsSessionKept(kinds) {
 		return nil
 	}
 	if u.NeedsConsent() {
-		return map[string]any{"status": "skipped", "reason": "consent"}
+		return &platonusImportResult{Status: "skipped", Reason: "consent"}
 	}
-	if err := storePlatonusSession(r.Context(), u.ID, uni, sess); err != nil {
+	if err := pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
+		return storePlatonusSession(ctx, savepoint, u.ID, uni, sess)
+	}); err != nil {
 		log.Printf("auth: platonus: keep session for user %d: %v", u.ID, err) // the error carries no token or ciphertext
-		return map[string]any{"status": "error"}
+		return &platonusImportResult{Status: "error"}
 	}
-	if OnPlatonusSessionStored != nil {
+	return &platonusImportResult{Status: "active", LoginMask: maskPlatonusLogin(sess.login)}
+}
+
+func finishPlatonusImport(ctx context.Context, resp map[string]any, u *User, result *platonusImportResult) {
+	if result == nil {
+		return
+	}
+	resp["platonusImport"] = result
+	if result.Status == "active" && OnPlatonusSessionStored != nil {
 		OnPlatonusSessionStored(u.ID)
 	}
-	return map[string]any{"status": "active", "loginMask": maskPlatonusLogin(sess.login)}
+	if fresh, err := reloadUser(ctx, u.ID); err == nil {
+		resp["user"] = fresh
+	}
 }

@@ -412,9 +412,6 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		httpx.Error(w, r, http.StatusServiceUnavailable, "platonus_unavailable", MsgPlatonusDown)
 		return body, uni, "", platonusSession{}, false
 	}
-	if wantsSessionKept(body.Import) {
-		sess.password = []byte(password) // kept encrypted with the session (platonusImportAfterLogin zeroes this copy)
-	}
 	// a correct login clears the per-account counter (the wrong tries before it must not lock the student out)
 	ratelimit.Reset(r.Context(), "p:login:"+uni.ID+":"+emailKey(uni.Host()+":"+login))
 	subject, err := PlatonusSubject(uni.Host(), login)
@@ -422,6 +419,9 @@ func platonusAttempt(w http.ResponseWriter, r *http.Request) (platonusBody, Plat
 		log.Printf("auth: %v", err)
 		httpx.Error(w, r, http.StatusServiceUnavailable, "auth_off", MsgOff)
 		return body, uni, "", platonusSession{}, false
+	}
+	if wantsSessionKept(body.Import) {
+		sess.password = []byte(password) // the caller clears this copy
 	}
 	return body, uni, subject, sess, true
 }
@@ -459,13 +459,14 @@ func platonusSignIn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	defer clear(sess.password)
 	var u *User
+	var result *platonusImportResult
 	var err error
-	ctx := r.Context()
 	// two first sign-ins of one Platonus account at once: the loser hits the unique key (23505); its second pass
 	// finds the row the winner made, so it signs in rather than answering "taken"
 	for attempt := 0; attempt < 2; attempt++ {
-		if err = platonusSignInTx(ctx, r, body, uni, subject, &u); !isUniqueViolation(err) {
+		if u, result, err = platonusSignInTx(r, body, uni, subject, sess); !isUniqueViolation(err) {
 			break
 		}
 	}
@@ -473,7 +474,7 @@ func platonusSignIn(w http.ResponseWriter, r *http.Request) {
 		platonusFail(w, r, "platonus sign-in", err)
 		return
 	}
-	finishPlatonusSignIn(w, r, u, uni, sess, body)
+	finishPlatonusSignIn(w, r, u, result)
 }
 
 func isUniqueViolation(err error) bool {
@@ -481,9 +482,11 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-func platonusSignInTx(ctx context.Context, r *http.Request, body platonusBody, uni PlatonusUniversity, subject string, out **User) error {
-	return db.Tx(ctx, func(tx pgx.Tx) error {
-		var u *User
+func platonusSignInTx(r *http.Request, body platonusBody, uni PlatonusUniversity, subject string, sess platonusSession) (*User, *platonusImportResult, error) {
+	ctx := r.Context()
+	var u *User
+	var result *platonusImportResult
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		var deleted *time.Time
 		err := tx.QueryRow(ctx, `select id, deleted_at from users where platonus_subject = $1 for update`, subject).Scan(&id, &deleted)
@@ -507,13 +510,16 @@ func platonusSignInTx(ctx context.Context, r *http.Request, body platonusBody, u
 		if u, err = markVerified(ctx, tx, id, uni); err != nil {
 			return err
 		}
-		*out = u
-		return bootstrapAdmin(ctx, tx, u) // unchanged rules: a Platonus-only account has neither listed id nor email
+		if err := bootstrapAdmin(ctx, tx, u); err != nil {
+			return err
+		}
+		result = keepPlatonusSession(ctx, tx, u, uni, sess, body.Import)
+		return nil
 	})
+	return u, result, err
 }
 
-func finishPlatonusSignIn(w http.ResponseWriter, r *http.Request, u *User, uni PlatonusUniversity, sess platonusSession, body platonusBody) {
-	ctx := r.Context()
+func finishPlatonusSignIn(w http.ResponseWriter, r *http.Request, u *User, result *platonusImportResult) {
 	tok, err := Sign(newClaims(u.ID, u.SessionVersion, u.Role, time.Now()))
 	if err != nil {
 		log.Printf("auth: %v", err)
@@ -522,12 +528,7 @@ func finishPlatonusSignIn(w http.ResponseWriter, r *http.Request, u *User, uni P
 	}
 	setCookie(w, r, tok, int(SessionTTLFor(u.Role).Seconds()))
 	resp := map[string]any{"user": u, "needsConsent": u.NeedsConsent()}
-	if imp := platonusImportAfterLogin(r, u, uni, sess, body.Import); imp != nil {
-		resp["platonusImport"] = imp
-		if fresh, err := reloadUser(ctx, u.ID); err == nil {
-			resp["user"] = fresh
-		}
-	}
+	finishPlatonusImport(r.Context(), resp, u, result)
 	httpx.JSON(w, http.StatusOK, resp)
 }
 
@@ -538,8 +539,10 @@ func platonusLink(w http.ResponseWriter, r *http.Request, cur *User) {
 	if !ok {
 		return
 	}
+	defer clear(sess.password)
 	ctx := r.Context()
 	var u *User
+	var result *platonusImportResult
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		if err := lockSessionUser(ctx, tx); err != nil {
 			return err
@@ -569,19 +572,18 @@ func platonusLink(w http.ResponseWriter, r *http.Request, cur *User) {
 		if u, err = markVerified(ctx, tx, cur.ID, uni); err != nil {
 			return err
 		}
-		return bootstrapAdmin(ctx, tx, u)
+		if err := bootstrapAdmin(ctx, tx, u); err != nil {
+			return err
+		}
+		result = keepPlatonusSession(ctx, tx, u, uni, sess, body.Import)
+		return nil
 	})
 	if err != nil {
 		platonusFail(w, r, "platonus link", err)
 		return
 	}
 	resp := map[string]any{"user": u}
-	if imp := platonusImportAfterLogin(r, u, uni, sess, body.Import); imp != nil {
-		resp["platonusImport"] = imp
-		if fresh, err := reloadUser(ctx, u.ID); err == nil {
-			resp["user"] = fresh
-		}
-	}
+	finishPlatonusImport(ctx, resp, u, result)
 	httpx.JSON(w, http.StatusOK, resp)
 }
 

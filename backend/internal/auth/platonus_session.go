@@ -174,9 +174,9 @@ func maskPlatonusLogin(login string) string {
 	return string(r[:1]) + ".***" + string(r[len(r)-2:])
 }
 
-// storePlatonusSession upserts the user's link: status active, connected now, the session and (when the sign-in
-// carried it) the encrypted login + password for the automatic re-login.
-func storePlatonusSession(ctx context.Context, userID int64, uni PlatonusUniversity, sess platonusSession) error {
+// storePlatonusSession upserts the active link under the caller's user row lock, including the encrypted login
+// and password when available for automatic re-login.
+func storePlatonusSession(ctx context.Context, tx pgx.Tx, userID int64, uni PlatonusUniversity, sess platonusSession) error {
 	ct, err := encryptPlatonusSession(userID, storedSession{Host: uni.Host(), SID: sess.sid, AuthToken: sess.authToken, Cookies: keptCookies(sess.cookies)}, PlatonusSessionKey())
 	if err != nil {
 		return err
@@ -191,16 +191,14 @@ func storePlatonusSession(ctx context.Context, userID int64, uni PlatonusUnivers
 			pw = p
 		}
 	}
-	return db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into platonus_links (user_id, host, login_mask, session_ciphertext, status, connected_at, last_checked_at, password_ciphertext)
-			values ($1, $2, $3, $4, 'active', now(), now(), $5)
-			on conflict (user_id) do update set host = excluded.host, login_mask = excluded.login_mask,
-				session_ciphertext = excluded.session_ciphertext, status = 'active', connected_at = now(),
-				last_checked_at = now(), expires_hint = null, expired_reason = null,
-				link_generation = excluded.link_generation, password_ciphertext = coalesce(excluded.password_ciphertext, platonus_links.password_ciphertext)`,
-			userID, uni.Host(), maskPlatonusLogin(sess.login), ct, pw)
-		return err
-	})
+	_, err = tx.Exec(ctx, `insert into platonus_links (user_id, host, login_mask, session_ciphertext, status, connected_at, last_checked_at, password_ciphertext)
+		values ($1, $2, $3, $4, 'active', now(), now(), $5)
+		on conflict (user_id) do update set host = excluded.host, login_mask = excluded.login_mask,
+			session_ciphertext = excluded.session_ciphertext, status = 'active', connected_at = now(),
+			last_checked_at = now(), expires_hint = null, expired_reason = null,
+			link_generation = excluded.link_generation, password_ciphertext = coalesce(excluded.password_ciphertext, platonus_links.password_ciphertext)`,
+		userID, uni.Host(), maskPlatonusLogin(sess.login), ct, pw)
+	return err
 }
 
 /* ---------- the Client future fetchers use ---------- */
@@ -630,6 +628,9 @@ func platonusDisconnect(w http.ResponseWriter, r *http.Request, u *User) {
 	ctx := r.Context()
 	kept := false
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSessionUser(ctx, tx); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `delete from platonus_links where user_id = $1`, u.ID); err != nil {
 			return err
 		}
@@ -637,7 +638,7 @@ func platonusDisconnect(w http.ResponseWriter, r *http.Request, u *User) {
 		err := tx.QueryRow(ctx, `select platonus_subject is not null,
 				telegram_id is not null or google_sub is not null
 				or (email is not null and email_verified_at is not null and exists(select 1 from user_passwords p where p.user_id = users.id))
-			from users where id = $1 for update`, u.ID).Scan(&linked, &other)
+			from users where id = $1`, u.ID).Scan(&linked, &other)
 		if err != nil || !linked {
 			return err
 		}
