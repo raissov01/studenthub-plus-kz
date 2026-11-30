@@ -210,7 +210,8 @@ test('notes: an independent WAL draft survives another tab and can be downloaded
   await expect(other.locator('#noteStatus')).toHaveText(saved);
   expect(await other.evaluate(key => localStorage.getItem(key), walKey)).toContain('Second tab alternate draft');
 
-  const conflict = other.getByRole('heading', { name: t('Конспектінің екі нұсқасы бар', 'Есть две версии конспекта') });
+  const conflictLabel = t('Конспектінің екі нұсқасы бар', 'Есть две версии конспекта');
+  const conflict = other.getByRole('heading', { name: conflictLabel });
   const main = other.getByRole('region', { name: t('Негізгі нұсқа', 'Основная версия') });
   const alternate = other.getByRole('region', { name: t('Балама нұсқа', 'Другая версия') });
   const restore = alternate.getByRole('button', { name: t('Баламаны қалдыру', 'Оставить другую версию') });
@@ -235,7 +236,7 @@ test('notes: an independent WAL draft survives another tab and can be downloaded
   expect(await other.evaluate(key => localStorage.getItem(key), walKey)).toContain('Second tab alternate draft');
   await other.bringToFront();
   await restore.click();
-  await expect(other.getByRole('alert')).toContainText(t('Нұсқаны қалдыру мүмкін болмады.', 'Не удалось оставить версию.'));
+  await expect(other.getByRole('region', { name: conflictLabel }).getByRole('alert')).toContainText(t('Нұсқаны қалдыру мүмкін болмады.', 'Не удалось оставить версию.'));
   expect(await other.evaluate(key => localStorage.getItem(key), walKey)).toContain('Second tab alternate draft');
 
   await other.reload();
