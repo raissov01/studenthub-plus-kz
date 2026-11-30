@@ -5,7 +5,7 @@
 # (data/*.json, the API's fallback when Google Sheets are down). Runs as a non-root user.
 FROM golang:1.25-alpine AS builder
 WORKDIR /src
-ENV CGO_ENABLED=0 GOOS=linux GOFLAGS=-trimpath
+ENV CGO_ENABLED=0 GOOS=linux GOFLAGS="-trimpath -p=2" GOMAXPROCS=3
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .

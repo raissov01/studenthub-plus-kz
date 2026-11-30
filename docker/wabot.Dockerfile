@@ -5,7 +5,7 @@
 # One static binary (CGO off, pure-Go sqlite). Runs as a non-root user; /data holds the session (wa.db) and qr.png.
 FROM golang:1.27-alpine AS builder
 WORKDIR /src
-ENV CGO_ENABLED=0 GOOS=linux GOFLAGS=-trimpath
+ENV CGO_ENABLED=0 GOOS=linux GOFLAGS="-trimpath -p=2" GOMAXPROCS=3
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
