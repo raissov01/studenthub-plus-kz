@@ -40,8 +40,9 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		Topic, Source, Lang string
 		Count               int
 		Notes               bool
+		AskCount            bool
 		Data                []byte
-	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.Data})
+	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.AskCount, in.Data})
 	sum := sha256.Sum256(material)
 	key := hex.EncodeToString(sum[:])
 	waQuizCache.Lock()

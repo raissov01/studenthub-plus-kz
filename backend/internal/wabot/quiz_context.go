@@ -1,6 +1,7 @@
 package wabot
 
 import (
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -70,10 +71,19 @@ func quizFollowup(key, q string) bool {
 	if isGradeQuestion(q) || GroupPersonal(q) || strings.Contains(f, "расписан") || strings.Contains(f, "кесте") || strings.Contains(f, "справк") || strings.Contains(f, "договор") {
 		return false
 	}
+	if quizResizeWithoutCount(q) {
+		return true
+	}
 	if quizExplicitLang(q) != "" && len(strings.Fields(q)) <= 5 {
 		return true
 	}
 	return quizCount.MatchString(q) && (strings.Contains(f, "больше") || strings.Contains(f, "көбірек") || strings.Contains(f, "кобирек") || strings.Contains(f, "хотя") || strings.Contains(f, "тағы") || strings.Contains(f, "еще") || len(strings.Fields(q)) <= 3)
+}
+
+var quizResize = regexp.MustCompile(`(?i)уменьш|сократ|поменьше|побольше|больше|көбірек|кобирек|көбейт|азайт|қысқарт`)
+
+func quizResizeWithoutCount(q string) bool {
+	return len([]rune(q)) <= 120 && quizResize.MatchString(q) && !strings.ContainsAny(q, "0123456789")
 }
 func forgetQuiz(key string) {
 	recentQuizzes.Lock()

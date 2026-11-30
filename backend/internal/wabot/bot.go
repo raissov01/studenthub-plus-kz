@@ -65,6 +65,7 @@ func text(s string) []Reply { return []Reply{{Text: s}} }
 
 // Ask is the AI call (tests replace it).
 var Ask = chat.WhatsAppAnswer
+var ReadImage func(context.Context, []byte) (string, error)
 
 // allow is ratelimit.Allow (tests may replace it).
 var allow = ratelimit.Allow
@@ -179,7 +180,8 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 			return reply(r)
 		}
 	}
-	if GroupChatter(q) {
+	hasImage := addressed && in.Document != nil && strings.HasPrefix(in.Document.Mime, "image/")
+	if !hasImage && GroupChatter(q) {
 		return nil // acknowledgements/laughter do not need another group message
 	}
 	coolKey, coolWin := "wa:cool:"+snd, s.SenderCooldown
@@ -196,7 +198,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if len([]rune(q)) > s.MaxLen {
 		return reply(tr(lang, fmt.Sprintf("Сұрақ тым ұзын: ең көбі %d таңба.", s.MaxLen), fmt.Sprintf("Слишком длинный вопрос: максимум %d символов.", s.MaxLen), fmt.Sprintf("The question is too long: at most %d characters.", s.MaxLen)))
 	}
-	if q == "" {
+	if q == "" && !hasImage {
 		return reply(groupHello(lang))
 	}
 	if TechProbe(q) {
@@ -241,7 +243,11 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		return reply(privateHint(lang))
 	}
 	// Only model questions are deduplicated. Refusals and timetable commands can be tried again.
-	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+strings.ToLower(strings.Join(strings.Fields(q), " ")))
+	dupText := strings.ToLower(strings.Join(strings.Fields(q), " "))
+	if hasImage {
+		dupText += "\x00photo:" + in.ID
+	}
+	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+dupText)
 	if !explicitVoice(q) {
 		if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok {
 			return nil
@@ -254,6 +260,23 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		return note
 	}
 	cctx := chat.WithWhatsAppHistory(ctx, groupConversations.load(g))
+	if hasImage {
+		if ReadImage == nil || in.Document.Error != "" || len(in.Document.Data) == 0 || len(in.Document.Data) > 4<<20 {
+			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
+		}
+		image, err := ReadImage(cctx, in.Document.Data)
+		if err != nil || strings.TrimSpace(image) == "" {
+			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
+		}
+		if AsksContact(image) || OthersData(image) || MentionsPassword(image) {
+			return quote(privateHint(lang))
+		}
+		lang = DetectLang(q, DetectLang(image, lang))
+		if q == "" {
+			q = tr(lang, "Фотодағы тақырыпты қысқаша түсіндір. Қиылған немесе оқылмаған бөлігін ескерт.", "Кратко объясни тему на фото. Укажи обрезанные или нечитаемые части.", "Briefly explain the topic in the photo. Note any cropped or unreadable parts.")
+		}
+		cctx = chat.WithWhatsAppImageText(cctx, image)
+	}
 	replies, success := answerAIResult(cctx, s, lang, chat.WAGroup, q, snd, true)
 	if !success {
 		ratelimit.Reset(ctx, dupKey)
@@ -350,6 +373,13 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")
 		return []Reply{{Text: techDeflect(lang), Quote: quote}}, false
+	}
+	allowed, checkErr := outgoingAllowed(cctx, out, false)
+	if checkErr != nil {
+		return []Reply{{Text: contentUnavailable(lang), Quote: quote}}, false
+	}
+	if !allowed {
+		return []Reply{{Text: contentRefusal(lang), Quote: quote}}, false
 	}
 	if wantsVoice {
 		return spokenReplies(cctx, lang, out, quote)
@@ -474,6 +504,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return text(tr(lang, "SIVA ешқашан WhatsApp арқылы құпиясөз сұрамайды және қабылдамайды. Құпиясөзді ешкімге жібермеңіз. Platonus-ты тек SIVA сайтындағы Баптаулар → Platonus арқылы қосыңыз.",
 			"SIVA никогда не спрашивает и не принимает пароль в WhatsApp. Никому не отправляйте пароль. Platonus подключается только на сайте SIVA: Настройки → Platonus.",
 			"SIVA never asks for or accepts a password over WhatsApp. Don't send your password to anyone. Platonus is connected only on the SIVA site: Settings → Platonus."))
+	}
+	if replies, ok := publicExamScheduleReply(ctx, s, chatHash, sndHash, msg, lang); ok {
+		return replies
 	}
 	if !features.Enabled("whatsapp_private") {
 		return handlePublic(ctx, s, chatHash, sndHash, msg, lang)

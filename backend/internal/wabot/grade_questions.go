@@ -14,6 +14,15 @@ import (
 )
 
 var gradeIntent = regexp.MustCompile(`(?i)бағ[ағ]|бага|оцен|балл|қанша.*алдым|неше.*алдым|сколько.*получ|мои.*результат|my.*marks?`)
+var gradeConcept = regexp.MustCompile(`(?i)ба[ғг]а|ба[л]?л|оцен|grade|рейтинг|допуск|жібер|ж[іи]бер|рұқсат|руксат|gpa|жпа|тк|рк|р1|р2`)
+var gradeExplanation = regexp.MustCompile(`(?i)қалай.*есеп|калай.*есеп|как.*(?:счита|рассчит|вычисл)|how.*calculat|формула|formula|деген\s+не|что\s+такое|what\s+is`)
+var gradeRecordLookup = regexp.MustCompile(`(?i)көрсет|корсет|тексер|тексер|қарап\s+бер|қарашы|покаж|проверь|посмотр|show|check|алдым|получил|қойылған|жаңа.*ба[ғг]а|нов.*оцен`)
+
+// Asking how a grading rule works does not request access to a personal journal.
+func generalGradeExplanation(q string) bool {
+	return gradeConcept.MatchString(q) && gradeExplanation.MatchString(q) && !gradeRecordLookup.MatchString(q) && !MentionsPassword(q) && !AsksContact(q) && !OthersData(q)
+}
+
 var gradeWeek = regexp.MustCompile(`(?i)(\d{1,2})\s*[- ]?\s*(?:апта|недел|week)|(?:апта|недел\S*|week)\s*(\d{1,2})`)
 var gradeKinds = map[string][]string{
 	"lecture":  {"лекци", "дәріс", "дарис", "lecture"},
@@ -52,6 +61,9 @@ func requestedGradeKinds(q string) map[string]bool {
 	return out
 }
 func isGradeQuestion(q string) bool {
+	if generalGradeExplanation(q) {
+		return false
+	}
 	if ParseCommand(q) == CmdGrades || gradeIntent.MatchString(q) {
 		return true
 	}

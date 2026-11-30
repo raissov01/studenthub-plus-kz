@@ -196,6 +196,17 @@ func opusSeconds(data []byte) (uint32, error) {
 // Successful voice requests send only audio. A failure gets a brief retry notice, never a duplicate text answer.
 func spokenReplies(ctx context.Context, lang, text string, quote bool) ([]Reply, bool) {
 	fallback := func(note string) ([]Reply, bool) { return []Reply{{Text: note, Quote: quote}}, false }
+	if speechAbusive(text) {
+		return fallback(tr(lang, "Балағат не қорлайтын мәтінді дыбыстамаймын. Басқа мәтін жазыңыз.", "Мат и оскорбления не озвучиваю. Пришлите другой текст.", "I do not read out profanity or insults. Send different text."))
+	}
+	literal, _ := ctx.Value(literalSpeechKey{}).(bool)
+	allowed, checkErr := outgoingAllowed(ctx, text, literal)
+	if checkErr != nil {
+		return fallback(contentUnavailable(lang))
+	}
+	if !allowed {
+		return fallback(contentRefusal(lang))
+	}
 	if !voiceReady() {
 		return fallback(tr(lang, "Дауыстық жауап қазір қолжетімсіз. Кейінірек қайталаңыз.", "Голосовой ответ сейчас недоступен. Повторите позже.", "Voice replies are unavailable right now. Please try again later."))
 	}

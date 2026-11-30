@@ -40,7 +40,7 @@ func boundedMediaClient() *http.Client {
 }
 func (w *WA) enrichDocument(in Incoming) Incoming {
 	doc := in.documentMessage
-	if in.Group || in.FromMe || (doc == nil && in.imageMessage == nil) || in.Document == nil {
+	if in.FromMe || (in.Group && in.imageMessage == nil) || (doc == nil && in.imageMessage == nil) || in.Document == nil {
 		return in
 	}
 	var media whatsmeow.DownloadableMessage

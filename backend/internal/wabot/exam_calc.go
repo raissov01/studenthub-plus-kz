@@ -39,6 +39,9 @@ func calcContains(q string, words ...string) bool {
 	return false
 }
 func examCalcQuestion(q string) bool {
+	if generalGradeExplanation(q) || publicExamSchedule(q) {
+		return false
+	}
 	q = commandLetters.Replace(strings.ToLower(q))
 	if calcContains(q, "gpa", "гпа", "жпа") && !calcContains(q, "емес", "не gpa", "не гпа", "not gpa") {
 		return false
