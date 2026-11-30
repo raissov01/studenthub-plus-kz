@@ -69,7 +69,6 @@ import (
 	"encoding/ascii85"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"os"
 	"sort"
 	"strconv"
@@ -87,6 +86,7 @@ type Reader struct {
 	trailerptr objptr
 	key        []byte
 	useAES     bool
+	budget     *parseBudget
 	depth      int // studenthub: nesting of resolve calls
 }
 
@@ -131,18 +131,31 @@ func NewReader(f io.ReaderAt, size int64) (*Reader, error) {
 // to try. If pw returns the empty string, NewReaderEncrypted stops trying to decrypt
 // the file and returns an error.
 func NewReaderEncrypted(f io.ReaderAt, size int64, pw func() string) (*Reader, error) {
+	return newReader(f, size, pw, &parseBudget{parseLimits: documentLimits()})
+}
+
+func newReader(f io.ReaderAt, size int64, pw func() string, budget *parseBudget) (reader *Reader, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			if rec != ErrLimit {
+				panic(rec)
+			}
+			reader, err = nil, ErrLimit
+		}
+	}()
+	if size < 10 {
+		return nil, ErrInvalid
+	}
+	f = sourceReader{f, budget}
 	buf := make([]byte, 10)
 	f.ReadAt(buf, 0)
 	if !bytes.HasPrefix(buf, []byte("%PDF-1.")) || buf[7] < '0' || buf[7] > '7' || buf[8] != '\r' && buf[8] != '\n' {
 		return nil, fmt.Errorf("not a PDF file: invalid header")
 	}
 	end := size
-	const endChunk = 100
+	endChunk := min(100, size)
 	buf = make([]byte, endChunk)
 	f.ReadAt(buf, end-endChunk)
-	for len(buf) > 0 && buf[len(buf)-1] == '\n' || buf[len(buf)-1] == '\r' {
-		buf = buf[:len(buf)-1]
-	}
 	buf = bytes.TrimRight(buf, "\r\n\t ")
 	if !bytes.HasSuffix(buf, []byte("%%EOF")) {
 		return nil, fmt.Errorf("not a PDF file: missing %%%%EOF")
@@ -153,11 +166,12 @@ func NewReaderEncrypted(f io.ReaderAt, size int64, pw func() string) (*Reader, e
 	}
 
 	r := &Reader{
-		f:   f,
-		end: end,
+		f:      f,
+		end:    end,
+		budget: budget,
 	}
 	pos := end - endChunk + int64(i)
-	b := newBuffer(io.NewSectionReader(f, pos, end-pos), pos)
+	b := r.newBuffer(io.NewSectionReader(f, pos, end-pos), pos)
 	if b.readToken() != keyword("startxref") {
 		return nil, fmt.Errorf("malformed PDF file: missing startxref")
 	}
@@ -165,7 +179,10 @@ func NewReaderEncrypted(f io.ReaderAt, size int64, pw func() string) (*Reader, e
 	if !ok {
 		return nil, fmt.Errorf("malformed PDF file: startxref not followed by integer")
 	}
-	b = newBuffer(io.NewSectionReader(r.f, startxref, r.end-startxref), startxref)
+	if startxref < 0 || startxref >= r.end {
+		return nil, ErrInvalid
+	}
+	b = r.newBuffer(io.NewSectionReader(r.f, startxref, r.end-startxref), startxref)
 	xref, trailerptr, trailer, err := readXref(r, b)
 	if err != nil {
 		return nil, err
@@ -209,68 +226,69 @@ func readXref(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 		b.unreadToken(tok)
 		return readXrefStream(r, b)
 	}
-	return nil, objptr{}, nil, fmt.Errorf("malformed PDF: cross-reference table not found: %v", tok)
+	return nil, objptr{}, nil, fmt.Errorf("malformed PDF: cross-reference table not found")
 }
 
 func readXrefStream(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	obj1 := b.readObject()
 	obj, ok := obj1.(objdef)
 	if !ok {
-		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: cross-reference table not found: %v", objfmt(obj1))
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: cross-reference table not found")
 	}
 	strmptr := obj.ptr
 	strm, ok := obj.obj.(stream)
 	if !ok {
-		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: cross-reference table not found: %v", objfmt(obj))
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: cross-reference table not found")
 	}
 	if strm.hdr["Type"] != name("XRef") {
 		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref stream does not have type XRef")
 	}
 	size, ok := strm.hdr["Size"].(int64)
-	if !ok {
-		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref stream missing Size")
+	if !ok || size < 1 {
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref stream missing or invalid Size")
 	}
-	table := make([]xref, size)
+	r.checkXrefSpan(0, size)
+	table := r.growXref(nil, size)
 
 	table, err := readXrefStreamData(r, strm, table, size)
 	if err != nil {
-		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %v", err)
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %w", err)
 	}
 
 	seen := map[int64]bool{} // studenthub: a /Prev chain that comes back looped forever
 	for prevoff := strm.hdr["Prev"]; prevoff != nil; {
 		off, ok := prevoff.(int64)
 		if !ok {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev is not integer: %v", prevoff)
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev is not an integer")
 		}
 		if seen[off] || off < 0 || off >= r.end || len(seen) > 1000 {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev loop")
 		}
 		seen[off] = true
-		b := newBuffer(io.NewSectionReader(r.f, off, r.end-off), off)
+		b := r.newBuffer(io.NewSectionReader(r.f, off, r.end-off), off)
 		obj1 := b.readObject()
 		obj, ok := obj1.(objdef)
 		if !ok {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream not found: %v", objfmt(obj1))
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream not found")
 		}
 		prevstrm, ok := obj.obj.(stream)
 		if !ok {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream not found: %v", objfmt(obj))
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream not found")
 		}
 		prevoff = prevstrm.hdr["Prev"]
 		prev := Value{r, objptr{}, prevstrm}
 		if prev.Kind() != Stream {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream is not stream: %v", prev)
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream is not a stream")
 		}
 		if prev.Key("Type").Name() != "XRef" {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream does not have type XRef")
 		}
 		psize := prev.Key("Size").Int64()
-		if psize > size {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream larger than last stream")
+		if psize < 1 || psize > size {
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: invalid xref prev stream Size")
 		}
 		if table, err = readXrefStreamData(r, prev.data.(stream), table, psize); err != nil {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: reading xref prev stream: %v", err)
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: reading xref prev stream: %w", err)
 		}
 	}
 
@@ -278,45 +296,53 @@ func readXrefStream(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 }
 
 func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xref, error) {
-	index, _ := strm.hdr["Index"].(array)
-	if index == nil {
-		index = array{int64(0), size}
+	index := array{int64(0), size}
+	if raw := strm.hdr["Index"]; raw != nil {
+		var ok bool
+		index, ok = raw.(array)
+		if !ok {
+			return nil, fmt.Errorf("invalid Index array")
+		}
 	}
 	if len(index)%2 != 0 {
-		return nil, fmt.Errorf("invalid Index array %v", objfmt(index))
+		return nil, fmt.Errorf("invalid Index array")
 	}
 	ww, ok := strm.hdr["W"].(array)
 	if !ok {
 		return nil, fmt.Errorf("xref stream missing W array")
 	}
 
-	var w []int
-	for _, x := range ww {
-		i, ok := x.(int64)
-		if !ok || int64(int(i)) != i {
-			return nil, fmt.Errorf("invalid W array %v", objfmt(ww))
+	if len(ww) != 3 {
+		return nil, fmt.Errorf("invalid xref stream W array")
+	}
+	var w [3]int
+	for col, item := range ww {
+		width, ok := item.(int64)
+		if !ok || width < 0 {
+			return nil, fmt.Errorf("invalid xref stream column width")
 		}
-		w = append(w, int(i))
+		if width > 8 {
+			return nil, ErrLimit
+		}
+		w[col] = int(width)
 	}
-	if len(w) < 3 {
-		return nil, fmt.Errorf("invalid W array %v", objfmt(ww))
-	}
-
-	v := Value{r, objptr{}, strm}
-	wtotal := 0
-	for _, wid := range w {
-		wtotal += wid
-	}
-	buf := make([]byte, wtotal)
-	data := v.Reader()
+	var row [24]byte
+	buf := row[:w[0]+w[1]+w[2]]
+	data := (Value{r, objptr{}, strm}).Reader()
+	defer data.Close()
 	for len(index) > 0 {
 		start, ok1 := index[0].(int64)
 		n, ok2 := index[1].(int64)
-		if !ok1 || !ok2 {
-			return nil, fmt.Errorf("malformed Index pair %v %v %T %T", objfmt(index[0]), objfmt(index[1]), index[0], index[1])
+		if !ok1 || !ok2 || start < 0 || n < 0 {
+			return nil, fmt.Errorf("malformed xref stream Index pair")
+		}
+		r.checkXrefSpan(start, n)
+		if start > size || n > size-start {
+			return nil, fmt.Errorf("xref stream Index outside Size")
 		}
 		index = index[2:]
 		for i := 0; i < int(n); i++ {
+			r.budget.spend(16)
 			_, err := io.ReadFull(data, buf)
 			if err != nil {
 				return nil, fmt.Errorf("error reading xref stream: %v", err)
@@ -328,9 +354,6 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 			v2 := decodeInt(buf[w[0] : w[0]+w[1]])
 			v3 := decodeInt(buf[w[0]+w[1] : w[0]+w[1]+w[2]])
 			x := int(start) + i
-			for cap(table) <= x {
-				table = append(table[:cap(table)], xref{})
-			}
 			if table[x].ptr != (objptr{}) {
 				continue
 			}
@@ -338,8 +361,14 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 			case 0:
 				table[x] = xref{ptr: objptr{0, 65535}}
 			case 1:
+				if v2 >= uint64(r.end) || v3 > 65535 {
+					return nil, ErrInvalid
+				}
 				table[x] = xref{ptr: objptr{uint32(x), uint16(v3)}, offset: int64(v2)}
 			case 2:
+				if v2 >= uint64(len(table)) || v3 >= uint64(r.budget.xrefEntries) {
+					return nil, ErrInvalid
+				}
 				table[x] = xref{ptr: objptr{uint32(x), 0}, inStream: true, stream: objptr{uint32(v2), 0}, offset: int64(v3)}
 			default:
 				if DebugOn {
@@ -351,10 +380,10 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 	return table, nil
 }
 
-func decodeInt(b []byte) int {
-	x := 0
+func decodeInt(b []byte) uint64 {
+	var x uint64
 	for _, c := range b {
-		x = x<<8 | int(c)
+		x = x<<8 | uint64(c)
 	}
 	return x
 }
@@ -362,9 +391,9 @@ func decodeInt(b []byte) int {
 func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	var table []xref
 
-	table, err := readXrefTableData(b, table)
+	table, err := r.readXrefTableData(b, table)
 	if err != nil {
-		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %v", err)
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %w", err)
 	}
 
 	trailer, ok := b.readObject().(dict)
@@ -376,20 +405,20 @@ func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	for prevoff := trailer["Prev"]; prevoff != nil; {
 		off, ok := prevoff.(int64)
 		if !ok {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev is not integer: %v", prevoff)
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev is not an integer")
 		}
 		if seen[off] || off < 0 || off >= r.end || len(seen) > 1000 {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev loop")
 		}
 		seen[off] = true
-		b := newBuffer(io.NewSectionReader(r.f, off, r.end-off), off)
+		b := r.newBuffer(io.NewSectionReader(r.f, off, r.end-off), off)
 		tok := b.readToken()
 		if tok != keyword("xref") {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev does not point to xref")
 		}
-		table, err = readXrefTableData(b, table)
+		table, err = r.readXrefTableData(b, table)
 		if err != nil {
-			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %v", err)
+			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %w", err)
 		}
 
 		trailer, ok := b.readObject().(dict)
@@ -400,9 +429,10 @@ func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	}
 
 	size, ok := trailer[name("Size")].(int64)
-	if !ok {
-		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: trailer missing /Size entry")
+	if !ok || size < 1 {
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: trailer missing or invalid /Size entry")
 	}
+	r.checkXrefSpan(0, size)
 
 	if size < int64(len(table)) {
 		table = table[:size]
@@ -411,7 +441,7 @@ func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	return table, objptr{}, trailer, nil
 }
 
-func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
+func (r *Reader) readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 	for {
 		tok := b.readToken()
 		if tok == keyword("trailer") {
@@ -419,9 +449,10 @@ func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 		}
 		start, ok1 := tok.(int64)
 		n, ok2 := b.readToken().(int64)
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || start < 0 || n < 0 {
 			return nil, fmt.Errorf("malformed xref table")
 		}
+		r.checkXrefSpan(start, n)
 		for i := 0; i < int(n); i++ {
 			off, ok1 := b.readToken().(int64)
 			gen, ok2 := b.readToken().(int64)
@@ -430,18 +461,38 @@ func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 				return nil, fmt.Errorf("malformed xref table")
 			}
 			x := int(start) + i
-			for cap(table) <= x {
-				table = append(table[:cap(table)], xref{})
-			}
-			if len(table) <= x {
-				table = table[:x+1]
-			}
+			table = r.growXref(table, int64(x)+1)
 			if alloc == "n" && table[x].offset == 0 {
+				if off < 0 || off >= r.end || gen < 0 || gen > 65535 {
+					return nil, ErrInvalid
+				}
 				table[x] = xref{ptr: objptr{uint32(x), uint16(gen)}, offset: int64(off)}
 			}
 		}
 	}
 	return table, nil
+}
+
+func (r *Reader) checkXrefSpan(start, n int64) {
+	if start > r.budget.xrefEntries || n > r.budget.xrefEntries-start {
+		panic(ErrLimit)
+	}
+}
+
+// Callers validate the entry range before growing the table. Charge the whole
+// new backing array because the prior backing array may await collection.
+func (r *Reader) growXref(table []xref, size int64) []xref {
+	if size <= int64(len(table)) {
+		return table
+	}
+	if size <= int64(cap(table)) {
+		return table[:size]
+	}
+	capacity := max(size, min(r.budget.xrefEntries, int64(cap(table))*2))
+	r.budget.spend(32 * capacity)
+	grown := make([]xref, size, capacity)
+	copy(grown, table)
+	return grown
 }
 
 func findLastLine(buf []byte, s string) int {
@@ -699,6 +750,9 @@ func (v Value) Keys() []string {
 	}
 	keys := []string{} // not nil
 	for k := range x {
+		if v.r != nil {
+			v.r.budget.spend(32)
+		}
 		keys = append(keys, string(k))
 	}
 	sort.Strings(keys)
@@ -727,6 +781,7 @@ func (v Value) Len() int {
 }
 
 func (r *Reader) resolve(parent objptr, x interface{}) Value {
+	r.budget.spend(8)
 	// studenthub: an object stream inside itself recursed until the stack overflowed (fatal)
 	r.depth++
 	defer func() { r.depth-- }()
@@ -755,17 +810,29 @@ func (r *Reader) resolve(parent objptr, x interface{}) Value {
 				if strm.Key("Type").Name() != "ObjStm" {
 					panic("not an object stream")
 				}
-				n := int(strm.Key("N").Int64())
-				first := strm.Key("First").Int64()
-				if first == 0 {
-					panic("missing First")
+				number, offset := strm.Key("N"), strm.Key("First")
+				n, first := number.Int64(), offset.Int64()
+				if number.Kind() != Integer || offset.Kind() != Integer || n < 0 || first < 1 {
+					panic(ErrInvalid)
 				}
-				b := newBuffer(strm.Reader(), 0)
+				r.checkXrefSpan(0, n)
+				if first > maxDecodedBytes {
+					panic(ErrLimit)
+				}
+				rd := strm.Reader()
+				defer rd.Close()
+				b := r.newBuffer(rd, 0)
 				b.allowEOF = true
-				for i := 0; i < n; i++ {
-					id, _ := b.readToken().(int64)
-					off, _ := b.readToken().(int64)
-					if uint32(id) == ptr.id {
+				for i := int64(0); i < n; i++ {
+					id, idOK := b.readToken().(int64)
+					off, offOK := b.readToken().(int64)
+					if !idOK || !offOK || id < 0 || off < 0 {
+						panic(ErrInvalid)
+					}
+					if id == int64(ptr.id) {
+						if off > maxDecodedBytes-first {
+							panic(ErrLimit)
+						}
 						b.seekForward(first + off)
 						x = b.readObject()
 						break Search
@@ -778,7 +845,7 @@ func (r *Reader) resolve(parent objptr, x interface{}) Value {
 				strm = ext
 			}
 		} else {
-			b := newBuffer(io.NewSectionReader(r.f, xref.offset, r.end-xref.offset), xref.offset)
+			b := r.newBuffer(io.NewSectionReader(r.f, xref.offset, r.end-xref.offset), xref.offset)
 			b.key = r.key
 			b.useAES = r.useAES
 			obj = b.readObject()
@@ -825,8 +892,12 @@ func (v Value) Reader() io.ReadCloser {
 	if !ok {
 		return &errorReadCloser{fmt.Errorf("stream not present")}
 	}
-	var rd io.Reader
-	rd = io.NewSectionReader(v.r.f, x.offset, v.Key("Length").Int64())
+	length := v.Key("Length")
+	n := length.Int64()
+	if length.Kind() != Integer || n < 0 || x.offset < 0 || x.offset > v.r.end || n > v.r.end-x.offset {
+		return &errorReadCloser{ErrInvalid}
+	}
+	var rd io.Reader = io.NewSectionReader(v.r.f, x.offset, n)
 	if v.r.key != nil {
 		rd = decryptStream(v.r.key, v.r.useAES, x.ptr, rd)
 	}
@@ -834,32 +905,39 @@ func (v Value) Reader() io.ReadCloser {
 	param := v.Key("DecodeParms")
 	switch filter.Kind() {
 	default:
-		panic(fmt.Errorf("unsupported filter %v", filter))
+		panic(ErrInvalid)
 	case Null:
-		// ok
+		rd = decodedReader{rd, v.r.budget}
 	case Name:
-		rd = applyFilter(rd, filter.Name(), param)
+		rd = v.r.applyFilter(rd, filter.Name(), param)
 	case Array:
+		if filter.Len() == 0 {
+			rd = decodedReader{rd, v.r.budget}
+		}
+		if filter.Len() > maxFilters {
+			panic(ErrLimit)
+		}
 		for i := 0; i < filter.Len(); i++ {
-			rd = applyFilter(rd, filter.Index(i).Name(), param.Index(i))
+			rd = v.r.applyFilter(rd, filter.Index(i).Name(), param.Index(i))
 		}
 	}
 
-	return ioutil.NopCloser(rd)
+	return io.NopCloser(rd)
 }
 
-func applyFilter(rd io.Reader, name string, param Value) io.Reader {
+func (r *Reader) applyFilter(rd io.Reader, name string, param Value) io.Reader {
 	switch name {
 	default:
 		panic("unknown filter " + name)
 	case "FlateDecode":
+		r.budget.spend(64 << 10)
 		zr, err := zlib.NewReader(rd)
 		if err != nil {
 			panic(err)
 		}
 		pred := param.Key("Predictor")
 		if pred.Kind() == Null {
-			return zr
+			return decodedReader{zr, r.budget}
 		}
 		columns := param.Key("Columns").Int64()
 		switch pred.Int64() {
@@ -869,9 +947,18 @@ func applyFilter(rd io.Reader, name string, param Value) io.Reader {
 			}
 			panic("pred")
 		case 12:
-			return &pngUpReader{r: zr, hist: make([]byte, 1+columns), tmp: make([]byte, 1+columns)}
+			if columns < 0 {
+				panic(ErrInvalid)
+			}
+			if columns > r.budget.predictorColumns {
+				panic(ErrLimit)
+			}
+			r.budget.spend(2 * (1 + columns))
+			png := &pngUpReader{r: decodedReader{zr, r.budget}, hist: make([]byte, 1+columns), tmp: make([]byte, 1+columns)}
+			return decodedReader{png, r.budget}
 		}
 	case "ASCII85Decode":
+		r.budget.spend(4 << 10)
 		cleanASCII85 := newAlphaReader(rd)
 		decoder := ascii85.NewDecoder(cleanASCII85)
 
@@ -882,7 +969,7 @@ func applyFilter(rd io.Reader, name string, param Value) io.Reader {
 			}
 			panic("not expected DecodeParms for ascii85")
 		case nil:
-			return decoder
+			return decodedReader{decoder, r.budget}
 		}
 	}
 }
@@ -928,7 +1015,7 @@ func (r *Reader) initEncrypt(password string) error {
 	// See PDF 32000-1:2008, §7.6.
 	encrypt, _ := r.resolve(objptr{}, r.trailer["Encrypt"]).data.(dict)
 	if encrypt["Filter"] != name("Standard") {
-		return fmt.Errorf("unsupported PDF: encryption filter %v", objfmt(encrypt["Filter"]))
+		return fmt.Errorf("unsupported PDF encryption filter")
 	}
 	n, _ := encrypt["Length"].(int64)
 	if n == 0 {
@@ -939,7 +1026,7 @@ func (r *Reader) initEncrypt(password string) error {
 	}
 	V, _ := encrypt["V"].(int64)
 	if V != 1 && V != 2 && (V != 4 || !okayV4(encrypt)) {
-		return fmt.Errorf("unsupported PDF: encryption version V=%d; %v", V, objfmt(encrypt))
+		return fmt.Errorf("unsupported PDF: encryption version V=%d", V)
 	}
 
 	ids, ok := r.trailer["ID"].(array)

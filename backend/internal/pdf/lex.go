@@ -45,12 +45,16 @@ type buffer struct {
 	key         []byte
 	useAES      bool
 	objptr      objptr
+	budget      *parseBudget
+	depth       int
 }
 
 // newBuffer returns a new buffer reading from r at the given offset.
-func newBuffer(r io.Reader, offset int64) *buffer {
+func (r *Reader) newBuffer(src io.Reader, offset int64) *buffer {
+	r.budget.spend(4096)
 	return &buffer{
-		r:           r,
+		r:           src,
+		budget:      r.budget,
 		offset:      offset,
 		buf:         make([]byte, 0, 4096),
 		allowObjptr: true,
@@ -101,12 +105,19 @@ func (b *buffer) reload() bool {
 }
 
 func (b *buffer) seekForward(offset int64) {
+	if offset < b.readOffset() {
+		panic(ErrInvalid)
+	}
 	for b.offset < offset {
 		if !b.reload() {
-			return
+			panic(ErrInvalid)
 		}
 	}
-	b.pos = len(b.buf) - int(b.offset-offset)
+	pos := len(b.buf) - int(b.offset-offset)
+	if pos < 0 {
+		panic(ErrInvalid)
+	}
+	b.pos = pos
 }
 
 func (b *buffer) readOffset() int64 {
@@ -130,6 +141,7 @@ func (b *buffer) readToken() token {
 		return t
 	}
 
+	b.budget.spend(32)
 	// Find first non-space, non-comment byte.
 	c := b.readByte()
 	for {
@@ -181,11 +193,23 @@ func (b *buffer) readToken() token {
 	}
 }
 
+// Charge token growth before appending to the reusable lexer scratch space.
+func (b *buffer) appendToken(tmp []byte, c byte) []byte {
+	if len(tmp) >= maxTokenBytes {
+		panic(ErrLimit)
+	}
+	b.budget.spend(4)
+	return append(tmp, c)
+}
+
 func (b *buffer) readHexString() token {
 	tmp := b.tmp[:0]
 	for {
 	Loop:
 		c := b.readByte()
+		if b.eof {
+			panic(ErrInvalid)
+		}
 		if c == '>' {
 			break
 		}
@@ -194,6 +218,9 @@ func (b *buffer) readHexString() token {
 		}
 	Loop2:
 		c2 := b.readByte()
+		if b.eof {
+			panic(ErrInvalid)
+		}
 		if isSpace(c2) {
 			goto Loop2
 		}
@@ -202,7 +229,7 @@ func (b *buffer) readHexString() token {
 			b.errorf("malformed hex string %c %c %s", c, c2, b.buf[b.pos:])
 			break
 		}
-		tmp = append(tmp, byte(x))
+		tmp = b.appendToken(tmp, byte(x))
 	}
 	b.tmp = tmp
 	return string(tmp)
@@ -228,32 +255,32 @@ Loop:
 		c := b.readByte()
 		switch c {
 		default:
-			tmp = append(tmp, c)
+			tmp = b.appendToken(tmp, c)
 		case '(':
 			depth++
-			tmp = append(tmp, c)
+			tmp = b.appendToken(tmp, c)
 		case ')':
 			if depth--; depth == 0 {
 				break Loop
 			}
-			tmp = append(tmp, c)
+			tmp = b.appendToken(tmp, c)
 		case '\\':
 			switch c = b.readByte(); c {
 			default:
 				b.errorf("invalid escape sequence \\%c", c)
-				tmp = append(tmp, '\\', c)
+				tmp = b.appendToken(b.appendToken(tmp, '\\'), c)
 			case 'n':
-				tmp = append(tmp, '\n')
+				tmp = b.appendToken(tmp, '\n')
 			case 'r':
-				tmp = append(tmp, '\r')
+				tmp = b.appendToken(tmp, '\r')
 			case 'b':
-				tmp = append(tmp, '\b')
+				tmp = b.appendToken(tmp, '\b')
 			case 't':
-				tmp = append(tmp, '\t')
+				tmp = b.appendToken(tmp, '\t')
 			case 'f':
-				tmp = append(tmp, '\f')
+				tmp = b.appendToken(tmp, '\f')
 			case '(', ')', '\\':
-				tmp = append(tmp, c)
+				tmp = b.appendToken(tmp, c)
 			case '\r':
 				if b.readByte() != '\n' {
 					b.unreadByte()
@@ -274,7 +301,7 @@ Loop:
 				if x > 255 {
 					b.errorf("invalid octal escape \\%03o", x)
 				}
-				tmp = append(tmp, byte(x))
+				tmp = b.appendToken(tmp, byte(x))
 			}
 		}
 	}
@@ -295,10 +322,10 @@ func (b *buffer) readName() token {
 			if x < 0 {
 				b.errorf("malformed name")
 			}
-			tmp = append(tmp, byte(x))
+			tmp = b.appendToken(tmp, byte(x))
 			continue
 		}
-		tmp = append(tmp, c)
+		tmp = b.appendToken(tmp, c)
 	}
 	b.tmp = tmp
 	return name(string(tmp))
@@ -312,7 +339,7 @@ func (b *buffer) readKeyword() token {
 			b.unreadByte()
 			break
 		}
-		tmp = append(tmp, c)
+		tmp = b.appendToken(tmp, c)
 	}
 	b.tmp = tmp
 	s := string(tmp)
@@ -334,7 +361,7 @@ func (b *buffer) readKeyword() token {
 		}
 		return x
 	}
-	return keyword(string(tmp))
+	return keyword(s)
 }
 
 func isInteger(s string) bool {
@@ -409,6 +436,11 @@ type objdef struct {
 }
 
 func (b *buffer) readObject() object {
+	if b.depth >= maxDepth {
+		panic(ErrLimit)
+	}
+	b.depth++
+	defer func() { b.depth-- }()
 	tok := b.readToken()
 	if kw, ok := tok.(keyword); ok {
 		switch kw {
@@ -469,6 +501,10 @@ func (b *buffer) readArray() object {
 		if tok == nil || tok == keyword("]") {
 			break
 		}
+		if tok == io.EOF {
+			panic(ErrInvalid)
+		}
+		b.budget.spend(48)
 		b.unreadToken(tok)
 		x = append(x, b.readObject())
 	}
@@ -488,10 +524,10 @@ func (b *buffer) readDict() object {
 		}
 		n, ok := tok.(name)
 		if !ok {
-			fmt.Printf("DEBUG: %T(%v)\n. Skip dict", tok, tok)
-			b.errorf("unexpected non-name key %T(%v) parsing dictionary", tok, tok)
+			b.errorf("unexpected non-name key %T parsing dictionary", tok)
 			continue
 		}
+		b.budget.spend(96)
 		x[n] = b.readObject()
 	}
 

@@ -794,7 +794,7 @@ func TestLibraryFileOnlyFromDir(t *testing.T) {
 		t.Fatalf("title: %q", got)
 	}
 	// without poppler the API's own parser reads the text layer
-	texts, err := goPages(filepath.Join(libDir, "901_Test Biology.pdf"))
+	texts, err := goPages(context.Background(), filepath.Join(libDir, "901_Test Biology.pdf"), maxPages())
 	if err != nil || len(texts) != 4 || !strings.Contains(texts[0], "Photosynthesis") || texts[2] != "" {
 		t.Fatalf("goPages: %v %q", err, texts)
 	}
@@ -890,11 +890,11 @@ func TestRunCapsOutput(t *testing.T) {
 		t.Skip("no yes")
 	}
 	start := time.Now()
-	_, err := run(ctx(), 20*time.Second, "yes", strings.Repeat("x", 1000))
+	_, err := run(ctx(), 20*time.Second, 64<<10, "yes", strings.Repeat("x", 1000))
 	if !errors.Is(err, errTool) || time.Since(start) > 10*time.Second {
 		t.Fatalf("endless output: %v after %s", err, time.Since(start))
 	}
-	out, err := run(ctx(), 5*time.Second, "echo", "fine")
+	out, err := run(ctx(), 5*time.Second, 64<<10, "echo", "fine")
 	if err != nil || strings.TrimSpace(string(out)) != "fine" {
 		t.Fatalf("echo: %q %v", out, err)
 	}

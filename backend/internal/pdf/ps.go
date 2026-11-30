@@ -11,7 +11,8 @@ import (
 
 // A Stack represents a stack of values.
 type Stack struct {
-	stack []Value
+	stack  []Value
+	budget *parseBudget
 }
 
 func (stk *Stack) Len() int {
@@ -19,6 +20,9 @@ func (stk *Stack) Len() int {
 }
 
 func (stk *Stack) Push(v Value) {
+	if stk.budget != nil {
+		stk.budget.spend(80)
+	}
 	stk.stack = append(stk.stack, v)
 }
 
@@ -54,7 +58,13 @@ func newDict() Value {
 //
 // There is no support for executable blocks, among other limitations.
 func Interpret(strm Value, do func(stk *Stack, op string)) {
-	var stk Stack
+	if strm.r == nil {
+		if strm.IsNull() {
+			return
+		}
+		panic(ErrInvalid)
+	}
+	stk := Stack{budget: strm.r.budget}
 	var dicts []dict
 	s := strm
 	strmlen := 1
@@ -69,7 +79,7 @@ func Interpret(strm Value, do func(stk *Stack, op string)) {
 
 		rd := s.Reader()
 
-		b := newBuffer(rd, 0)
+		b := strm.r.newBuffer(rd, 0)
 		b.allowEOF = true
 		b.allowObjptr = false
 		b.allowStream = false
@@ -91,6 +101,7 @@ func Interpret(strm Value, do func(stk *Stack, op string)) {
 							continue Reading
 						}
 					}
+					strm.r.budget.spend(128)
 					do(&stk, string(kw))
 					continue
 				case "dict":
@@ -108,6 +119,7 @@ func Interpret(strm Value, do func(stk *Stack, op string)) {
 					if d.Kind() != Dict {
 						panic("cannot begin non-dict")
 					}
+					strm.r.budget.spend(32)
 					dicts = append(dicts, d.data.(dict))
 					continue
 				case "end":
@@ -127,6 +139,7 @@ func Interpret(strm Value, do func(stk *Stack, op string)) {
 						// Skip the value if it has key without value
 						continue
 					}
+					strm.r.budget.spend(96)
 					dicts[len(dicts)-1][key] = val.data
 					continue
 				case "pop":
@@ -138,6 +151,7 @@ func Interpret(strm Value, do func(stk *Stack, op string)) {
 			obj := b.readObject()
 			stk.Push(Value{nil, objptr{}, obj})
 		}
+		rd.Close()
 	}
 }
 

@@ -258,7 +258,7 @@ func TestCiteFormat(t *testing.T) {
 		t.Fatal("fileName")
 	}
 	// page texts of a real PDF
-	ps, pages, err := pdfPages(lecturePDF(t))
+	ps, pages, err := pdfPages(t.Context(), lecturePDF(t))
 	if err != nil || pages != 2 || len(ps) != 2 || !strings.Contains(ps[1], "Calvin") || strings.Contains(ps[0], "Calvin") {
 		t.Fatalf("pdfPages: %v %d %q", err, pages, ps)
 	}

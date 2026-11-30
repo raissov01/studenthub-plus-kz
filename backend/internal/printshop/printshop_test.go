@@ -911,6 +911,21 @@ func hostilePDFs() map[string][]byte {
 	}
 }
 
+func TestInspectPDFResourceLimitRejectsUpload(t *testing.T) {
+	// A long metadata string is enough to exercise the parser's token limit.
+	// Keep the existing xref and object offsets intact by adding it to the trailer.
+	data := bytes.Replace(makePDF(7), []byte("/Root 1 0 R"), []byte("/Note ("+strings.Repeat("x", 64<<10+1)+") /Root 1 0 R"), 1)
+	_, pages, _, err := Inspect(context.Background(), data)
+	if pages != 0 || err != errInvalid {
+		t.Fatalf("got %d pages and %v, want invalid upload", pages, err)
+	}
+	w := httptest.NewRecorder()
+	uploadErr(w, httptest.NewRequest(http.MethodPost, "/api/print/uploads", nil), err)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "file_invalid") {
+		t.Fatalf("got %d %s, want localized invalid upload", w.Code, w.Body)
+	}
+}
+
 func TestInspectHostilePDF(t *testing.T) {
 	for name, data := range hostilePDFs() {
 		start := time.Now()

@@ -5,7 +5,7 @@ package printshop
 // macro-enabled documents), the student's daily quota (files and bytes), then the page count:
 //
 //   - PDF: counted on the server by a pure-Go parser (internal/pdf, a hardened fork of github.com/ledongthuc/pdf; catalogue → /Pages → /Count),
-//     under a time limit and with panics recovered; a PDF it cannot read is treated like an Office file.
+//     under parser resource limits; an ordinary unreadable PDF is treated like an Office file.
 //   - JPG / PNG: one page.
 //   - DOCX / XLSX / PPTX: there is no converter in the API image (memory budget, docs/print.md), so the student
 //     declares the page count and the job waits for the operator to confirm or adjust the price. The file's own
@@ -179,45 +179,23 @@ func OfficeHint(b []byte, kind string) int {
 	return n
 }
 
-var pdfSem = make(chan struct{}, 2)
-
-// PDFPages counts a PDF's pages on the server, or 0 when the file cannot be read in time (encrypted with a
-// password, broken, hostile). The parser never runs anything in the file.
-func PDFPages(ctx context.Context, data []byte) int {
-	select {
-	case pdfSem <- struct{}{}:
-	case <-ctx.Done():
-		return 0
-	}
-	done := make(chan int, 1)
-	go func() {
-		n := 0
-		defer func() {
-			if recover() != nil {
-				n = 0
-			}
-			<-pdfSem // the slot is free only when the parse has really ended, not when we stop waiting
-			done <- n
-		}()
-		// any read after the deadline panics: a file that keeps the parser busy cannot keep a core forever
-		src := pdf.Deadline(bytes.NewReader(data), time.Now().Add(6*time.Second))
-		rd, err := pdf.NewReader(src, int64(len(data)))
-		if err != nil {
-			return
-		}
+// PDFPages counts a PDF's pages on the server. Ordinary unreadable PDFs
+// keep the operator-confirmed page-count flow. Resource-limit failures reject the upload.
+func PDFPages(ctx context.Context, data []byte) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var n int
+	err := pdf.Parse(ctx, bytes.NewReader(data), int64(len(data)), func(rd *pdf.Reader) error {
 		n = rd.NumPage()
-	}()
-	select {
-	case n := <-done:
-		if n < 1 || n > maxPages {
-			return 0
-		}
-		return n
-	case <-time.After(5 * time.Second):
-		return 0
-	case <-ctx.Done():
-		return 0
+		return nil
+	})
+	if errors.Is(err, pdf.ErrLimit) || errors.Is(err, pdf.ErrDeadline) {
+		return 0, errInvalid
 	}
+	if err != nil || n < 1 || n > maxPages {
+		return 0, nil
+	}
+	return n, nil
 }
 
 // Inspect validates an upload and returns its kind and what the server knows of its pages.
@@ -235,7 +213,8 @@ func Inspect(ctx context.Context, data []byte) (kind string, pages, hint int, er
 	case "macro":
 		return "", 0, 0, errMacro
 	case "pdf":
-		return kind, PDFPages(ctx, data), 0, nil
+		pages, err = PDFPages(ctx, data)
+		return kind, pages, 0, err
 	case "jpg", "png":
 		var cfg image.Config
 		if kind == "jpg" {

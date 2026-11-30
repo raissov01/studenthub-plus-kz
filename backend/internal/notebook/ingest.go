@@ -39,8 +39,10 @@ const (
 	chunkMax    = 1300 // a passage never grows past this
 	chunkTail   = 150  // overlap carried from the previous passage of the same page
 	pageMaxText = 40000
-	rangePages  = 25 // pdftotext / page cache step
-	embedBatch  = 64
+	// Allow room for spacing and multibyte text before page cleanup.
+	maxPageTextInput = 4 * pageMaxText * utf8.UTFMax
+	rangePages       = 25 // pdftotext / page cache step
+	embedBatch       = 64
 )
 
 func libraryDir() string { return config.Str("NOTEBOOK_LIBRARY_DIR", "/app/library") }
@@ -127,8 +129,11 @@ func titleOf(name string) string {
 func toolMemMB() int      { return config.Int("NOTEBOOK_TOOL_MEM_MB", 200) }
 func toolCPUSeconds() int { return config.Int("NOTEBOOK_TOOL_CPU_SECONDS", 60) }
 
-// maxToolOutput caps what one poppler run may print (25 pages of text, or one page image).
-const maxToolOutput = 16 << 20
+// Output budgets for PDF metadata and a single rendered page.
+const (
+	maxPDFInfoOutput = 128 << 10
+	maxPageImage     = 16 << 20
+)
 
 var errTool = errors.New("notebook: PDF tool limit")
 
@@ -154,20 +159,20 @@ func (w *capWriter) Write(p []byte) (int, error) {
 }
 
 // run starts a poppler tool under limits: address space NOTEBOOK_TOOL_MEM_MB (200), CPU NOTEBOOK_TOOL_CPU_SECONDS
-// (60, ulimit in a POSIX sh: no extra package), wall time, and stdout ≤ maxToolOutput. A hostile PDF (nested
+// (60, ulimit in a POSIX sh: no extra package), wall time, and bounded stdout. A hostile PDF (nested
 // XObjects that make pdftotext allocate hundreds of MB) is killed instead of taking the container's memory.
-func run(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+func run(ctx context.Context, timeout time.Duration, maxOutput int, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	script := `ulimit -v "$1" || exit 97; ulimit -t "$2" || exit 97; shift 2; exec "$@"`
 	argv := append([]string{"-c", script, "nb-tool", strconv.Itoa(toolMemMB() * 1024), strconv.Itoa(toolCPUSeconds()), name}, args...)
 	cmd := exec.CommandContext(ctx, "sh", argv...)
-	out := &capWriter{max: maxToolOutput, cancel: cancel}
+	out := &capWriter{max: maxOutput, cancel: cancel}
 	errb := &capWriter{max: 8 << 10}
 	cmd.Stdout, cmd.Stderr = out, errb
 	err := cmd.Run()
 	if out.over {
-		return nil, fmt.Errorf("%s: %w: output over %d bytes", name, errTool, maxToolOutput)
+		return nil, fmt.Errorf("%s: %w: output over %d bytes", name, errTool, maxOutput)
 	}
 	if err != nil {
 		if ctx.Err() != nil && !errors.Is(ctx.Err(), context.Canceled) {
@@ -197,11 +202,11 @@ var errPDF = errors.New("notebook: unreadable PDF")
 // pageCount is the number of pages (pdfinfo, or the built-in parser without poppler).
 func pageCount(ctx context.Context, path string) (int, error) {
 	if havePoppler() {
-		out, err := run(ctx, time.Minute, "pdfinfo", path)
+		out, err := run(ctx, time.Minute, maxPDFInfoOutput, "pdfinfo", path)
 		if err != nil {
 			return 0, errPDF
 		}
-		for _, line := range strings.Split(string(out), "\n") {
+		for line := range strings.SplitSeq(string(out), "\n") {
 			if v, ok := strings.CutPrefix(line, "Pages:"); ok {
 				n, err := strconv.Atoi(strings.TrimSpace(v))
 				if err != nil || n < 1 {
@@ -212,48 +217,67 @@ func pageCount(ctx context.Context, path string) (int, error) {
 		}
 		return 0, errPDF
 	}
-	texts, err := goPages(path)
-	return len(texts), err
+	var count int
+	err := parsePDF(ctx, path, func(rd *pdf.Reader) error {
+		count = rd.NumPage()
+		if count < 1 {
+			return errPDF
+		}
+		return nil
+	})
+	return count, err
 }
 
 // textRange returns the text layer of pages from..to (pdftotext -layout; pages end with a form feed).
 func textRange(ctx context.Context, path string, from, to int) ([]string, error) {
-	out, err := run(ctx, 3*time.Minute, "pdftotext", "-layout", "-enc", "UTF-8", "-f", strconv.Itoa(from), "-l", strconv.Itoa(to), path, "-")
+	want := to - from + 1
+	out, err := run(ctx, 3*time.Minute, want*maxPageTextInput, "pdftotext", "-layout", "-enc", "UTF-8", "-f", strconv.Itoa(from), "-l", strconv.Itoa(to), path, "-")
 	if err != nil {
 		return nil, err
 	}
-	parts := strings.Split(string(out), "\f")
-	want := to - from + 1
-	for len(parts) < want {
-		parts = append(parts, "")
+	parts := bytes.SplitN(out, []byte{'\f'}, want+1)
+	text := make([]string, want)
+	for i, page := range parts[:min(want, len(parts))] {
+		text[i] = string(page[:min(len(page), maxPageTextInput)])
 	}
-	return parts[:want], nil
+	return text, nil
 }
 
-// goPages is the text layer without poppler: the API's own hardened PDF parser (the one quiz and print use).
-func goPages(path string) (texts []string, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			texts, err = nil, errPDF
-		}
-	}()
+func parsePDF(ctx context.Context, path string, use func(*pdf.Reader) error) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	rd, err := pdf.NewReader(pdf.Deadline(f, time.Now().Add(2*time.Minute)), st.Size())
-	if err != nil {
-		return nil, errPDF
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := pdf.Parse(ctx, f, st.Size(), use); err != nil {
+		return errPDF
 	}
-	n := rd.NumPage()
+	return nil
+}
+
+// goPages extracts the bounded text layer when Poppler is unavailable.
+func goPages(ctx context.Context, path string, limit int) ([]string, error) {
+	var texts []string
+	err := parsePDF(ctx, path, func(rd *pdf.Reader) error {
+		var err error
+		texts, err = readGoPages(rd, limit)
+		return err
+	})
+	return texts, err
+}
+
+func readGoPages(rd *pdf.Reader, limit int) ([]string, error) {
+	n := min(rd.NumPage(), limit)
 	if n < 1 {
 		return nil, errPDF
 	}
+	var texts []string
 	fonts := map[string]*pdf.Font{}
 	for i := 1; i <= n; i++ {
 		p := rd.Page(i)
@@ -268,6 +292,9 @@ func goPages(path string) (texts []string, err error) {
 			}
 		}
 		t, err := p.GetPlainText(fonts)
+		if errors.Is(err, pdf.ErrLimit) || errors.Is(err, pdf.ErrDeadline) {
+			return nil, err
+		}
 		if err != nil {
 			t = ""
 		}
@@ -281,6 +308,9 @@ var spaces = regexp.MustCompile(`[ \t\x{00A0}\x{2000}-\x{200A}\x{202F}\x{3000}]+
 // cleanPage keeps the words and line breaks of a page: no control or format characters, no runs of spaces (the
 // -layout columns), at most one blank line in a row.
 func cleanPage(s string) string {
+	if len(s) > maxPageTextInput {
+		s = s[:maxPageTextInput]
+	}
 	s = strings.ToValidUTF8(s, "")
 	var b strings.Builder
 	for _, r := range s {
@@ -295,10 +325,9 @@ func cleanPage(s string) string {
 			b.WriteRune(r)
 		}
 	}
-	lines := strings.Split(b.String(), "\n")
-	out := make([]string, 0, len(lines))
+	var out []string
 	blank := true
-	for _, l := range lines {
+	for l := range strings.SplitSeq(b.String(), "\n") {
 		l = strings.TrimSpace(spaces.ReplaceAllString(l, " "))
 		if l == "" {
 			if !blank {
@@ -311,8 +340,12 @@ func cleanPage(s string) string {
 		blank = false
 	}
 	t := strings.TrimSpace(strings.Join(out, "\n"))
-	if utf8.RuneCountInString(t) > pageMaxText {
-		t = string([]rune(t)[:pageMaxText])
+	count := 0
+	for i := range t {
+		if count == pageMaxText {
+			return strings.Clone(t[:i])
+		}
+		count++
 	}
 	return t
 }
@@ -345,7 +378,7 @@ If there is no readable text, return exactly: [empty]`
 
 // ocrPage renders one page (pdftoppm, JPEG, longest side 1400 px) and has the vision model transcribe it.
 func ocrPage(ctx context.Context, path string, page int) (string, chat.Usage, error) {
-	jpg, err := run(ctx, time.Minute, "pdftoppm", "-f", strconv.Itoa(page), "-l", strconv.Itoa(page), "-jpeg", "-jpegopt", "quality=75", "-scale-to", "1400", path)
+	jpg, err := run(ctx, time.Minute, maxPageImage, "pdftoppm", "-f", strconv.Itoa(page), "-l", strconv.Itoa(page), "-jpeg", "-jpegopt", "quality=75", "-scale-to", "1400", path)
 	if err != nil || len(jpg) < 100 || len(jpg) > 8<<20 {
 		return "", chat.Usage{}, errPDF
 	}
@@ -702,7 +735,7 @@ func Ingest(ctx context.Context, id int64) (st Stats, err error) {
 		}
 		var all []string
 		if !havePoppler() {
-			if all, err = goPages(path); err != nil {
+			if all, err = goPages(ctx, path, n); err != nil {
 				return st, err
 			}
 		}

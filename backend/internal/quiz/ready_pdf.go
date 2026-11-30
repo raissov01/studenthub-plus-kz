@@ -2,6 +2,8 @@ package quiz
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -117,16 +119,20 @@ func readyPDFRectangles(page pdf.Page) []pdf.Rect {
 }
 
 func readyPDF(data []byte) (lines []sourceLine, pages int, err error) {
-	defer func() {
-		if recover() != nil {
-			lines = nil
-			err = errZip
-		}
-	}()
-	reader, err := pdf.NewReader(pdf.Deadline(bytes.NewReader(data), time.Now().Add(8*time.Second)), int64(len(data)))
-	if err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	err = pdf.Parse(ctx, bytes.NewReader(data), int64(len(data)), func(reader *pdf.Reader) error {
+		var extractErr error
+		lines, pages, extractErr = readReadyPDF(reader)
+		return extractErr
+	})
+	if err != nil && !errors.Is(err, errScanned) && !errors.Is(err, errTooManyPages) {
 		return nil, 0, errZip
 	}
+	return lines, pages, err
+}
+
+func readReadyPDF(reader *pdf.Reader) (lines []sourceLine, pages int, err error) {
 	pages = reader.NumPage()
 	if pages > 100 {
 		return nil, pages, errTooManyPages
@@ -148,7 +154,7 @@ func readyPDF(data []byte) (lines []sourceLine, pages int, err error) {
 			for j < len(text) && math.Abs(text[j].Y-first.Y) <= 1.5 {
 				j++
 			}
-			row := append([]pdf.Text(nil), text[i:j]...)
+			row := text[i:j]
 			sort.SliceStable(row, func(a, b int) bool { return row[a].X < row[b].X })
 			var value strings.Builder
 			boldChars, totalChars := 0, 0
@@ -164,7 +170,10 @@ func readyPDF(data []byte) (lines []sourceLine, pages int, err error) {
 				if strings.Contains(strings.ToLower(t.Font), "bold") {
 					boldChars += len([]rune(t.S))
 				}
-				for _, r := range rects {
+				for i, r := range rects {
+					if i%256 == 0 {
+						reader.Checkpoint()
+					}
 					if r.Max.Y-r.Min.Y > math.Max(30, t.FontSize*2.8) {
 						continue
 					}

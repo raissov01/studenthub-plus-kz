@@ -39,7 +39,11 @@ Search:
 		for i := 0; i < kids.Len(); i++ {
 			kid := kids.Index(i)
 			if kid.Key("Type").Name() == "Pages" {
-				c := int(kid.Key("Count").Int64())
+				count := kid.Key("Count").Int64()
+				if count < 0 || int64(int(count)) != count {
+					panic(ErrInvalid)
+				}
+				c := int(count)
 				if num < c {
 					page = kid
 					continue Search
@@ -61,7 +65,11 @@ Search:
 
 // NumPage returns the number of pages in the PDF file.
 func (r *Reader) NumPage() int {
-	return int(r.Trailer().Key("Root").Key("Pages").Key("Count").Int64())
+	count := r.Trailer().Key("Root").Key("Pages").Key("Count").Int64()
+	if count < 0 || int64(int(count)) != count {
+		panic(ErrInvalid)
+	}
+	return int(count)
 }
 
 // GetPlainText returns all the text in the PDF file
@@ -320,6 +328,7 @@ type bfrange struct {
 }
 
 type cmap struct {
+	budget  *parseBudget
 	space   [4][]byteRange // codespace range
 	bfrange []bfrange
 	bfchar  []bfchar
@@ -327,29 +336,40 @@ type cmap struct {
 
 func (m *cmap) Decode(raw string) (text string) {
 	var r []rune
+	appendUTF16 := func(replacement string) {
+		// Decoding can repeat one mapping for each input character. Charge
+		// for the temporary decoded data and output growth before expanding.
+		m.budget.spend(32 + 16*int64(len(replacement)))
+		r = append(r, []rune(utf16Decode(replacement))...)
+	}
 Parse:
 	for len(raw) > 0 {
+		m.budget.spend(16)
 		for n := 1; n <= 4 && n <= len(raw); n++ { // number of digits in character replacement (1-4 possible)
 			for _, space := range m.space[n-1] { // find matching codespace Ranges for number of digits
+				m.budget.check()
 				if space.low <= raw[:n] && raw[:n] <= space.high { // see if value is in range
 					text := raw[:n]
 					raw = raw[n:]
 					for _, bfchar := range m.bfchar { // check for matching bfchar
+						m.budget.check()
 						if len(bfchar.orig) == n && bfchar.orig == text {
-							r = append(r, []rune(utf16Decode(bfchar.repl))...)
+							appendUTF16(bfchar.repl)
 							continue Parse
 						}
 					}
 					for _, bfrange := range m.bfrange { // check for matching bfrange
+						m.budget.check()
 						if len(bfrange.lo) == n && bfrange.lo <= text && text <= bfrange.hi {
 							if bfrange.dst.Kind() == String {
 								s := bfrange.dst.RawString()
-								if bfrange.lo != text { // value isn't at the beginning of the range so scale result
+								if len(s) > 0 && bfrange.lo != text { // value isn't at the beginning of the range so scale result
+									m.budget.spend(2 * int64(len(s)))
 									b := []byte(s)
 									b[len(b)-1] += text[len(text)-1] - bfrange.lo[len(bfrange.lo)-1] // increment last byte by difference
 									s = string(b)
 								}
-								r = append(r, []rune(utf16Decode(s))...)
+								appendUTF16(s)
 								continue Parse
 							}
 							if bfrange.dst.Kind() == Array {
@@ -357,7 +377,7 @@ Parse:
 								v := bfrange.dst.Index(int(n))
 								if v.Kind() == String {
 									s := v.RawString()
-									r = append(r, []rune(utf16Decode(s))...)
+									appendUTF16(s)
 									continue Parse
 								}
 								if DebugOn {
@@ -387,8 +407,8 @@ Parse:
 }
 
 func readCmap(toUnicode Value) *cmap {
-	n := -1
-	var m cmap
+	n := int64(-1)
+	m := cmap{budget: toUnicode.r.budget}
 	ok := true
 	Interpret(toUnicode, func(stk *Stack, op string) {
 		if !ok {
@@ -404,45 +424,44 @@ func readCmap(toUnicode Value) *cmap {
 		case "endcmap":
 			stk.Pop()
 		case "begincodespacerange":
-			n = int(stk.Pop().Int64())
+			n = stk.Pop().Int64()
 		case "endcodespacerange":
-			if n < 0 {
-				if DebugOn {
-					println("missing begincodespacerange")
-				}
-				ok = false
-				return
+			if n < 0 || n > int64(stk.Len()/2) {
+				panic(ErrInvalid)
 			}
-			for i := 0; i < n; i++ {
+			for i := int64(0); i < n; i++ {
 				hi, lo := stk.Pop().RawString(), stk.Pop().RawString()
-				if len(lo) == 0 || len(lo) != len(hi) {
+				if len(lo) < 1 || len(lo) > len(m.space) || len(lo) != len(hi) {
 					if DebugOn {
 						println("bad codespace range")
 					}
 					ok = false
 					return
 				}
+				m.budget.spend(96)
 				m.space[len(lo)-1] = append(m.space[len(lo)-1], byteRange{lo, hi})
 			}
 			n = -1
 		case "beginbfchar":
-			n = int(stk.Pop().Int64())
+			n = stk.Pop().Int64()
 		case "endbfchar":
-			if n < 0 {
-				panic("missing beginbfchar")
+			if n < 0 || n > int64(stk.Len()/2) {
+				panic(ErrInvalid)
 			}
-			for i := 0; i < n; i++ {
+			for i := int64(0); i < n; i++ {
 				repl, orig := stk.Pop().RawString(), stk.Pop().RawString()
+				m.budget.spend(96)
 				m.bfchar = append(m.bfchar, bfchar{orig, repl})
 			}
 		case "beginbfrange":
-			n = int(stk.Pop().Int64())
+			n = stk.Pop().Int64()
 		case "endbfrange":
-			if n < 0 {
-				panic("missing beginbfrange")
+			if n < 0 || n > int64(stk.Len()/3) {
+				panic(ErrInvalid)
 			}
-			for i := 0; i < n; i++ {
+			for i := int64(0); i < n; i++ {
 				dst, srcHi, srcLo := stk.Pop(), stk.Pop().RawString(), stk.Pop().RawString()
+				m.budget.spend(160)
 				m.bfrange = append(m.bfrange, bfrange{srcLo, srcHi, dst})
 			}
 		case "defineresource":
@@ -505,12 +524,26 @@ type Content struct {
 	Rect []Rect
 }
 
+type glyphFont struct {
+	name        string
+	first, last int
+	widths      Value
+	encoding    TextEncoding
+}
+
+func (f glyphFont) width(code int) float64 {
+	if code < f.first || code > f.last {
+		return 0
+	}
+	return f.widths.Index(code - f.first).Float64()
+}
+
 type gstate struct {
 	Tc    float64
 	Tw    float64
 	Th    float64
 	Tl    float64
-	Tf    Font
+	Tf    glyphFont
 	Tfs   float64
 	Tmode int
 	Trise float64
@@ -526,7 +559,11 @@ func (p Page) GetPlainText(fonts map[string]*Font) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			result = ""
-			err = errors.New(fmt.Sprint(r))
+			if e, ok := r.(error); ok {
+				err = e
+			} else {
+				err = errors.New(fmt.Sprint(r))
+			}
 		}
 	}()
 
@@ -547,14 +584,14 @@ func (p Page) GetPlainText(fonts map[string]*Font) (result string, err error) {
 
 	var textBuilder bytes.Buffer
 	showText := func(s string) {
+		p.V.r.budget.spend(4 * int64(len(s)))
 		textBuilder.WriteString(s)
 	}
 	showEncodedText := func(s string) {
+		p.V.r.budget.spend(8 * int64(len(s)))
 		for _, ch := range enc.Decode(s) {
-			_, err := textBuilder.WriteRune(ch)
-			if err != nil {
-				panic(err)
-			}
+			p.V.r.budget.spend(16)
+			textBuilder.WriteRune(ch)
 		}
 	}
 
@@ -837,7 +874,7 @@ func (p Page) Content() Content {
 	}
 	strm := p.V.Key("Contents")
 	var enc TextEncoding = &nopEncoder{}
-
+	fonts := make(map[string]glyphFont)
 	var g = gstate{
 		Th:  1,
 		CTM: ident,
@@ -846,21 +883,18 @@ func (p Page) Content() Content {
 	var text []Text
 	showText := func(s string) {
 		n := 0
+		p.V.r.budget.spend(8 * int64(len(s)))
 		decoded := enc.Decode(s)
 		for _, ch := range decoded {
+			p.V.r.budget.addGlyph(len(text))
 			var w0 float64
 			if n < len(s) {
-				w0 = g.Tf.Width(int(s[n]))
+				w0 = g.Tf.width(int(s[n]))
 			}
 			n++
 
-			f := g.Tf.BaseFont()
-			if i := strings.Index(f, "+"); i >= 0 {
-				f = f[i+1:]
-			}
-
 			Trm := matrix{{g.Tfs * g.Th, 0, 0}, {0, g.Tfs, 0}, {0, g.Trise, 1}}.mul(g.Tm).mul(g.CTM)
-			text = append(text, Text{f, Trm[0][0], Trm[2][0], Trm[2][1], w0 / 1000 * Trm[0][0], string(ch)})
+			text = append(text, Text{g.Tf.name, Trm[0][0], Trm[2][0], Trm[2][1], w0 / 1000 * Trm[0][0], string(ch)})
 
 			tx := w0/1000*g.Tfs + g.Tc
 			tx *= g.Th
@@ -916,9 +950,11 @@ func (p Page) Content() Content {
 				panic("bad re")
 			}
 			x, y, w, h := args[0].Float64(), args[1].Float64(), args[2].Float64(), args[3].Float64()
+			p.V.r.budget.spend(96)
 			rect = append(rect, Rect{Point{x, y}, Point{x + w, y + h}})
 
 		case "q": // save graphics state
+			p.V.r.budget.spend(1152)
 			gstack = append(gstack, g)
 
 		case "Q": // restore graphics state
@@ -963,12 +999,23 @@ func (p Page) Content() Content {
 			if len(args) != 2 {
 				panic("bad TL")
 			}
-			f := args[0].Name()
-			g.Tf = p.Font(f)
-			enc = g.Tf.Encoder()
+			key := args[0].Name()
+			metrics, ok := fonts[key]
+			if !ok {
+				p.V.r.budget.spend(256)
+				font := p.Font(key)
+				name := font.BaseFont()
+				if i := strings.Index(name, "+"); i >= 0 {
+					name = name[i+1:]
+				}
+				metrics = glyphFont{name, font.FirstChar(), font.LastChar(), font.V.Key("Widths"), font.Encoder()}
+				fonts[key] = metrics
+			}
+			g.Tf = metrics
+			enc = metrics.encoding
 			if enc == nil {
 				if DebugOn {
-					println("no cmap for", f)
+					println("no cmap for", key)
 				}
 				enc = &nopEncoder{}
 			}

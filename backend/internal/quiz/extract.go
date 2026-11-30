@@ -109,26 +109,31 @@ func pagesFor(chars int) int { return max(1, (chars+charsPerPage-1)/charsPerPage
 
 // pdfText extracts the text layer page by page (joined); pdfPages keeps the pages apart.
 func pdfText(data []byte) (text string, pages int, err error) {
-	ps, pages, err := pdfPages(data)
+	ps, pages, err := pdfPages(context.Background(), data)
 	if err != nil {
 		return "", pages, err
 	}
 	return strings.Join(ps, "\n\n") + "\n\n", pages, nil
 }
 
-// pdfPages returns the text of each page (index 0 = page 1). The parser panics on some
-// malformed files; that becomes errZip ("file_invalid").
-func pdfPages(data []byte) (texts []string, pages int, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			texts, pages, err = nil, 0, errZip
-		}
-	}()
-	// a hostile file that keeps the parser reading stops at the deadline (the panic becomes errZip)
-	rd, err := pdf.NewReader(pdf.Deadline(bytes.NewReader(data), time.Now().Add(10*time.Second)), int64(len(data)))
-	if err != nil {
+// pdfPages returns the text of each page (index 0 = page 1).
+func pdfPages(ctx context.Context, data []byte) (texts []string, pages int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	err = pdf.Parse(ctx, bytes.NewReader(data), int64(len(data)), func(rd *pdf.Reader) error {
+		var extractErr error
+		texts, pages, extractErr = readPDFPages(rd)
+		return extractErr
+	})
+	switch err {
+	case nil, errTooManyPages, errScanned:
+		return texts, pages, err
+	default:
 		return nil, 0, errZip
 	}
+}
+
+func readPDFPages(rd *pdf.Reader) (texts []string, pages int, err error) {
 	pages = rd.NumPage()
 	if pages < 1 {
 		return nil, 0, errZip
@@ -289,7 +294,7 @@ func (n *notes) add(ctx context.Context, name string, data []byte) error {
 	var paged []string
 	switch kind {
 	case "pdf":
-		paged, fi.Pages, err = pdfPages(data)
+		paged, fi.Pages, err = pdfPages(ctx, data)
 		text = strings.Join(paged, "\n\n")
 	case "docx":
 		text, err = docxText(data)
