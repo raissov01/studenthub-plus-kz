@@ -166,6 +166,25 @@ func TestAPIMessageDoesNotReplayDialErrorFromCustomRoundTripper(t *testing.T) {
 	}
 }
 
+func TestAPIMessageSanitizesMalformedFinalReplyWithoutReplay(t *testing.T) {
+	const literal = "123456789012345678901234567890"
+	for _, contentType := range []string{"application/json", "application/x-ndjson"} {
+		t.Run(contentType, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", contentType)
+				fmt.Fprintf(w, `{"replies":[{"audio":{"seconds":%s}}]}`+"\n", literal)
+			}))
+			defer srv.Close()
+			_, err := NewAPI(srv.URL, testSecret).Message(context.Background(), Incoming{ID: "malformed-reply"})
+			if !errors.Is(err, errAPIResponse) || strings.Contains(err.Error(), literal) || requests.Load() != 1 {
+				t.Fatalf("requests=%d error=%v", requests.Load(), err)
+			}
+		})
+	}
+}
+
 func TestAPIDialClassificationDoesNotExposeConnectionMetadata(t *testing.T) {
 	const privateHost = "private-host.example.test"
 	api := NewAPI("http://private-user:private-password@"+privateHost, testSecret)

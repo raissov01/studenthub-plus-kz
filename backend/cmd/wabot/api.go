@@ -103,9 +103,9 @@ func (a *API) postJSON(ctx context.Context, client *http.Client, path string, bo
 					Replies json.RawMessage `json:"replies"`
 				}{frame.Replies})
 				if err != nil {
-					return err
+					return errAPIResponse
 				}
-				return json.Unmarshal(raw, out)
+				return decodeAPIResponse(raw, out)
 			}
 		}
 	}
@@ -122,14 +122,22 @@ func (a *API) postJSON(ctx context.Context, client *http.Client, path string, bo
 	if out == nil || len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
-	return json.Unmarshal(raw, out)
+	return decodeAPIResponse(raw, out)
 }
 
-// Keep connection failures distinguishable without retaining a URL, peer address
-// or resolver name in the errors the transport logs.
+func decodeAPIResponse(body []byte, out any) error {
+	if err := json.Unmarshal(body, out); err != nil {
+		return errAPIResponse
+	}
+	return nil
+}
+
+// Keep error categories distinguishable while excluding connection metadata and
+// response values from the errors the transport logs.
 var (
-	errAPIDial    = errors.New("api connection failed")
-	errAPIRequest = errors.New("api request failed")
+	errAPIDial     = errors.New("api connection failed")
+	errAPIRequest  = errors.New("api request failed")
+	errAPIResponse = errors.New("invalid api response")
 )
 
 // scrub keeps only the error text without the URL (no secrets or hosts in logs).
@@ -140,7 +148,9 @@ func scrub(err error) error {
 	return err
 }
 
-// Message sends an incoming message and returns the replies.
+// Message sends an incoming message and returns the replies. Its retry loop only
+// repeats failed connection attempts. The standard transport can independently
+// reconnect and rewind a POST body if none of the request bytes were written.
 func (a *API) Message(ctx context.Context, in Incoming, progress ...func(Reply)) ([]Reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
 	defer cancel()
