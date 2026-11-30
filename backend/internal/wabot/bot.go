@@ -593,7 +593,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		if sess.Step == "pick" && contractQuestion(msg) {
 			replies, next = startCertForQuestion(ctx, u, lang, msg)
 		} else {
-			replies, next = stepCert(ctx, u, lang, sess, msg)
+			replies, next = stepCert(ctx, u, lang, sess, msg, s.Hash("chat", in.Chat))
 		}
 		if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
 			log.Printf("wabot: save session: %v", err)

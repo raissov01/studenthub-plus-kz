@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -227,7 +228,7 @@ func service(api CertAPI, id int) (CertService, bool) {
 
 // stepCert advances the dialog with the student's message. Nothing is submitted outside the confirm steps, and
 // there only after IsYes.
-func stepCert(ctx context.Context, u *auth.User, lang string, s *Session, msg string) ([]Reply, *Session) {
+func stepCert(ctx context.Context, u *auth.User, lang string, s *Session, msg string, chatHash []byte) ([]Reply, *Session) {
 	api := Certs
 	if api == nil || !api.Ready() {
 		return text(tr(lang, "Справка қазір қолжетімсіз.", "Справки сейчас недоступны.", "Certificates are not available right now.")), nil
@@ -335,12 +336,12 @@ func stepCert(ctx context.Context, u *auth.User, lang string, s *Session, msg st
 				"Это заявление меняет ваш учебный план или данные. Чтобы подтвердить, что подаёте его сами, ещё раз напишите *да*.",
 				"This application changes your study plan or data. Send *yes* once more to confirm you file it yourself.")), s
 		}
-		return submit(ctx, u, lang, s, false)
+		return submit(ctx, u, lang, s, false, chatHash)
 	case "confirm2":
 		if !IsYes(msg) {
 			return text(tr(lang, "Жіберу үшін тағы бір рет *иә*, бас тарту үшін *жоқ*.", "Ещё раз *да*, чтобы отправить, или *нет*.", "Send *yes* again to submit, or *no*.")), s
 		}
-		return submit(ctx, u, lang, s, true)
+		return submit(ctx, u, lang, s, true, chatHash)
 	}
 	return text(tr(lang, "Тоқтатылды.", "Отменено.", "Cancelled.")), nil
 }
@@ -396,7 +397,7 @@ func newIdem() string {
 }
 
 // submit is reached only from the confirm steps after IsYes; important is the second confirmation of tier 2.
-func submit(ctx context.Context, u *auth.User, lang string, s *Session, important bool) ([]Reply, *Session) {
+func submit(ctx context.Context, u *auth.User, lang string, s *Session, important bool, chatHash []byte) ([]Reply, *Session) {
 	api := Certs
 	if svc, ok := service(api, s.ServiceID); !ok || svc.Denied || svc.Tier >= 3 || !svc.Online || svc.Tier != s.Tier || (s.Tier >= 2 && !important) {
 		// the session must still describe an online tier-1/2 service with the confirmations it needs
@@ -410,6 +411,9 @@ func submit(ctx context.Context, u *auth.User, lang string, s *Session, importan
 		req.Region = *s.Region
 	}
 	res := api.Submit(ctx, u, req, s.Idem, lang)
+	if len(chatHash) > 0 && !certificateChatLinked(ctx, u.ID, chatHash) {
+		return nil, nil
+	}
 	switch {
 	case res.Status == 201 || res.Status == 202:
 	case res.Status == 429:
@@ -431,25 +435,29 @@ func submit(ctx context.Context, u *auth.User, lang string, s *Session, importan
 		langs = append(langs, langCode(l))
 	}
 	svc, _ := service(api, s.ServiceID)
-	if res.State == "ready" && res.Downloadable {
-		out := text(tr(lang, fmt.Sprintf("Дайын: №%d.", res.AppID), fmt.Sprintf("Готово: №%d.", res.AppID), fmt.Sprintf("Ready: #%d.", res.AppID)))
-		pdf := pdfs(ctx, u, res.AppID, langs, res.TrackingRef)
-		if len(pdf.docs) > 0 && certificateLinkCurrent(ctx, u.ID, pdf.generation) {
-			return append(out, pdf.docs...), nil
-		}
-	}
 	queued := false
-	if (svc.ID == 0 || svc.NeedRegion) && reCertificateTrackingRef.MatchString(res.TrackingRef) {
-		if err := addPending(ctx, u.ID, res.AppID, strings.Join(langs, ","), res.TrackingRef); err != nil {
+	readyPDF := res.State == "ready" && res.Downloadable
+	if svc.ID == 0 || svc.NeedRegion || readyPDF {
+		due := Now()
+		if !readyPDF {
+			due = due.Add(time.Minute)
+		}
+		var err error
+		queued, err = addPending(ctx, u.ID, res.AppID, strings.Join(langs, ","), res.TrackingRef, chatHash, due)
+		if err != nil {
 			log.Printf("wabot: pending: %v", err)
-		} else {
-			queued = true
 		}
 	}
+
 	if res.State == "unknown" {
 		return text(tr(lang, fmt.Sprintf("№%d өтінішінің жіберілгені әзірге расталған жоқ. Күйін SIVA-дағы «Справка» бөлімінен тексеріңіз.", res.AppID),
 			fmt.Sprintf("Отправка заявки №%d пока не подтверждена. Проверьте статус в разделе «Справка» в SIVA.", res.AppID),
 			fmt.Sprintf("Submission of application #%d is awaiting confirmation. Check its status under «Certificates» in SIVA.", res.AppID))), nil
+	}
+	if queued && readyPDF {
+		return text(tr(lang, fmt.Sprintf("№%d өтінім қабылданды. PDF-ті тексеріп, осы чатқа жібереміз.", res.AppID),
+			fmt.Sprintf("Заявка №%d принята. Проверим PDF и отправим его в этот чат.", res.AppID),
+			fmt.Sprintf("Application #%d was accepted. We’ll check the PDF and send it here.", res.AppID))), nil
 	}
 	if queued {
 		return text(tr(lang, fmt.Sprintf("Өтінім жіберілді (№%d). ҚАТУ әдетте 2 минутта береді: PDF дайын болғанда осында келеді.", res.AppID),

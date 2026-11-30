@@ -57,6 +57,7 @@ type mini struct {
 	dropCreateReply, createdVisible atomic.Bool
 	createdService, createdAtSubmit atomic.Int32
 	providerStudentID               atomic.Int64
+	pdfDetailStatus                 atomic.Int32
 	createDelay                     atomic.Int64 // ms
 	lastSubmit                      atomic.Value // the last submitted application object (map)
 	submitFail, personDown          atomic.Bool
@@ -304,9 +305,12 @@ func newMini(t *testing.T) *mini {
 				w.WriteHeader(404)
 				return
 			}
-			if m.wrapperNoIDs.Load() || m.professionID.Load() != 0 {
+			if m.wrapperNoIDs.Load() || m.professionID.Load() != 0 || m.pdfDetailStatus.Load() != 0 {
 				var top map[string]any
 				_ = json.Unmarshal(b, &top)
+				if status := m.pdfDetailStatus.Load(); status != 0 {
+					top["application"].(map[string]any)["currentStatus"] = status
+				}
 				st := top["student"].(map[string]any)
 				if m.wrapperNoIDs.Load() {
 					st["facultyID"], st["cafedraID"], st["professionID"] = 0, 0, 0

@@ -482,8 +482,8 @@ func TestAgentPrivateCertificateAndReminderDeliveryBindings(t *testing.T) {
 	f := useTools(t)
 	f.pdfStatus = 200
 	f.pdfGeneration = certDeliveryLink(t, uid)
-	if err := addPending(ctx, uid, 17, "", testCertificateTrackingRef); err != nil {
-		t.Fatal(err)
+	if queued, err := addPending(ctx, uid, 17, "", testCertificateTrackingRef, s.Hash("chat", address), Now()); err != nil || !queued {
+		t.Fatalf("queue certificate: %v", err)
 	}
 	agentFixtureExec(t, `update wa_cert_pending set next_at=now()-interval '1 second' where user_id=$1 and application_id=17`, uid)
 	var messages []OutMsg

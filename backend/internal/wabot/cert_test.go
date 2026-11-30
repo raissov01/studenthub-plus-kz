@@ -91,7 +91,7 @@ func TestCertStateMachine(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			tl := useTools(t)
 			sess := *c.sess
-			replies, next := stepCert(context.Background(), user, "kk", &sess, c.msg)
+			replies, next := stepCert(context.Background(), user, "kk", &sess, c.msg, nil)
 			out := joined(replies)
 			if len(tl.submits) != c.submits {
 				t.Fatalf("submits %d, want %d (%q)", len(tl.submits), c.submits, out)
@@ -124,27 +124,40 @@ func TestCertStateMachine(t *testing.T) {
 	}
 }
 
-func TestCertReadyPDFAndList(t *testing.T) {
+func TestCertReadyPDFUsesBoundOutboxAndList(t *testing.T) {
+	settings := env(t, true)
 	user := &auth.User{ID: newUser(t, "kk"), Lang: "kk"}
+	address := nextChat(false)
+	linkChat(t, settings, user.ID, address)
+	hash := settings.Hash("chat", address)
 	tl := useTools(t)
 	tl.pdfStatus = 200
 	tl.pdfGeneration = certDeliveryLink(t, user.ID)
 	tl.submit = SubmitResult{Status: 201, AppID: 77, State: "ready", Downloadable: true, TrackingRef: testCertificateTrackingRef}
 	s := confirmSession(1)
 	s.Langs = []int{2, 1}
-	replies, next := stepCert(context.Background(), user, "kk", s, "иә")
-	if next != nil || len(replies) != 3 || replies[1].Document == nil || replies[1].Document.FileName != "spravka-77-kz.pdf" || replies[2].Document.FileName != "spravka-77-ru.pdf" {
-		t.Fatalf("ready: %+v", replies)
+	ctx := context.Background()
+	replies, next := stepCert(ctx, user, "kk", s, "иә", hash)
+	if next != nil || len(replies) != 1 || replies[0].Document != nil || len(tl.pdfRefs) != 0 {
+		t.Fatalf("ready reply bypassed the guarded outbox: %+v", replies)
 	}
-	// the list: online services and tier 3 numbered, offline ones only as a Platonus line
-	out, sess := startCert(context.Background(), user, "kk")
+	var messages []OutMsg
+	for _, m := range pendingCerts(ctx, settings) {
+		if m.privateUserID == user.ID {
+			messages = append(messages, m)
+		}
+	}
+	if len(messages) != 3 || messages[1].Document == nil || messages[1].Document.FileName != "spravka-77-kz.pdf" ||
+		messages[2].Document == nil || messages[2].Document.FileName != "spravka-77-ru.pdf" {
+		t.Fatalf("ready PDFs were not scheduled immediately: %+v", messages)
+	}
+	out, sess := startCert(ctx, user, "kk")
 	text := joined(out)
 	if sess == nil || len(sess.Options) != 3 || !strings.Contains(text, "тек Platonus-та") || strings.Contains(text, "Транскрипт\n") {
 		t.Fatalf("list: %v %q", sess, text)
 	}
-	// an error of the web handler reaches the student with Platonus' own words
 	tl.submit = ReadSubmit(422, []byte(`{"error":{"code":"platonus_rejected","message":"Platonus өтінішті қабылдамады.","platonusMessage":"У вас имеется невыполненная заявка"}}`))
-	replies, _ = stepCert(context.Background(), user, "kk", confirmSession(1), "иә")
+	replies, _ = stepCert(ctx, user, "kk", confirmSession(1), "иә", hash)
 	if got := joined(replies); !strings.Contains(got, "невыполненная") {
 		t.Fatalf("error: %q", got)
 	}
@@ -155,9 +168,13 @@ func TestCertPendingVerificationKeepsKnownReference(t *testing.T) {
 	tl.submit = ReadSubmit(202, []byte(`{"state":"unknown","applicationId":77,"trackingRef":"`+testCertificateTrackingRef+`"}`))
 	ctx := context.Background()
 	uid := newUser(t, "ru")
+	settings := env(t, true)
+	address := nextChat(false)
+	linkChat(t, settings, uid, address)
+	hash := settings.Hash("chat", address)
 	session := confirmSession(1)
 	for i := 0; i < 2; i++ {
-		replies, next := stepCert(ctx, &auth.User{ID: uid}, "ru", session, "да")
+		replies, next := stepCert(ctx, &auth.User{ID: uid}, "ru", session, "да", hash)
 		out := joined(replies)
 		if next != nil || len(tl.submits) != i+1 || !strings.Contains(out, "№77") || !strings.Contains(out, "пока не подтверждена") || strings.Contains(out, "Заявка отправлена") {
 			t.Fatalf("unverified submission reply: %q", out)
@@ -165,7 +182,7 @@ func TestCertPendingVerificationKeepsKnownReference(t *testing.T) {
 	}
 	var pending int
 	if err := db.QueryRow(ctx, `select count(*) from wa_cert_pending where user_id = $1 and application_id = 77
-		and tracking_ref = $2`, uid, testCertificateTrackingRef).Scan(&pending); err != nil || pending != 1 {
+		and tracking_ref = $2 and private_chat_hash = $3`, uid, testCertificateTrackingRef, hash).Scan(&pending); err != nil || pending != 1 {
 		t.Fatalf("pending PDF checks = %d, err = %v", pending, err)
 	}
 }

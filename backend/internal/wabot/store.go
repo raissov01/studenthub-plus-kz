@@ -203,24 +203,34 @@ func loadUser(ctx context.Context, userID int64) (*auth.User, bool, error) {
 
 var reCertificateTrackingRef = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// addPending remembers a provider application whose PDF is not issued yet.
-func addPending(ctx context.Context, userID int64, appID int, langs, trackingRef string) error {
-	return db.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into wa_cert_pending (user_id, application_id, languages, next_at, tracking_ref)
-			values ($1, $2, $3, $4, $5) on conflict (user_id, application_id, tracking_ref) do nothing`,
-			userID, appID, langs, Now().Add(time.Minute), trackingRef)
+// addPending queues a provider application while its initiating chat is still linked.
+func addPending(ctx context.Context, userID int64, appID int, langs, trackingRef string, chatHash []byte, due time.Time) (bool, error) {
+	if !reCertificateTrackingRef.MatchString(trackingRef) || len(chatHash) != 32 {
+		return false, nil
+	}
+	var queued bool
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		result, err := tx.Exec(ctx, `insert into wa_cert_pending
+			(user_id, application_id, languages, next_at, tracking_ref, private_chat_hash)
+			select l.user_id,$2,$3,$4,$5,l.chat_hash from wa_links l join users u on u.id=l.user_id
+			where l.user_id=$1 and l.chat_hash=$6 and u.deleted_at is null and u.consent_at is not null
+			and not exists(select 1 from user_blocks b where b.user_id=l.user_id) for share of l
+			on conflict (user_id, application_id, tracking_ref, private_chat_hash) do nothing`,
+			userID, appID, langs, due, trackingRef, chatHash)
+		if err == nil {
+			queued = result.RowsAffected() == 1
+		}
 		return err
 	})
+	return queued, err
 }
 
-func certificateLinkCurrent(ctx context.Context, userID int64, generation string) bool {
-	if !reUUID.MatchString(generation) {
-		return false
-	}
-	var current bool
-	err := db.QueryRow(ctx, `select exists(select 1 from platonus_links where user_id = $1 and link_generation = $2::uuid)`,
-		userID, generation).Scan(&current)
-	return err == nil && current
+func certificateChatLinked(ctx context.Context, uid int64, hash []byte) bool {
+	var linked bool
+	err := db.QueryRow(ctx, `select exists(select 1 from wa_links l join users u on u.id=l.user_id
+		where l.user_id=$1 and l.chat_hash=$2 and u.deleted_at is null and u.consent_at is not null
+		and not exists(select 1 from user_blocks b where b.user_id=l.user_id))`, uid, hash).Scan(&linked)
+	return err == nil && linked
 }
 
 // chatOf is the bound chat id of the student ("" when not linked).

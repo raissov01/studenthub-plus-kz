@@ -521,6 +521,10 @@ func serveCertificatePDF(w http.ResponseWriter, r *http.Request, u *auth.User, t
 		httpx.Error(w, r, http.StatusNotFound, "not_found", msgNotFound)
 		return
 	}
+	if generation != nil && !(ssc.Application{StatusID: d.StatusID}).Done() {
+		httpx.Error(w, r, http.StatusConflict, "not_ready", msgNotReady)
+		return
+	}
 	if lang == 0 {
 		if len(d.Languages) > 0 {
 			lang = d.Languages[0]

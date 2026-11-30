@@ -165,6 +165,7 @@ type pendingRow struct {
 	app         int
 	langs       string
 	trackingRef string
+	chatHash    []byte
 	created     time.Time
 }
 
@@ -177,13 +178,13 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 		// claim: move next_at forward first, so two outbox calls never check (and send) the same row
 		r, err := tx.Query(ctx, `update wa_cert_pending set next_at = $1 where id in
 			(select id from wa_cert_pending where next_at <= $2 order by next_at limit 10 for update skip locked)
-			returning id::text, user_id, application_id, languages, coalesce(tracking_ref, ''), created_at`, Now().Add(PendingEvery), Now())
+			returning id::text, user_id, application_id, languages, coalesce(tracking_ref, ''), private_chat_hash, created_at`, Now().Add(PendingEvery), Now())
 		if err != nil {
 			return err
 		}
 		rows, err = pgx.CollectRows(r, func(c pgx.CollectableRow) (pendingRow, error) {
 			var p pendingRow
-			return p, c.Scan(&p.id, &p.uid, &p.app, &p.langs, &p.trackingRef, &p.created)
+			return p, c.Scan(&p.id, &p.uid, &p.app, &p.langs, &p.trackingRef, &p.chatHash, &p.created)
 		})
 		return err
 	})
@@ -193,7 +194,7 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 	}
 	var out []OutMsg
 	for _, p := range rows {
-		if !reCertificateTrackingRef.MatchString(p.trackingRef) {
+		if !reCertificateTrackingRef.MatchString(p.trackingRef) || len(p.chatHash) != 32 {
 			drop(ctx, p)
 			continue
 		}
@@ -201,7 +202,7 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 		if err != nil {
 			continue
 		}
-		if chat == "" {
+		if chat == "" || !hmac.Equal(p.chatHash, s.Hash("chat", chat)) {
 			drop(ctx, p)
 			continue
 		}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/ssc"
 )
 
 type deliveryFixtureSession struct {
@@ -53,6 +54,14 @@ func TestWACertificatePDFRejectsRelinkWithCollidingApplicationID(t *testing.T) {
 		}
 	}
 	m.providerStudentID.Store(0)
+	for _, status := range []int32{ssc.StatusSaved, ssc.StatusInWork, 99} {
+		m.pdfDetailStatus.Store(status)
+		res := WACertificatePDF(ctx(), u, appID, "kz", ref)
+		if res.Status != http.StatusConflict || m.count("GET /rest/student_service_centre/ssc_application_card/downloadReadyDoc/") != beforePDF {
+			t.Fatalf("status %d reached the PDF preview: %d", status, res.Status)
+		}
+	}
+	m.pdfDetailStatus.Store(0)
 	// Reconnecting the original provider allows a new fetch with its current
 	// generation. It cannot authorize the old generation already in outbox.
 	res := WACertificatePDF(ctx(), u, appID, "kz", ref)

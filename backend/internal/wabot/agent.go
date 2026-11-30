@@ -319,7 +319,7 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 				summary = "The training preference was handled."
 			} else if a.Kind == "certificate" && certOpen && (certAnswer || sess.Step == "org" || sess.Step == "region") && u != nil && !u.NeedsConsent() {
 				// Only the original user message can select, confirm or submit.
-				r, next := stepCert(ctx, u, lang, sess, in.Text)
+				r, next := stepCert(ctx, u, lang, sess, in.Text, s.Hash("chat", in.Chat))
 				if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
 					return text(agentUnavailable(lang)), true
 				}

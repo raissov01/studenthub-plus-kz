@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 )
 
@@ -22,6 +23,13 @@ func certDeliveryLink(t *testing.T, uid int64) string {
 	return generation
 }
 
+func queueTestCertificate(t *testing.T, s Settings, uid int64, appID int, address, ref string) {
+	t.Helper()
+	if queued, err := addPending(context.Background(), uid, appID, "ru", ref, s.Hash("chat", address), Now()); err != nil || !queued {
+		t.Fatalf("queue certificate: %v", err)
+	}
+}
+
 func testPendingCount(t *testing.T, uid int64) int {
 	t.Helper()
 	var n int
@@ -35,15 +43,14 @@ func TestPendingCertificateDropsUnboundAndWrongAccount(t *testing.T) {
 	ctx := context.Background()
 	s := env(t, true)
 	uid := newUser(t, "ru")
-	linkChat(t, s, uid, nextChat(false))
+	address := nextChat(false)
+	linkChat(t, s, uid, address)
 	certDeliveryLink(t, uid)
 	f := useTools(t)
 	f.pdfStatus = http.StatusGone
 	agentFixtureExec(t, `insert into wa_cert_pending(user_id, application_id, next_at)
 		values ($1, 17, now()-interval '1 second')`, uid)
-	if err := addPending(ctx, uid, 18, "", testCertificateTrackingRef); err != nil {
-		t.Fatal(err)
-	}
+	queueTestCertificate(t, s, uid, 18, address, testCertificateTrackingRef)
 	agentFixtureExec(t, `update wa_cert_pending set next_at=now()-interval '1 second' where user_id=$1`, uid)
 	for _, m := range pendingCerts(ctx, s) {
 		if m.privateUserID == uid {
@@ -72,9 +79,7 @@ func TestPendingCertificateRetryAndOutboxLinkGeneration(t *testing.T) {
 			linkChat(t, s, uid, address)
 			f := useTools(t)
 			f.pdfGeneration = certDeliveryLink(t, uid)
-			if err := addPending(ctx, uid, 17, "ru", testCertificateTrackingRef); err != nil {
-				t.Fatal(err)
-			}
+			queueTestCertificate(t, s, uid, 17, address, testCertificateTrackingRef)
 			due := func() {
 				agentFixtureExec(t, `update wa_cert_pending set next_at=now()-interval '1 second' where user_id=$1`, uid)
 			}
@@ -137,11 +142,15 @@ func TestPendingCertificateRetryAndOutboxLinkGeneration(t *testing.T) {
 
 func TestPendingCertificateScopesRepeatedApplicationNumbers(t *testing.T) {
 	ctx := context.Background()
+	s := env(t, true)
 	uid := newUser(t, "ru")
-	for _, ref := range []string{testCertificateTrackingRef, otherCertificateTrackingRef, testCertificateTrackingRef} {
-		if err := addPending(ctx, uid, 17, "ru", ref); err != nil {
-			t.Fatal(err)
-		}
+	address := nextChat(false)
+	linkChat(t, s, uid, address)
+	for _, ref := range []string{testCertificateTrackingRef, otherCertificateTrackingRef} {
+		queueTestCertificate(t, s, uid, 17, address, ref)
+	}
+	if queued, err := addPending(ctx, uid, 17, "ru", testCertificateTrackingRef, s.Hash("chat", address), Now()); err != nil || queued {
+		t.Fatalf("repeated callback: queued %v, error %v", queued, err)
 	}
 	if n := testPendingCount(t, uid); n != 2 {
 		t.Fatalf("expected one check per provider binding, got %d", n)
@@ -155,5 +164,46 @@ func TestPendingCertificateScopesRepeatedApplicationNumbers(t *testing.T) {
 	var ref string
 	if err := db.QueryRow(ctx, `select tracking_ref from wa_cert_pending where user_id=$1 and application_id=17`, uid).Scan(&ref); err != nil || ref != otherCertificateTrackingRef {
 		t.Fatalf("old pending check removed the other provider binding: %q, %v", ref, err)
+	}
+}
+
+func TestPendingCertificateRefusesStaleWhatsAppBinding(t *testing.T) {
+	ctx := context.Background()
+	s := env(t, true)
+	uid := newUser(t, "ru")
+	first, second := nextChat(false), nextChat(false)
+	linkChat(t, s, uid, first)
+	certDeliveryLink(t, uid)
+	f := useTools(t)
+	f.pdfStatus = http.StatusOK
+	queueTestCertificate(t, s, uid, 19, first, testCertificateTrackingRef)
+
+	linkChat(t, s, uid, second)
+	if queued, err := addPending(ctx, uid, 20, "ru", testCertificateTrackingRef, s.Hash("chat", first), Now()); err != nil || queued {
+		t.Fatalf("stale confirmation queued work for another chat: queued %v, error %v", queued, err)
+	}
+	for _, m := range pendingCerts(ctx, s) {
+		if m.privateUserID == uid {
+			t.Fatal("a certificate moved to the new chat")
+		}
+	}
+	if len(f.pdfRefs) != 0 || testPendingCount(t, uid) != 0 {
+		t.Fatalf("stale chat reached the provider or retained a pending row: %v", f.pdfRefs)
+	}
+}
+
+func TestReadyCertificateDoesNotReplyToReplacedChat(t *testing.T) {
+	ctx := context.Background()
+	s := env(t, true)
+	uid := newUser(t, "ru")
+	first, second := nextChat(false), nextChat(false)
+	linkChat(t, s, uid, first)
+	f := useTools(t)
+	f.submit = SubmitResult{Status: http.StatusCreated, AppID: 77, State: "ready", Downloadable: true,
+		TrackingRef: testCertificateTrackingRef}
+	f.onSubmit = func() { linkChat(t, s, uid, second) }
+	replies, next := stepCert(ctx, &auth.User{ID: uid}, "ru", confirmSession(1), "да", s.Hash("chat", first))
+	if next != nil || len(replies) != 0 || len(f.pdfRefs) != 0 || testPendingCount(t, uid) != 0 {
+		t.Fatal("a replaced chat received a certificate reply or queued a document")
 	}
 }

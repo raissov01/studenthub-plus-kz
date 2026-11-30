@@ -96,6 +96,7 @@ type tools struct {
 	pdfGeneration            string
 	pdfRefs                  []string
 	submit                   SubmitResult
+	onSubmit                 func()
 	services                 []CertService
 }
 
@@ -113,6 +114,9 @@ func (f *tools) Regions(_ context.Context, _ *auth.User, q, _ string) ([]Region,
 func (f *tools) Submit(_ context.Context, _ *auth.User, r CertRequest, _, _ string) SubmitResult {
 	f.certs++
 	f.submits = append(f.submits, r)
+	if f.onSubmit != nil {
+		f.onSubmit()
+	}
 	return f.submit
 }
 func (f *tools) PDF(_ context.Context, _ *auth.User, _ int, _, trackingRef string) ([]byte, string, int) {
