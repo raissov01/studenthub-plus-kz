@@ -6,11 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
 )
 
 type cachedWAQuiz struct {
@@ -44,12 +45,13 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		Topic, Source, Lang  string
 		Count                int
 		Notes                bool
+		ReadyOnly            bool
 		AskCount             bool
 		Playable             bool
 		FirstAnswerConfirmed bool
 		LanguageExplicit     bool
 		Data                 []byte
-	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.AskCount, in.Playable, in.FirstAnswerConfirmed, in.LanguageExplicit, in.Data})
+	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.ReadyOnly, in.AskCount, in.Playable, in.FirstAnswerConfirmed, in.LanguageExplicit, in.Data})
 	sum := sha256.Sum256(material)
 	key := hex.EncodeToString(sum[:])
 	waQuizCache.Lock()

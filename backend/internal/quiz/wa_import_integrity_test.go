@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 )
 
 func TestWAReadyKeyedNonChoiceAnswersAreNeverRegenerated(t *testing.T) {
@@ -97,7 +99,7 @@ func TestWAOwnedNotesUseSourceLanguageUnlessExplicit(t *testing.T) {
 		}
 		return 200, `{"title":"Оптика","questions":[{"type":"mcq","prompt":"Какова скорость света в вакууме?","options":["299792458 м/с","300 м/с","1 м/с","0 м/с"],"correct_index":0,"explanation":"Указано в конспекте.","source_quote":"Свет распространяется в вакууме со скоростью 299792458 метров в секунду."}]}`
 	})
-	req := WARequest{OwnerKey: strings.Repeat("n", 24), Data: mustDocx(t, source), FileName: "notes.docx", Notes: true, Count: 1, Lang: "kk"}
+	req := WARequest{OwnerKey: strings.Repeat("n", 24), Data: mustDocx(t, "Қазақ ұлттық зерттеу университеті\n"+source), FileName: "notes.docx", Notes: true, Count: 1, Lang: "kk"}
 	first := WAQuiz(context.Background(), waUser(uid), req)
 	if first.Error != "" || first.Count != 1 {
 		t.Fatal("Russian notes failed", first)
@@ -106,6 +108,62 @@ func TestWAOwnedNotesUseSourceLanguageUnlessExplicit(t *testing.T) {
 	req.LanguageExplicit = true
 	if res := WAQuiz(context.Background(), waUser(uid), req); res.Error != "" || res.Count != 1 || res.URL == first.URL || providerCalls != 2 {
 		t.Fatal("explicit translation failed", res)
+	}
+}
+
+func TestWAReadableLectureAsksForTotalWithoutGenerating(t *testing.T) {
+	uid := newUser(t)
+	newFakeAI(t, func(string) (int, string) {
+		t.Error("readable lecture reached generation before a count")
+		return 500, ""
+	})
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{
+		{"lecture.docx", mustDocx(t, lecture)},
+		{"lecture.pdf", mustPDF(t, strings.Split(lecture, "\n"))},
+	} {
+		for _, u := range []*auth.User{nil, waUser(uid)} {
+			request := WARequest{OwnerKey: strings.Repeat("l", 24), Data: file.data, FileName: file.name, Lang: "ru"}
+			if got := WAQuiz(context.Background(), u, request); !got.NeedCount || !got.Notes || got.Source != "" || got.URL != "" || got.Error != "" || got.Count != 0 {
+				t.Errorf("%s linked=%t did not ask for the count: %+v", file.name, u != nil, got)
+			}
+			request.Notes = true
+			if got := WAQuiz(context.Background(), u, request); !got.NeedCount || !got.Notes || got.URL != "" || got.Error != "" {
+				t.Errorf("%s linked=%t did not clarify explicitly requested notes: %+v", file.name, u != nil, got)
+			}
+			request.Notes, request.ReadyOnly, request.Count = false, true, 3
+			if got := WAQuiz(context.Background(), u, request); got.NeedCount || got.Ready || got.URL != "" || !strings.Contains(got.Error, "Готовые вопросы не найдены") {
+				t.Errorf("%s linked=%t generated from an explicit ready import: %+v", file.name, u != nil, got)
+			}
+		}
+	}
+}
+
+func TestWAReadyOnlyUnkeyedPromptsStayOriginal(t *testing.T) {
+	uid := newUser(t)
+	newFakeAI(t, func(string) (int, string) { t.Error("unkeyed ready bank reached AI"); return 500, "" })
+	req := WARequest{OwnerKey: strings.Repeat("j", 24), Data: mustDocx(t, "1. Original prompt one?\n2. Original prompt two?"), FileName: "ready.docx", ReadyOnly: true, Count: 1, Lang: "en"}
+	result := WAQuiz(context.Background(), waUser(uid), req)
+	if !result.Ready || result.Count != 2 || !strings.HasPrefix(result.URL, "/quiz/new?import=") {
+		t.Fatalf("unkeyed prompts did not reach a full ready preview: %+v", result)
+	}
+	readyDrafts.Lock()
+	saved := readyDrafts.items[strings.TrimPrefix(result.URL, "/quiz/new?import=")]
+	readyDrafts.Unlock()
+	var draft readyResult
+	if err := json.Unmarshal(saved.data, &draft); err != nil || len(draft.Items) != 2 {
+		t.Fatalf("bad ready preview: %v %+v", err, draft)
+	}
+	for i, prompt := range []string{"Original prompt one?", "Original prompt two?"} {
+		item := draft.Items[i]
+		if item.Question.Prompt != prompt || item.Question.CorrectIndex != nil || strings.Join(item.Question.Answers, "") != "" || strings.Join(item.Issues, "") != "missing_answer" {
+			t.Errorf("prompt or unknown key changed: %+v", item)
+		}
+	}
+	if result := WAQuiz(context.Background(), nil, req); result.URL != "" || result.ConfirmFirst || !strings.Contains(result.Error, "answer keys") {
+		t.Errorf("guest import accepted a missing key: %+v", result)
 	}
 }
 

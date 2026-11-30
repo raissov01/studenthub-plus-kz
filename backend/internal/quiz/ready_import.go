@@ -2,6 +2,7 @@ package quiz
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -364,12 +365,30 @@ func importReady(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		return
 	}
+	result, err := readyBytesContext(r.Context(), data)
+	if err != nil {
+		readyFail(w, r, readyErrorCode(err), http.StatusUnprocessableEntity)
+		return
+	}
+	if len(result.Items) > readyMaxQuestions {
+		readyFail(w, r, "questions", http.StatusUnprocessableEntity)
+		return
+	}
+	if len(result.Items) == 0 {
+		readyFail(w, r, "empty", http.StatusUnprocessableEntity)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, result)
+}
+
+func readyBytesContext(ctx context.Context, data []byte) (readyResult, error) {
 	result := readyResult{Items: []readyItem{}}
+	var err error
 	switch {
 	case bytes.HasPrefix(data, []byte("%PDF-")):
 		result.Kind = "pdf"
 		var lines []sourceLine
-		lines, result.Pages, err = readyPDFContext(r.Context(), data)
+		lines, result.Pages, err = readyPDFContext(ctx, data)
 		if err == nil {
 			result.Items = parseReadyLines(lines)
 		}
@@ -395,29 +414,20 @@ func importReady(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	default:
 		err = errType
 	}
-	if err != nil {
-		code := "invalid"
-		if err == errType {
-			code = "type"
-		}
-		if err == errScanned {
-			code = "scanned"
-		}
-		if err == errTooManyPages {
-			code = "pages"
-		}
-		readyFail(w, r, code, http.StatusUnprocessableEntity)
-		return
+	return result, err
+}
+
+func readyErrorCode(err error) string {
+	switch err {
+	case errType:
+		return "type"
+	case errScanned:
+		return "scanned"
+	case errTooManyPages:
+		return "pages"
+	default:
+		return "invalid"
 	}
-	if len(result.Items) > readyMaxQuestions {
-		readyFail(w, r, "questions", http.StatusUnprocessableEntity)
-		return
-	}
-	if len(result.Items) == 0 {
-		readyFail(w, r, "empty", http.StatusUnprocessableEntity)
-		return
-	}
-	httpx.JSON(w, http.StatusOK, result)
 }
 func readyFail(w http.ResponseWriter, r *http.Request, code string, status int) {
 	kk, ru := "Файлды оқу мүмкін болмады. Басқа файлды жүктеңіз.", "Не удалось прочитать файл. Загрузите другой файл."

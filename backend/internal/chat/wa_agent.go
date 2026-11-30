@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
-	"unicode"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 )
 
 // WAAction is a plan, never permission to access records or confirm an application.
@@ -74,7 +75,7 @@ func PlanWhatsAppTurn(ctx context.Context, in WAAgentInput) (WAAgentPlan, error)
 	for i := range plan.Actions {
 		a := &plan.Actions[i]
 		a.LanguageExplicit = false
-		if a.Kind == "quiz" && in.Source != "" && a.Source == "topic" && plannerMaterialReference(in.Text) {
+		if a.Kind == "quiz" && (in.Source != "" || in.HasFile) && a.Source == "topic" && plannerMaterialReference(in.Text) {
 			a.Source = "previous"
 		}
 		if a.Parts > 0 || a.PerPart > 0 {
@@ -84,15 +85,19 @@ func PlanWhatsAppTurn(ctx context.Context, in WAAgentInput) (WAAgentPlan, error)
 			a.Request = in.Text
 		}
 		if a.Kind == "quiz" {
-			if explicit := plannerExplicitLanguage(in.Text); explicit != "" {
+			explicit := ""
+			if strings.TrimSpace(in.Text) != strings.TrimSpace(in.Source) {
+				explicit = plannerExplicitLanguage(in.Text)
+			}
+			if explicit != "" {
 				a.Lang = explicit
 				a.LanguageExplicit = true
-			} else if in.Source != "" && a.Source != "topic" {
+			} else if (in.Source != "" || in.HasFile) && a.Source != "topic" {
 				if in.Task.Kind == "quiz" && in.Task.Lang != "" && in.Task.LanguageExplicit {
 					a.Lang = in.Task.Lang
 					a.LanguageExplicit = true
-				} else {
-					a.Lang = plannerSourceLanguage(in.Source, in.Lang)
+				} else if in.Source != "" {
+					a.Lang = materiallang.Detect(in.Source, in.Lang)
 				}
 			}
 		}
@@ -141,26 +146,6 @@ func plannerExplicitLanguage(s string) string {
 		}
 	}
 	return ""
-}
-func plannerSourceLanguage(s, fallback string) string {
-	if strings.ContainsAny(s, "әғқңөұүһіӘҒҚҢӨҰҮҺІ") {
-		return "kk"
-	}
-	cyr, latin := 0, 0
-	for _, r := range s {
-		if unicode.Is(unicode.Cyrillic, r) {
-			cyr++
-		} else if r < 128 && unicode.IsLetter(r) {
-			latin++
-		}
-	}
-	if cyr > 0 && cyr >= latin {
-		return "ru"
-	}
-	if latin > 0 {
-		return "en"
-	}
-	return fallback
 }
 
 // A literal reference to the supplied operand cannot become a new free-form topic.

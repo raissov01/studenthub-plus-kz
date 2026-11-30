@@ -19,6 +19,7 @@ import (
 
 type QuizRequest struct {
 	Topic, FileName, Lang string
+	ReplyLang             string
 	Source                string
 	OwnerKey              string
 	Force                 bool
@@ -33,6 +34,7 @@ type QuizRequest struct {
 	Data                  []byte
 	Count                 int
 	Notes                 bool
+	ReadyOnly             bool
 }
 type QuizResult struct {
 	URL          string
@@ -41,19 +43,23 @@ type QuizResult struct {
 	ConfirmFirst bool
 	NeedCount    bool
 	Source       string
+	Notes        bool
+	Ready        bool
 }
 
 var CreateQuiz func(context.Context, *auth.User, QuizRequest) QuizResult
 
 type pendingQuiz struct {
-	count  int
-	notes  bool
-	ready  bool
-	first  bool
-	topic  string
-	source string
-	file   bool
-	at     time.Time
+	count        int
+	notes        bool
+	ready        bool
+	first        bool
+	topic        string
+	source       string
+	file         bool
+	lang         string
+	explicitLang bool
+	at           time.Time
 }
 
 var quizDialogs = struct {
@@ -188,6 +194,11 @@ func quizWait(key string, state pendingQuiz) {
 	quizDialogs.items[key] = state
 }
 func quizClear(key string) { quizDialogs.Lock(); delete(quizDialogs.items, key); quizDialogs.Unlock() }
+
+func authoredQuizConfirmation(in Incoming) bool {
+	return authoredPrivateText(in) && !strings.ContainsAny(strings.TrimSpace(Normalize(in.Text)), "«»“”„‘’\"'\n")
+}
+
 func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, lang string) ([]Reply, bool) {
 	if explicitVoice(q) {
 		return nil, false
@@ -203,12 +214,15 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		initial = true
 		if quizResizeWithoutCount(q) {
 			previous, _ := lastQuiz(key)
-			quizWait(key, pendingQuiz{topic: previous.Topic, source: previous.Source, notes: previous.Notes, file: previous.FileName != "" && previous.Source == ""})
+			quizWait(key, pendingQuiz{topic: previous.Topic, source: previous.Source, notes: previous.Notes, ready: previous.ReadyOnly, file: previous.FileName != "" && previous.Source == "", lang: previous.Lang, explicitLang: previous.LanguageExplicit})
 			return text(tr(lang, "Шамамен қанша сұрақ керек? Санын жазыңыз.", "Сколько примерно вопросов нужно? Напишите число.", "About how many questions would you like? Send a number.")), true
 		}
 	}
-	confirmedFirst := waiting && pending.first && IsYes(q)
+	confirmedFirst := waiting && pending.first && authoredQuizConfirmation(in) && IsYes(q)
 	if waiting && pending.first && !initial && in.Document == nil {
+		if (IsYes(q) || IsNo(q)) && !authoredQuizConfirmation(in) {
+			return text(tr(lang, "Жауапты өзіңіз бөлек хабарламада жазыңыз.", "Ответьте сами отдельным сообщением.", "Reply in your own separate message.")), true
+		}
 		if IsNo(q) {
 			forgetAttachment(key)
 			quizClear(key)
@@ -277,6 +291,10 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		}
 		request.Count = pending.count
 		request.Notes = pending.notes
+		request.ReadyOnly = pending.ready
+		if pending.explicitLang {
+			request.Lang, request.LanguageExplicit = pending.lang, true
+		}
 	}
 	if waiting && (pending.topic != "" || pending.source != "" || pending.file) {
 		if count, err := strconv.Atoi(strings.TrimSpace(q)); err == nil {
@@ -287,18 +305,17 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	if m := quizCount.FindStringSubmatch(q); m != nil {
 		request.Count, _ = strconv.Atoi(m[1])
 	}
-	if explicit := quizExplicitLang(q); explicit != "" {
+	if explicit := quizExplicitLang(q); explicit != "" && !quizSourceText(in.Text) {
 		request.Lang = explicit
 		request.LanguageExplicit = true
-	} else if !followup && request.Source != "" {
-		request.Lang = DetectLang(request.Source, request.Lang)
 	}
-	lang = request.Lang
+	request.ReplyLang = lang
 	folded := commandLetters.Replace(strings.ToLower(q))
 	request.AskCount = strings.Contains(folded, "параграф") || strings.Contains(folded, "осы такырыптардан") || strings.Contains(folded, "по этим темам") || strings.Contains(folded, "из этих тем")
-	readyRequest := initial && ((strings.Contains(folded, "дайын") && (strings.Contains(folded, "сурак") || strings.Contains(folded, "тест") || strings.Contains(folded, "квиз"))) || (strings.Contains(folded, "готов") && (strings.Contains(folded, "вопрос") || strings.Contains(folded, "тест"))) || strings.Contains(folded, "ready-made"))
+	readyRequest := initial && !in.Forwarded && agentReadyFileRequest(q)
+	request.ReadyOnly = request.ReadyOnly || readyRequest
 	if in.Document == nil && request.Source == "" && (readyRequest || (waiting && pending.ready && !initial)) {
-		quizWait(key, pendingQuiz{count: request.Count, ready: true})
+		quizWait(key, pendingQuiz{count: request.Count, ready: true, lang: request.Lang, explicitLang: request.LanguageExplicit})
 		return text(tr(lang, "Дайын сұрақтар мен жауаптар бар Word (.docx), PDF немесе Excel (.xlsx) файлын жіберіңіз, 4 МБ-қа дейін. Сұрақтарды өзгертпей оқып, алдын ала қарап таңдауға сілтеме беремін.", "Пришлите Word (.docx), PDF или Excel (.xlsx) с готовыми вопросами и ответами, до 4 МБ. Прочитаю их без генерации и дам ссылку для проверки и выбора.", "Send a Word (.docx), PDF or Excel (.xlsx) file with the existing questions and answers, up to 4 MB. I will import them without generating new questions and give you a review link.")), true
 	}
 	if strings.Contains(folded, "конспект") || strings.Contains(folded, "lecture") || strings.Contains(folded, "notes") {
@@ -325,7 +342,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 		quizWait(key, pendingQuiz{topic: request.Topic, notes: request.Notes})
 		return text(tr(lang, "Неше сұрақ болсын? Қажетті санын жазыңыз.", "Сколько вопросов сделать? Укажите количество.", "How many questions would you like?")), true
 	}
-	if (len(request.Data) == 0 || request.Notes) && request.Source == "" && (request.Count < 1 || request.Count > 20) {
+	if (len(request.Data) == 0 || (request.Notes && request.Count != 0)) && request.Source == "" && (request.Count < 1 || request.Count > 20) {
 		quizWait(key, pendingQuiz{count: request.Count, notes: request.Notes, topic: request.Topic})
 		return text(tr(lang, "Тақырып не конспект бойынша бір ретте 1–20 сұрақ жасаймын. Қажетті санын жазыңыз.", "Из темы или конспекта создаю 1–20 вопросов за раз. Укажите количество.", "For a topic or notes, choose 1–20 questions per request.")), true
 	}
@@ -352,7 +369,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	result := CreateQuiz(cctx, u, request)
 	if result.NeedCount {
 		rememberAttachment(key, in.Document)
-		quizWait(key, pendingQuiz{source: result.Source, notes: request.Notes, file: result.Source == "" && in.Document != nil})
+		quizWait(key, pendingQuiz{source: result.Source, notes: result.Notes || request.Notes, file: result.Source == "" && in.Document != nil, lang: request.Lang, explicitLang: request.LanguageExplicit})
 		if result.Count > 0 {
 			return text(tr(lang, fmt.Sprintf("%d тақырып оқылды. Жалпы шамамен қанша сұрақ керек? Санын жазыңыз.", result.Count), fmt.Sprintf("Прочитано тем: %d. Сколько примерно вопросов нужно всего? Напишите число.", result.Count), fmt.Sprintf("Read %d topics. About how many questions would you like in total?", result.Count))), true
 		}
@@ -360,13 +377,15 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	}
 	if result.ConfirmFirst {
 		rememberAttachment(key, in.Document)
-		quizWait(key, pendingQuiz{count: request.Count, first: true})
+		quizWait(key, pendingQuiz{count: request.Count, ready: request.ReadyOnly, first: true, lang: request.Lang, explicitLang: request.LanguageExplicit})
 		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Кейбір дұрыс жауаптар белгіленбеген. Жауабы белгіленбеген сұрақтарда бірінші жауап нұсқасы дұрыс па? Иә немесе жоқ деп жазыңыз.", result.Count), fmt.Sprintf("В файле найдено %d вопросов. Часть ответов не отмечена. В вопросах без отметки верен первый вариант? Напишите да или нет.", result.Count), fmt.Sprintf("Found %d questions. Some answer keys are missing. For unmarked questions, is the first option correct? Reply yes or no.", result.Count))), true
 	}
 	if result.Error != "" {
 		ratelimit.Reset(ctx, dedupe)
 		return text(Format(result.Error)), true
 	}
+	request.Notes = request.Notes || result.Notes
+	request.ReadyOnly = request.ReadyOnly || result.Ready
 	rememberQuiz(key, request, result.Count)
 	rememberAttachment(key, in.Document)
 	quizClear(key)

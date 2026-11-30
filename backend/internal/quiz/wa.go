@@ -1,7 +1,6 @@
 package quiz
 
-// The WhatsApp adapter uses the web handlers for file parsing and note generation, so consent,
-// content sniffing, AI quotas and private draft ownership have exactly the same checks.
+// The WhatsApp adapter shares the web parsers, consent and quiz storage checks.
 import (
 	"bytes"
 	"context"
@@ -17,11 +16,13 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
 )
 
 type WARequest struct {
 	Topic, FileName, Lang string
+	ReplyLang             string
 	Source                string
 	OwnerKey              string
 	Force                 bool
@@ -36,6 +37,7 @@ type WARequest struct {
 	Data                  []byte
 	Count                 int
 	Notes                 bool
+	ReadyOnly             bool
 }
 type WAResult struct {
 	URL          string
@@ -44,22 +46,25 @@ type WAResult struct {
 	ConfirmFirst bool
 	NeedCount    bool
 	Source       string
+	Notes        bool
+	Ready        bool
 }
 
 func WAReady() bool { return features.Enabled(Feature) }
 func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
+	replyLang := in.replyLanguage()
 	if !WAReady() {
-		return WAResult{Error: waQuizMessage(in.Lang, "Квиз қазір қолжетімсіз.", "Квизы сейчас недоступны.", "Quizzes are unavailable right now.")}
+		return WAResult{Error: waQuizMessage(replyLang, "Квиз қазір қолжетімсіз.", "Квизы сейчас недоступны.", "Quizzes are unavailable right now.")}
 	}
 	in.Lang = outputLang(in.Lang)
 	if u == nil {
 		return guestWAQuiz(ctx, in)
 	}
 	if len(in.Data) > readyMaxBytes {
-		return WAResult{Error: waQuizMessage(in.Lang, "Файл 4 МБ-тан аспасын.", "Размер файла — до 4 МБ.", "Files must be up to 4 MB.")}
+		return WAResult{Error: waQuizMessage(replyLang, "Файл 4 МБ-тан аспасын.", "Размер файла — до 4 МБ.", "Files must be up to 4 MB.")}
 	}
-	r, _ := http.NewRequestWithContext(ctx, "POST", "/api/quiz/import/ready?lang="+in.Lang, bytes.NewReader(in.Data))
-	r.Header.Set("Accept-Language", in.Lang)
+	r, _ := http.NewRequestWithContext(ctx, "POST", "/api/quiz/import/ready?lang="+replyLang, bytes.NewReader(in.Data))
+	r.Header.Set("Accept-Language", replyLang)
 	w := httptest.NewRecorder()
 	if !needConsent(w, r, u) {
 		return waQuizError(w)
@@ -72,7 +77,7 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		source, err := photoQuestions(ctx, in.Data)
 		if err != nil {
 			waRefund(ctx, u.ID, visionCost())
-			return WAResult{Error: waQuizMessage(in.Lang, "Фото анық оқылмады. Анығырақ фото жіберіңіз.", "Не удалось чётко прочитать фото. Пришлите более чёткое.", "Unable to read the image clearly. Send a clearer photo.")}
+			return WAResult{Error: waQuizMessage(replyLang, "Фото анық оқылмады. Анығырақ фото жіберіңіз.", "Не удалось чётко прочитать фото. Пришлите более чёткое.", "Unable to read the image clearly. Send a clearer photo.")}
 		}
 		in.Source = source
 		in.Data = nil
@@ -81,72 +86,47 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	if _, durable := quizjob.From(ctx); durable && photo {
 		readyCost = visionCost()
 	}
-	if in.Source != "" {
-		if runes(in.Source) > 8000 {
-			return WAResult{Error: waQuizMessage(in.Lang, "Мәтін тым ұзын.", "Текст слишком длинный.", "The text is too long.")}
-		}
-		items := parseReadyLines(readySourceText(in.Source))
-		hasOptions := false
-		for _, item := range items {
-			if readyQuestionHasAnswerStructure(item.Question) {
-				hasOptions = true
-			}
-		}
-		if len(items) > 0 && hasOptions {
-			if in.Playable {
-				return playableWAReady(ctx, in, items, u.ID, readyCost)
-			}
-			token, err := storeReadyDraft(u.ID, "WhatsApp test", readyResult{Kind: "text", Items: items})
-			if err != nil {
-				return WAResult{Error: waQuizMessage(in.Lang, "Алдын ала қарау жасалмады. Қайта көріңіз.", "Не удалось подготовить просмотр. Попробуйте снова.", "Unable to prepare the preview. Try again.")}
-			}
-			return WAResult{URL: "/quiz/new?import=" + token, Count: len(items)}
-		}
+	if runes(in.Source) > 8000 {
+		return WAResult{Error: waQuizMessage(replyLang, "Мәтін тым ұзын.", "Текст слишком длинный.", "The text is too long.")}
 	}
-	if len(in.Data) > 0 && !in.Notes {
-		importReady(w, r, u)
-		if w.Code != 200 {
+	ready, code := prepareWAMaterial(ctx, &in)
+	if code != "" {
+		return waReadyError(w, r, replyLang, code)
+	}
+	if len(ready.Items) > 0 {
+		if legacyNeedsConfirmation(in.Data, ready.Items) {
+			if !in.FirstAnswerConfirmed {
+				return WAResult{Count: len(ready.Items), ConfirmFirst: true}
+			}
+			firstAnswerKeys(ready.Items)
+		}
+		if in.Playable {
+			return playableWAReady(ctx, in, ready.Items, u.ID, readyCost)
+		}
+		name := in.FileName
+		if ready.Kind == "text" {
+			name = "WhatsApp test"
+		}
+		token, err := storeReadyDraft(u.ID, name, ready)
+		if err != nil {
+			return WAResult{Error: waQuizMessage(replyLang, "Алдын ала қарау жасалмады. Қайта көріңіз.", "Не удалось подготовить просмотр. Попробуйте снова.", "Unable to prepare the preview. Try again.")}
+		}
+		return WAResult{URL: "/quiz/new?import=" + token, Count: len(ready.Items), Ready: true}
+	}
+	notesFile := in.Notes && len(in.Data) > 0
+	if notesFile {
+		source, err := readWANotes(ctx, in)
+		if err != nil {
+			return waNotesReadError(replyLang)
+		}
+		if runes(source) < minSourceRunes {
+			fail(w, r, "text_too_short", 422)
 			return waQuizError(w)
 		}
-		var result readyResult
-		if json.Unmarshal(w.Body.Bytes(), &result) != nil {
-			return WAResult{Error: waQuizMessage(in.Lang, "Файлды қайта жүктеңіз.", "Загрузите файл ещё раз.", "Upload the file again.")}
-		}
-		if legacyNeedsConfirmation(in.Data, result.Items) {
-			if !in.FirstAnswerConfirmed {
-				return WAResult{Count: len(result.Items), ConfirmFirst: true}
-			}
-			firstAnswerKeys(result.Items)
-		}
-		hasOptions := result.Kind == "xlsx"
-		for _, item := range result.Items {
-			if readyQuestionHasAnswerStructure(item.Question) {
-				hasOptions = true
-			}
-		}
-		if len(result.Items) > 0 && !hasOptions {
-			var text strings.Builder
-			for i, item := range result.Items {
-				fmt.Fprintf(&text, "%d. %s\n", i+1, item.Question.Prompt)
-			}
-			in.Source = text.String()
-			in.Data = nil
-		} else {
-			if in.Playable {
-				return playableWAReady(ctx, in, result.Items, u.ID, readyCost)
-			}
-			token, err := storeReadyDraft(u.ID, in.FileName, result)
-			if err != nil {
-				return WAResult{Error: waQuizMessage(in.Lang, "Файл тым үлкен.", "Файл слишком большой.", "The file is too large.")}
-			}
-			return WAResult{URL: "/quiz/new?import=" + token, Count: len(result.Items)}
-		}
-	}
-	if !in.LanguageExplicit && in.Source != "" {
-		in.Lang = sourceLanguage(in.Source, in.Lang)
+		in.Source = source
 	}
 	if in.Count == 0 && (photo || in.AskCount || in.Notes) {
-		return WAResult{NeedCount: true, Source: in.Source, Count: len(parseReadyLines(readySourceText(in.Source)))}
+		return waCountClarification(in, notesFile)
 	}
 	if in.Count == 0 {
 		in.Count = len(parseReadyLines(readySourceText(in.Source)))
@@ -155,9 +135,13 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		return WAResult{NeedCount: true, Source: in.Source}
 	}
 	if in.Count < 1 || in.Count > 300 {
-		return WAResult{Error: waQuizMessage(in.Lang, "1–300 сұрақ таңдаңыз.", "Выберите 1–300 вопросов.", "Choose 1–300 questions.")}
+		return WAResult{Error: waQuizMessage(replyLang, "1–300 сұрақ таңдаңыз.", "Выберите 1–300 вопросов.", "Choose 1–300 questions.")}
 	}
-	opts := GenOptions{Count: in.Count, Lang: in.Lang, Difficulty: "medium", Types: []string{TMCQ}}
+	quizLang := in.Lang
+	if !in.LanguageExplicit && in.Source != "" {
+		quizLang = materiallang.Detect(in.Source, quizLang)
+	}
+	opts := GenOptions{Count: in.Count, Lang: quizLang, Difficulty: "medium", Types: []string{TMCQ}}
 	fullCount := opts.Count
 	opts.Count = min(opts.Count, 20)
 	if !opts.normalize(r, false) {
@@ -165,55 +149,18 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		return waQuizError(w)
 	}
 	opts.Count = fullCount
-	if in.Notes && len(in.Data) > 0 {
-		// Same extractors as the file-to-quiz form. No original upload is retained.
-		file := &notes{images: map[int][]byte{}}
-		err := file.add(ctx, in.FileName, in.Data)
-		if err != nil {
-			return WAResult{Error: waQuizMessage(in.Lang, "Конспект оқылмады. Мәтіні таңдалатын Word/PDF жүктеңіз.", "Не удалось прочитать конспект. Пришлите Word/PDF с текстом.", "Unable to read the notes. Send Word or a PDF with selectable text.")}
+	material, origin := in.Source, "ai_topic"
+	if in.Notes {
+		material, _ = truncateSource(material)
+		origin = "ai_files"
+	} else {
+		if material == "" {
+			material = in.Topic
 		}
-		source := file.joined()
-		if !in.LanguageExplicit {
-			opts.Lang = sourceLanguage(source, opts.Lang)
+		material = clean(material, false)
+		if runes(material) < 3 || (in.Source == "" && runes(material) > 500) {
+			return WAResult{Error: waQuizMessage(replyLang, "Тақырыпты 3–500 таңбамен жазыңыз.", "Напишите тему: 3–500 символов.", "Write a topic in 3–500 characters.")}
 		}
-		if runes(source) < minSourceRunes {
-			fail(w, r, "text_too_short", 422)
-			return waQuizError(w)
-		}
-		cost := max(1, (opts.Count+19)/20)
-		if _, durable := quizjob.From(ctx); durable && photo {
-			cost += visionCost()
-		}
-		if !gate(w, r, u) || !waChargeOrFail(w, r, u, cost) {
-			return waQuizError(w)
-		}
-		source, _ = truncateSource(source)
-		title, qs, err := generateWABatches(ctx, source, opts, false, true, in.Resume, in.Checkpoint)
-		if err != nil {
-			waRefund(ctx, u.ID, cost)
-			return WAResult{Error: waQuizMessage(in.Lang, "Квиз жасалмады. Кейін қайта көріңіз.", "Не удалось создать квиз. Попробуйте позже.", "Unable to create the quiz. Try again later.")}
-		}
-		if in.Playable {
-			result, err := rememberWAGuest(ctx, in.OwnerKey, title, "ai_files", qs, u.ID, cost)
-			if err == nil {
-				return result
-			}
-			waRefund(ctx, u.ID, cost)
-			return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
-		}
-		result, err := saveWADraft(ctx, u.ID, opts, title, "ai_files", qs, cost)
-		if err != nil {
-			waRefund(ctx, u.ID, cost)
-			return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
-		}
-		return result
-	}
-	topic := clean(in.Topic, false)
-	if in.Source != "" {
-		topic = clean(in.Source, false)
-	}
-	if runes(topic) < 3 || (in.Source == "" && runes(topic) > 500) {
-		return WAResult{Error: waQuizMessage(in.Lang, "Тақырыпты 3–500 таңбамен жазыңыз.", "Напишите тему: 3–500 символов.", "Write a topic in 3–500 characters.")}
 	}
 	cost := max(1, (opts.Count+19)/20)
 	if _, durable := quizjob.From(ctx); durable && photo {
@@ -222,41 +169,137 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 	if !gate(w, r, u) || !waChargeOrFail(w, r, u, cost) {
 		return waQuizError(w)
 	}
-	title, qs, err := generateWASourceCheckpoint(ctx, topic, opts, in.Source != "", in.Resume, in.Checkpoint)
+	title, qs, err := generateWABatches(ctx, material, opts, in.Source != "" && !in.Notes, in.Notes, in.Resume, in.Checkpoint)
 	if err != nil {
 		waRefund(ctx, u.ID, cost)
-		return WAResult{Error: waQuizMessage(in.Lang, "Квиз жасалмады. Кейін қайта көріңіз.", "Не удалось создать квиз. Попробуйте позже.", "Unable to create the quiz. Try again later.")}
+		return WAResult{Error: waQuizMessage(replyLang, "Квиз жасалмады. Кейін қайта көріңіз.", "Не удалось создать квиз. Попробуйте позже.", "Unable to create the quiz. Try again later.")}
 	}
+	var result WAResult
 	if in.Playable {
-		result, err := rememberWAGuest(ctx, in.OwnerKey, title, "ai_topic", qs, u.ID, cost)
-		if err == nil {
-			return result
-		}
-		waRefund(ctx, u.ID, cost)
-		return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
+		result, err = rememberWAGuest(ctx, in.OwnerKey, title, origin, qs, u.ID, cost)
+	} else {
+		result, err = saveWADraft(ctx, u.ID, opts, title, origin, qs, cost)
 	}
-	result, err := saveWADraft(ctx, u.ID, opts, title, "ai_topic", qs, cost)
 	if err != nil {
 		waRefund(ctx, u.ID, cost)
-		return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
+		return WAResult{Error: waQuizMessage(replyLang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
 	}
+	result.Notes = in.Notes
 	return result
 }
 
+// WAFileIsNotes lets the WhatsApp executor route large, unclassified lecture
+// requests to the durable generation queue without changing ready imports.
+func WAFileIsNotes(ctx context.Context, data []byte) bool {
+	if len(data) == 0 || len(data) > readyMaxBytes {
+		return false
+	}
+	ready, err := readyBytesContext(ctx, data)
+	return err == nil && waFileIsNotes(ready)
+}
+
+func waFileIsNotes(ready readyResult) bool {
+	return len(ready.Items) == 0 && (ready.Kind == "docx" || ready.Kind == "pdf")
+}
+
+func prepareWAMaterial(ctx context.Context, in *WARequest) (readyResult, string) {
+	if in.ReadyOnly {
+		in.Notes = false
+	}
+	if in.Notes {
+		return readyResult{}, ""
+	}
+	var ready readyResult
+	if len(in.Data) > 0 {
+		var err error
+		ready, err = readyBytesContext(ctx, in.Data)
+		if err != nil {
+			return readyResult{}, readyErrorCode(err)
+		}
+		if !in.ReadyOnly && waFileIsNotes(ready) {
+			in.Notes = true
+			return readyResult{}, ""
+		}
+	} else if in.Source != "" {
+		ready = readyResult{Kind: "text", Items: parseReadyLines(readySourceText(in.Source))}
+	}
+	if len(ready.Items) > readyMaxQuestions {
+		return readyResult{}, "questions"
+	}
+	if len(ready.Items) == 0 && (in.ReadyOnly || len(in.Data) > 0) {
+		return readyResult{}, "empty"
+	}
+	if in.ReadyOnly || ready.Kind == "xlsx" {
+		return ready, ""
+	}
+	for _, item := range ready.Items {
+		if readyQuestionHasAnswerStructure(item.Question) {
+			return ready, ""
+		}
+	}
+	if len(ready.Items) > 0 && len(in.Data) > 0 {
+		var text strings.Builder
+		for i, item := range ready.Items {
+			fmt.Fprintf(&text, "%d. %s\n", i+1, item.Question.Prompt)
+		}
+		in.Source, in.Data = text.String(), nil
+	}
+	return readyResult{}, ""
+}
+
+func readWANotes(ctx context.Context, in WARequest) (string, error) {
+	file := &notes{images: map[int][]byte{}}
+	if err := file.add(ctx, in.FileName, in.Data); err != nil {
+		return "", err
+	}
+	return file.joined(), nil
+}
+
+func waCountClarification(in WARequest, notesFile bool) WAResult {
+	if notesFile {
+		// Keep the original file in the caller's private context so the follow-up
+		// can use the full text even when it is longer than a WhatsApp message.
+		return WAResult{NeedCount: true, Notes: true}
+	}
+	return WAResult{NeedCount: true, Notes: in.Notes, Source: in.Source, Count: len(parseReadyLines(readySourceText(in.Source)))}
+}
+
+func waReadyError(w *httptest.ResponseRecorder, r *http.Request, lang, code string) WAResult {
+	if code == "empty" {
+		return WAResult{Error: waQuizMessage(lang, "Файлда дайын сұрақтар табылмады. Сұрақтар мен жауап кілті бар файл жіберіңіз.", "Готовые вопросы не найдены. Пришлите файл с вопросами и ключом.", "No prepared questions found. Send a file with questions and an answer key.")}
+	}
+	readyFail(w, r, code, http.StatusUnprocessableEntity)
+	return waQuizError(w)
+}
+
+func waNotesReadError(lang string) WAResult {
+	return WAResult{Error: waQuizMessage(lang, "Конспект оқылмады. Мәтіні таңдалатын Word/PDF жүктеңіз.", "Не удалось прочитать конспект. Пришлите Word/PDF с текстом.", "Unable to read the notes. Send Word or a PDF with selectable text.")}
+}
+
 func playableWAReady(ctx context.Context, in WARequest, items []readyItem, uid int64, cost int) WAResult {
+	replyLang := in.replyLanguage()
 	questions := make([]Question, 0, len(items))
 	for _, item := range items {
 		if len(item.Issues) != 0 {
-			return WAResult{Error: waReadyIssuesMessage(in.Lang, items)}
+			return WAResult{Error: waReadyIssuesMessage(replyLang, items)}
 		}
 		questions = append(questions, item.Question)
 	}
 	result, err := rememberWAGuest(ctx, in.OwnerKey, "WhatsApp test", "document", questions, uid, cost)
 	if err != nil {
-		return WAResult{Error: waQuizMessage(in.Lang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
+		return WAResult{Error: waQuizMessage(replyLang, "Квиз сақталмады.", "Не удалось сохранить квиз.", "Unable to save the quiz.")}
 	}
+	result.Ready = true
 	return result
 }
+
+func (in WARequest) replyLanguage() string {
+	if in.ReplyLang == "" {
+		return outputLang(in.Lang)
+	}
+	return outputLang(in.ReplyLang)
+}
+
 func waQuizMessage(lang, kk, ru, en string) string {
 	if lang == "ru" {
 		return ru

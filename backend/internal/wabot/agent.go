@@ -15,6 +15,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/quiz"
 )
 
@@ -489,8 +490,7 @@ func agentSlotPlan(t agentThread, q, lang string) chat.WAAgentPlan {
 }
 
 func agentFirstAnswerTurn(t *agentThread, in Incoming, q string) bool {
-	return t.Waiting == "first" && t.LastAsked == "first" && t.Attachment != nil && authoredPrivateText(in) &&
-		!strings.ContainsAny(strings.TrimSpace(Normalize(in.Text)), "«»“”„\"'\n") && (IsYes(q) || IsNo(q))
+	return t.Waiting == "first" && t.LastAsked == "first" && t.Attachment != nil && authoredQuizConfirmation(in) && (IsYes(q) || IsNo(q))
 }
 
 func agentJobCommand(q string) string {
@@ -656,8 +656,7 @@ func executeAgentAction(ctx context.Context, s Settings, in Incoming, u *auth.Us
 
 func agentReadyFileRequest(q string) bool {
 	q = commandLetters.Replace(strings.ToLower(q))
-	return (strings.Contains(q, "дайын") || strings.Contains(q, "готов") || strings.Contains(q, "ready") || strings.Contains(q, "existing")) &&
-		(calcContains(q, "файл", "file", "word", "docx", "pdf", "excel") || calcContains(q, "дайын сурак", "готовые вопросы", "готовых вопросов", "existing questions"))
+	return calcContains(q, "дайын файл", "дайын сурак", "дайын тест", "готовый файл", "готового файла", "готовом файле", "готовые вопрос", "готовых вопрос", "готовыми вопрос", "готовый тест", "готового теста", "existing questions", "prepared questions", "ready-made")
 }
 
 func agentPersonalCaption(q, kind string) bool {
@@ -684,14 +683,15 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	freshMaterial := in.Document != nil || quizSourceText(in.Text)
 	readyRequest := !freshMaterial && agentReadyFileRequest(in.Text)
 	if readyRequest {
-		a.Source = "ready"
-		if t.Waiting == "" || t.Task.Source != "ready" {
+		reusesMaterial := a.Source == "previous" && (t.Source != "" || t.Attachment != nil)
+		if !reusesMaterial && (t.Waiting == "" || t.Task.Source != "ready") {
 			// A newly requested ready file is independent of an earlier draft.
 			t.Source, t.Attachment, t.AttachmentNotes = "", nil, false
 			t.Task = chat.WAAction{}
 		}
+		a.Source = "ready"
 	}
-	if freshMaterial && t.Waiting == "source" && t.Task.Source == "ready" && in.Document != nil {
+	if in.Document != nil && (t.Waiting == "source" && t.Task.Source == "ready" || !in.Forwarded && agentReadyFileRequest(in.Text)) {
 		a.Source = "ready"
 	}
 	numericSlot := t.LastAsked != "" && t.LastAsked == t.Waiting && (t.Waiting == "parts" || t.Waiting == "perPart" || t.Waiting == "total")
@@ -702,6 +702,9 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	}
 	sameTask := t.Task.Kind == "quiz" && !newTopic && (!freshMaterial || t.Waiting == "source")
 	if sameTask {
+		if (a.Source == "" || a.Source == "previous") && (t.Task.Source == "notes" || t.Task.Source == "ready") {
+			a.Source = t.Task.Source
+		}
 		if a.Total == 0 {
 			a.Total = t.Task.Total
 		}
@@ -738,9 +741,11 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if explicit != "" {
 		a.Lang = explicit
 	} else if t.Source != "" {
-		a.Lang = DetectLang(t.Source, a.Lang)
+		a.Lang = materiallang.Detect(t.Source, a.Lang)
+	} else if t.Attachment != nil && sameTask && t.Task.Lang != "" {
+		a.Lang = t.Task.Lang
 	}
-	readyText := quiz.IsReadyQuizText(t.Source)
+	readyText := !t.AttachmentNotes && quiz.IsReadyQuizText(t.Source)
 	if freshMaterial && in.Document == nil && readyText {
 		// The numbers in a pasted ready quiz belong to that quiz.
 		a.Total = 0
@@ -750,7 +755,8 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if a.Total > 0 && a.Parts > a.Total {
 		return text(tr(lang, "Бөлік саны сұрақ санынан артық. Қанша бөлік керек?", "Число частей больше числа вопросов. Сколько частей нужно?", "There are more parts than questions. How many parts do you want?")), "The requested partition needs clarification."
 	}
-	if a.Total > 0 && a.Parts > 0 && a.PerPart == 0 && a.Total%a.Parts == 0 {
+	derivedPerPart := a.Total > 0 && a.Parts > 0 && a.PerPart == 0 && a.Total%a.Parts == 0
+	if derivedPerPart {
 		a.PerPart = a.Total / a.Parts
 	}
 	if a.Total > 0 && a.PerPart > 0 && a.Parts == 0 {
@@ -774,14 +780,18 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if a.Total == 0 && t.Attachment == nil && !readyText {
 		return ask("total", tr(lang, "Жалпы шамамен қанша сұрақ керек? Санын жазыңыз.", "Сколько примерно вопросов нужно всего? Напишите число.", "About how many questions would you like in total?"))
 	}
-	if a.Split && a.Parts == 0 && a.PerPart == 0 {
-		return ask("parts", tr(lang, fmt.Sprintf("Жалпы %d сұрақты қанша бөлікке бөлемін? Мысалы, 4 бөлікке немесе «50 сұрақтан» деп жазыңыз.", a.Total), fmt.Sprintf("На сколько частей разделить все %d вопросов? Например, 4 части или «по 50 вопросов».", a.Total), fmt.Sprintf("How many parts should the %d questions have? For example 4 parts or 50 questions per part.", a.Total)))
-	}
-	request := QuizRequest{Topic: a.Topic, Source: t.Source, OwnerKey: key, Lang: a.Lang, Count: a.Total, LanguageExplicit: a.LanguageExplicit, Notes: t.AttachmentNotes, AskCount: a.Total == 0}
+	request := QuizRequest{Topic: a.Topic, Source: t.Source, OwnerKey: key, Lang: a.Lang, ReplyLang: lang, Count: a.Total, LanguageExplicit: a.LanguageExplicit, Notes: t.AttachmentNotes, ReadyOnly: a.Source == "ready", AskCount: a.Total == 0}
 	request.Playable = u != nil && (a.Parts > 1 || a.PerPart > 0 && (a.Total == 0 || a.PerPart < a.Total))
 	if t.Attachment != nil {
 		request.FileName = t.Attachment.FileName
 		request.Data = t.Attachment.Data
+	}
+	needsParts := a.Split && a.Parts == 0 && a.PerPart == 0
+	if !request.ReadyOnly && !request.Notes && (request.Count >= 40 || (needsParts && request.Count == 0)) && quiz.WAFileIsNotes(ctx, request.Data) {
+		request.Notes, t.AttachmentNotes, t.Task.Source = true, true, "notes"
+	}
+	if needsParts && !(a.Total == 0 && request.Notes) {
+		return ask("parts", tr(lang, fmt.Sprintf("Жалпы %d сұрақты қанша бөлікке бөлемін? Мысалы, 4 бөлікке немесе «50 сұрақтан» деп жазыңыз.", a.Total), fmt.Sprintf("На сколько частей разделить все %d вопросов? Например, 4 части или «по 50 вопросов».", a.Total), fmt.Sprintf("How many parts should the %d questions have? For example 4 parts or 50 questions per part.", a.Total)))
 	}
 	q := strings.TrimSpace(Normalize(in.Text))
 	if stripped, ok := Trigger(q); ok {
@@ -840,6 +850,9 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	}
 	r := CreateQuiz(cctx, u, request)
 	if r.NeedCount {
+		if r.Notes {
+			t.AttachmentNotes, t.Task.Source = true, "notes"
+		}
 		if r.Source != "" {
 			if utf8.RuneCountInString(r.Source) > 8000 {
 				return text(agentInputTooLarge(lang)), "Source exceeded the input limit."
@@ -855,8 +868,19 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if r.Error != "" {
 		return text(r.Error), "Quiz generation failed; no completed quiz was reported."
 	}
-	if r.URL == "" || (request.Count > 0 && r.Count != request.Count) {
+	if r.URL == "" || r.Count < 1 || (!r.Ready && request.Count > 0 && r.Count != request.Count) {
 		return text(agentUnavailable(lang)), "Quiz result failed validation."
+	}
+	if r.Notes {
+		t.AttachmentNotes, t.Task.Source = true, "notes"
+	} else if r.Ready {
+		t.AttachmentNotes, t.Task.Source = false, "ready"
+		if r.Count != request.Count && derivedPerPart {
+			a.PerPart, t.Task.PerPart = 0, 0
+		}
+		if a.PerPart > 0 {
+			t.Task.Parts = (r.Count + a.PerPart - 1) / a.PerPart
+		}
 	}
 	t.Task.Total = r.Count
 	t.Waiting, t.LastAsked, t.JobID = "", "", ""

@@ -1,16 +1,17 @@
 package quiz
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
@@ -210,42 +211,9 @@ func readyBytes(data []byte) (readyResult, error) {
 	return readyBytesContext(context.Background(), data)
 }
 
-func readyBytesContext(ctx context.Context, data []byte) (readyResult, error) {
-	result := readyResult{Items: []readyItem{}}
-	var err error
-	switch {
-	case bytes.HasPrefix(data, []byte("%PDF-")):
-		var lines []sourceLine
-		result.Kind = "pdf"
-		lines, result.Pages, err = readyPDFContext(ctx, data)
-		if err == nil {
-			result.Items = parseReadyLines(lines)
-		}
-	case isZip(data):
-		zip, e := openOOXML(data)
-		if e != nil {
-			return result, e
-		}
-		if zip.has("word/document.xml") {
-			var lines []sourceLine
-			result.Kind = "docx"
-			lines, err = readyDOCX(data)
-			if err == nil {
-				result.Items = parseReadyLines(lines)
-			}
-		} else if zip.has("xl/workbook.xml") {
-			result.Kind = "xlsx"
-			result.Items, err = readyXLSX(data)
-		} else {
-			err = errType
-		}
-	default:
-		err = errType
-	}
-	return result, err
-}
 func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
-	errorResult := func(kk, ru, en string) WAResult { return WAResult{Error: waQuizMessage(in.Lang, kk, ru, en)} }
+	replyLang := in.replyLanguage()
+	errorResult := func(kk, ru, en string) WAResult { return WAResult{Error: waQuizMessage(replyLang, kk, ru, en)} }
 	if len(in.OwnerKey) != 24 {
 		return errorResult("Квиз жасалмады.", "Не удалось создать квиз.", "Unable to create the quiz.")
 	}
@@ -270,21 +238,10 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 		in.Source = text
 		in.Data = nil
 	}
-	var ready readyResult
-	if len(in.Data) > 0 && !in.Notes {
-		var err error
-		ready, err = readyBytesContext(ctx, in.Data)
-		if err != nil {
-			return errorResult("Файл оқылмады. Word/PDF/Excel жіберіңіз.", "Не удалось прочитать файл. Пришлите Word/PDF/Excel.", "Unable to read the file. Send Word/PDF/Excel.")
-		}
-	} else if in.Source != "" {
-		items := parseReadyLines(readySourceText(in.Source))
-		for _, it := range items {
-			if readyQuestionHasAnswerStructure(it.Question) {
-				ready = readyResult{Kind: "text", Items: items}
-				break
-			}
-		}
+	ready, code := prepareWAMaterial(ctx, &in)
+	if code != "" {
+		r, _ := http.NewRequestWithContext(ctx, "POST", "/api/quiz/import/ready?lang="+replyLang, nil)
+		return waReadyError(httptest.NewRecorder(), r, replyLang, code)
 	}
 	if legacyNeedsConfirmation(in.Data, ready.Items) {
 		if !in.FirstAnswerConfirmed {
@@ -293,55 +250,28 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 		firstAnswerKeys(ready.Items)
 	}
 	if len(ready.Items) > 0 {
-		hasOptions := ready.Kind == "xlsx"
-		for _, item := range ready.Items {
-			if readyQuestionHasAnswerStructure(item.Question) {
-				hasOptions = true
-			}
-		}
-		if !hasOptions {
-			var text strings.Builder
-			for i, item := range ready.Items {
-				fmt.Fprintf(&text, "%d. %s\n", i+1, item.Question.Prompt)
-			}
-			in.Source = text.String()
-			in.Data = nil
-			ready.Items = nil
-		}
+		return playableWAReady(ctx, in, ready.Items, 0, 0)
 	}
-	if len(ready.Items) > 0 {
-		qs := []Question{}
-		for _, item := range ready.Items {
-			if len(item.Issues) > 0 {
-				return WAResult{Error: waReadyIssuesMessage(in.Lang, ready.Items)}
-			}
-			qs = append(qs, item.Question)
+	notesFile := in.Notes && len(in.Data) > 0
+	if notesFile {
+		source, err := readWANotes(ctx, in)
+		if err != nil {
+			return waNotesReadError(replyLang)
 		}
-		result, err := rememberWAGuest(ctx, in.OwnerKey, "WhatsApp test", "document", qs, 0, 0)
-		if err == nil {
-			return result
+		if runes(source) < minSourceRunes {
+			return errorResult("Конспект мәтіні тым қысқа.", "Слишком мало текста в конспекте.", "There is too little text in the notes.")
 		}
-		return errorResult("Сұрақтарды тексеріп, қайта жіберіңіз.", "Проверьте вопросы и отправьте снова.", "Review the questions and send them again.")
-	}
-	if len(in.Data) > 0 {
-		notes := &notes{images: map[int][]byte{}}
-		if notes.add(ctx, in.FileName, in.Data) != nil {
-			return errorResult("Конспект оқылмады.", "Не удалось прочитать конспект.", "Unable to read the notes.")
-		}
-		in.Source = notes.joined()
+		in.Source = source
 	}
 	topic := in.Topic
 	if in.Source != "" {
 		topic = in.Source
 	}
-	if runes(topic) < 3 || runes(topic) > 8000 {
+	if runes(topic) < 3 || (!notesFile && runes(topic) > 8000) {
 		return errorResult("Қай тақырыптан квиз керек?", "На какую тему сделать квиз?", "What topic should the quiz cover?")
 	}
-	if !in.LanguageExplicit && in.Source != "" {
-		in.Lang = sourceLanguage(in.Source, in.Lang)
-	}
 	if in.Count == 0 && (photo || in.AskCount || in.Notes) {
-		return WAResult{NeedCount: true, Source: in.Source, Count: len(parseReadyLines(readySourceText(in.Source)))}
+		return waCountClarification(in, notesFile)
 	}
 	count := in.Count
 	if count == 0 {
@@ -353,15 +283,25 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	if count < 1 || count > 300 {
 		return errorResult("1–300 сұрақ таңдаңыз.", "Выберите 1–300 вопросов.", "Choose 1–300 questions.")
 	}
-	opts := GenOptions{Count: count, Lang: outputLang(in.Lang), Difficulty: "medium", Types: []string{TMCQ}}
+	quizLang := in.Lang
+	if !in.LanguageExplicit && in.Source != "" {
+		quizLang = materiallang.Detect(in.Source, quizLang)
+	}
+	opts := GenOptions{Count: count, Lang: outputLang(quizLang), Difficulty: "medium", Types: []string{TMCQ}}
+	origin := "ai_topic"
+	if in.Notes {
+		topic, _ = truncateSource(topic)
+		origin = "ai_files"
+	}
 	title, qs, err := generateWABatches(ctx, topic, opts, in.Source != "" && !in.Notes, in.Notes, in.Resume, in.Checkpoint)
 	if err != nil {
 		return errorResult("Квиз жасалмады. Қайта көріңіз.", "Не удалось создать квиз. Попробуйте снова.", "Unable to create the quiz. Try again.")
 	}
-	result, err := rememberWAGuest(ctx, in.OwnerKey, title, "ai_topic", qs, 0, 0)
+	result, err := rememberWAGuest(ctx, in.OwnerKey, title, origin, qs, 0, 0)
 	if err != nil {
 		return WAResult{Error: fmt.Sprint("Квиз сақталмады. / Unable to prepare quiz.")}
 	}
+	result.Notes = in.Notes
 	return result
 }
 

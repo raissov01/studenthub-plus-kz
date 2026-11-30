@@ -41,38 +41,78 @@ func readPhoto(ctx context.Context, data []byte, questions bool) (string, error)
 	return clip(photoTopicSource(text), 8000), nil
 }
 
-var photoSection = regexp.MustCompile(`^\s*§\s*\d{1,3}\.?\s*(.+)$`)
-var photoPage = regexp.MustCompile(`(?:[.·…]{2,}|\s)\s*\d{1,3}\s*$`)
+var photoSection = regexp.MustCompile(`^§\s*\d{1,3}(?:[.)]\s*|\s+)(.+)$`)
+var photoOutlinePrefix = regexp.MustCompile(`^(?:(?:#{1,6}|[-*+]|\d{1,3}[.)])\s+)+`)
+var photoPageLeader = regexp.MustCompile(`(?:[.·…]{2,}|…|\t| {2,})\s*\d{1,3}\s*$`)
+var photoLoosePage = regexp.MustCompile(`(?:[.·…]{2,}|\s)\s*\d{1,3}\s*$`)
+
+func photoOutlineLine(line string) string {
+	line = photoOutlinePrefix.ReplaceAllString(strings.TrimSpace(line), "")
+	for _, marker := range []string{"**", "__"} {
+		if strings.HasPrefix(line, marker) && strings.HasSuffix(line, marker) && len(line) > 2*len(marker) {
+			return strings.TrimSpace(line[len(marker) : len(line)-len(marker)])
+		}
+	}
+	return line
+}
 
 // OCR preserves printed section signs and wrapped rows; turn a table of contents into topics,
 // rather than treating its page numbers or chapter headings as separate questions.
 func photoTopicSource(text string) string {
-	upper := strings.ToUpper(text)
-	if !strings.Contains(upper, "МАЗМҰНЫ") && !strings.Contains(upper, "СОДЕРЖАНИЕ") && !strings.Contains(upper, "TABLE OF CONTENTS") {
+	lines := strings.Split(text, "\n")
+	hasHeader := false
+	sections, pages, other := 0, 0, 0
+	for _, raw := range lines {
+		line := photoOutlineLine(raw)
+		switch strings.TrimSuffix(strings.ToUpper(line), ":") {
+		case "МАЗМҰНЫ", "СОДЕРЖАНИЕ", "TABLE OF CONTENTS":
+			hasHeader = true
+		case "":
+		default:
+			if photoSection.MatchString(line) {
+				sections++
+				if photoPageLeader.MatchString(line) {
+					pages++
+				}
+			} else if !strings.HasPrefix(strings.TrimSpace(raw), "#") {
+				other++
+			}
+		}
+	}
+	// A dense section-only outline or a visible page column can establish
+	// a contents list when OCR leaves out the title. Ordinary body text stays intact.
+	if sections < 3 || (!hasHeader && (sections < 6 || other > 0) && pages*2 < sections) {
 		return text
+	}
+	pagePattern := photoPageLeader
+	if hasHeader {
+		pagePattern = photoLoosePage
 	}
 	var topics []string
 	current := ""
 	closed := true
 	flush := func() {
-		if current != "" {
-			topics = append(topics, strings.TrimSpace(current))
-			current = ""
+		if title := strings.TrimSpace(current); title != "" {
+			topics = append(topics, title)
 		}
+		current = ""
 	}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
+	for _, raw := range lines {
+		line := photoOutlineLine(raw)
 		if match := photoSection.FindStringSubmatch(line); match != nil {
 			flush()
 			current = match[1]
 			closed = false
+		} else if !closed && strings.HasPrefix(strings.TrimSpace(raw), "#") {
+			flush()
+			closed = true
 		} else if !closed && line != "" {
-			current += " " + line
+			current += " " + strings.TrimSpace(raw)
 		} else {
 			continue
 		}
-		if photoPage.MatchString(current) {
-			current = photoPage.ReplaceAllString(current, "")
+		if pagePattern.MatchString(current) {
+			current = pagePattern.ReplaceAllString(current, "")
 			current = strings.TrimRight(current, " .·…")
 			closed = true
 		}

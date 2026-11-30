@@ -120,6 +120,43 @@ func TestPhotoContentsKeepsEverySectionAndOmitsPages(t *testing.T) {
 	}
 }
 
+func TestPhotoContentsWithoutHeaderPreservesAllSections(t *testing.T) {
+	for _, variant := range []string{"pages", "markdown", "section list"} {
+		t.Run(variant, func(t *testing.T) {
+			var raw, want strings.Builder
+			for i := 1; i <= 23; i++ {
+				title := fmt.Sprintf("Кинематика бөлімі %d", i)
+				fmt.Fprintf(&want, "%d. %s\n", i, title)
+				switch variant {
+				case "pages":
+					fmt.Fprintf(&raw, "§ %d. %s……%d\n", i, title, 90+i)
+				case "markdown":
+					if i == 12 {
+						raw.WriteString("## ДИНАМИКА\n")
+					}
+					fmt.Fprintf(&raw, "- **§ %d. %s**\n", i, title)
+				case "section list":
+					fmt.Fprintf(&raw, "§ %d. %s\n", i, title)
+				}
+			}
+			got := photoTopicSource(raw.String())
+			if got != want.String() || len(parseReadyLines(readySourceText(got))) != 23 {
+				t.Fatalf("lost source topics, spacing or title numbers:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestPhotoSectionBodyKeepsEquations(t *testing.T) {
+	var photo strings.Builder
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&photo, "## § %d. Закон движения\nv = x + %d\nСравним это значение со скоростью тела.\n", i, i+2)
+	}
+	if got := photoTopicSource(photo.String()); got != photo.String() {
+		t.Fatalf("ordinary lesson text was turned into contents: %q", got)
+	}
+}
+
 func TestPhotoWithoutCountAsksBeforeGenerating(t *testing.T) {
 	newUser(t)
 	calls := 0
