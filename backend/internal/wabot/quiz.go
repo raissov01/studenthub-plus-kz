@@ -59,6 +59,24 @@ func quizSpelling(q string) string {
 
 var numberedSource = regexp.MustCompile(`(?m)^\s*\d{1,3}[.)]\s+`)
 
+func quizSourceText(value string) bool {
+	if len(numberedSource.FindAllStringIndex(value, 3)) >= 3 {
+		return true
+	}
+	// WhatsApp can forward an exam list without its visible list numbering.
+	folded := commandLetters.Replace(strings.ToLower(value))
+	if !strings.Contains(folded, "экзаменационные вопросы") && !strings.Contains(folded, "емтихан сурактары") {
+		return false
+	}
+	lines := 0
+	for _, line := range strings.Split(value, "\n") {
+		if len([]rune(strings.TrimSpace(line))) >= 12 {
+			lines++
+		}
+	}
+	return lines >= 4
+}
+
 func recentQuizSource(s Settings, chat string) string {
 	turns := privateConversations.load(s.HashHex("chat", chat))
 	for i := len(turns) - 1; i >= 0; i-- {
@@ -66,7 +84,7 @@ func recentQuizSource(s Settings, chat string) string {
 			continue
 		}
 		value, _ := turns[i].Content.(string)
-		if len(numberedSource.FindAllStringIndex(value, 3)) >= 3 {
+		if quizSourceText(value) {
 			return value
 		}
 	}
@@ -188,7 +206,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 			in.Document = photo
 		}
 	}
-	if waiting && len(numberedSource.FindAllStringIndex(q, 3)) >= 3 {
+	if waiting && quizSourceText(q) {
 		request.Source = q
 	}
 	if initial && (strings.Contains(strings.ToLower(q), "осы") || strings.Contains(strings.ToLower(q), "сурак") || strings.Contains(strings.ToLower(q), "сұрақ") || strings.Contains(strings.ToLower(q), "дайын") || len(strings.Fields(q)) <= 3) {
@@ -261,7 +279,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	if result.ConfirmFirst {
 		rememberAttachment(key, in.Document)
 		quizWait(key, pendingQuiz{count: request.Count, first: true})
-		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Дұрыс жауаптар белгіленбеген. Әр сұрақтың бірінші жауап нұсқасы дұрыс па? Иә немесе жоқ деп жазыңыз.", result.Count), fmt.Sprintf("В файле найдено %d вопросов без ключа. В каждом вопросе верен первый вариант? Напишите да или нет.", result.Count), fmt.Sprintf("Found %d questions without an answer key. Is the first option correct in every question? Reply yes or no.", result.Count))), true
+		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Кейбір дұрыс жауаптар белгіленбеген. Жауабы белгіленбеген сұрақтарда бірінші жауап нұсқасы дұрыс па? Иә немесе жоқ деп жазыңыз.", result.Count), fmt.Sprintf("В файле найдено %d вопросов. Часть ответов не отмечена. В вопросах без отметки верен первый вариант? Напишите да или нет.", result.Count), fmt.Sprintf("Found %d questions. Some answer keys are missing. For unmarked questions, is the first option correct? Reply yes or no.", result.Count))), true
 	}
 	if result.Error != "" {
 		ratelimit.Reset(ctx, dedupe)

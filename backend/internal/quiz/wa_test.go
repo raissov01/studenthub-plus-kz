@@ -156,3 +156,19 @@ func TestLegacyFileRequiresExplicitFirstOptionConfirmation(t *testing.T) {
 		t.Fatal("confirmed first keys lost")
 	}
 }
+
+func TestGuestLegacyConfirmationPreservesAlreadyMarkedAnswers(t *testing.T) {
+	newUser(t) // isolated rate-limit database
+	data := mustDocx(t, "???Missing key?\n-First\n-Second\n???Marked key?\n-Wrong\n+Correct")
+	request := WARequest{OwnerKey: strings.Repeat("m", 24), Data: data, FileName: "exam.docx", Lang: "kk"}
+	res := WAQuiz(ctxb(), nil, request)
+	if !res.ConfirmFirst || res.Count != 2 || res.URL != "" {
+		t.Fatal("mixed legacy keys were not clarified", res)
+	}
+	request.FirstAnswerConfirmed = true
+	res = WAQuiz(ctxb(), nil, request)
+	v, ok := getGuest(strings.TrimPrefix(res.URL, "/quiz/guest/"))
+	if !ok || len(v.questions) != 2 || *v.questions[0].CorrectIndex != 0 || *v.questions[1].CorrectIndex != 1 {
+		t.Fatal("confirmation guessed or replaced an existing key", res)
+	}
+}

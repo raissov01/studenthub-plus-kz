@@ -46,3 +46,12 @@ func TestPrivateConversationKeepsContextAndQuizUsesExistingQuestions(t *testing.
 		t.Fatal("unlink retained private history")
 	}
 }
+
+func TestForwardedExamListWithoutNumberingRemainsQuizSource(t *testing.T) {
+	if !quizSourceText("Экзаменационные вопросы.\nЯзык и его основные функции.\nОсновные отличия языка и речи.\nТекст как основная единица словесной коммуникации.") {
+		t.Fatal("forwarded exam list lost its source")
+	}
+	if quizSourceText("Сәлем, қалайсың?\nБүгін сабақ бар ма?\nМаған көмектесші.\nРақмет саған.") {
+		t.Fatal("ordinary conversation treated as an exam source")
+	}
+}
