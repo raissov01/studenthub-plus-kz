@@ -34,7 +34,6 @@ async function setup(t: TestContext) {
   const container = Object.assign(new EventTarget(), {
     controller: null as WorkerFixture | null,
     register: async () => registration,
-    getRegistration: async () => registration,
   });
   const doc = Object.assign(new EventTarget(), {
     activeElement: null as { tagName: string } | null,

@@ -103,12 +103,14 @@ async function expectReloadOnExit(page: Page, name: string, path: string) {
     const registration = await navigator.serviceWorker.getRegistration();
     return {
       sameDocument: document.documentElement.dataset.quizUpdateTest === 'before-exit',
+      navigationType: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type,
       controller: navigator.serviceWorker.controller?.scriptURL,
       waiting: registration?.waiting?.scriptURL,
       focus: document.activeElement?.tagName,
     };
   }).catch(() => null)).toMatchObject({
     sameDocument: false,
+    navigationType: 'reload',
     controller: expect.stringContaining(`v=${updateName}&`),
   });
 }
