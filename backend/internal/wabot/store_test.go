@@ -246,7 +246,7 @@ func TestGroupLimits(t *testing.T) {
 	if ai.calls != 2 {
 		t.Fatalf("model calls %d", ai.calls)
 	}
-	long := "Сива, " + strings.Repeat("сұрақ ", 200)
+	long := "Сива, " + strings.Repeat("сұрақ ", s.MaxLen/6+2)
 	g = nextChat(true) // a fresh group: the first one's budget is spent
 	if r := send(nextChat(false), long); len(r) != 1 || !strings.Contains(r[0].Text, "ұзын") {
 		t.Fatalf("length cap: %+v", r)

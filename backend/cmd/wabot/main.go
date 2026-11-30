@@ -108,6 +108,7 @@ func main() {
 		}()
 	}
 	tr.OnGone(reportGone)
+	tr.OnJoined(func(chat string) { go handleJoined(ctx, log, api, chat) })
 
 	// per-chat ordering: a chat always hashes to the same worker
 	queues := make([]chan Incoming, cfg.Workers)
@@ -185,7 +186,7 @@ func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, e
 		}
 		var sent []string
 		for _, m := range msgs {
-			err := tr.Send(ctx, m.Chat, Outgoing{Text: m.Text, Document: m.Document})
+			err := tr.Send(ctx, m.Chat, Outgoing{ID: m.ID, Text: m.Text, Document: m.Document})
 			if err == nil {
 				if m.ID != "" {
 					sent = append(sent, m.ID)
@@ -201,6 +202,28 @@ func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, e
 			if err := api.Ack(ctx, sent); err != nil {
 				log.Warn("outbox ack failed", "err", err)
 			}
+		}
+	}
+}
+
+// The API persists the welcome before returning 200, so transient request failures are safe to retry.
+func handleJoined(ctx context.Context, log *slog.Logger, api *API, chat string) {
+	for attempt := 0; attempt < 3; attempt++ {
+		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, err := api.Message(cctx, Incoming{Chat: chat, Group: true, Joined: true})
+		cancel()
+		if err == nil {
+			log.Info("group introduction queued", "chat", shortHash(chat))
+			return
+		}
+		log.Warn("group introduction request failed", "chat", shortHash(chat), "err", err)
+		if attempt == 2 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(attempt+1) * time.Second):
 		}
 	}
 }

@@ -284,7 +284,15 @@ func notAdmin(lang string) string {
 
 // GroupGone turns the group's timetable off (the bot was removed or cannot post there).
 func GroupGone(ctx context.Context, s Settings, chat string) error {
-	return gtExec(ctx, `delete from wa_group_timetable where group_hash = $1`, s.HashHex("chat", NormalizeChat(chat)))
+	hash := s.HashHex("chat", NormalizeChat(chat))
+	groupConversations.forget(hash)
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from wa_outbox where id = (select outbox_id from wa_group_welcomes where group_hash=$1)`, hash); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `delete from wa_group_timetable where group_hash=$1`, hash)
+		return err
+	})
 }
 
 // ---------- the outbox side ----------
