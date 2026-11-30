@@ -41,7 +41,7 @@ export function StudyFromFilesSheet({ subject }: { subject?: string }) {
   const [cards, setCards] = useState<EditCard[]>([]);
   const [deckName, setDeckName] = useState('');
   const [savedDeck, setSavedDeck] = useState('');
-  const [savedNote, setSavedNote] = useState('');
+  const [summaryId, setSummaryId] = useState('');
 
   if (!hasAccount(acc)) return <SignInCard text={tt('Файлдан карточка, конспект және тест жасау үшін кіріңіз.', 'Чтобы сделать карточки, конспект и тест из файла, войдите.')} />;
 
@@ -56,7 +56,7 @@ export function StudyFromFilesSheet({ subject }: { subject?: string }) {
 
   const run = async () => {
     if (busy || !files.length || fileErr || !outs.length) return;
-    setBusy(true); setErr(''); setRes(null); setSavedDeck(''); setSavedNote('');
+    setBusy(true); setErr(''); setRes(null); setSavedDeck(''); setSummaryId('');
     try {
       const r = await quizApi.studyFiles(files, { outputs: outs, count, quizCount: Math.min(count, 20), lang: outLang }, lang);
       setRes(r);
@@ -79,9 +79,9 @@ export function StudyFromFilesSheet({ subject }: { subject?: string }) {
     if (!res?.summary || !subj) return;
     const pts = res.summary.points.map(p => ({ text: p.text, cite: p.missing ? '' : citeOf(p, res.files, outLang) }));
     const n = summaryNote({ title: res.summary.title, points: pts }, res.files, subj, outLang, Date.now(), todayYmd());
-    await saveNote(n);
-    setSavedNote(n.id);
-    toast(tt('Конспект сақталды', 'Конспект сохранён'));
+    const ok = await saveNote(n);
+    setSummaryId(n.id);
+    toast(ok ? tt('Конспект сақталды', 'Конспект сохранён') : tt('Конспект тек осы сеанста қолжетімді.', 'Конспект доступен только в этой сессии.'));
   };
   const outErr = (o: StudyOutput) => (res?.errors?.[o] ? <p className="small ai-err" role="alert">{tt('Бұл бөлік жасалмады (бірлік қайтарылды). Қайталап көріңіз.', 'Эта часть не получилась (единица возвращена). Попробуйте ещё раз.')}</p> : null);
 
@@ -143,7 +143,7 @@ export function StudyFromFilesSheet({ subject }: { subject?: string }) {
                     const c = p.missing ? '' : citeOf(p, res.files, outLang);
                     return <li key={i}>{p.text}{c ? <> <span className="cite-tag">{c}</span></> : null}</li>;
                   })}</ul>
-                  {savedNote ? <Row go={'notes:' + savedNote} icon="doc" title={tt('Конспектіні ашу', 'Открыть конспект')} />
+                  {summaryId ? <Row go={'notes:' + summaryId} icon="doc" title={tt('Конспектіні ашу', 'Открыть конспект')} />
                     : <button className="btn secondary" type="button" disabled={!subj} onClick={() => void saveSummary()}><Icon n="doc" s={18} /> {tt('Конспект ретінде сақтау', 'Сохранить как конспект')}</button>}
                 </>
               ) : null}

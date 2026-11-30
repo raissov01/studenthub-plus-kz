@@ -9,7 +9,7 @@ import { useApp } from '@/components/app';
 import { DeskDetail, DeskList, DeskForm } from '@/components/desk';
 import { useDesktop } from '@/lib/desktop';
 import { Chip, Empty, Icon, Row, SectionHead, Seg } from '@/components/ui';
-import { ErrorLine, errText, Feature, hasAccount, Loading, NotFound, SignInCard, useLoad, useNeedAccount, ymd } from '@/components/views/common';
+import { ErrorLine, ErrorState, errText, Feature, hasAccount, Loading, NotFound, SignInCard, useLoad, useNeedAccount, ymd } from '@/components/views/common';
 import { ContactCard, ReportLink, RuleWarning } from '@/components/views/community-ui';
 import { useQueryId } from '@/components/views/subjects';
 import { api, apiUpload, useAccount } from '@/lib/account';
@@ -61,7 +61,7 @@ function LFListView() {
   if (kind !== 'all') qs.set('kind', kind);
   if (cat !== 'all') qs.set('category', cat);
   if (!own || uni === 'all') qs.set('university', 'all');
-  const { data, err } = useLoad<LFList>(acc.loaded ? '/api/lostfound/posts?' + qs.toString() : null);
+  const { data, err, kind: failure, loading, reload } = useLoad<LFList>(acc.loaded ? '/api/lostfound/posts?' + qs.toString() : null);
   const filters = (
     <>
       <div className="btn-row">
@@ -83,8 +83,9 @@ function LFListView() {
   );
   const results = (
     <>
-      <ErrorLine err={err} />
-      {!data && !err ? <Loading /> : data?.posts.length ? (
+      {err ? <ErrorState kind={failure} err={err} retry={reload} /> : null}
+      {loading || (!data && !err) ? <Loading /> : null}
+      {data?.posts.length ? (
         <div className={`group${desktop ? ' desk-cards' : ''}`} aria-label={tt('Хабарландырулар', 'Объявления')}>{data.posts.map(p => <LFCard key={p.id} p={p} />)}</div>
       ) : data ? (
         <Empty icon="lostfound">{tt('Әзірге ештеңе жоқ. Бір нәрсе жоғалтсаңыз не тапсаңыз — бірінші болып жазыңыз.', 'Пока ничего нет. Если что-то потеряли или нашли — напишите первым.')}</Empty>

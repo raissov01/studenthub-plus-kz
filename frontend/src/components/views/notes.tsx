@@ -80,7 +80,7 @@ function NotesList() {
   );
   const notes = (
     <>
-      {!study.durable && study.ready ? <p className="note">{tt('Бұл браузер IndexedDB-ге рұқсат бермейді: конспектілер шағын көшірмеде ғана сақталады, суреттер сақталмайды.', 'Этот браузер не даёт доступ к IndexedDB: конспекты хранятся только в небольшой копии, фото не сохраняются.')}</p> : null}
+      {!study.durable && study.ready ? <p className="note">{tt('IndexedDB қолжетімсіз. Мәтін үшін шағын жергілікті қойма қолданылады. Суреттер сақталмайды.', 'IndexedDB недоступна. Для текста используется небольшое локальное хранилище. Фото не сохраняются.')}</p> : null}
       <p className="tiny muted">{tt('Конспектілер тек осы құрылғыда сақталады және интернетсіз ашылады. Маңыздыларын .md файлына экспорттап қойыңыз.', 'Конспекты хранятся только на этом устройстве и открываются без интернета. Важные экспортируйте в файл .md.')}</p>
     </>
   );
@@ -107,7 +107,7 @@ export function NewNoteSheet({ subject }: { subject?: string }) {
     if (!s) return;
     const n = newNote(tpl, s.id, apiLang(S.lang), nowMs(), todayYmd(), classNow(s, new Date()));
     const ok = await saveNote(n);
-    if (!ok) toast(tt('IndexedDB-ге жазылмады, көшірме сақталды', 'Не записалось в IndexedDB, копия сохранена'));
+    if (!ok) toast(tt('Конспект тек осы сеанста қолжетімді.', 'Конспект доступен только в этой сессии.'));
     go('notes:' + n.id);
   };
   return (
@@ -135,7 +135,7 @@ function NoteEditor({ id }: { id: string }) {
   if (!note) {
     return <Empty icon="doc" action={<button className="btn secondary" type="button" onClick={() => go('notes', { replace: true })}>{tt('Конспектілер', 'Конспекты')}</button>}>{tt('Конспект табылмады.', 'Конспект не найден.')}</Empty>;
   }
-  return <Editor key={note.id} initial={note} durable={study.durable} />;
+  return <Editor key={note.id} stored={note} write={study.noteWrites.get(id)} durable={study.durable} />;
 }
 
 /** a textarea that grows with its text */
@@ -187,14 +187,14 @@ async function toWebp(file: File): Promise<Blob> {
 const fmtTime = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const EDITABLE: BlockType[] = ['p', 'h', 'li', 'todo', 'callout'];
 
-function Editor({ initial, durable }: { initial: Note; durable: boolean }) {
+function Editor({ stored, write, durable }: { stored: Note; write?: 'saving' | 'error'; durable: boolean }) {
   const app = useApp();
   const { S, tt, L, go, toast, openSheet } = app;
   const lang = apiLang(S.lang);
   const { list } = useSubjects();
-  const [note, setNote] = useState(initial);
-  const noteRef = useRef(initial);
-  const [status, setStatus] = useState<{ k: 'saved' | 'saving' | 'error'; at: number }>({ k: 'saved', at: initial.updated });
+  const [note, setNote] = useState(stored);
+  const noteRef = useRef(stored);
+  const status = note === stored ? write ?? 'saved' : 'saving';
   const [cur, setCur] = useState<string>('');
   const pending = useRef<Note | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -206,9 +206,7 @@ function Editor({ initial, durable }: { initial: Note; durable: boolean }) {
     const n = pending.current;
     if (!n) return;
     pending.current = null;
-    const ok = await saveNote(n);
-    if (pending.current) return; // a newer edit is on its way
-    setStatus({ k: ok ? 'saved' : 'error', at: n.updated });
+    await saveNote(n);
   }, []);
 
   // write-ahead on every edit, IndexedDB after a short pause (and at once when the page hides or the screen closes)
@@ -218,7 +216,6 @@ function Editor({ initial, durable }: { initial: Note; durable: boolean }) {
     setNote(next);
     walPut(next);
     pending.current = next;
-    setStatus(s => ({ k: 'saving', at: s.at }));
     clearTimeout(timer.current);
     timer.current = setTimeout(() => { void flush(); }, 500);
   };
@@ -348,10 +345,13 @@ function Editor({ initial, durable }: { initial: Note; durable: boolean }) {
   return (
     <div className="note-ed">
       <div className="note-head">
-        <span className={`tiny note-status${status.k === 'error' ? ' bad' : ''}`} role="status" aria-live="polite" id="noteStatus">
-          {status.k === 'saving' ? tt('Сақталуда…', 'Сохраняется…') : status.k === 'error' ? tt('IndexedDB-ге жазылмады — көшірме құрылғыда, қайта ашқанда қалпына келеді', 'Не записалось в IndexedDB — копия на устройстве, восстановится при открытии')
-            : tt(`Сақталды ${fmtTime(status.at)}`, `Сохранено ${fmtTime(status.at)}`)}
-        </span>
+        <div>
+          <span className={`tiny note-status${status === 'error' ? ' bad' : ''}`} role="status" id="noteStatus">
+            {status === 'saving' ? tt('Сақталуда…', 'Сохраняется…') : status === 'error' ? tt('Конспект сақталмады. Осы сеанста қолжетімді. Қайта сақтаңыз немесе файлға экспорттаңыз.', 'Конспект не сохранился. Он доступен в этой сессии. Повторите сохранение или экспортируйте в файл.')
+              : tt(`Сақталды ${fmtTime(note.updated)}`, `Сохранено ${fmtTime(note.updated)}`)}
+          </span>{' '}
+          {status === 'error' ? <button className="link-btn" type="button" onClick={() => { pending.current = noteRef.current; void flush(); }}>{tt('Қайта сақтау', 'Повторить сохранение')}</button> : null}
+        </div>
       </div>
       <div className="field">
         <label htmlFor="noteTitle">{tt('Конспект тақырыбы', 'Тема конспекта')}</label>

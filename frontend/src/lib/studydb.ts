@@ -8,8 +8,8 @@
               FSRS; rows of the old SM-2 shape are migrated on load and written back, device-only: no account sync)
    Write-ahead: every edit of a note is first written synchronously to localStorage "studenthub.notes.wal"
    (text only, small), then to IndexedDB after a short debounce; the WAL entry is dropped once IndexedDB has it.
-   On start, a WAL entry newer than the IndexedDB copy wins and is written through — so closing the tab mid-edit,
-   a crash or a failed transaction loses nothing. Where IndexedDB is unavailable the WAL itself keeps the notes.
+   On start, a WAL entry newer than the IndexedDB copy wins and is written through. Where IndexedDB is unavailable
+   the WAL itself keeps the notes. If neither write succeeds, the note stays in memory for retry or export.
    Everything loads into memory once; screens read it with useStudy(). */
 import { useEffect, useSyncExternalStore } from 'react';
 import { cleanNote, type Note } from '@/lib/notes';
@@ -20,18 +20,21 @@ const DB_NAME = 'studenthub-study';
 const DB_VERSION = 1;
 export const WAL_KEY = 'studenthub.notes.wal';
 type StoreName = 'notes' | 'images' | 'subjects' | 'srs';
+type NoteWrite = 'saving' | 'error';
 
 export interface StudySnap {
   /** the first load finished */
   ready: boolean;
-  /** IndexedDB works on this device (false: notes kept only in the small localStorage copy, no photos) */
+  /** IndexedDB works on this device */
   durable: boolean;
   notes: Note[];
+  /** Notes without a confirmed write yet, or whose last write failed in both stores */
+  noteWrites: ReadonlyMap<string, NoteWrite>;
   subjects: SubjectMeta[];
   srs: Record<string, SrState>;
 }
 
-let snap: StudySnap = { ready: false, durable: true, notes: [], subjects: [], srs: {} };
+let snap: StudySnap = { ready: false, durable: true, notes: [], noteWrites: new Map(), subjects: [], srs: {} };
 const SERVER: StudySnap = snap;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<StudySnap>) => { snap = { ...snap, ...patch }; listeners.forEach(l => l()); };
@@ -81,18 +84,27 @@ const getAll = <T,>(store: StoreName) => tx<T[]>(store, 'readonly', s => s.getAl
 function readWal(): Record<string, unknown> {
   try { const v = JSON.parse(window.localStorage.getItem(WAL_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
-function writeWal(m: Record<string, unknown>) {
+function writeWal(m: Record<string, unknown>): boolean {
   try {
     if (Object.keys(m).length) window.localStorage.setItem(WAL_KEY, JSON.stringify(m));
     else window.localStorage.removeItem(WAL_KEY);
-  } catch { /* full or unavailable: IndexedDB still gets the write */ }
+    return true;
+  } catch { return false; }
 }
-/** synchronous, on every edit */
-export function walPut(n: Note) { const m = readWal(); m[n.id] = n; writeWal(m); }
-function walDrop(id: string, updated: number) {
+/** Synchronous on every edit. An existing copy of this exact version also counts. */
+export function walPut(n: Note): boolean {
   const m = readWal();
-  const cur = cleanNote(m[id]);
-  if (cur && cur.updated <= updated) { delete m[id]; writeWal(m); }
+  if (JSON.stringify(m[n.id]) === JSON.stringify(n)) return true;
+  m[n.id] = n;
+  return writeWal(m);
+}
+function walDrop(n: Note) {
+  const m = readWal();
+  const cur = cleanNote(m[n.id]);
+  if (cur && (cur.updated < n.updated || JSON.stringify(cur) === JSON.stringify(cleanNote(n)))) {
+    delete m[n.id];
+    writeWal(m);
+  }
 }
 
 /* ---------- load ---------- */
@@ -124,10 +136,12 @@ export function loadStudy(): Promise<void> {
       const w = cleanNote(raw);
       if (!w) continue;
       const cur = byId.get(w.id);
-      if (cur && cur.updated >= w.updated) { if (durable) walDrop(w.id, cur.updated); continue; }
+      if (snap.notes.some(n => n.id === w.id)) continue; // an in-session write already owns this draft
+      if (cur && (cur.updated > w.updated || JSON.stringify(cur) === JSON.stringify(w))) { if (durable) walDrop(cur); continue; }
       byId.set(w.id, w);
-      if (durable) void tx('notes', 'readwrite', s => { s.put(w); }).then(() => walDrop(w.id, w.updated), () => {});
+      if (durable) void tx('notes', 'readwrite', s => s.put(w)).then(() => walDrop(w), () => {});
     }
+    for (const n of snap.notes) byId.set(n.id, n); // a note can be created while the first load is pending
     set({ ready: true, durable, notes: [...byId.values()], subjects, srs });
   })();
   return loading;
@@ -141,26 +155,33 @@ export function useStudy(): StudySnap {
 export const getStudy = () => snap;
 
 /* ---------- notes ---------- */
-/** keep a note: memory now, IndexedDB now; resolves true once committed (or kept in the WAL where there is no IndexedDB) */
+/** Keep the draft in memory and resolve true when either store has this version. */
 export async function saveNote(n: Note): Promise<boolean> {
-  walPut(n);
+  const walSaved = walPut(n);
   const i = snap.notes.findIndex(x => x.id === n.id);
   const notes = snap.notes.slice();
   if (i < 0) notes.push(n); else notes[i] = n;
-  set({ notes });
-  if (!snap.durable) return true;
+  set({ notes, noteWrites: new Map(snap.noteWrites).set(n.id, 'saving') });
+  let committed = false;
   try {
-    await tx('notes', 'readwrite', s => { s.put(n); });
-    walDrop(n.id, n.updated);
-    return true;
-  } catch {
-    return false; // stays in the WAL, replayed on the next start
+    await tx('notes', 'readwrite', s => s.put(n));
+    committed = true;
+    walDrop(n);
+  } catch { /* the WAL can keep the draft if IndexedDB is unavailable */ }
+  const saved = committed || walSaved;
+  if (snap.notes.find(x => x.id === n.id) === n) {
+    const noteWrites = new Map(snap.noteWrites);
+    if (saved) noteWrites.delete(n.id); else noteWrites.set(n.id, 'error');
+    set({ noteWrites, durable: snap.durable || committed });
   }
+  return saved;
 }
 
 export async function deleteNote(id: string): Promise<void> {
   const n = snap.notes.find(x => x.id === id);
-  set({ notes: snap.notes.filter(x => x.id !== id) });
+  const noteWrites = new Map(snap.noteWrites);
+  noteWrites.delete(id);
+  set({ notes: snap.notes.filter(x => x.id !== id), noteWrites });
   const m = readWal(); delete m[id]; writeWal(m);
   try {
     await tx('notes', 'readwrite', s => { s.delete(id); });
@@ -209,7 +230,7 @@ export async function clearStudyData(): Promise<void> {
   try { window.localStorage.removeItem(WAL_KEY); } catch { /* ignore */ }
   urls.forEach(u => URL.revokeObjectURL(u));
   urls.clear();
-  set({ notes: [], subjects: [], srs: {} });
+  set({ notes: [], noteWrites: new Map(), subjects: [], srs: {} });
   try {
     const d = await dbp?.catch(() => null);
     d?.close();

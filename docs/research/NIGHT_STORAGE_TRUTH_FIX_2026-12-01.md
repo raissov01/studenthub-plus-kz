@@ -1,0 +1,20 @@
+# Frontend note persistence and filtered lists
+
+This change addresses the false note-save confirmation and the actionable rows from a previous filter reported in the November 30 frontend audit. [Frontend audit](SITE_FRONTEND_AUDIT_2026-11-30.md) · [Interaction reproduction](site-audit-2026-11-30/childfrontend-interaction.md)
+
+## Note persistence
+
+The write-ahead copy reports whether it contains the current note. IndexedDB succeeds when the transaction completes. `saveNote` returns `true` when either store has the current version. An older copy cannot satisfy a new edit. The in-memory copy stays available if both stores fail. Per-note write state lets the editor report the same result when opening a newly created or imported note. [Storage](../../frontend/src/lib/studydb.ts) · [Editor](../../frontend/src/components/views/notes.tsx) · [File summaries](../../frontend/src/components/views/study-files.tsx)
+
+The editor announces the save result through its status region. After a failed save, students can retry and export the current draft with the existing Markdown and text controls. The success indication uses the edit time for that draft.
+
+## Filtered lists
+
+The shared loader matches results to the current URL, language and device session. A new selection immediately drops the previous selection’s rows, errors and saved-copy metadata. A superseded request cannot commit its response. Reloading the same resource can keep its rows while a new request runs. Lost and found offers an inline retry for the failed selection. [Shared loader](../../frontend/src/components/views/common.tsx) · [Lost and found](../../frontend/src/components/views/lostfound.tsx)
+
+## Regression fixtures
+
+- The notes scenarios simulate a full or inaccessible write-ahead store, unavailable IndexedDB, and a native IndexedDB transaction aborted after its `put` request succeeds. They check visible save messages, draft export and retry, IndexedDB records, and reload from each working store. [Notes fixtures](../../frontend/e2e/notes.spec.ts)
+- The lost-and-found scenario holds the selected filter’s response, fails it, retries it, and delivers an older filter’s response after the current one has rendered. It checks for removal of the previous rows during the pending and error states. [Filter fixture](../../frontend/e2e/community.spec.ts)
+
+The first targeted Chromium run passed all five scenarios with the Kazakh phone project and one worker, using a local Next.js development server and synthetic API responses. Browser storage changes were confined to fresh test contexts.

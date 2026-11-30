@@ -29,6 +29,70 @@ const post = (over: Record<string, unknown> = {}) => ({
   photo: null, handedTo: '', university: 'KATU', status: 'active', createdAt: '2026-11-04T05:00:00Z', expiresAt: '2026-12-04T05:00:00Z', mine: false, ...over,
 });
 
+test('lost & found: delayed, failed and superseded filters cannot expose the previous rows', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls, record } = await setup(page, lang, true);
+  const pendingFound = Promise.withResolvers<void>();
+  const pendingAll = Promise.withResolvers<void>();
+  let reachedLost = false;
+  let foundAttempts = 0;
+  await page.route(/\/api\/lostfound\/posts(?:\?.*)?$/, async route => {
+    const { url } = record(route);
+    switch (url.searchParams.get('kind')) {
+      case 'lost':
+        reachedLost = true;
+        return route.fulfill({ json: { posts: [post({ id: 81, kind: 'lost', title: 'Synthetic umbrella' })] } });
+      case 'found':
+        if (++foundAttempts === 1) {
+          await pendingFound.promise;
+          return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } });
+        }
+        return route.fulfill({ json: { posts: [post({ id: 82, title: 'Synthetic keys' })] } });
+      default:
+        if (reachedLost) await pendingAll.promise;
+        return route.fulfill({ json: { posts: [post({ id: 83, title: 'Synthetic all-filter row' })] } });
+    }
+  });
+  const select = (kk: string, ru: string) => page.locator('main').getByText(t(kk, ru), { exact: true }).click();
+  const umbrella = page.getByRole('button', { name: /Synthetic umbrella/ });
+  const keys = page.getByRole('button', { name: /Synthetic keys/ });
+  const all = page.getByRole('button', { name: /Synthetic all-filter row/ });
+  const loading = page.getByRole('status').filter({ hasText: t('Жүктеліп жатыр…', 'Загрузка…') });
+
+  await onboard(page, lang);
+  await page.goto('/lostfound');
+  await expect(all).toBeVisible();
+  const allRequestCount = () => calls.filter(c => !new URL(c.path, 'http://test.invalid').searchParams.has('kind')).length;
+  const initialAllRequests = allRequestCount();
+  await select('Жоғалғандар', 'Потерянное');
+  await expect(umbrella).toBeVisible();
+
+  await select('Табылғандар', 'Найденное');
+  await expect.poll(() => foundAttempts).toBe(1);
+  await expect(loading).toBeVisible();
+  await expect(umbrella).toHaveCount(0);
+  pendingFound.resolve();
+  const retry = page.locator('.net-state[data-kind="server"]').getByRole('button', { name: t('Қайталау', 'Повторить') });
+  await expect(retry).toBeVisible();
+  await expect(umbrella).toHaveCount(0);
+  await retry.click();
+  await expect(keys).toBeVisible();
+  expect(foundAttempts).toBe(2);
+
+  await select('Барлығы', 'Все');
+  await expect.poll(allRequestCount).toBe(initialAllRequests + 1);
+  await expect(loading).toBeVisible();
+  await expect(keys).toHaveCount(0);
+  await select('Жоғалғандар', 'Потерянное');
+  await expect(umbrella).toBeVisible();
+  const lateResponse = page.waitForResponse(response => !new URL(response.url()).searchParams.has('kind') && new URL(response.url()).pathname === '/api/lostfound/posts');
+  pendingAll.resolve();
+  await (await lateResponse).finished();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(umbrella).toBeVisible();
+  await expect(all).toHaveCount(0);
+});
+
 test('lost & found: found card goes to the dean, poster confirms a claim, contacts open', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const { calls, record } = await setup(page, lang, true);

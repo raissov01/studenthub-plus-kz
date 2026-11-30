@@ -23,6 +23,109 @@ const AI_ANSWER = [
   '**КАРТОЧКАЛАР:**', 'С: Сұраныс заңы | Ж: Баға өссе, сұраныс азаяды', 'С: Икемділік | Ж: Пайыздық жауап',
 ].join('\n');
 
+const walKey = 'studenthub.notes.wal';
+type StorageFixture = { db: 'normal' | 'unavailable' | 'abort'; wal: 'normal' | 'quota' | 'unavailable' };
+
+async function mockNoteStorage(page: Page, policy: StorageFixture) {
+  await page.addInitScript(({ policy, walKey }) => {
+    if (sessionStorage.getItem('note-wal-recovered') === '1') policy.wal = 'normal';
+    const setItem = Storage.prototype.setItem;
+    const getItem = Storage.prototype.getItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === walKey && policy.wal !== 'normal') {
+        throw new DOMException('Synthetic write failure', policy.wal === 'quota' ? 'QuotaExceededError' : 'SecurityError');
+      }
+      setItem.call(this, key, value);
+    };
+    Storage.prototype.getItem = function (key) {
+      if (key === walKey && policy.wal === 'unavailable') throw new DOMException('Synthetic read failure', 'SecurityError');
+      return getItem.call(this, key);
+    };
+    window.addEventListener('note-wal-quota', () => { policy.wal = 'quota'; });
+    window.addEventListener('note-wal-recover', () => { policy.wal = 'normal'; sessionStorage.setItem('note-wal-recovered', '1'); });
+    if (policy.db === 'unavailable') Object.defineProperty(window, 'indexedDB', { value: undefined });
+    if (policy.db === 'abort') {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        const request = put.call(this, value, key);
+        if (this.name === 'notes') request.addEventListener('success', () => this.transaction.abort());
+        return request;
+      };
+    }
+  }, { policy, walKey });
+}
+
+async function openNewLecture(page: Page, lang: 'kk' | 'ru') {
+  await onboard(page, lang);
+  await seedTimetable(page, [1]);
+  await page.goto('/notes');
+  await page.getByRole('button', { name: label(lang, 'Жаңа конспект', 'Новый конспект') }).click();
+  await page.getByRole('dialog').getByRole('button', { name: new RegExp('^' + label(lang, 'Лекция', 'Лекция')) }).click();
+  await expect(page).toHaveURL(/\/notes\?id=/);
+  return page.getByLabel(label(lang, 'Конспект тақырыбы', 'Тема конспекта'));
+}
+
+for (const wal of ['quota', 'unavailable'] as const) {
+  test(`notes: IndexedDB unavailable and WAL ${wal}, draft stays open for export and retry`, async ({ page, lang }) => {
+    const t = (kk: string, ru: string) => label(lang, kk, ru);
+    await mockNoteStorage(page, { db: 'unavailable', wal });
+    const title = await openNewLecture(page, lang);
+    const status = page.locator('#noteStatus');
+    const retry = page.getByRole('button', { name: t('Қайта сақтау', 'Повторить сохранение'), exact: true });
+    const unsaved = new RegExp('^' + t('Конспект сақталмады', 'Конспект не сохранился'));
+    await expect(status).toHaveText(unsaved);
+    await title.fill('Synthetic draft');
+    await expect(status).toHaveText(unsaved);
+    await expect(title).toHaveValue('Synthetic draft');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '.md', exact: true }).click()]);
+    expect(await readFile(await download.path(), 'utf8')).toContain('# Synthetic draft');
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/notes$/);
+    await page.getByRole('button', { name: /Synthetic draft/ }).click();
+    await expect(title).toHaveValue('Synthetic draft');
+    await expect(status).toHaveText(unsaved);
+
+    await page.evaluate(() => window.dispatchEvent(new Event('note-wal-recover')));
+    await retry.click();
+    await expect(status).toHaveText(new RegExp('^' + t('Сақталды', 'Сохранено') + ' \\d\\d:\\d\\d$'));
+    await page.reload();
+    await expect(title).toHaveValue('Synthetic draft');
+  });
+}
+
+test('notes: WAL quota does not prevent a committed IndexedDB save', async ({ page, lang }) => {
+  await mockNoteStorage(page, { db: 'normal', wal: 'quota' });
+  const title = await openNewLecture(page, lang);
+  await title.fill('Synthetic IndexedDB draft');
+  await expect(page.locator('#noteStatus')).toHaveText(new RegExp('^' + label(lang, 'Сақталды', 'Сохранено')));
+  expect(await idbAll(page, 'notes')).toMatchObject([{ title: 'Synthetic IndexedDB draft' }]);
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toBeNull();
+  await page.reload();
+  await expect(title).toHaveValue('Synthetic IndexedDB draft');
+});
+
+test('notes: a transaction abort keeps a valid WAL draft; an older WAL copy is insufficient', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await mockNoteStorage(page, { db: 'abort', wal: 'normal' });
+  await page.clock.setFixedTime(new Date('2026-12-01T09:00:00Z'));
+  const title = await openNewLecture(page, lang);
+  const status = page.locator('#noteStatus');
+  const saved = new RegExp('^' + t('Сақталды', 'Сохранено'));
+  await title.fill('Synthetic WAL draft');
+  await expect(status).toHaveText(saved);
+  expect(await idbAll(page, 'notes')).toEqual([]);
+  await page.reload();
+  await expect(title).toHaveValue('Synthetic WAL draft');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('note-wal-quota')));
+  await title.fill('Synthetic newer draft');
+  await expect(status).toHaveText(new RegExp('^' + t('Конспект сақталмады', 'Конспект не сохранился')));
+  await expect(title).toHaveValue('Synthetic newer draft');
+  expect(await idbAll(page, 'notes')).toEqual([]);
+  expect(await page.evaluate(key => localStorage.getItem(key), walKey)).toContain('Synthetic WAL draft');
+});
+
 test('study core: subject page from the menu, Cornell note survives reload, export, AI cards, spaced repetition', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);

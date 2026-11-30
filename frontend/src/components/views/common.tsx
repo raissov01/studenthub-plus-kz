@@ -1,12 +1,12 @@
 'use client';
 /* Shared pieces of the account-backed features (events, ambassador, mentors, market, moderation): the neutral
    not-found screen, feature/role gates, the sign-in prompt, a small fetch hook and Almaty date helpers. */
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
 import { ConsentSheet, SignInSheet } from '@/components/views/account';
-import { api, apiRead, ApiError, canScope, failText, useAccount, type AccountState } from '@/lib/account';
+import { api, apiRead, ApiError, canScope, failText, useAccount, useDeviceSession, type AccountState } from '@/lib/account';
 import { onRetry } from '@/lib/netstate';
 import { readCacheable, updatedLabel, type FailKind } from '@/lib/offline';
 import { featureOn, useConfig, useConfigReady, type FeatureName } from '@/lib/config';
@@ -136,23 +136,32 @@ export function SignInCard({ text }: { text: string }) {
     network or the server fails: `savedAt` is then that copy's time (0 for a live answer). `kind` says why it failed. */
 export function useLoad<T>(path: string | null): { data: T | null; err: string; code: string; kind: FailKind | ''; savedAt: number; loading: boolean; reload: () => void } {
   const { lang } = useApp();
-  const [n, setN] = useState(0);
-  const key = path ? `${path}#${n}#${lang}` : '';
-  const [res, setRes] = useState<{ key: string; data: T | null; err: string; code: string; kind: FailKind | ''; savedAt: number }>({ key: '', data: null, err: '', code: '', kind: '', savedAt: 0 });
+  const session = useDeviceSession();
+  const resource = useMemo(() => path ? { path, lang, session } : null, [path, lang, session]);
+  const [revision, setRevision] = useState(0);
+  const [res, setRes] = useState<{ resource: NonNullable<typeof resource>; revision: number; data: T | null; err: string; code: string; kind: FailKind | ''; savedAt: number } | null>(null);
   useEffect(() => {
-    if (!path) return;
+    if (!resource) return;
+    const { path, lang } = resource;
     let live = true;
     const load = readCacheable(path) ? apiRead<T>(path, { lang }) : api<T>(path, { lang }).then(data => ({ data, savedAt: 0 }));
     load.then(
-      d => { if (live) setRes({ key, data: d.data, err: '', code: '', kind: '', savedAt: d.savedAt }); },
-      e => { if (live) setRes(r => ({ key, data: r.data, err: errText(e), code: errCode(e), kind: errKind(e), savedAt: r.savedAt })); },
+      d => { if (live) setRes({ resource, revision, data: d.data, err: '', code: '', kind: '', savedAt: d.savedAt }); },
+      e => { if (live) setRes(r => ({
+        resource, revision,
+        data: r?.resource === resource ? r.data : null,
+        savedAt: r?.resource === resource ? r.savedAt : 0,
+        err: errText(e), code: errCode(e), kind: errKind(e),
+      })); },
     );
     return () => { live = false; };
-  }, [path, key, lang]);
-  const reload = useCallback(() => setN(x => x + 1), []);
+  }, [resource, revision]);
+  const reload = useCallback(() => setRevision(x => x + 1), []);
   useEffect(() => (path ? onRetry(reload) : undefined), [path, reload]);
-  const loading = !!path && res.key !== key;
-  return { data: path ? res.data : null, err: loading ? '' : res.err, code: loading ? '' : res.code, kind: loading ? '' : res.kind, savedAt: res.savedAt, loading, reload };
+  // A background refresh can keep this resource's rows while its next request runs.
+  const current = res?.resource === resource ? res : null;
+  const loading = !!resource && current?.revision !== revision;
+  return { data: current?.data ?? null, err: loading ? '' : current?.err ?? '', code: loading ? '' : current?.code ?? '', kind: loading ? '' : current?.kind ?? '', savedAt: current?.savedAt ?? 0, loading, reload };
 }
 
 /* ---------- dates: the API speaks UTC, people read Almaty time (UTC+5) ---------- */
