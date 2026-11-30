@@ -121,13 +121,13 @@ func TestVoiceCanReadLastAnswerFromOwnGroupContext(t *testing.T) {
 		t.Fatal("reading previous answer failed")
 	}
 	replies, ok = answerAIResult(context.Background(), s, "kk", chat.WAGroup, "дауыспен жауап бер", "sender", true)
-	if ok || len(replies) != 1 || *calls != 1 {
-		t.Fatal("voice request without text/history should ask a clarification")
+	if !ok || len(replies) != 2 || replies[1].Audio == nil || *calls != 2 || ai.calls != 0 {
+		t.Fatal("voice request without text/history should send a spoken greeting")
 	}
 }
 
 func TestVoiceCommandLengthAndContainerValidation(t *testing.T) {
-	for _, q := range []string{"дауыспен жауап бер: 2+3", "ответь голосом: 2+3", "reply with voice: 2+3"} {
+	for _, q := range []string{"дауыспен жауап бер: 2+3", "ответь голосом: 2+3", "reply with voice: 2+3", "дауыстық хабарлама жіберші: 2+3", "пришли голосовое: 2+3", "send me a voice message: 2+3"} {
 		text, ok := voiceQuestion(q)
 		if !ok || text != "2+3" {
 			t.Errorf("command parsing: %q => %q", q, text)
@@ -174,5 +174,27 @@ func TestUnlinkedPrivateGroupCommandExplainsWithoutLinking(t *testing.T) {
 	r := joined(Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: "Сива, расписание кос 07-455-25-02"}))
 	if !strings.Contains(r, "топта") || strings.Contains(r, "7 таңбалы") || ai.calls != 0 {
 		t.Fatalf("group command forced account linking: %q", r)
+	}
+}
+
+func TestNaturalVoiceRequestFromWhatsApp(t *testing.T) {
+	s := env(t, true)
+	memLimits(t)
+	ai := useAI(t)
+	calls, _ := setupVoice(t, 200)
+	for _, q := range []string{"Сива, дауыстық хабарлама жіберші", "Сива, голосовой жиберші", "Сива, отправь голосовое"} {
+		who := nextChat(false)
+		replies := Handle(context.Background(), s, Incoming{Chat: who, Sender: who, Text: q})
+		if len(replies) != 2 || replies[1].Audio == nil || !strings.Contains(replies[0].Text, "Сива") {
+			t.Fatalf("natural voice command missed: %q", q)
+		}
+	}
+	if ai.calls != 0 || *calls != 3 {
+		t.Fatal("voice greeting routed to language model")
+	}
+	for _, q := range []string{"дауыстық хабарлама деген не?", "не отправляй голосовое", "дауыстық хабарлама жіберме"} {
+		if _, ok := voiceQuestion(q); ok {
+			t.Fatalf("discussion/negative request triggered voice: %s", q)
+		}
 	}
 }

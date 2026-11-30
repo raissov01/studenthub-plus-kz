@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/jsx"
 )
@@ -61,6 +62,9 @@ func WhatsAppPrompt(lang, mode string) string {
 	case WAUnlinked:
 		rules = " Channel: a private WhatsApp chat with a student who has not linked their SIVA account yet. General questions and voice replies are available without linking. For their own timetable, grades or certificates, explain that they must get a one-time WhatsApp linking code on the SIVA site and send it to this bot. Never ask for a password. Keep it short, WhatsApp plain text only."
 
+	}
+	if config.Bool("WA_VOICE_ENABLED", false) {
+		rules += " This WhatsApp bot supports outgoing voice messages when explicitly requested. If asked about this capability, explain that they can write «Сива, дауыстық хабарлама жіберші» or «Сива, ответь голосом: ...». Never claim that you can only send text or cannot send a voice message. Generate only the spoken words; the bot handles audio delivery."
 	}
 	return staticPromptWithScope(lang, whatsAppScope) + rules + guardRules
 }
