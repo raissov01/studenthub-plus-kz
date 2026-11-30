@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -11,9 +12,11 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaspi-webhook-test-'));
 const trackedFile = path.join(dataDir, 'tracked-payments.json');
 const legacyFile = path.join(dataDir, 'webhook-retries.json');
 const hooksFile = path.join(dataDir, 'webhooks.json');
+const archiveDir = path.join(dataDir, 'webhook-deadletters');
 const secret = 'fixture-secret';
 const sivaPath = '/api/cafe/kaspi/webhook';
 const providerStatuses = new Map();
+const providerCreations = new Map();
 const providerRequests = [];
 const deliveries = [];
 let baseUrl, server, session, now, reply;
@@ -27,10 +30,22 @@ const json = (res, status, body) => {
 before(async () => {
   server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    if (req.method === 'GET' && url.pathname === '/v02/kaspi-qr/status') {
-      const id = url.searchParams.get('qrOperationId');
+    if (req.method === 'GET' && ['/v02/kaspi-qr/status', '/v02/remote/details'].includes(url.pathname)) {
+      const id = url.searchParams.get('qrOperationId') ?? url.searchParams.get('operationId');
       providerRequests.push({ id, profile: req.headers['x-pi'] });
-      json(res, 200, { Data: providerStatuses.get(id) ?? { Status: 'Wait' } });
+      const status = providerStatuses.get(id);
+      if (typeof status === 'string') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(status);
+      } else {
+        json(res, 200, { Data: status ?? { Status: 'Wait' } });
+      }
+      return;
+    }
+    if (req.method === 'POST' && providerCreations.has(url.pathname)) {
+      req.resume();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(providerCreations.get(url.pathname));
       return;
     }
     const chunks = [];
@@ -69,7 +84,9 @@ after(async () => {
 
 beforeEach(() => {
   for (const file of [trackedFile, legacyFile, hooksFile]) fs.rmSync(file, { force: true });
+  fs.rmSync(archiveDir, { recursive: true, force: true });
   providerStatuses.clear();
+  providerCreations.clear();
   providerRequests.length = 0;
   deliveries.length = 0;
   now = Date.parse('2026-12-01T00:00:00Z');
@@ -101,7 +118,7 @@ it('retries a rejected delivery and retires it only after SIVA confirms receipt'
   await poller.pollOnce();
   assert.equal(deliveries.length, 1);
   now++;
-  reply = (res) => json(res, 200, { ok: true, outcome: 'duplicate' });
+  reply = (res) => json(res, 200, { ok: true, outcome: 'duplicate', previousOutcome: 'paid' });
   await poller.pollOnce();
   assert.deepEqual(persisted(), {});
   assert.equal(deliveries.length, 2);
@@ -111,6 +128,33 @@ it('retries a rejected delivery and retires it only after SIVA confirms receipt'
     'sha256=' + crypto.createHmac('sha256', secret).update(deliveries[0].body).digest('hex'),
   );
   assert.deepEqual(providerRequests, [{ id: '100', profile: 'merchant-a' }]);
+});
+
+it('joins an in-flight delivery after the stored retry time and a stop/start', async (t) => {
+  const poller = await restartPoller();
+  t.after(() => poller.stopPolling());
+  poller.trackPayment('109', 'qr', session);
+  settle('109');
+  let receive, release;
+  const received = new Promise((resolve) => {
+    receive = resolve;
+  });
+  reply = (res) => {
+    release = () => json(res, 200, { ok: true, outcome: 'paid' });
+    receive();
+  };
+  const originalCycle = poller.pollOnce();
+  await received;
+  now += 6000;
+  poller.startPolling();
+  poller.stopPolling();
+  poller.startPolling();
+  const overlappingCycle = poller.pollOnce();
+  release();
+  await originalCycle;
+  assert.equal(overlappingCycle, originalCycle);
+  assert.equal(deliveries.length, 1);
+  assert.deepEqual(persisted(), {});
 });
 
 it('restores a committed terminal notification when the process stopped before sending it', async (t) => {
@@ -234,12 +278,79 @@ it('rejects redirects and invalid receipts, then retains one exhausted delivery 
   now++;
   reply = (res) => json(res, 200, { ok: true });
   await poller.pollOnce();
-  assert.equal(persisted()['107'].deliveries[0].attempts, 3);
+  assert.deepEqual(persisted(), {});
+  const [archive] = fs.readdirSync(archiveDir);
+  const record = JSON.parse(fs.readFileSync(path.join(archiveDir, archive), 'utf8'));
+  assert.equal(record.attempts, 3);
+  assert.equal(record.profileId, 'merchant-a');
+  assert.equal(record.body, deliveries[0].body);
   now += 60_000;
   reply = (res) => json(res, 200, { ok: true, outcome: 'paid' });
   await (await restartPoller()).pollOnce();
   assert.equal(deliveries.length, 3);
-  assert.equal(persisted()['107'].deliveries.length, 1);
+  assert.deepEqual(fs.readdirSync(archiveDir), [archive]);
+  assert.deepEqual(persisted(), {});
+});
+
+it('prunes archived deliveries to the configured age, count and byte bounds', async () => {
+  const { pruneWebhookArchive } = await import('../src/webhookArchive.js');
+  fs.mkdirSync(archiveDir);
+  const createFixture = (id, age, bytes = 1) => {
+    const file = path.join(archiveDir, id.toString(16).padStart(64, '0') + '.json');
+    fs.writeFileSync(file, 'x');
+    fs.truncateSync(file, bytes);
+    fs.utimesSync(file, (now - age) / 1000, (now - age) / 1000);
+    return file;
+  };
+  const expired = createFixture(1, 15 * 24 * 60 * 60_000);
+  const oversized = createFixture(2, 3000, 9 * 1024 * 1024);
+  const oldest = createFixture(3, 2000);
+  for (let i = 4; i <= 131; i++) createFixture(i, 1000);
+  assert.equal(pruneWebhookArchive(), 128);
+  for (const file of [expired, oversized, oldest]) assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.readdirSync(archiveDir).length, 128);
+});
+
+it('marks a still-pending operation as unresolved after the tracking age limit', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('110', 'qr', session);
+  now += 24 * 60 * 60_000;
+  await poller.pollOnce();
+  assert.equal(payloads()[0].event, 'payment.lost');
+  assert.deepEqual(persisted(), {});
+});
+
+it('reserves bounded tracking capacity across parallel payment creation', async () => {
+  const poller = await freshPoller();
+  const reservations = [];
+  for (let i = 1; i <= 128; i++) {
+    const release = poller.reservePaymentTracking();
+    assert.equal(typeof release, 'function');
+    reservations.push(release);
+  }
+  assert.equal(poller.reservePaymentTracking(), null);
+  reservations.pop()();
+  const release = poller.reservePaymentTracking();
+  assert.equal(typeof release, 'function');
+  release();
+  for (const done of reservations) done();
+});
+
+it('rejects legacy unknown and ambiguous duplicate receipts until SIVA confirms the outcome', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('111', 'qr', session);
+  settle('111');
+  reply = (res) => json(res, 200, { ok: true, outcome: 'unknown_operation' });
+  await poller.pollOnce();
+  assert.equal(persisted()['111'].deliveries[0].attempts, 1);
+  now += 5000;
+  reply = (res) => json(res, 200, { ok: true, outcome: 'duplicate' });
+  await poller.pollOnce();
+  assert.equal(persisted()['111'].deliveries[0].attempts, 2);
+  now += 30_000;
+  reply = (res) => json(res, 200, { ok: true, outcome: 'duplicate', previousOutcome: 'paid' });
+  await poller.pollOnce();
+  assert.deepEqual(persisted(), {});
 });
 
 it("resumes legacy retries and accepts a generic subscriber's empty 204", async () => {
@@ -259,4 +370,50 @@ it("resumes legacy retries and accepts a generic subscriber's empty 204", async 
   await poller.pollOnce();
   assert.deepEqual(payloads(), [payload]);
   assert.deepEqual(persisted(), {});
+});
+
+it('preserves the exact oversized operation ID on both creation routes', async (t) => {
+  const { createApp } = await import('../server.js');
+  const app = createApp({ apiKey: 'test-sidecar-key' }).listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => app.close(resolve)));
+  await once(app, 'listening');
+  const entrypoint = `http://127.0.0.1:${app.address().port}`;
+  const hasRawSource = JSON.parse('1', (_key, _value, context) => context?.source) === '1';
+  for (const [route, providerRoute, op] of [
+    ['qr', '/v01/qr-token/create', '9007199254740993'],
+    ['invoice', '/v01/remote/create', '9007199254740995'],
+  ]) {
+    providerCreations.set(
+      providerRoute,
+      `{"StatusCode":0,"Data":{"QrOperationId":${op},"QrToken":"https://qr.kaspi.kz/fixture"}}`,
+    );
+    const response = await fetch(`${entrypoint}/api/${route}/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Api-Key': 'test-sidecar-key',
+        'X-Token-SN': session.tokenSN,
+        'X-Vtoken-Secret': session.vtokenSecret,
+        'X-Profile-Id': session.profileId,
+      },
+      body: JSON.stringify({ amount: 500, phoneNumber: '77000000000' }),
+    });
+    if (hasRawSource) {
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).Data.QrOperationId, op);
+      assert.equal(persisted()[op].paymentId, op);
+    } else {
+      assert.equal(response.status, 500);
+      assert.match((await response.json()).error, /could not be preserved/);
+      assert.equal(fs.existsSync(trackedFile), false);
+    }
+  }
+  if (hasRawSource) {
+    const op = '9007199254740993';
+    providerStatuses.set(op, `{"Data":{"Status":"Processed","Amount":500,"QrOperationId":${op}}}`);
+    await (await restartPoller()).pollOnce();
+    const [payload] = payloads();
+    assert.equal(payload.paymentId, op);
+    assert.equal(payload.data.QrOperationId, op);
+  }
 });

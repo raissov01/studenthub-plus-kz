@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { KASPI_QRPAY_URL } from '../config.js';
 import { loggedFetch, signedQrPayHeaders } from '../helpers.js';
 import { decryptSecret } from '../crypto.js';
-import { trackPayment } from '../polling.js';
+import { reservePaymentTracking, trackPayment } from '../polling.js';
 import { parseAmount, maxPaymentAmount } from '../security.js';
+import { parsePaymentResponse } from '../paymentResponse.js';
 
 const router = Router();
 
@@ -35,6 +36,8 @@ router.post('/create', async (req, res) => {
   const { latitude, longitude } = req.body || {};
   const amount = parseAmount(req.body?.amount, maxPaymentAmount());
   if (amount === null) return res.status(400).json({ error: 'invalid amount' });
+  const releaseCapacity = reservePaymentTracking();
+  if (!releaseCapacity) return res.status(503).json({ error: 'payment tracking capacity reached' });
 
   try {
     const url = `${KASPI_QRPAY_URL}/v01/qr-token/create`;
@@ -49,8 +52,9 @@ router.post('/create', async (req, res) => {
       method: 'POST',
       headers,
       body: payload,
+      size: 64 * 1024,
     });
-    const kaspiResponse = await resp.json();
+    const kaspiResponse = parsePaymentResponse(await resp.text());
     const d = kaspiResponse.Data;
     if (d && d.QrOperationId) {
       const opts = d.QrPaymentBehaviorOptions || {};
@@ -84,6 +88,8 @@ router.post('/create', async (req, res) => {
     res.json(kaspiResponse);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  } finally {
+    releaseCapacity();
   }
 });
 

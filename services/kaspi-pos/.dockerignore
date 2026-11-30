@@ -7,6 +7,7 @@ ecdh-keypair.json
 tracked-payments.json
 tracked-payments.json.tmp
 webhook-retries.json
+webhook-deadletters/
 webhooks.json
 .env
 test

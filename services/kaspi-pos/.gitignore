@@ -17,5 +17,6 @@ webhooks.json
 tracked-payments.json
 tracked-payments.json.tmp
 webhook-retries.json
+webhook-deadletters/
 logs/
 last-session.json
