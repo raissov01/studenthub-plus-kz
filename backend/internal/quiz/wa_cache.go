@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,9 @@ var waQuizCache = struct {
 }{items: map[string]cachedWAQuiz{}}
 
 func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
+	if _, durable := quizjob.From(ctx); durable {
+		return waQuiz(ctx, u, in)
+	}
 	if !WAReady() {
 		return waQuiz(ctx, u, in)
 	}
@@ -35,14 +39,17 @@ func WAQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		}
 	}
 	material, _ := json.Marshal(struct {
-		Owner               string
-		UID                 int64
-		Topic, Source, Lang string
-		Count               int
-		Notes               bool
-		AskCount            bool
-		Data                []byte
-	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.AskCount, in.Data})
+		Owner                string
+		UID                  int64
+		Topic, Source, Lang  string
+		Count                int
+		Notes                bool
+		AskCount             bool
+		Playable             bool
+		FirstAnswerConfirmed bool
+		LanguageExplicit     bool
+		Data                 []byte
+	}{in.OwnerKey, uid, strings.ToLower(strings.Join(strings.Fields(in.Topic), " ")), in.Source, in.Lang, in.Count, in.Notes, in.AskCount, in.Playable, in.FirstAnswerConfirmed, in.LanguageExplicit, in.Data})
 	sum := sha256.Sum256(material)
 	key := hex.EncodeToString(sum[:])
 	waQuizCache.Lock()

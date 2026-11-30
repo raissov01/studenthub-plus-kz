@@ -9,6 +9,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/printshop"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/wabot"
 )
 
 // Café pre-ordering «Кофе / Кофейня» (docs/cafe.md): menu, orders, staff board, admin, the kaspi-pos webhook;
@@ -23,6 +24,7 @@ func init() {
 // is off. The print shop's poller does the same for print jobs and deletes old files (FEATURE_PRINT).
 // cmd/server calls it once.
 func StartBackground(ctx context.Context) {
+	wabot.StartAgentJobs(ctx)
 	cafe.StartPoller(ctx, time.Duration(config.Int("CAFE_POLL_SECONDS", 15))*time.Second)
 	printshop.StartPoller(ctx, time.Duration(config.Int("PRINT_POLL_SECONDS", 15))*time.Second)
 }

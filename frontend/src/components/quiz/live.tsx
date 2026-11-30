@@ -20,15 +20,23 @@ import { AnswerControl, answerText, QuestionMedia, Timer } from './answer';
 import { ErrorText, Field, Loading, useTask } from './common';
 import { GameAudioControls, GamePowers, useGameAudio } from './game-controls';
 import { emptyGame } from '@/lib/quiz-game';
+import { QuizStage } from './stage';
+import './live-stage.css';
 export function QuizJoin({ initialCode = '' }: { initialCode?: string }) {
   const { tt, lang } = useApp();
   const router = useRouter();
+  const heading = useRef<HTMLHeadingElement>(null);
   const task = useTask();
   const [code, setCode] = useState(initialCode),
     [nickname, setNickname] = useState('');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('stageExit') === '1') {
+      heading.current?.focus({ preventScroll: true });
+    }
+  }, []);
   return (
     <>
-      <h1>{tt('Ойынға қосылу', 'Присоединиться к игре')}</h1>
+      <h1 ref={heading} tabIndex={-1}>{tt('Ойынға қосылу', 'Присоединиться к игре')}</h1>
       <p>
         {tt('Жүргізуші көрсеткен 6 таңбалы кодты енгізіңіз.', 'Введите шестизначный код с экрана ведущего.')}
       </p>
@@ -139,6 +147,7 @@ export function QuizPlayer({ code }: { code: string }) {
 }
 function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: () => void }) {
   const { tt, lang } = useApp();
+  const router = useRouter();
   const [initialLang] = useState(lang);
   const host = identity.role === 'host';
   const [connection, setConnection] = useState<ConnectionState>('connecting'),
@@ -261,6 +270,105 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
     offline: ['Қайта қосылуды күтіңіз.', 'Дождитесь переподключения.'],
     not_active: ['Келесі сұрақты күтіңіз.', 'Дождитесь следующего вопроса.'],
   };
+  // Keep an active player's whole turn in a dedicated viewport. The question area
+  // can scroll independently when a prompt, passage, media item, or answer is long.
+  if (!host && (phase === 'question' || phase === 'reveal') && !ended) {
+    return (
+      <QuizStage active>
+        <div className="quiz-stack quiz-player quiz-live-stage quiz-stage-layout">
+          <header className="quiz-live-stage__top quiz-stage-bar">
+            <button className="quiz-stage-exit quiz-live-stage__exit" type="button" onClick={() => router.push(`/quiz/join?code=${encodeURIComponent(identity.code)}&stageExit=1`)}>
+              {tt('Артқа', 'Назад')}
+            </button>
+            <div className="quiz-live-stage__identity">
+              <h1 data-stage-focus tabIndex={-1}>{title || tt('Тікелей ойын', 'Игра в прямом эфире')}</h1>
+              <p className="muted">{identity.nickname}</p>
+            </div>
+            <p className="quiz-live-stage__connection" role="status">
+              {connection === 'connected'
+                ? tt('Байланыс орнатылды', 'Соединение установлено')
+                : connection === 'reconnecting'
+                  ? tt('Қайта қосылуда… Жауабыңыз серверде сақталады.', 'Переподключение… Ваш ответ сохранён на сервере.')
+                  : tt('Қосылуда…', 'Подключение…')}
+            </p>
+            <div className="quiz-live-stage__stats quiz-game-stats">
+              <p><strong>{game.score}</strong><span>{tt('Ойын ұпайы', 'Игровые баллы')}</span></p>
+              <p><strong>{game.streak}</strong><span>{tt('Дұрыс жауап сериясы', 'Серия верных ответов')}</span></p>
+            </div>
+          </header>
+
+          {question ? (
+            <section className="quiz-live-stage__content quiz-stage-scroll" aria-label={tt('Сұрақ', 'Вопрос')}>
+              <div className="quiz-live-stage__question-meta">
+                <p>{tt('Сұрақ', 'Вопрос')} {index + 1} / {total}</p>
+                {phase === 'question' && <Timer key={`${index}-${deadline}`} deadline={deadline} />}
+              </div>
+              <h2>{question.prompt}</h2>
+              {!['hotspot', 'labeling'].includes(question.type) && <QuestionMedia q={question} />}
+              {question.passage && question.type !== 'comprehension' && <p className="quiz-passage">{question.passage}</p>}
+              {phase === 'question' ? (
+                <AnswerControl
+                  key={question.id}
+                  q={question}
+                  value={answer}
+                  change={setAnswer}
+                  hiddenOptions={game.hidden}
+                  disabled={acked || pending || connection !== 'connected'}
+                />
+              ) : reveal ? (
+                <div className="card quiz-stack quiz-live-stage__feedback" aria-live="polite">
+                  <p><b>{tt('Дұрыс жауап:', 'Верный ответ:')}</b> {answerText(reveal.correct, question, tt)}</p>
+                  {reveal.explanation && <p>{reveal.explanation}</p>}
+                  {reveal.you && <p>{tt(`Осы жауапқа: +${reveal.you.points} ұпай`, `За этот ответ: +${reveal.you.points} баллов`)}</p>}
+                  {reveal.you && <p>{tt(`Ұпай: ${reveal.you.score} · орын: ${reveal.you.rank}`, `Баллы: ${reveal.you.score} · место: ${reveal.you.rank}`)}</p>}
+                </div>
+              ) : null}
+            </section>
+          ) : (
+            <section className="quiz-live-stage__content quiz-live-stage__waiting quiz-stage-scroll" aria-live="polite">
+              <h2>{tt('Сұрақ аяқталды. Келесі сұрақты күтіңіз.', 'Вопрос завершён. Ожидайте следующий вопрос.')}</h2>
+              {leaders.length > 0 && (
+                <ol className="quiz-ranking">
+                  {leaders.slice(0, 5).map((p) => <li key={p.id}><b>{p.rank}. {p.nickname}</b><span>{p.score} {tt('ұпай', 'баллов')}</span></li>)}
+                </ol>
+              )}
+            </section>
+          )}
+
+          <footer className="quiz-live-stage__footer quiz-stage-footer">
+            <GameAudioControls audio={audio} compact />
+            {question && phase === 'question' && (
+              <>
+                <GamePowers state={game} busy={acked || pending || connection !== 'connected'} mcq={question.type === 'mcq' && (question.options?.length || 0) >= 3} live compact activate={power => {
+                  audio.start();
+                  if (socket.current?.send({ type: 'power', index, power })) setPending(true); else setErrorCode('offline');
+                }} />
+                {acked ? (
+                  <p className="quiz-live-stage__ack" role="status">{tt('Жауап қабылданды. Нәтижені күтіңіз.', 'Ответ принят. Дождитесь результата.')}</p>
+                ) : (
+                  <button
+                    className="btn quiz-live-stage__submit"
+                    disabled={answer === null || pending || connection !== 'connected'}
+                    onClick={() => {
+                      audio.start();
+                      if (socket.current?.send({ type: 'answer', index, answer })) setPending(true);
+                      else setErrorCode('offline');
+                    }}
+                  >
+                    {pending ? tt('Жіберілуде…', 'Отправка…') : tt('Жауап беру', 'Ответить')}
+                  </button>
+                )}
+              </>
+            )}
+            {question && phase === 'reveal' && (
+              <p className="quiz-live-stage__ack" role="status">{reveal?.last ? tt('Ойын аяқталуда…', 'Игра завершается…') : tt('Келесі сұрақты күтіңіз.', 'Ожидайте следующий вопрос.')}</p>
+            )}
+            <ErrorText error={errorCode ? tt(...(messages[errorCode] || ['Әрекет орындалмады. Қайталап көріңіз.', 'Действие не выполнено. Попробуйте снова.'])) : ''} />
+          </footer>
+        </div>
+      </QuizStage>
+    );
+  }
   return (
     <div className={`quiz-stack ${host ? 'quiz-projector' : 'quiz-player'}`}>
       <header className="quiz-stack">

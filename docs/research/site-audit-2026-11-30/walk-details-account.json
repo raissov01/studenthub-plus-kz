@@ -1,0 +1,1011 @@
+[
+  {
+    "pattern": "/event/[id]",
+    "path": "/event/[fixture-id]",
+    "state": "guest · synthetic event GET fixture",
+    "viewport": "390x844",
+    "actions": [
+      "opened event detail with isolated synthetic GET responses",
+      "checked registration call-to-action",
+      "clicked registration to check guest sign-in gate without submitting"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/events/992001",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/events/992001/attendees",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "finalPath": "/event/992001",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 10,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 459
+      },
+      "interaction": {
+        "guestGate": true
+      },
+      "error": null
+    },
+    "status": "passed",
+    "next": ""
+  },
+  {
+    "pattern": "/opportunity/[id]",
+    "path": "/opportunity/feed-738",
+    "state": "guest · public feed record",
+    "viewport": "390x844",
+    "actions": [
+      "opened available public opportunity by direct URL",
+      "inspected detail page structure",
+      "reloaded route"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/opportunity/feed-738",
+      "finalPath": "/opportunity/feed-738",
+      "render": {
+        "h1": 1,
+        "h2": 1,
+        "buttons": 8,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 901,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "passed",
+    "next": ""
+  },
+  {
+    "pattern": "/job/[id]",
+    "path": "/job/[fixture-id]",
+    "state": "guest · no public job record exposed",
+    "viewport": "390x844",
+    "actions": [
+      "opened invalid non-capability numeric ID",
+      "checked redirect to the public jobs list"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/jobs",
+      "finalPath": "/jobs",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 11,
+        "forms": 0,
+        "alerts": 1,
+        "main": 1,
+        "bodyChars": 281,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "blocked",
+    "next": "Repeat with a current public job when available."
+  },
+  {
+    "pattern": "/opportunity/[id]",
+    "path": "/opportunity/audit-invalid-opportunity",
+    "state": "guest · invalid ID",
+    "viewport": "390x844",
+    "actions": [
+      "opened nonexistent opportunity ID",
+      "checked list fallback"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/internships",
+      "finalPath": "/internships",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 53,
+        "forms": 0,
+        "alerts": 1,
+        "main": 1,
+        "bodyChars": 4967,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "blocked",
+    "next": "Repeat with an active public opportunity."
+  },
+  {
+    "pattern": "/market/[id]",
+    "path": "/market/[fixture-id]",
+    "state": "guest · synthetic invalid listing ID",
+    "viewport": "390x844",
+    "actions": [
+      "opened invalid listing ID",
+      "checked guest not-found or access-gate state"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/market/items/999999999",
+        "status": 404
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/market/999999999",
+      "finalPath": "/market/999999999",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 6,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 82,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "blocked",
+    "next": "Use a synthetic market response fixture or test-owned listing."
+  },
+  {
+    "pattern": "/organize/[id]",
+    "path": "/organize/[fixture-id]",
+    "state": "guest · organizer role denied",
+    "viewport": "390x844",
+    "actions": [
+      "opened invalid organizer record ID",
+      "checked guest access gate"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/organize/999999999",
+      "finalPath": "/organize/999999999",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 6,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 87,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "blocked",
+    "next": "Use synthetic organizer-role and event fixtures."
+  },
+  {
+    "pattern": "/certificate/[code]",
+    "path": "/certificate/[redacted]",
+    "state": "guest · fake capability code",
+    "viewport": "390x844",
+    "actions": [
+      "opened deliberately invalid certificate code",
+      "checked neutral not-found response"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/certificates/AUDIT-NOT-A-CODE",
+        "status": 404
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/certificate/AUDIT-NOT-A-CODE",
+      "finalPath": "/certificate/AUDIT-NOT-A-CODE",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 6,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 80,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "blocked",
+    "next": "Use synthetic certificate API fixture in a disposable context."
+  },
+  {
+    "pattern": "/p/[slug]",
+    "path": "/p/[redacted]",
+    "state": "guest · fabricated public slug",
+    "viewport": "390x844",
+    "actions": [
+      "opened fabricated portfolio slug",
+      "checked neutral 404"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "http": 404,
+      "initialPath": "/p/auditfake00",
+      "finalPath": "/p/auditfake00",
+      "render": {
+        "h1": 0,
+        "h2": 0,
+        "buttons": 1,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 27,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "blocked",
+    "next": "Use a synthetic portfolio API fixture if server-side interception is available."
+  },
+  {
+    "pattern": "/read/[id]",
+    "path": "/read/374",
+    "state": "guest · public library book",
+    "viewport": "1440x900",
+    "actions": [
+      "opened public library book detail",
+      "inspected the reader toolbar and document area",
+      "reloaded the reader route"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/read/374",
+      "finalPath": "/read/374",
+      "render": {
+        "h1": 1,
+        "h2": 1,
+        "buttons": 36,
+        "forms": 0,
+        "alerts": 1,
+        "main": 1,
+        "bodyChars": 307,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {},
+      "error": null
+    },
+    "status": "passed",
+    "next": ""
+  },
+  {
+    "pattern": "/plan/[id]",
+    "path": "/plan/audit-plan",
+    "state": "guest · synthetic localStorage plan",
+    "viewport": "390x844",
+    "actions": [
+      "opened a synthetic plan detail",
+      "inspected task controls and progress",
+      "toggled a task in disposable local storage",
+      "reloaded the route; the fixture reseeded on navigation, so reload persistence was not assessed"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/plan/audit-plan",
+      "finalPath": "/plan/audit-plan",
+      "render": {
+        "h1": 1,
+        "h2": 1,
+        "buttons": 7,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 304,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": true,
+          "deck": false
+        }
+      },
+      "interaction": {
+        "toggled": true
+      },
+      "error": null
+    },
+    "status": "passed",
+    "next": "A one-time seed is needed to check persistence across reload."
+  },
+  {
+    "pattern": "/deck/[id]",
+    "path": "/deck/audit-deck",
+    "state": "guest · synthetic localStorage deck",
+    "viewport": "390x844",
+    "actions": [
+      "opened synthetic deck detail",
+      "started study mode",
+      "flipped a synthetic card"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/deck/audit-deck",
+      "finalPath": "/study",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 10,
+        "forms": 1,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 171,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": true
+        }
+      },
+      "interaction": {
+        "flipped": true
+      },
+      "error": null
+    },
+    "status": "passed",
+    "next": ""
+  },
+  {
+    "pattern": "/match/[id]",
+    "path": "/match/fixture-job-a",
+    "state": "guest · isolated synthetic vacancy/profile localStorage fixture",
+    "viewport": "390x844",
+    "actions": [
+      "opened valid synthetic vacancy match",
+      "checked selected vacancy and match sections"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/match/fixture-job-a",
+      "finalPath": "/match/fixture-job-a",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 5,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 65,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {
+        "selectedJob": null
+      },
+      "error": null
+    },
+    "status": "unverified",
+    "next": "The localStorage content fixture did not populate the page. See separate loopback fixture records below."
+  },
+  {
+    "pattern": "/match/[id]",
+    "path": "/match/audit-missing-job",
+    "state": "guest · two synthetic localStorage jobs and profile",
+    "viewport": "390x844",
+    "actions": [
+      "opened match with absent requested job ID",
+      "inspected selected job in vacancy selector for stale-ID fallback"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "http": 200,
+      "initialPath": "/match/audit-missing-job",
+      "finalPath": "/match/audit-missing-job",
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 5,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1,
+        "bodyChars": 65,
+        "fixtureMarkers": {
+          "jobA": false,
+          "jobB": false,
+          "plan": false,
+          "deck": false
+        }
+      },
+      "interaction": {
+        "selectedJob": null
+      },
+      "error": null
+    },
+    "status": "unverified",
+    "next": "The localStorage content fixture did not populate the page. See separate loopback fixture records below."
+  },
+  {
+    "pattern": "/profile",
+    "path": "/profile",
+    "state": "browser context not authenticated",
+    "viewport": "1440x900",
+    "actions": [
+      "opened route in a newly created tab in Chrome default context",
+      "inspected layout/control counts without saving page text or screenshots",
+      "blocked all unsafe API methods",
+      "refreshed once"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "authenticated": false,
+      "platonusTab": false,
+      "render": {
+        "h1": 1,
+        "h2": 3,
+        "buttons": 37,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1
+      },
+      "error": null
+    },
+    "status": "blocked",
+    "next": "No authenticated /api/me response in this browser context."
+  },
+  {
+    "pattern": "/grades?t=platonus",
+    "path": "/grades?t=platonus",
+    "state": "browser context not authenticated",
+    "viewport": "1440x900",
+    "actions": [
+      "opened route in a newly created tab in Chrome default context",
+      "inspected layout/control counts without saving page text or screenshots",
+      "blocked all unsafe API methods",
+      "refreshed once"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "authenticated": false,
+      "platonusTab": true,
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 24,
+        "forms": 1,
+        "alerts": 0,
+        "main": 1
+      },
+      "error": null
+    },
+    "status": "blocked",
+    "next": "No authenticated /api/me response in this browser context."
+  },
+  {
+    "pattern": "/timetable",
+    "path": "/timetable",
+    "state": "browser context not authenticated",
+    "viewport": "1440x900",
+    "actions": [
+      "opened route in a newly created tab in Chrome default context",
+      "inspected layout/control counts without saving page text or screenshots",
+      "blocked all unsafe API methods",
+      "refreshed once"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "authenticated": false,
+      "platonusTab": false,
+      "render": {
+        "h1": 1,
+        "h2": 1,
+        "buttons": 19,
+        "forms": 1,
+        "alerts": 0,
+        "main": 1
+      },
+      "error": null
+    },
+    "status": "blocked",
+    "next": "No authenticated /api/me response in this browser context."
+  },
+  {
+    "pattern": "/certificates",
+    "path": "/certificates",
+    "state": "browser context not authenticated",
+    "viewport": "1440x900",
+    "actions": [
+      "opened route in a newly created tab in Chrome default context",
+      "inspected layout/control counts without saving page text or screenshots",
+      "blocked all unsafe API methods",
+      "refreshed once"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "/api/config",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/content",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "authenticated": false,
+      "platonusTab": false,
+      "render": {
+        "h1": 1,
+        "h2": 0,
+        "buttons": 21,
+        "forms": 0,
+        "alerts": 0,
+        "main": 1
+      },
+      "error": null
+    },
+    "status": "blocked",
+    "next": "No authenticated /api/me response in this browser context."
+  },
+  {
+    "pattern": "/match/[id]",
+    "path": "/match/[fixture-second-job]",
+    "state": "local loopback browser · synthetic three-job API fixture",
+    "viewport": "390x844",
+    "actions": [
+      "opened a direct match URL with known fixture data",
+      "requested the second fixture job",
+      "checked selected vacancy and visible score"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "fixture API responses supplied locally",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "requested": "second fixture",
+      "selected": "second fixture",
+      "scoreVisible": true,
+      "fixtureJobs": 3,
+      "source": "walk-shell-evidence.jsonl#match-confirm:1"
+    },
+    "status": "passed",
+    "next": ""
+  },
+  {
+    "pattern": "/match/[id]",
+    "path": "/match/[fixture-unavailable-job]",
+    "state": "local loopback browser · synthetic three-job API fixture",
+    "viewport": "390x844",
+    "actions": [
+      "opened a direct match URL with a missing job ID",
+      "checked selected vacancy and visible score"
+    ],
+    "network": [
+      {
+        "method": "GET",
+        "path": "fixture API responses supplied locally",
+        "status": 200
+      }
+    ],
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "http": 200,
+      "requested": "missing fixture",
+      "selected": "first fixture",
+      "scoreVisible": true,
+      "fixtureJobs": 3,
+      "wrongFallback": true,
+      "source": "walk-shell-evidence.jsonl#match-confirm:2"
+    },
+    "status": "failed",
+    "next": "An unknown match ID silently selected the first job in the fixture."
+  }
+]

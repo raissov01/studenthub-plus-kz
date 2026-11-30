@@ -52,14 +52,18 @@ export function useGameAudio(deadline = 0, active = false) {
   }, [deadline, active, element, stop]);
   return { effects, music, play, stop, start, toggleEffects, toggleMusic };
 }
-export function GameAudioControls({ audio }: { audio: ReturnType<typeof useGameAudio> }) {
+export function GameAudioControls({ audio, compact = false }: { audio: ReturnType<typeof useGameAudio>; compact?: boolean }) {
   const { tt } = useApp();
-  return <div className="quiz-actions" role="group" aria-label={tt('Дыбыс баптаулары', 'Настройки звука')}>
-    <button className="btn ghost" type="button" aria-pressed={audio.effects} onClick={audio.toggleEffects}>{tt('Дыбыс', 'Звук')}: {audio.effects ? tt('қосулы', 'вкл') : tt('өшірулі', 'выкл')}</button>
-    <button className="btn ghost" type="button" aria-pressed={audio.music} onClick={audio.toggleMusic}>{tt('Музыка', 'Музыка')}: {audio.music ? tt('қосулы', 'вкл') : tt('өшірулі', 'выкл')}</button>
+  return <div className={`quiz-actions${compact ? ' quiz-actions--compact' : ''}`} role="group" aria-label={tt('Дыбыс баптаулары', 'Настройки звука')}>
+    <button className={`btn ghost${compact ? ' quiz-audio-control' : ''}`} type="button" aria-label={compact ? tt('Дыбыс әсерлері', 'Звуковые эффекты') : undefined} aria-pressed={audio.effects} onClick={audio.toggleEffects}>
+      {compact ? <>{tt('Дыбыс', 'Звук')}<span className="visually-hidden">: {audio.effects ? tt('қосулы', 'включены') : tt('өшірулі', 'выключены')}</span></> : <>{tt('Дыбыс', 'Звук')}: {audio.effects ? tt('қосулы', 'вкл') : tt('өшірулі', 'выкл')}</>}
+    </button>
+    <button className={`btn ghost${compact ? ' quiz-audio-control' : ''}`} type="button" aria-label={compact ? tt('Фондық музыка', 'Фоновая музыка') : undefined} aria-pressed={audio.music} onClick={audio.toggleMusic}>
+      {compact ? <>{tt('Музыка', 'Музыка')}<span className="visually-hidden">: {audio.music ? tt('қосулы', 'включена') : tt('өшірулі', 'выключена')}</span></> : <>{tt('Музыка', 'Музыка')}: {audio.music ? tt('қосулы', 'вкл') : tt('өшірулі', 'выкл')}</>}
+    </button>
   </div>;
 }
-export function GamePowers({ state, busy, mcq, live = false, activate }: { state: GameState; busy: boolean; mcq: boolean; live?: boolean; activate: (power: GamePower) => void }) {
+export function GamePowers({ state, busy, mcq, live = false, compact = false, activate }: { state: GameState; busy: boolean; mcq: boolean; live?: boolean; compact?: boolean; activate: (power: GamePower) => void }) {
   const { tt } = useApp();
   const labels: Record<GamePower, [string, string, string, string]> = {
     fifty_fifty: ['50/50', '50/50', 'Екі нұсқа қалады', 'Останется два варианта'],
@@ -68,13 +72,29 @@ export function GamePowers({ state, busy, mcq, live = false, activate }: { state
     skip: ['Өткізу', 'Пропустить', 'Ұпай берілмейді', 'Без начисления баллов'],
     streak_shield: ['Серияны сақтау', 'Защита серии', 'Бір қатеден қорғайды', 'Сохранит серию при одной ошибке'],
   };
-  return <section className="quiz-stack" aria-label={tt('Күшейткіштер', 'Усиления')}>
+  const compactLabels: Record<GamePower, [string, string]> = {
+    fifty_fifty: ['50/50', '50/50'], plus_time: ['+10 с', '+10 с'], double_score: ['×2 ұпай', '×2 балла'],
+    skip: ['Өткізу', 'Пропуск'], streak_shield: ['Қорғау', 'Защита'],
+  };
+  return <section className={`quiz-stack${compact ? ' quiz-stack--compact' : ''}`} aria-label={tt('Күшейткіштер', 'Усиления')}>
     <h2>{tt('Күшейткіштер', 'Усиления')}</h2>
-    <p className="note">{tt('Әрқайсысын бір ойында бір рет қолдана аласыз.', 'Каждое усиление можно использовать один раз за игру.')}</p>
-    <div className="quiz-power-grid">{GAME_POWERS.map(key => {
+    {!compact && <p className="note">{tt('Әрқайсысын бір ойында бір рет қолдана аласыз.', 'Каждое усиление можно использовать один раз за игру.')}</p>}
+    <div className={`quiz-power-grid${compact ? ' quiz-power-grid--compact' : ''}`}>{GAME_POWERS.map(key => {
       const used = state.used.includes(key), l = labels[key];
-      return <button className="quiz-power" type="button" key={key} disabled={busy || used || (key === 'fifty_fifty' && !mcq)} onClick={() => activate(key)}>
-        <strong>{tt(l[0], l[1])}</strong><span>{used ? tt('Қолданылды', 'Использовано') : tt(l[2], l[3])}</span>
+      const unavailable = busy || used || (key === 'fifty_fifty' && !mcq);
+      const description = tt(l[2], l[3]);
+      const status = used
+        ? tt('Осы ойында қолданылды', 'Уже использовано в этой игре')
+        : busy ? tt('Әрекет орындалуда', 'Выполняется действие')
+          : key === 'fifty_fifty' && !mcq ? tt('Тек жауап нұсқалары бар сұрақта қолжетімді', 'Доступно только для вопроса с вариантами ответа') : '';
+      return <button className={`quiz-power${compact ? ' quiz-power--compact' : ''}`} type="button" key={key} disabled={unavailable} data-used={used || undefined}
+        aria-label={compact ? tt(l[0], l[1]) : undefined}
+        aria-describedby={compact ? `quiz-power-description-${key}` : undefined}
+        onClick={() => activate(key)}>
+        <strong>{compact ? tt(compactLabels[key][0], compactLabels[key][1]) : tt(l[0], l[1])}</strong>
+        {compact
+          ? <span className="visually-hidden" id={`quiz-power-description-${key}`}>{description}{status && ` · ${status}`}</span>
+          : <span>{used ? tt('Қолданылды', 'Использовано') : description}</span>}
       </button>;
     })}</div>
     {(state.double || state.shield) && <p role="status">{[state.double && tt('Келесі дұрыс жауап ×2', 'Следующий верный ответ ×2'), state.shield && tt('Серия қорғалған', 'Серия защищена')].filter(Boolean).join(' · ')}</p>}

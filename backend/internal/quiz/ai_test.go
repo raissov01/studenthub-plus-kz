@@ -31,6 +31,8 @@ type fakeAI struct {
 }
 
 func newFakeAI(t *testing.T, reply func(string) (int, string)) *fakeAI {
+	// Generator tests supply fixed synthetic answers; review has its own provider contracts.
+	t.Setenv("WA_QUIZ_VERIFY_KEYS", "false")
 	f := &fakeAI{reply: reply}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)

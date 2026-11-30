@@ -14,8 +14,8 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
-// A guest quiz is a private capability link, never listed, persisted or tied to an account.
-// Its questions live for one hour. The chat's HMAC is used only for limits and eviction.
+// A guest quiz is available to holders of its private link for up to 24 hours.
+// WhatsApp stores an encrypted copy for restarts. The chat HMAC scopes storage limits.
 type guestQuiz struct {
 	owner     string
 	meta      Meta
@@ -30,30 +30,45 @@ var guestQuizzes = struct {
 	items map[string]guestQuiz
 }{items: map[string]guestQuiz{}}
 
-const guestTTL = time.Hour
+const guestTTL = 24 * time.Hour
+
+var SaveGuestArtifact func(owner, code string, data []byte, expires time.Time) error
+var LoadGuestArtifact func(string) ([]byte, error)
+
+type storedGuestQuiz struct {
+	Owner     string
+	Meta      Meta
+	Questions []Question
+	Created   time.Time
+}
 
 func rememberGuest(owner, title, source string, questions []Question) (WAResult, error) {
-	if len(questions) == 0 || len(questions) > MaxQuestions {
-		return WAResult{}, errType
+	stored, size, err := prepareWAGuest(owner, title, source, questions)
+	if err != nil {
+		return WAResult{}, err
 	}
-	qs := make([]Question, 0, len(questions))
-	views := map[int64]json.RawMessage{}
-	for i, q := range questions {
-		n, err := Normalize(q, i+1)
-		if err != nil {
-			return WAResult{}, err
-		}
-		n.ID = int64(i + 1)
-		qs = append(qs, n)
-		views[n.ID], _ = json.Marshal(viewOf(n))
-	}
-	raw, _ := json.Marshal(qs)
-	if len(qs) == 0 || len(raw) > 8<<20 {
-		return WAResult{}, errType
+	qs, now := stored.Questions, stored.Created
+	views := make(map[int64]json.RawMessage, len(qs))
+	for _, q := range qs {
+		views[q.ID], _ = json.Marshal(viewOf(q))
 	}
 	token := randomCode(32, alnum)
-	now := time.Now()
-	v := guestQuiz{owner: owner, meta: Meta{Title: title, Visibility: "private", Source: source, QuestionCount: len(qs), TimePerQuestion: 30, CreatedAt: now}, questions: qs, views: views, created: now, bytes: len(raw)}
+	v := guestQuiz{owner: owner, meta: stored.Meta, questions: qs, views: views, created: now, bytes: size}
+	if SaveGuestArtifact != nil {
+		raw, _ := json.Marshal(stored)
+		if err := SaveGuestArtifact(owner, token, raw, now.Add(guestTTL)); err != nil {
+			return WAResult{}, err
+		}
+	}
+	if !cacheGuest(token, v) {
+		return WAResult{}, errType
+	}
+	return WAResult{URL: "/quiz/guest/" + token, Count: len(qs)}, nil
+}
+
+// Restore into the same bounded cache used at creation, avoiding full DB decrypts per answer.
+func cacheGuest(code string, v guestQuiz) bool {
+	owner, now := v.owner, time.Now()
 	guestQuizzes.Lock()
 	defer guestQuizzes.Unlock()
 	for {
@@ -83,20 +98,32 @@ func rememberGuest(owner, title, source string, questions []Question) (WAResult,
 			}
 		}
 		if oldest == "" {
-			return WAResult{}, errType
+			return false
 		}
 		delete(guestQuizzes.items, oldest)
 	}
-	guestQuizzes.items[token] = v
-	return WAResult{URL: "/quiz/guest/" + token, Count: len(qs)}, nil
+	guestQuizzes.items[code] = v
+	return true
 }
 func getGuest(code string) (guestQuiz, bool) {
 	guestQuizzes.Lock()
-	defer guestQuizzes.Unlock()
 	v, ok := guestQuizzes.items[code]
 	if ok && time.Since(v.created) >= guestTTL {
 		delete(guestQuizzes.items, code)
-		return guestQuiz{}, false
+		ok = false
+	}
+	guestQuizzes.Unlock()
+	if !ok && len(code) == 32 && strings.IndexFunc(code, func(r rune) bool { return !strings.ContainsRune(alnum, r) }) < 0 && LoadGuestArtifact != nil {
+		if raw, err := LoadGuestArtifact(code); err == nil {
+			var saved storedGuestQuiz
+			if json.Unmarshal(raw, &saved) == nil && time.Since(saved.Created) < guestTTL && len(saved.Questions) > 0 && len(saved.Questions) <= MaxQuestions {
+				v = guestQuiz{owner: saved.Owner, meta: saved.Meta, questions: saved.Questions, created: saved.Created, bytes: len(raw), views: map[int64]json.RawMessage{}}
+				for _, q := range v.questions {
+					v.views[q.ID], _ = json.Marshal(viewOf(q))
+				}
+				ok = cacheGuest(code, v)
+			}
+		}
 	}
 	return v, ok
 }
@@ -218,11 +245,14 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	if len(in.OwnerKey) != 24 {
 		return errorResult("Квиз жасалмады.", "Не удалось создать квиз.", "Unable to create the quiz.")
 	}
-	if ok, _ := ratelimit.Allow(ctx, "quiz:guest:"+in.OwnerKey, 5, 24*time.Hour); !ok {
-		return errorResult("Бүгінгі квиз лимиті бітті. Ертең қайта көріңіз.", "Лимит квизов на сегодня исчерпан. Попробуйте завтра.", "Today's quiz limit is used up. Try tomorrow.")
-	}
-	if ok, _ := ratelimit.Allow(ctx, "quiz:guest:global", 200, 24*time.Hour); !ok {
-		return errorResult("Квиздер уақытша қолжетімсіз.", "Квизы временно недоступны.", "Quizzes are temporarily unavailable.")
+	if !in.BudgetReserved {
+		if ok, _ := ratelimit.Allow(ctx, "quiz:guest:"+in.OwnerKey, 30, 24*time.Hour); !ok {
+			return errorResult("Бүгінгі квиз лимиті бітті. Ертең қайта көріңіз.", "Лимит квизов на сегодня исчерпан. Попробуйте завтра.", "Today's quiz limit is used up. Try tomorrow.")
+		}
+		if ok, _ := ratelimit.Allow(ctx, "quiz:guest:global", 200, 24*time.Hour); !ok {
+			return errorResult("Квиздер уақытша қолжетімсіз.", "Квизы временно недоступны.", "Quizzes are temporarily unavailable.")
+		}
+
 	}
 	if len(in.Data) > readyMaxBytes {
 		return errorResult("Файл 4 МБ-тан аспасын.", "Файл — до 4 МБ.", "Files must be up to 4 MB.")
@@ -246,7 +276,7 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	} else if in.Source != "" {
 		items := parseReadyLines(readySourceText(in.Source))
 		for _, it := range items {
-			if len(it.Question.Options) > 0 {
+			if readyQuestionHasAnswerStructure(it.Question) {
 				ready = readyResult{Kind: "text", Items: items}
 				break
 			}
@@ -259,9 +289,9 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 		firstAnswerKeys(ready.Items)
 	}
 	if len(ready.Items) > 0 {
-		hasOptions := false
+		hasOptions := ready.Kind == "xlsx"
 		for _, item := range ready.Items {
-			if len(item.Question.Options) > 0 {
+			if readyQuestionHasAnswerStructure(item.Question) {
 				hasOptions = true
 			}
 		}
@@ -279,11 +309,11 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 		qs := []Question{}
 		for _, item := range ready.Items {
 			if len(item.Issues) > 0 {
-				return errorResult("Кейбір дұрыс жауаптар белгіленбеген. Жауап кілті бар файл жіберіңіз немесе сайтта тексеріп толықтырыңыз.", "Часть правильных ответов не указана. Пришлите файл с ключом или дополните ответы на сайте.", "Some answer keys are missing. Send a file with keys or review and complete them on the site.")
+				return WAResult{Error: waReadyIssuesMessage(in.Lang, ready.Items)}
 			}
 			qs = append(qs, item.Question)
 		}
-		result, err := rememberGuest(in.OwnerKey, "WhatsApp test", "document", qs)
+		result, err := rememberWAGuest(ctx, in.OwnerKey, "WhatsApp test", "document", qs, 0, 0)
 		if err == nil {
 			return result
 		}
@@ -316,15 +346,15 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	if count == 0 {
 		return WAResult{NeedCount: true, Source: in.Source}
 	}
-	if count < 1 || count > 100 {
-		return errorResult("1–100 сұрақ таңдаңыз.", "Выберите 1–100 вопросов.", "Choose 1–100 questions.")
+	if count < 1 || count > 300 {
+		return errorResult("1–300 сұрақ таңдаңыз.", "Выберите 1–300 вопросов.", "Choose 1–300 questions.")
 	}
 	opts := GenOptions{Count: count, Lang: outputLang(in.Lang), Difficulty: "medium", Types: []string{TMCQ}}
-	title, qs, err := generateWASource(ctx, topic, opts, in.Source != "")
+	title, qs, err := generateWABatches(ctx, topic, opts, in.Source != "" && !in.Notes, in.Notes, in.Resume, in.Checkpoint)
 	if err != nil {
 		return errorResult("Квиз жасалмады. Қайта көріңіз.", "Не удалось создать квиз. Попробуйте снова.", "Unable to create the quiz. Try again.")
 	}
-	result, err := rememberGuest(in.OwnerKey, title, "ai_topic", qs)
+	result, err := rememberWAGuest(ctx, in.OwnerKey, title, "ai_topic", qs, 0, 0)
 	if err != nil {
 		return WAResult{Error: fmt.Sprint("Квиз сақталмады. / Unable to prepare quiz.")}
 	}
@@ -336,7 +366,7 @@ func legacyNeedsConfirmation(data []byte, items []readyItem) bool {
 		return false
 	}
 	text, err := docxText(data)
-	if err != nil || !strings.Contains(text, "???") {
+	if err != nil || (!strings.Contains(text, "???") && !readyBankTag.MatchString(text)) {
 		return false
 	}
 	missing := false
@@ -344,23 +374,48 @@ func legacyNeedsConfirmation(data []byte, items []readyItem) bool {
 		if len(item.Question.Options) < 2 {
 			return false
 		}
-		if item.Question.CorrectIndex != nil && len(item.Issues) == 0 {
-			continue
+		hasMissing := false
+		for _, issue := range item.Issues {
+			switch issue {
+			case "missing_answer":
+				hasMissing = true
+			case unsupportedWordObject, "duplicate_option":
+				// Owner confirmation cannot repair a lost image or equation.
+			default:
+				return false
+			}
 		}
-		if len(item.Issues) != 1 || item.Issues[0] != "missing_answer" {
-			return false
+		if item.Question.CorrectIndex == nil && len(item.Question.CorrectIndexes) == 0 {
+			if !hasMissing {
+				return false
+			}
+			missing = true
 		}
-		missing = true
 	}
 	return missing
 }
 func firstAnswerKeys(items []readyItem) {
 	for i := range items {
-		if items[i].Question.CorrectIndex != nil {
+		if items[i].Question.CorrectIndex != nil || len(items[i].Question.CorrectIndexes) > 0 {
+			continue
+		}
+		missing := false
+		for _, issue := range items[i].Issues {
+			if issue == "missing_answer" {
+				missing = true
+			}
+		}
+		if !missing {
 			continue
 		}
 		zero := 0
 		items[i].Question.CorrectIndex = &zero
-		items[i].Issues = []string{}
+		remaining := []string{}
+		for _, issue := range items[i].Issues {
+			if issue != "missing_answer" {
+				remaining = append(remaining, issue)
+			}
+		}
+		items[i].Issues = remaining
 	}
 }

@@ -140,10 +140,11 @@ func SetRemindLessons(ctx context.Context, userID int64, on bool) (bool, error) 
 }
 
 // loadSession is the chat's dialog state, nil when none or expired.
-func loadSession(ctx context.Context, s Settings, chat string) (*Session, error) {
+func loadSession(ctx context.Context, s Settings, chat string, userID int64) (*Session, error) {
 	var raw []byte
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select state from wa_sessions where chat_hash = $1 and expires_at > $2`, s.Hash("chat", chat), Now()).Scan(&raw)
+		return tx.QueryRow(ctx, `select d.state from wa_sessions d join wa_links l on l.user_id=d.user_id and l.chat_hash=d.chat_hash
+			where d.chat_hash=$1 and d.user_id=$2 and d.expires_at>$3`, s.Hash("chat", chat), userID, Now()).Scan(&raw)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -163,7 +164,11 @@ func saveSession(ctx context.Context, s Settings, chat string, userID int64, nex
 	h := s.Hash("chat", chat)
 	return db.Tx(ctx, func(tx pgx.Tx) error {
 		if next == nil {
-			_, err := tx.Exec(ctx, `delete from wa_sessions where chat_hash = $1`, h)
+			_, err := tx.Exec(ctx, `delete from wa_sessions where chat_hash=$1 and user_id=$2`, h, userID)
+			return err
+		}
+		var linked int
+		if err := tx.QueryRow(ctx, `select 1 from wa_links where chat_hash=$1 and user_id=$2 for share`, h, userID).Scan(&linked); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(next)

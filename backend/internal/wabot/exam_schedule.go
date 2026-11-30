@@ -13,7 +13,7 @@ func publicExamSchedule(q string) bool {
 }
 
 // Clarify the public academic group, never request a login or read a personal timetable.
-func publicExamScheduleReply(ctx context.Context, s Settings, key, sender, q, lang string) ([]Reply, bool) {
+func publicExamScheduleReply(ctx context.Context, s Settings, key, sender, q, lang string, senderCharged bool) ([]Reply, bool) {
 	initial := publicExamSchedule(q)
 	_, code := ParseGroupCmd(q)
 	followup := false
@@ -39,8 +39,10 @@ func publicExamScheduleReply(ctx context.Context, s Settings, key, sender, q, la
 		privateConversations.add(key, q, answer)
 		return text(answer), true
 	}
-	if ok, _ := allow(ctx, "wa:sd:"+sender, s.SenderDaily, 24*time.Hour); !ok {
-		return nil, true
+	if !senderCharged {
+		if ok, _ := allow(ctx, "wa:sd:"+sender, s.SenderDaily, 24*time.Hour); !ok {
+			return nil, true
+		}
 	}
 	return answerAI(ctx, s, lang, chat.WAPublic, tr(lang, "ҚазАТУ-дың ", "Для группы КазАТИУ ", "For KATU group ")+code+tr(lang, " тобының қазіргі сессия емтихандарының кестесін ресми сайттан тексер. Кәдімгі сабақ кестесін берме. Нақты расталмаса, оны ашық айт.", " проверь актуальное расписание экзаменов сессии на официальном сайте. Не подменяй его расписанием занятий. Если подтвердить не удалось, скажи прямо.", ", check the current session exam schedule on the official site. Do not substitute the class timetable. Clearly state when it cannot be verified."), sender, false), true
 }

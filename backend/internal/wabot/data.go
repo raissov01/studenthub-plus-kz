@@ -6,6 +6,7 @@ package wabot
 
 import (
 	"context"
+	"crypto/hmac"
 	"errors"
 	"fmt"
 	"log"
@@ -126,10 +127,12 @@ func timetable(ctx context.Context, u *auth.User, lang string, plusDays int) str
 
 // OutMsg is one message the bot sends on its own.
 type OutMsg struct {
-	ID       string    `json:"id,omitempty"` // acknowledged with POST /api/internal/wa/outbox/ack
-	Chat     string    `json:"chat"`
-	Text     string    `json:"text,omitempty"`
-	Document *Document `json:"document,omitempty"`
+	privateUserID int64
+	privateKind   string
+	ID            string    `json:"id,omitempty"` // acknowledged with POST /api/internal/wa/outbox/ack
+	Chat          string    `json:"chat"`
+	Text          string    `json:"text,omitempty"`
+	Document      *Document `json:"document,omitempty"`
 }
 
 var (
@@ -150,7 +153,7 @@ func Outbox(ctx context.Context, s Settings) []OutMsg {
 		fresh = append(fresh, lessonReminders(ctx, s)...)
 	}
 	if err := enqueue(ctx, s, fresh); err != nil {
-		log.Printf("wabot: enqueue: %v", err)
+		log.Printf("wabot: outbox enqueue unavailable")
 	}
 	return deliverable(ctx, s)
 }
@@ -193,7 +196,7 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 			continue
 		}
 		u, blocked, err := loadUser(ctx, p.uid)
-		if err != nil || u == nil || blocked {
+		if err != nil || u == nil || blocked || u.NeedsConsent() {
 			drop(ctx, p)
 			continue
 		}
@@ -206,13 +209,13 @@ func pendingCerts(ctx context.Context, s Settings) []OutMsg {
 		switch {
 		case ready && len(docs) > 0:
 			drop(ctx, p)
-			out = append(out, OutMsg{Chat: chat, Text: tr(lang, fmt.Sprintf("Анықтама дайын (№%d).", p.app), fmt.Sprintf("Справка готова (№%d).", p.app), fmt.Sprintf("Your certificate is ready (#%d).", p.app))})
+			out = append(out, OutMsg{privateUserID: p.uid, privateKind: "certificate", Chat: chat, Text: tr(lang, fmt.Sprintf("Анықтама дайын (№%d).", p.app), fmt.Sprintf("Справка готова (№%d).", p.app), fmt.Sprintf("Your certificate is ready (#%d).", p.app))})
 			for _, d := range docs {
-				out = append(out, OutMsg{Chat: chat, Document: d.Document})
+				out = append(out, OutMsg{privateUserID: p.uid, privateKind: "certificate", Chat: chat, Document: d.Document})
 			}
 		case Now().Sub(p.created) > PendingFor || ready:
 			drop(ctx, p)
-			out = append(out, OutMsg{Chat: chat, Text: tr(lang, fmt.Sprintf("Анықтама (№%d) әлі дайын емес не жүктелмеді. Күйін SIVA → Справка бөлімінен қараңыз.", p.app),
+			out = append(out, OutMsg{privateUserID: p.uid, privateKind: "certificate", Chat: chat, Text: tr(lang, fmt.Sprintf("Анықтама (№%d) әлі дайын емес не жүктелмеді. Күйін SIVA → Справка бөлімінен қараңыз.", p.app),
 				fmt.Sprintf("Справка (№%d) ещё не готова или не скачалась. Статус — в SIVA → Справка.", p.app),
 				fmt.Sprintf("Certificate #%d is not ready or could not be downloaded. See SIVA → Certificates.", p.app))})
 		}
@@ -242,7 +245,8 @@ func lessonReminders(ctx context.Context, s Settings) []OutMsg {
 		// a cursor (remind_next_at): the students least recently looked at first, each at most once a minute
 		r, err := tx.Query(ctx, `update wa_links set remind_next_at = now() + interval '1 minute' where user_id in
 			(select l.user_id from wa_links l join users u on u.id = l.user_id
-				where l.remind_lessons and u.deleted_at is null and l.remind_next_at <= now()
+				where l.remind_lessons and u.deleted_at is null and u.consent_at is not null and l.remind_next_at <= now()
+				  and not exists(select 1 from user_blocks b where b.user_id=l.user_id)
 				order by l.remind_next_at limit $1 for update of l skip locked)
 			returning user_id`, MaxReminderUsers)
 		if err != nil {
@@ -258,16 +262,16 @@ func lessonReminders(ctx context.Context, s Settings) []OutMsg {
 	now := Now()
 	var out []OutMsg
 	for _, uid := range users {
-		due, err := DueLessons(ctx, uid, now)
-		if err != nil || len(due) == 0 {
-			continue
-		}
 		chat, err := chatOf(ctx, s, uid)
 		if err != nil || chat == "" {
 			continue
 		}
 		u, blocked, err := loadUser(ctx, uid)
-		if err != nil || u == nil || blocked {
+		if err != nil || u == nil || blocked || u.NeedsConsent() {
+			continue
+		}
+		due, err := DueLessons(ctx, uid, now)
+		if err != nil || len(due) == 0 {
 			continue
 		}
 		for _, l := range due {
@@ -288,7 +292,7 @@ func lessonReminders(ctx context.Context, s Settings) []OutMsg {
 			if l.Room != "" {
 				body += ", " + l.Room
 			}
-			out = append(out, OutMsg{Chat: chat, Text: tr(u.Lang, fmt.Sprintf("Сабаққа %d минут қалды: %s", l.Left, body),
+			out = append(out, OutMsg{privateUserID: uid, privateKind: "reminder", Chat: chat, Text: tr(u.Lang, fmt.Sprintf("Сабаққа %d минут қалды: %s", l.Left, body),
 				fmt.Sprintf("До пары %d мин: %s", l.Left, body), fmt.Sprintf("Class in %d min: %s", l.Left, body))})
 		}
 	}
@@ -301,14 +305,38 @@ var (
 	RetryAfter = 2 * time.Minute
 )
 
+// These were the private text producers before the outbox recorded its owner.
+// General conversation and group announcements use different formats.
+var legacyPrivateNotice = regexp.MustCompile(`^(?:Анықтама (?:дайын )?\(№|Справка (?:готова )?\(№|Your certificate is ready \(#|Certificate #|Сабаққа -?[0-9]+ минут қалды:|До пары -?[0-9]+ мин:|Class in -?[0-9]+ min:)`)
+
 // enqueue stores the fresh messages until the transport acknowledges them.
 func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
 	if len(msgs) == 0 {
 		return nil
 	}
+	if len(s.Key) != 32 {
+		return errCipher
+	}
 	return db.Tx(ctx, func(tx pgx.Tx) error {
 		for _, m := range msgs {
-			enc, err := s.Seal(0, m.Chat)
+			address := NormalizeChat(m.Chat)
+			if address == "" {
+				continue
+			}
+			group := strings.HasSuffix(address, "@g.us")
+			switch m.privateKind {
+			case "certificate", "reminder":
+				if m.privateUserID <= 0 || group {
+					continue
+				}
+			case "":
+				if m.privateUserID != 0 || !group && (m.Document != nil || legacyPrivateNotice.MatchString(m.Text)) {
+					continue
+				}
+			default:
+				continue
+			}
+			enc, err := s.Seal(m.privateUserID, address)
 			if err != nil {
 				return err
 			}
@@ -317,8 +345,20 @@ func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
 			if m.Document != nil {
 				name, mime, data = m.Document.FileName, m.Document.Mime, m.Document.Data
 			}
-			if _, err := tx.Exec(ctx, `insert into wa_outbox (chat_enc, body, doc_name, doc_mime, doc_data) values ($1, $2, $3, $4, $5)`,
-				enc, clipRunes(m.Text, 4000), name, mime, data); err != nil {
+			if m.privateUserID != 0 {
+				// The certificate lookup or reminder calculation may have completed after
+				// unlinking. Acquire the exact binding before accepting this delivery.
+				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind,private_user_id,private_chat_hash)
+					select $1,$2,$3,$4,$5,$6,l.user_id,l.chat_hash from wa_links l join users u on u.id=l.user_id
+					where l.user_id=$7 and l.chat_hash=$8 and u.deleted_at is null and u.consent_at is not null
+					and not exists(select 1 from user_blocks b where b.user_id=l.user_id)
+					and ($6 <> 'reminder' or l.remind_lessons) for key share of l`,
+					enc, clipRunes(m.Text, 4000), name, mime, data, m.privateKind, m.privateUserID, s.Hash("chat", address))
+			} else {
+				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind)
+					values ($1,$2,$3,$4,$5,'general')`, enc, clipRunes(m.Text, 4000), name, mime, data)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -328,25 +368,70 @@ func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
 
 // deliverable hands out what is due (new, or unacknowledged for RetryAfter); each call counts a try.
 func deliverable(ctx context.Context, s Settings) []OutMsg {
+	if len(s.Key) != 32 {
+		return nil
+	}
 	var out []OutMsg
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from wa_outbox where tries >= $1 or created_at < now() - interval '1 day'`, MaxTries); err != nil {
+		if _, err := tx.Exec(ctx, `delete from wa_outbox where id in (select id from wa_outbox
+			where tries >= $1 or created_at <= now() - interval '24 hours' order by created_at limit 256 for update skip locked)`, MaxTries); err != nil {
 			return err
 		}
-		r, err := tx.Query(ctx, `update wa_outbox set tries = tries + 1, next_at = now() + $1::interval where id in
-			(select id from wa_outbox where next_at <= now() order by created_at limit 30 for update skip locked)
-			returning id::text, chat_enc, body, doc_name, doc_mime, doc_data`, RetryAfter.String())
+		// All rows enqueued in one transaction share created_at, and RETURNING has no
+		// order guarantee. Explicitly retain the producer's sequence in the response.
+		r, err := tx.Query(ctx, `with claimed as (
+			update wa_outbox set tries = tries + 1, next_at = now() + $1::interval where id in
+			(select o.id from wa_outbox o
+			 left join wa_agent_jobs j on j.id=o.agent_job_id
+			 left join wa_links l on l.user_id=coalesce(o.private_user_id,j.user_id)
+			 left join users u on u.id=l.user_id
+			 where o.next_at <= now()
+			   and o.tries < $3 and o.created_at > clock_timestamp() - interval '24 hours'
+			   and (o.agent_job_id is null or (j.expires_at>clock_timestamp() and j.status in ('completed','failed')
+			        and not exists(select 1 from wa_outbox prev where prev.agent_job_id=o.agent_job_id
+			            and prev.delivery_seq<o.delivery_seq)))
+			   and (coalesce(o.private_user_id,j.user_id) is null or
+			        ($2 and u.consent_at is not null and u.deleted_at is null
+			         and not exists(select 1 from user_blocks b where b.user_id=u.id)))
+			   and (o.private_user_id is null or o.private_chat_hash=l.chat_hash)
+			   and (o.delivery_kind <> 'reminder' or l.remind_lessons)
+			 order by o.created_at,o.delivery_seq limit 30 for update of o skip locked)
+			returning *)
+			select id::text, chat_enc, body, doc_name, doc_mime, doc_data,
+			  coalesce(agent_job_id::text,''), coalesce(agent_body_enc,''), delivery_kind,
+			  coalesce(private_user_id,0),private_chat_hash from claimed order by created_at,delivery_seq`, RetryAfter.String(), features.Enabled("whatsapp_private"), MaxTries)
 		if err != nil {
 			return err
 		}
+		var quarantine []string
 		for r.Next() {
-			var id, enc, body, name, mime string
-			var data []byte
-			if err := r.Scan(&id, &enc, &body, &name, &mime, &data); err != nil {
+			var id, enc, body, name, mime, jobID, agentBody, kind string
+			var privateUID int64
+			var data, hash []byte
+			if err := r.Scan(&id, &enc, &body, &name, &mime, &data, &jobID, &agentBody, &kind, &privateUID, &hash); err != nil {
 				return err
 			}
-			chat, err := s.Open(0, enc)
+			chat, err := s.Open(privateUID, enc)
 			if err != nil {
+				continue
+			}
+			chat = NormalizeChat(chat)
+			if chat == "" {
+				continue
+			}
+			if jobID != "" {
+				body, err = openAgentOutboxText(s, jobID, chat, agentBody)
+				if err != nil {
+					continue
+				}
+			} else if privateUID != 0 {
+				if !hmac.Equal(hash, s.Hash("chat", chat)) {
+					continue
+				}
+			} else if kind == "legacy" && !strings.HasSuffix(chat, "@g.us") &&
+				(name != "" || mime != "" || len(data) > 0 || legacyPrivateNotice.MatchString(body)) {
+				// Old personal notices and private documents have no verifiable owner.
+				quarantine = append(quarantine, id)
 				continue
 			}
 			m := OutMsg{ID: id, Chat: chat, Text: body}
@@ -355,10 +440,18 @@ func deliverable(ctx context.Context, s Settings) []OutMsg {
 			}
 			out = append(out, m)
 		}
-		return r.Err()
+		if err := r.Err(); err != nil {
+			return err
+		}
+		if len(quarantine) > 0 {
+			_, err := tx.Exec(ctx, `delete from wa_outbox where id=any($1::uuid[])`, quarantine)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
-		log.Printf("wabot: outbox: %v", err)
+		log.Printf("wabot: outbox poll unavailable")
+		return nil
 	}
 	return out
 }

@@ -1,0 +1,436 @@
+[
+  {
+    "id": "e2e-admin-admin-console.spec-9",
+    "fixtureCase": "console: a café barista sees only their café panel, no admin sections",
+    "file": "frontend/e2e/admin-console.spec.ts",
+    "line": 9,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2985,
+    "utc": "2026-11-30T18:07:17.289Z",
+    "relatedRoutes": [
+      "/admin",
+      "/admin/shop?cafe=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-admin-admin-console.spec-40",
+    "fixtureCase": "console: a moderator gets the moderation workspace only",
+    "file": "frontend/e2e/admin-console.spec.ts",
+    "line": 40,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2828,
+    "utc": "2026-11-30T18:07:20.448Z",
+    "relatedRoutes": [
+      "/admin",
+      "/admin/moderation",
+      "/admin/users"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-admin-admin-console.spec-64",
+    "fixtureCase": "console: a student without panels sees the neutral not-found screen",
+    "file": "frontend/e2e/admin-console.spec.ts",
+    "line": 64,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 1717,
+    "utc": "2026-11-30T18:07:23.292Z",
+    "relatedRoutes": [
+      "/admin"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-admin-admin-console.spec-73",
+    "fixtureCase": "console: super admin overview, user directory filters, user detail and a block with a reason",
+    "file": "frontend/e2e/admin-console.spec.ts",
+    "line": 73,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3820,
+    "utc": "2026-11-30T18:07:25.030Z",
+    "relatedRoutes": [
+      "/admin",
+      "/admin/users"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-admin-admin-console.spec-139",
+    "fixtureCase": "feeds: a moderator filters the pending queue, selects items and bulk-publishes after a counted preview",
+    "file": "frontend/e2e/admin-console.spec.ts",
+    "line": 139,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2227,
+    "utc": "2026-11-30T18:07:28.887Z",
+    "relatedRoutes": [
+      "/admin/feeds"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-campus-calendar.spec-229",
+    "fixtureCase": "year view: 12 months with marked days, a month opens in the month view; the month/year picker jumps",
+    "file": "frontend/e2e/calendar.spec.ts",
+    "line": 229,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2185,
+    "utc": "2026-11-30T18:23:11.145Z",
+    "relatedRoutes": [
+      "/calendar"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-campus-campus.spec-60",
+    "fixtureCase": "campus feed: menu entry, topic chips, post of the day, poll vote",
+    "file": "frontend/e2e/campus.spec.ts",
+    "line": 60,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3361,
+    "utc": "2026-11-30T18:23:13.506Z",
+    "relatedRoutes": [
+      "/campus",
+      "/campus?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-campus-groups.spec-94",
+    "fixtureCase": "groups: starosta creates a group, enters the timetable fast, changes today's room, posts an announcement; a member joins by link and sees it all",
+    "file": "frontend/e2e/groups.spec.ts",
+    "line": 94,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 6132,
+    "utc": "2026-11-30T18:23:16.906Z",
+    "relatedRoutes": [
+      "/group",
+      "/group?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-pickup-cafe.spec-54",
+    "fixtureCase": "cafe: menu with options → cart → slot → pay at pickup → status with a big code",
+    "file": "frontend/e2e/cafe.spec.ts",
+    "line": 54,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 13116,
+    "utc": "2026-11-30T18:21:55.865Z",
+    "relatedRoutes": [
+      "/cafe",
+      "/cafe?id=[id]",
+      "/cafe/orders?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-pickup-print.spec-51",
+    "fixtureCase": "print: upload → the server prices it → pay at the counter → the job follows the operator to «Дайын»",
+    "file": "frontend/e2e/print.spec.ts",
+    "line": 51,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 15074,
+    "utc": "2026-11-30T18:22:09.328Z",
+    "relatedRoutes": [
+      "/print",
+      "/print?id=[id]",
+      "/print/jobs?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-qr-specs-a.spec-244",
+    "fixtureCase": "fairs: companies on the fair page, booth scan, already scanned, «booths I visited»",
+    "file": "frontend/e2e/specs-a.spec.ts",
+    "line": 244,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3839,
+    "utc": "2026-11-30T18:23:25.269Z",
+    "relatedRoutes": [
+      "/booth",
+      "/event/[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-qr-verify.spec-70",
+    "fixtureCase": "card check page: valid, expired and a malformed QR",
+    "file": "frontend/e2e/verify.spec.ts",
+    "line": 70,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3180,
+    "utc": "2026-11-30T18:23:29.266Z",
+    "relatedRoutes": [
+      "/v"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-qr-verify.spec-99",
+    "fixtureCase": "console: university staff approve and reject from the queue",
+    "file": "frontend/e2e/verify.spec.ts",
+    "line": 99,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 1731,
+    "utc": "2026-11-30T18:23:32.464Z",
+    "relatedRoutes": [
+      "/admin/verify"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-homework.spec-119",
+    "fixtureCase": "quiz homework: the starosta assigns a quiz to the group; a member plays it before the deadline, it is in their assignments; the owner reads the report",
+    "file": "frontend/e2e/homework.spec.ts",
+    "line": 119,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 4498,
+    "utc": "2026-11-30T18:18:47.900Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-homework.spec-175",
+    "fixtureCase": "group: a poll in a starosta announcement (vote once, then results) and the starosta confirms a member's student status",
+    "file": "frontend/e2e/homework.spec.ts",
+    "line": 175,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3183,
+    "utc": "2026-11-30T18:18:52.544Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-game.spec-6",
+    "fixtureCase": "game powers, immediate feedback, sound preferences and final accuracy work without changing grade",
+    "file": "frontend/e2e/quiz-game.spec.ts",
+    "line": 6,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 8893,
+    "utc": "2026-11-30T18:18:55.755Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-game.spec-48",
+    "fixtureCase": "guest capability quiz is playable without signing in",
+    "file": "frontend/e2e/quiz-game.spec.ts",
+    "line": 48,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 4533,
+    "utc": "2026-11-30T18:19:04.671Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-import.spec-12",
+    "fixtureCase": "ready test preview keeps 475 questions, selects a range and saves only checked questions",
+    "file": "frontend/e2e/quiz-import.spec.ts",
+    "line": 12,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 9237,
+    "utc": "2026-11-30T18:19:09.251Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-import.spec-51",
+    "fixtureCase": "part links retain share access and submit only the selected question IDs",
+    "file": "frontend/e2e/quiz-import.spec.ts",
+    "line": 51,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3308,
+    "utc": "2026-11-30T18:19:18.513Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-import.spec-81",
+    "fixtureCase": "catalog keyboard tabs load the selected collection and ready shortcut opens file import",
+    "file": "frontend/e2e/quiz-import.spec.ts",
+    "line": 81,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3011,
+    "utc": "2026-11-30T18:19:21.848Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-import.spec-107",
+    "fixtureCase": "a WhatsApp import link opens its owned preview without uploading again",
+    "file": "frontend/e2e/quiz-import.spec.ts",
+    "line": 107,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2066,
+    "utc": "2026-11-30T18:19:24.881Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-quiz-sim-tests-quiz-import.spec-119",
+    "fixtureCase": "a topic-generated draft asks to review AI answers without claiming a notes citation",
+    "file": "frontend/e2e/quiz-import.spec.ts",
+    "line": 119,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 1995,
+    "utc": "2026-11-30T18:19:26.978Z",
+    "relatedRoutes": [],
+    "error": null
+  },
+  {
+    "id": "e2e-service-cafe.spec-148",
+    "fixtureCase": "cafe: the counter board accepts, marks ready and switches an item off",
+    "file": "frontend/e2e/cafe.spec.ts",
+    "line": 148,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 1994,
+    "utc": "2026-11-30T18:17:58.420Z",
+    "relatedRoutes": [
+      "/cafe/staff"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-service-print.spec-199",
+    "fixtureCase": "print: the operator board confirms or changes a price, prints and hands over",
+    "file": "frontend/e2e/print.spec.ts",
+    "line": 199,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2827,
+    "utc": "2026-11-30T18:18:00.733Z",
+    "relatedRoutes": [
+      "/print/staff"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-service-voice.spec-37",
+    "fixtureCase": "surveys: one question per screen, progress, submit once, then results for staff with k-anonymity",
+    "file": "frontend/e2e/voice.spec.ts",
+    "line": 37,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 3821,
+    "utc": "2026-11-30T18:18:03.592Z",
+    "relatedRoutes": [
+      "/surveys",
+      "/surveys?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-service-voice.spec-161",
+    "fixtureCase": "wellbeing: «I need help now» shows emergency numbers first; contacts empty state; mood stays on the device",
+    "file": "frontend/e2e/voice.spec.ts",
+    "line": 161,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2830,
+    "utc": "2026-11-30T18:18:07.436Z",
+    "relatedRoutes": [
+      "/wellbeing"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-study-alerts.spec-45",
+    "fixtureCase": "save a search from /internships, find it in /alerts, open its results, switch alerts off, delete",
+    "file": "frontend/e2e/alerts.spec.ts",
+    "line": 45,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 4483,
+    "utc": "2026-11-30T18:18:25.719Z",
+    "relatedRoutes": [
+      "/internships",
+      "/alerts",
+      "/alerts?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-study-notes.spec-26",
+    "fixtureCase": "study core: subject page from the menu, Cornell note survives reload, export, AI cards, spaced repetition",
+    "file": "frontend/e2e/notes.spec.ts",
+    "line": 26,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 12433,
+    "utc": "2026-11-30T18:18:30.367Z",
+    "relatedRoutes": [
+      "/subjects",
+      "/subjects?id=[id]",
+      "/notes?id=[id]",
+      "/review?id=[id]"
+    ],
+    "error": null
+  },
+  {
+    "id": "e2e-study-review-fsrs.spec-47",
+    "fixtureCase": "FSRS session: intervals under the buttons grow hard < good < easy, an answer is saved and survives a reload",
+    "file": "frontend/e2e/review-fsrs.spec.ts",
+    "line": 47,
+    "status": "passed",
+    "viewport": "390×844",
+    "locale": "ru-RU",
+    "durationMs": 2408,
+    "utc": "2026-11-30T18:18:42.830Z",
+    "relatedRoutes": [
+      "/review"
+    ],
+    "error": null
+  }
+]

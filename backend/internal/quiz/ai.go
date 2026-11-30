@@ -122,17 +122,21 @@ func almatyDay() string {
 // charge reserves cost units for today; errDaily when that would exceed the limit.
 func charge(ctx context.Context, uid int64, cost int) error {
 	return db.Tx(ctx, func(tx pgx.Tx) error {
-		var units int
-		if err := tx.QueryRow(ctx, `insert into quiz_ai_usage (user_id, day, units) values ($1, $2, $3)
-			on conflict (user_id, day) do update set units = quiz_ai_usage.units + $3 returning units`,
-			uid, almatyDay(), cost).Scan(&units); err != nil {
-			return err
-		}
-		if units > dailyUnits() {
-			return errDaily // rolls the increment back
-		}
-		return nil
+		return chargeTx(ctx, tx, uid, cost)
 	})
+}
+
+func chargeTx(ctx context.Context, tx pgx.Tx, uid int64, cost int) error {
+	var units int
+	if err := tx.QueryRow(ctx, `insert into quiz_ai_usage (user_id, day, units) values ($1, $2, $3)
+		on conflict (user_id, day) do update set units = quiz_ai_usage.units + $3 returning units`,
+		uid, almatyDay(), cost).Scan(&units); err != nil {
+		return err
+	}
+	if units > dailyUnits() {
+		return errDaily // the caller rolls back the increment
+	}
+	return nil
 }
 
 func refund(uid int64, cost int) {
@@ -148,11 +152,14 @@ func refund(uid int64, cost int) {
 }
 
 func usedToday(ctx context.Context, uid int64) int {
-	var n int
-	_ = db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select coalesce((select units from quiz_ai_usage where user_id = $1 and day = $2), 0)`, uid, almatyDay()).Scan(&n)
-	})
+	n, _ := dailyUsage(ctx, uid)
 	return n
+}
+
+func dailyUsage(ctx context.Context, uid int64) (int, error) {
+	var n int
+	err := db.QueryRow(ctx, `select coalesce((select units from quiz_ai_usage where user_id = $1 and day = $2), 0)`, uid, almatyDay()).Scan(&n)
+	return n, err
 }
 
 // aiUsage: GET /api/quiz/generate/usage → {used, limit, textCost, photoCost, enabled}.
@@ -180,7 +187,11 @@ func gate(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
 }
 
 func chargeOrFail(w http.ResponseWriter, r *http.Request, u *auth.User, cost int) bool {
-	if err := charge(r.Context(), u.ID, cost); err != nil {
+	return reportCharge(w, r, charge(r.Context(), u.ID, cost))
+}
+
+func reportCharge(w http.ResponseWriter, r *http.Request, err error) bool {
+	if err != nil {
 		if errors.Is(err, errDaily) {
 			fail(w, r, "ai_daily", http.StatusTooManyRequests)
 		} else {
@@ -368,10 +379,17 @@ func parseAIQuiz(content string, o GenOptions, normSource string) (title string,
 // source_quote is not in the notes are dropped, and one more round fills the gap when too many
 // were dropped.
 func generateQuestions(ctx context.Context, source string, o GenOptions) (title string, qs []Question, dropped int, err error) {
+	return generateQuestionsFocus(ctx, source, o, "")
+}
+
+func generateQuestionsFocus(ctx context.Context, source string, o GenOptions, focus string) (title string, qs []Question, dropped int, err error) {
 	norm := normQuote(source)
 	for round := 0; round < 2; round++ {
 		need := o.Count - len(qs)
 		sys := quizSystemPrompt(o, need)
+		if focus != "" {
+			sys += "\n" + focus
+		}
 		if round == 1 {
 			var have []string
 			for _, q := range qs {
@@ -430,6 +448,14 @@ func truncateSource(s string) (string, bool) {
 
 // saveDraft stores generated questions as a private draft quiz owned by the student.
 func saveDraft(ctx context.Context, uid int64, o GenOptions, title, source string, qs []Question) (int64, error) {
+	in, err := draftInput(o, title, qs)
+	if err != nil {
+		return 0, err
+	}
+	return createQuiz(ctx, uid, in, source, nil)
+}
+
+func draftInput(o GenOptions, title string, qs []Question) (Input, error) {
 	if o.Title != "" {
 		title = o.Title
 	}
@@ -438,11 +464,7 @@ func saveDraft(ctx context.Context, uid int64, o GenOptions, title, source strin
 	}
 	draft := true
 	in := Input{Title: clip(title, 200), Visibility: "private", IsDraft: &draft, Questions: qs}
-	in, err := normalizeInput(in)
-	if err != nil {
-		return 0, err
-	}
-	return createQuiz(ctx, uid, in, source, nil)
+	return normalizeInput(in)
 }
 
 func aiFail(w http.ResponseWriter, r *http.Request, err error) {

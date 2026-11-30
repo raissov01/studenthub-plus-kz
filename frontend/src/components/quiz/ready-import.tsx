@@ -19,6 +19,12 @@ export function readyQuestionValid(q: Question): boolean {
   return true; // Other Excel types have already passed server validation; Save validates every type again.
 }
 
+function hasUnreadWordObject(item: ReadyImportItem): boolean {
+  if (!item.issues?.includes('unsupported_word_object')) return false;
+  return [item.question.prompt, ...(item.question.options || []), ...(item.question.answers || [])]
+    .some(text => text.includes('⟦Word object⟧') || text.includes('⟦Word equation⟧'));
+}
+
 export function ReadyImport({ capacity, apply, code = '' }: { code?: string; capacity: number; apply: (questions: Question[], name: string) => void }) {
   const { tt, lang } = useApp();
   const task = useTask();
@@ -40,7 +46,7 @@ export function ReadyImport({ capacity, apply, code = '' }: { code?: string; cap
     }, e => { if (active) setPreviewError(e.message); }).finally(() => { if (active) setLoadingPreview(false); });
     return () => { active = false; };
   }, [code, lang, capacity]);
-  const valid = (item: ReadyImportItem, i: number) => readyQuestionValid(item.question) && (edited.has(i) || !item.issues?.some(s => !['missing_answer', 'conflicting_answers'].includes(s)));
+  const valid = (item: ReadyImportItem, i: number) => readyQuestionValid(item.question) && !hasUnreadWordObject(item) && (edited.has(i) || !item.issues?.some(s => !['missing_answer', 'conflicting_answers'].includes(s)));
   const invalid = [...selected].filter(i => !valid(items[i], i));
   const pages = Math.ceil(items.length / 10);
   const rangeOK = Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to >= from && to <= items.length;
@@ -81,12 +87,20 @@ export function ReadyImport({ capacity, apply, code = '' }: { code?: string; cap
       </fieldset>
       {items.slice(page * 10, (page + 1) * 10).map((item, n) => {
         const i = page * 10 + n, q = item.question;
+        let review = '';
+        if (hasUnreadWordObject(item)) {
+          review = tt('Word файлындағы сурет немесе формула оқылмады. ⟦…⟧ белгісінің орнына түпнұсқадағы мазмұнды енгізіңіз.', 'Не удалось прочитать рисунок или формулу Word. Замените метку ⟦…⟧ содержимым из оригинала.');
+        } else if (!valid(item, i)) {
+          review = item.issues?.includes('duplicate_option') && !edited.has(i)
+            ? tt('Жауап нұсқалары немесе олардың белгілері қайталанады. Нұсқаларды түпнұсқамен салыстырыңыз.', 'Варианты ответа или их обозначения повторяются. Сверьте варианты с оригиналом.')
+            : tt('Тексеру қажет: сұрақты, нұсқаларды және дұрыс жауапты түзетіңіз.', 'Нужна проверка: исправьте вопрос, варианты и правильный ответ.');
+        }
         return <section key={i} className="quiz-stack ready-question">
           <label className="quiz-check"><input type="checkbox" disabled={task.busy || loadingPreview} checked={selected.has(i)} aria-label={tt(`${i + 1}-сұрақты таңдау`, `Выбрать вопрос ${i + 1}`)} onChange={e => setSelected(prev => { const next = new Set(prev); if (e.target.checked) next.add(i); else next.delete(i); return next; })} /><strong>{i + 1}. {q.prompt || tt('Сұрақ мәтіні жоқ', 'Нет текста вопроса')}</strong></label>
           {item.page ? <small className="muted">{tt(`Түпнұсқа: ${item.page}-бет, №${item.number}`, `Источник: стр. ${item.page}, №${item.number}`)}</small> : null}
           {q.options && <ol type="A" className="ready-options">{q.options.map((o, j) => <li key={j}>{o}{(q.correctIndex === j || q.correctIndexes?.includes(j)) && <strong> — {tt('дұрыс', 'верно')}</strong>}</li>)}</ol>}
           {q.type === 'fill_blank' && <p>{tt('Жауап', 'Ответ')}: {q.answers?.join(' / ') || '—'}</p>}
-          {!valid(item, i) && <p className="note">{tt('Тексеру қажет: сұрақты, нұсқаларды және дұрыс жауапты түзетіңіз.', 'Нужна проверка: исправьте вопрос, варианты и правильный ответ.')}</p>}
+          {review && <p className="note">{review}</p>}
           <details><summary>{tt('Тексеру және түзету', 'Проверить и исправить')}</summary><div className="quiz-stack">
             <QuestionEditor q={q} index={i} change={question => { setItems(prev => prev.map((x, j) => j === i ? { ...x, question } : x)); setEdited(prev => new Set(prev).add(i)); }} />
           </div></details>

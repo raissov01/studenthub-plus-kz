@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -36,7 +37,7 @@ func TestGuestQuizNoAccountNoPersistenceNoKeyLeak(t *testing.T) {
 	}
 	guestQuizzes.Lock()
 	value := guestQuizzes.items[token]
-	value.created = time.Now().Add(-2 * time.Hour)
+	value.created = time.Now().Add(-guestTTL - time.Second)
 	guestQuizzes.items[token] = value
 	guestQuizzes.Unlock()
 	if w := do(t, "GET", "/api/quiz/guest/"+token, 0, nil); w.Code != 404 {
@@ -70,19 +71,32 @@ func TestGuestTopicAndPhotoUseRealContentFlowWithoutAccount(t *testing.T) {
 
 func TestGuestSourceExtentDoesNotDefaultToTen(t *testing.T) {
 	newUser(t)
-	calls := 0
+	var calls atomic.Int32
 	newFakeAI(t, func(body string) (int, string) {
-		calls++
-		n := 20
-		if calls == 2 {
-			n = 11
-			if !strings.Contains(body, "Original topic 21") || strings.Contains(body, "Original topic 1\\n") {
-				t.Error("wrong source batch")
+		calls.Add(1)
+		var request struct {
+			Messages []struct {
+				Role    string
+				Content string
 			}
+		}
+		if json.Unmarshal([]byte(body), &request) != nil {
+			t.Fatal("invalid provider body")
+		}
+		source := request.Messages[1].Content
+		first, n := 1, 20
+		if strings.Contains(source, "Original topic21") || strings.Contains(source, "Original topic 21") {
+			first, n = 21, 11
+		}
+		if first == 21 && strings.Contains(source, "Original topic 1\n") {
+			t.Error("source batches overlap")
+		}
+		if first == 1 && strings.Contains(source, "Original topic 31") {
+			t.Error("source tail leaked into first batch")
 		}
 		qs := []map[string]any{}
 		for i := 0; i < n; i++ {
-			qs = append(qs, map[string]any{"type": "mcq", "prompt": fmt.Sprintf("Question %d?", (calls-1)*20+i+1), "options": []string{"A", "B", "C", "D"}, "correctIndex": 1})
+			qs = append(qs, map[string]any{"type": "mcq", "prompt": fmt.Sprintf("Question%d?", first+i), "options": []string{"A", "B", "C", "D"}, "correctIndex": 1})
 		}
 		raw, _ := json.Marshal(map[string]any{"title": "Full source", "questions": qs})
 		return 200, string(raw)
@@ -92,8 +106,8 @@ func TestGuestSourceExtentDoesNotDefaultToTen(t *testing.T) {
 		fmt.Fprintf(&source, "%d. Original topic %d\n", i, i)
 	}
 	result := WAQuiz(ctxb(), nil, WARequest{OwnerKey: strings.Repeat("e", 24), Source: source.String(), Lang: "ru"})
-	if result.Error != "" || result.Count != 31 || calls != 2 {
-		t.Fatal("source silently shortened", result, calls)
+	if result.Error != "" || result.Count != 31 || calls.Load() != 2 {
+		t.Fatal("source extent not preserved", result, calls.Load())
 	}
 }
 

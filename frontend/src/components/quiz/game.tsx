@@ -11,6 +11,7 @@ import { AnswerControl, answerText, QuestionMedia, ReviewAnswer, Timer } from '.
 import { ErrorText, Loading, useTask } from './common';
 import { GameAudioControls, GamePowers, useGameAudio } from './game-controls';
 import { quizRange } from './split-links';
+import { QuizStage } from './stage';
 
 export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: string; guest?: string }) {
   const { tt, lang, toast } = useApp(), account = useAccount();
@@ -31,11 +32,18 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
     }).catch(e => { if (keep) setLoadError(e.message); });
     return () => { keep = false; };
   }, [id, lang, share, guest, tt]);
+  useEffect(() => {
+    if (phase !== 'result') return;
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+  }, [phase]);
   const begin = () => {
     if (!data) return;
     start.current = Date.now(); setDeadline(start.current + (data.questions[index].timeLimit || data.quiz.timePerQuestion) * 1000);
     setPhase('question'); audio.start();
-    requestAnimationFrame(() => { heading.current?.focus(); window.scrollTo({ top: 0, behavior: 'instant' }); });
+    requestAnimationFrame(() => { heading.current?.focus({ preventScroll: true }); });
   };
   const check = useCallback((skip = false) => {
     if (!data || phase !== 'question' || active.current) return;
@@ -78,7 +86,7 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
     if (index + 1 < data.questions.length) {
       setIndex(i => i + 1); setAnswer(null); setFeedback(null); setNotice(''); setPhase('question');
       start.current = Date.now(); setDeadline(start.current + (data.questions[index + 1].timeLimit || data.quiz.timePerQuestion) * 1000);
-      requestAnimationFrame(() => { heading.current?.focus(); window.scrollTo({ top: 0, behavior: 'instant' }); });
+      requestAnimationFrame(() => { heading.current?.focus({ preventScroll: true }); });
       return;
     }
     if (active.current) return; active.current = true;
@@ -88,7 +96,6 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
         setResult(res); setPhase('result'); audio.stop('lobby-loop'); audio.play('streak');
         if (!account.user) reportGuestAction('quiz', newKey);
         const earned = awardText(res.points, tt); if (earned) { toast(earned); pointsChanged(); }
-        requestAnimationFrame(() => { heading.current?.focus(); window.scrollTo({ top: 0, behavior: 'instant' }); });
       } finally { active.current = false; }
     });
   };
@@ -106,46 +113,64 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
   const q = data.questions[index];
   const backCode = share || (data.quiz.visibility === 'unlisted' ? data.quiz.shareCode : '');
   const back = guest ? '/quiz' : backCode ? `/quiz/s/${encodeURIComponent(backCode)}` : `/quiz/${id}`;
+  if (phase === 'question' || phase === 'feedback') return <QuizStage active>
+    <div className="quiz-stage-layout quiz-game-stage">
+      <header className="quiz-stage-bar">
+        <Link className="quiz-stage-exit" href={back}>{tt('Шығу', 'Выйти')}</Link>
+        <div className="quiz-stage-meta">
+          <span className="quiz-stage-title">{data.quiz.title}</span>
+          <span>{tt('Сұрақ', 'Вопрос')} {index + 1}/{data.questions.length}</span>
+          <progress className="quiz-progress" value={index + 1} max={data.questions.length} aria-label={tt('Орындалуы', 'Прогресс')} />
+        </div>
+        <div className="quiz-stage-score" aria-label={tt('Ойын ұпайы', 'Игровые баллы')}><strong>{game.score}</strong><span>{tt('ұпай', 'баллов')}</span></div>
+        {timed && <Timer key={`${q.id}-${deadline}`} deadline={deadline} expire={expire} />}
+        <GameAudioControls audio={audio} compact />
+      </header>
+      <div className="quiz-stage-scroll">
+        <header className="quiz-stage-question">
+          <h1 ref={heading} tabIndex={-1} data-stage-focus>{q.prompt}</h1>
+        </header>
+        {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
+        {phase === 'question' && <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} shuffle={data.quiz.shuffle} hiddenOptions={game.hidden} disabled={task.busy} />}
+        {phase === 'feedback' && feedback && <section className={`card quiz-stack quiz-game-feedback ${feedback.isCorrect ? 'is-correct' : ''}`} role="status">
+          <h2>{!feedback.graded ? tt('Жауап қабылданды', 'Ответ принят') : feedback.isCorrect ? tt('Дұрыс!', 'Верно!') : tt('Келесі жолы болады', 'В следующий раз получится')}</h2>
+          <p className="quiz-game-gain">+{gain} {tt('ойын ұпайы', 'игровых баллов')}</p>
+          {notice && <p>{notice}</p>}
+          {feedback.graded && <p><b>{tt('Дұрыс жауап:', 'Верный ответ:')}</b> {answerText(feedback.correct, q, tt)}</p>}
+          {feedback.explanation && <p>{feedback.explanation}</p>}
+        </section>}
+      </div>
+      <footer className="quiz-stage-footer">
+        {phase === 'question' ? <>
+          <GamePowers state={game} busy={task.busy} mcq={q.type === 'mcq' && (q.options?.length || 0) >= 3} activate={activate} compact />
+          <button className="btn quiz-stage-primary" disabled={task.busy || answer === null} onClick={() => check()}>{tt('Жауап беру', 'Ответить')}</button>
+        </> : <button className="btn quiz-stage-primary" disabled={task.busy} onClick={next}>{index + 1 < data.questions.length ? tt('Келесі сұрақ', 'Следующий вопрос') : tt('Нәтижені көру', 'Посмотреть результат')}</button>}
+        <ErrorText error={task.error} />
+      </footer>
+    </div>
+  </QuizStage>;
+
   return <>
     <header className="quiz-stack quiz-game-header" data-phase={phase}>
-      <h1 ref={heading} tabIndex={-1}>{phase === 'ready' ? tt('Ойын режимі', 'Игровой режим') : phase === 'result' ? tt('Ойын нәтижесі', 'Результат игры') : q.prompt}</h1>
+      <h1 ref={heading} tabIndex={-1}>{phase === 'ready' ? tt('Ойын режимі', 'Игровой режим') : tt('Ойын нәтижесі', 'Результат игры')}</h1>
       <p className="muted">{data.quiz.title}</p>
     </header>
-    <GameAudioControls audio={audio} />
+    {(phase === 'ready' || phase === 'result') && <GameAudioControls audio={audio} />}
     {phase === 'ready' ? <section className="card quiz-stack">
       <h2>{tt('Білім мен жылдамдық', 'Знания и скорость')}</h2>
-      {guest && <p className="note">{tt('Бұл квиз аккаунтсыз ойналады. Сілтеме 1 сағатқа жарамды. ЖИ жауаптарын тексеріңіз.', 'Этот квиз доступен без аккаунта. Ссылка действует 1 час. Проверьте ответы ИИ.')}</p>}
+      {guest && <p className="note">{tt('Бұл квиз аккаунтсыз ойналады. Сілтеме 24 сағатқа жарамды. ЖИ жауаптарын тексеріңіз.', 'Этот квиз доступен без аккаунта. Ссылка действует 24 часа. Проверьте ответы ИИ.')}</p>}
       <p>{tt(`${data.questions.length} сұрақ. Әр жауаптан кейін дұрыс жауабы мен түсіндірмесін көресіз.`, `${data.questions.length} вопросов. После каждого ответа увидите правильный вариант и объяснение.`)}</p>
       <p>{tt('Үш дұрыс жауаптан бастап серия бонусы беріледі. Күшейткіштер ойын ұпайын өзгертеді, жауаптың дұрыстығына әсер етпейді.', 'От трёх верных ответов подряд начисляется бонус серии. Усиления меняют игровые баллы, но не точность ответов.')}</p>
       <label className="quiz-check"><input type="checkbox" checked={timed} onChange={e => setTimed(e.target.checked)} />{tt('Таймермен ойнау', 'Играть с таймером')}</label>
       <button className="btn" onClick={begin}>{tt('Ойынды бастау', 'Начать игру')}</button>
       <Link className="link-btn" href={back}>{tt('Квизге оралу', 'К квизу')}</Link>
-    </section> : <>
-      <div className="quiz-game-stats" aria-label={tt('Ойын барысы', 'Ход игры')}><p><strong>{game.score}</strong><span>{tt('Ойын ұпайы', 'Игровые баллы')}</span></p><p><strong>{game.streak}</strong><span>{tt('Дұрыс жауап сериясы', 'Серия верных ответов')}</span></p></div>
-      {phase !== 'result' && <p>{tt('Сұрақ', 'Вопрос')} {index + 1} / {data.questions.length}</p>}
-      {phase === 'question' && <>
-        <progress className="quiz-progress" value={index} max={data.questions.length} aria-label={tt('Орындалуы', 'Прогресс')} />
-        {timed && <Timer key={`${q.id}-${deadline}`} deadline={deadline} expire={expire} />}
-        {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
-        <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} shuffle={data.quiz.shuffle} hiddenOptions={game.hidden} disabled={task.busy} />
-        <button className="btn" disabled={task.busy || answer === null} onClick={() => check()}>{tt('Жауап беру', 'Ответить')}</button>
-        <GamePowers state={game} busy={task.busy} mcq={q.type === 'mcq' && (q.options?.length || 0) >= 3} activate={activate} />
-      </>}
-      {phase === 'feedback' && feedback && <section className={`card quiz-stack quiz-game-feedback ${feedback.isCorrect ? 'is-correct' : ''}`} role="status">
-        <h2>{!feedback.graded ? tt('Жауап қабылданды', 'Ответ принят') : feedback.isCorrect ? tt('Дұрыс!', 'Верно!') : tt('Келесі жолы болады', 'В следующий раз получится')}</h2>
-        <p className="quiz-game-gain">+{gain} {tt('ойын ұпайы', 'игровых баллов')}</p>
-        {notice && <p>{notice}</p>}
-        {feedback.graded && <p><b>{tt('Дұрыс жауап:', 'Верный ответ:')}</b> {answerText(feedback.correct, q, tt)}</p>}
-        {feedback.explanation && <p>{feedback.explanation}</p>}
-        <button className="btn" disabled={task.busy} onClick={next}>{index + 1 < data.questions.length ? tt('Келесі сұрақ', 'Следующий вопрос') : tt('Нәтижені көру', 'Посмотреть результат')}</button>
-      </section>}
-      {phase === 'result' && result && <>
+    </section> : phase === 'result' && result ? <>
+        <div className="quiz-game-stats" aria-label={tt('Ойын барысы', 'Ход игры')}><p><strong>{game.score}</strong><span>{tt('Ойын ұпайы', 'Игровые баллы')}</span></p><p><strong>{game.streak}</strong><span>{tt('Дұрыс жауап сериясы', 'Серия верных ответов')}</span></p></div>
         <section className="card quiz-stack"><h2>{tt('Жауаптардың дұрыстығы', 'Точность ответов')}</h2><p className="quiz-score">{result.percentage}%</p><p>{tt(`Дұрыс: ${result.correctCount} / ${result.maxScore}`, `Верно: ${result.correctCount} / ${result.maxScore}`)}</p><p className="note">{tt('Ойын ұпайы мен күшейткіштер осы пайызды өзгертпейді.', 'Игровые баллы и усиления не меняют этот процент.')}</p></section>
         <div className="quiz-actions"><button className="btn" onClick={() => restart()}>{tt('Қайта ойнау', 'Сыграть ещё')}</button>{result.wrongCount > 0 && <button className="btn ghost" onClick={() => restart(true)}>{tt('Қате жауаптарды қайталау', 'Повторить ошибки')}</button>}<Link className="btn ghost" href={back}>{tt('Квизге оралу', 'К квизу')}</Link></div>
         {!account.user && <p className="note">{tt('Қонақ нәтижесі сақталмайды.', 'Результат гостя не сохраняется.')}</p>}
         {result.answers.map((a, i) => <ReviewAnswer key={i} a={a} attemptId={result.attemptId} />)}
-      </>}
-    </>}
+      </> : null}
     <ErrorText error={task.error} />
   </>;
 }

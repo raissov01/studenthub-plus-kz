@@ -1,0 +1,1581 @@
+[
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/work_travel",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/work_travel directly. HTTP 200; title=Work and Travel USA — SIVA; headings=[\"Work and Travel USA\",\"Қадамдар\",\"Құжаттарды дайындау\",\"Қазір ашық\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to blank.",
+      "Browser Forward returned to /journey/work_travel.",
+      "Reloaded the audited URL, now /journey/work_travel."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Work and Travel USA — SIVA",
+      "headings: Work and Travel USA | Қадамдар | Құжаттарды дайындау | Қазір ашық | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/work_travel\"}]",
+      "body excerpt: Білім мен тәжірибе 2-курс 3-курс АҚШ-тағы J-1 Summer Work Travel: жазғы демалыста маусымдық жұмыс істеп, елді көресің. Бағдарлама 4 айға дейін созылады. Кімге АҚШ-тан тыс (мысалы, Қазақстандағы) ЖОО-ның күндізгі бөлімінде оқитын студент, кемінде бір семестр оқыған болуың керек. Ағылшын тілі ортада еркін жүруге жетуі керек. Қашан Тек жазғы демалыс кезінде; оқ"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/internship",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/internship directly. HTTP 200; title=Тағылымдама — SIVA; headings=[\"Тағылымдама\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /internships.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/internship."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Тағылымдама — SIVA",
+      "headings: Тағылымдама | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/internship\"}]",
+      "body excerpt: Білім мен тәжірибе 2-курс 3-курс 4-курс Мамандығың бойынша нақты компаниядағы алғашқы жұмыс тәжірибесі. Түйіндемеге ең көп салмақ қосатын нәрсе. Қашан 2-курстан бастап жазғы тағылымдамаға наурыз-сәуірде өтінім бер. Қадамдар 0/4 Тағылымдамалар тізімінен 3 қызықты орынды белгіле Бір беттік түйіндеме жаса Әр орынға қысқа ілеспе хат жаз Аптасына кемінде бір өтін"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/mobility",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/mobility directly. HTTP 200; title=Академиялық ұтқырлық — SIVA; headings=[\"Академиялық ұтқырлық\",\"Қадамдар\",\"Құжаттарды дайындау\",\"Қазір ашық\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /grants.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/mobility."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Академиялық ұтқырлық — SIVA",
+      "headings: Академиялық ұтқырлық | Қадамдар | Құжаттарды дайындау | Қазір ашық | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/mobility\"}]",
+      "body excerpt: Білім мен тәжірибе 2-курс 3-курс Бір семестр немесе бір оқу жылын шетелдегі не басқа ЖОО-да оқисың, кредиттерің өз университетіңде есептеледі. Кімге Өз ЖОО-ңның студенті. Республикалық бюджет есебінен оқу үшін конкурс бар; ағылшынша оқысаң тіл сертификаты керек. Erasmus+ алмасуы сенің ЖОО-ң мен еуропалық ЖОО арасындағы келісім арқылы ғана болады. Қашан Бір с"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/research",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/research directly. HTTP 200; title=Ғылыми жоба немесе мақала — SIVA; headings=[\"Ғылыми жоба немесе мақала\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /grants.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/research."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Ғылыми жоба немесе мақала — SIVA",
+      "headings: Ғылыми жоба немесе мақала | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/research\"}]",
+      "body excerpt: Білім мен тәжірибе 2-курс 3-курс Оқытушының жобасына қосылып, тезис не мақала жазасың. Магистратура мен гранттарда үлкен артықшылық. Қадамдар 0/3 Кафедраңдағы бір оқытушыдан жобасына қосылуды сұра Тақырыбың бойынша 3 мақала оқы Студенттік конференцияға тезис жібер Кеңес. Ғылыми жетекшің кейін ұсыныс хатын жазатын ең жақсы адам болады. Қазір ашық Барлығын көр"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/certificates",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/certificates directly. HTTP 200; title=Сертификаттар — SIVA; headings=[\"Сертификаттар\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /courses.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/certificates."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Сертификаттар — SIVA",
+      "headings: Сертификаттар | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/certificates\"}]",
+      "body excerpt: Білім мен тәжірибе 1-курс 2-курс Мамандығыңа пайдалы онлайн курстар мен сертификаттар. Түйіндемеде нақты дағдыны көрсетеді. Қадамдар 0/3 Мамандығыңа пайдалы бір тегін курсты таңда Аптасына 2 сабақ өт Сертификатты профиліңе және LinkedIn-ге қос Кеңес. Он бітпеген курстан бір аяқталғаны пайдалы. Қазір ашық Барлығын көру TUMO Astana-да тегін курстар Академиялық"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/military",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/military directly. HTTP 200; title=Әскери кафедра — SIVA; headings=[\"Әскери кафедра\",\"Қадамдар\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/certificates.",
+      "Browser Forward returned to /journey/military.",
+      "Reloaded the audited URL, now /journey/military."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Әскери кафедра — SIVA",
+      "headings: Әскери кафедра | Қадамдар | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/military\"}]",
+      "body excerpt: Білім мен тәжірибе 1-курс 2-курс Оқумен қатар запастағы офицер не сержант бағдарламасын өтесің. Офицер бағдарламасын бітіріп, емтихан тапсырсаң, «запастағы лейтенант» атағына ұсынасың. Кімге Бакалавр студенті. 4 жылдық бағдарламада офицер бағдарламасына өтінішті 1 не 2-курста береді. Офицер бағдарламасы мемлекеттік тапсырыспен (тегін) немесе ақылы, сержант б"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/ielts",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/ielts directly. HTTP 200; title=IELTS және ағылшын — SIVA; headings=[\"IELTS және ағылшын\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /courses.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/ielts."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: IELTS және ағылшын — SIVA",
+      "headings: IELTS және ағылшын | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/ielts\"}]",
+      "body excerpt: Білім мен тәжірибе 1-курс 2-курс 3-курс IELTS — шетелде оқу, гранттар мен тағылымдамаларға кіретін негізгі тіл сертификаты. Нәтижесі 2 жыл жарамды деп саналады. Қашан Магистратураға түсерден 1 жыл бұрын тапсыр, қайта тапсыруға уақыт қалсын. Ағылшынды 1-курстан бастап үйрен. Құны Тест ақылы, бағасы 100 мың теңгеден асады (шамамен). Нақты бағаны British Counci"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/extra_language",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/extra_language directly. HTTP 200; title=Қосымша тіл — SIVA; headings=[\"Қосымша тіл\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/ielts.",
+      "Browser Forward returned to /journey/extra_language.",
+      "Reloaded the audited URL, now /journey/extra_language."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Қосымша тіл — SIVA",
+      "headings: Қосымша тіл | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/extra_language\"}]",
+      "body excerpt: Білім мен тәжірибе 1-курс 2-курс Неміс, корей, жапон, қытай не түрік тілі сол елдің гранттарына жол ашады. Қадамдар 0/3 Қай елге барғың келетініне қарап тілді таңда Аптасына 3 рет 15 минуттан жаттығу Бір жылдан соң деңгейлік емтихан тапсыр (TOPIK, JLPT, HSK, Goethe) Кеңес. Корея мен Жапонияның гранттарында тіл сертификаты қосымша ұпай береді. Қазір ашық Барл"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/savings",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/savings directly. HTTP 200; title=Жинақ шоты — SIVA; headings=[\"Жинақ шоты\",\"Қадамдар\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/extra_language.",
+      "Browser Forward returned to /journey/savings.",
+      "Reloaded the audited URL, now /journey/savings."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Жинақ шоты — SIVA",
+      "headings: Жинақ шоты | Қадамдар | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/savings\"}]",
+      "body excerpt: Қаржылық сауат 1-курс 2-курс Отбасы банктегі депозитке мемлекет жыл сайын 20% сыйақы қосады. 2026 жылы ең көбі шамамен 173 000 ₸. Кімге Сыйақы бір адамға бір депозитке ғана есептеледі. Қашан Сыйақы жыл қорытындысымен есептеледі: толықтыру 1 қаңтардан 31 желтоқсанға дейін. 2026 жылы ең көп сыйақы үшін 865 000 ₸ (200 АЕК) салу керек, айына шамамен 73 000 ₸. Қа"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/investing",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/investing directly. HTTP 200; title=Инвестиция негіздері — SIVA; headings=[\"Инвестиция негіздері\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/savings.",
+      "Browser Forward returned to /journey/investing.",
+      "Reloaded the audited URL, now /journey/investing."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Инвестиция негіздері — SIVA",
+      "headings: Инвестиция негіздері | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/investing\"}]",
+      "body excerpt: Қаржылық сауат 2-курс 3-курс Тәуекел, табыс және алаяқтықты ажырата білу. Ақша салмас бұрын түсінік керек. Қадамдар 0/3 Тәуекел мен табыстың байланысы туралы бір тегін сабақ қара Алаяқтықтың белгілерін біл: «кепілді жоғары табыс» уәдесі Компанияның лицензиясын Ұлттық банк сайтынан тексеруді үйрен Кеңес. Жоғалтуға дайын емес ақшаны салма. Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/freelance",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/freelance directly. HTTP 200; title=Фриланс немесе өз ісі — SIVA; headings=[\"Фриланс немесе өз ісі\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /jobs.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/freelance."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Фриланс немесе өз ісі — SIVA",
+      "headings: Фриланс немесе өз ісі | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/freelance\"}]",
+      "body excerpt: Қаржылық сауат 2-курс 3-курс Оқумен қатар шағын тапсырыстар орындап, тәжірибе мен табыс жинайсың. Қадамдар 0/3 Қолыңнан келетін 3 қызметті жаз Бір шағын тапсырыс орында (тіпті таныстарға) Жұмыстарыңды бір портфолиоға жина Кеңес. Алғашқы клиенттен пікір сұра: келесі тапсырысты сол әкеледі. Қазір ашық Дәл қазір сәйкес хабарландыру жоқ. Жаңасы шыққанда осында к"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/student_perks",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/student_perks directly. HTTP 200; title=Студенттік жеңілдіктер — SIVA; headings=[\"Студенттік жеңілдіктер\",\"Қадамдар\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/freelance.",
+      "Browser Forward returned to /journey/student_perks.",
+      "Reloaded the audited URL, now /journey/student_perks."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Студенттік жеңілдіктер — SIVA",
+      "headings: Студенттік жеңілдіктер | Қадамдар | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/student_perks\"}]",
+      "body excerpt: Қаржылық сауат 1-курс GitHub Student Developer Pack сияқты бағдарламалар студентке ақылы құралдарды тегін береді: GitHub Copilot, Codespaces және серіктестердің ұсыныстары. Кімге GitHub үшін: 13 жастан асқан, дипломдық бағдарламада оқитын студент. Студент екеніңді растайтын құжат керек (студенттік билет, транскрипт не анықтама). Қадамдар 0/4 GitHub аккаунтың"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/public_speaking",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/public_speaking directly. HTTP 200; title=Public speaking — SIVA; headings=[\"Public speaking\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/student_perks.",
+      "Browser Forward returned to /journey/public_speaking.",
+      "Reloaded the audited URL, now /journey/public_speaking."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Public speaking — SIVA",
+      "headings: Public speaking | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/public_speaking\"}]",
+      "body excerpt: Жеке даму 1-курс 2-курс Көпшілік алдында сенімді сөйлеу: сұхбатта, қорғауда, конференцияда керек. Қадамдар 0/3 Семинарда бір рет өз еркіңмен сөз ал 2 минуттық сөзіңді телефонға жазып, қайта тыңда Студенттік конференцияда баяндама жаса Қазір ашық OD Impact Challenge 2026 Академиялық · 10 күн қалды FAO 2027 инновация сыйлығы Академиялық · 31 күн қалды Даму жос"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/eq",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/eq directly. HTTP 200; title=Эмоционалды интеллект — SIVA; headings=[\"Эмоционалды интеллект\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/public_speaking.",
+      "Browser Forward returned to /journey/eq.",
+      "Reloaded the audited URL, now /journey/eq."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Эмоционалды интеллект — SIVA",
+      "headings: Эмоционалды интеллект | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/eq\"}]",
+      "body excerpt: Жеке даму 1-курс 2-курс 3-курс 4-курс Өз эмоцияңды түсініп, басқалармен тіл табысу. Командада жұмыс істеудің негізі. Қадамдар 0/2 Аптасына бір рет күніңді 3 сөйлеммен жаз: не сезіндім, неге Бір қиын әңгімеде алдымен тыңдап, сосын жауап бер Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/time_soft",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/time_soft directly. HTTP 200; title=Тайм-менеджмент және soft skills — SIVA; headings=[\"Тайм-менеджмент және soft skills\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey/eq.",
+      "Browser Forward returned to /journey/time_soft.",
+      "Reloaded the audited URL, now /journey/time_soft."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Тайм-менеджмент және soft skills — SIVA",
+      "headings: Тайм-менеджмент және soft skills | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/time_soft\"}]",
+      "body excerpt: Жеке даму 1-курс Оқу, жұмыс және демалысты қатар алып жүру дағдысы. Қадамдар 0/3 Аптаның жоспарын жексенбіде 10 минутта жаса Ең маңызды бір істі таңертең бірінші істе Дедлайндарды бір күнтізбеге жина Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/meetup",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/meetup directly. HTTP 200; title=Meetup немесе конференция — SIVA; headings=[\"Meetup немесе конференция\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /events.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/meetup."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Meetup немесе конференция — SIVA",
+      "headings: Meetup немесе конференция | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/meetup\"}]",
+      "body excerpt: Жеке даму 1-курс 2-курс 3-курс Салаңдағы адамдармен танысып, жаңа идея естисің. Жұмыс та жиі осындай танысудан табылады. Қадамдар 0/3 Іс-шаралар тізімінен біреуін таңда Барып, бір жаңа адаммен таныс Сол күні LinkedIn-де байланыс қос Қазір ашық Дәл қазір сәйкес хабарландыру жоқ. Жаңасы шыққанда осында көрінеді. Іс-шараларды ашу Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/mentor",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/mentor directly. HTTP 200; title=Ментор табу — SIVA; headings=[\"Ментор табу\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /ai.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/mentor."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Ментор табу — SIVA",
+      "headings: Ментор табу | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/mentor\"}]",
+      "body excerpt: Жеке даму 2-курс 3-курс Сен баратын жолды өткен адамның кеңесі жылдарды үнемдейді. Қадамдар 0/3 Кімнен үйренгің келетінін жаз: саласы, тәжірибесі Бір адамға нақты, қысқа сұрақпен жаз Кеңесін орындап, нәтижесін айт Кеңес. «Ментор болыңызшы» емес, бір нақты сұрақ қой. ЖИ көмекшіге сұрау Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/recommenders",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/recommenders directly. HTTP 200; title=Ұсыныс хат беретін адамдар — SIVA; headings=[\"Ұсыныс хат беретін адамдар\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /journey/recommenders."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Ұсыныс хат беретін адамдар — SIVA",
+      "headings: Ұсыныс хат беретін адамдар | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/recommenders\"}]",
+      "body excerpt: Жеке даму 1-курс 2-курс 3-курс Магистратура мен гранттардың көбі 2–3 ұсыныс хат сұрайды. Хатты сені жақсы білетін оқытушы ғана күшті етіп жаза алады. Қашан 1–2-курстан бастап байланыс құр; хатты дедлайннан кемінде 1 ай бұрын сұра. Қадамдар 0/4 Ұнаған пәннің оқытушысына сабақтан кейін сұрақпен бар Оның жобасына не курстық жұмысына көмек ұсын Өз жетістіктеріңд"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/linkedin_portfolio",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/linkedin_portfolio directly. HTTP 200; title=LinkedIn және портфолио — SIVA; headings=[\"LinkedIn және портфолио\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /resume.",
+      "Browser Back returned to /journey/linkedin_portfolio.",
+      "Browser Forward returned to /journey/linkedin_portfolio.",
+      "Browser Back restored /resume.",
+      "Reloaded the audited URL, now /journey/linkedin_portfolio."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: LinkedIn және портфолио — SIVA",
+      "headings: LinkedIn және портфолио | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/linkedin_portfolio\"}]",
+      "body excerpt: Жеке даму 2-курс 3-курс 4-курс Жұмыс беруші сені алдымен интернеттен іздейді. Толық профиль мен жобалар жинағы сұхбатқа шақырту әкеледі. Қадамдар 0/4 Кәсіби фото мен 2 жолдық сипаттама қой Әр тағылымдама мен жобаны нәтижесімен жаз 3 үздік жұмысыңды бір портфолио бетіне жина (GitHub, Behance не PDF) Аптасына бір рет салаңдағы адамдармен байланыс қос Кеңес. Пр"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/checkup",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/checkup directly. HTTP 200; title=Жылына бір медтексеру — SIVA; headings=[\"Жылына бір медтексеру\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/checkup.",
+      "Reloaded the audited URL, now /journey/checkup."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Жылына бір медтексеру — SIVA",
+      "headings: Жылына бір медтексеру | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/checkup\"}]",
+      "body excerpt: Денсаулық 1-курс 2-курс 3-курс 4-курс Жылына бір рет негізгі талдаулар тапсыру. Шетелдік бағдарламаларда да медициналық анықтама сұралады. Қадамдар 0/2 Емханаңа тіркелгеніңді тексер Жалпы талдауларға жазыл Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/sport",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/sport directly. HTTP 200; title=Тұрақты спорт — SIVA; headings=[\"Тұрақты спорт\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/sport.",
+      "Reloaded the audited URL, now /journey/sport."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Тұрақты спорт — SIVA",
+      "headings: Тұрақты спорт | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/sport\"}]",
+      "body excerpt: Денсаулық 1-курс 2-курс 3-курс 4-курс Тұрақты қозғалыс зейінді күшейтеді және стрессті азайтады. Қадамдар 0/2 Аптасына 2 рет 20 минут қозғал: жүру, жүгіру, зал Университеттің спорт секцияларын біл Кеңес. Әскери кафедраға барсаң, дене нормативтері конкурстың бір кезеңі. Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/hobby",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/hobby directly. HTTP 200; title=Жаңа хобби — SIVA; headings=[\"Жаңа хобби\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/hobby.",
+      "Reloaded the audited URL, now /journey/hobby."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Жаңа хобби — SIVA",
+      "headings: Жаңа хобби | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/hobby\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 1-курс 2-курс Оқудан тыс бір қызығушылық күшті қалпына келтіреді. Қадамдар 0/2 Бұрын көрмеген бір іспен 1 сағат айналыс Ұнаса, клуб немесе топ тап Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/travel",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/travel directly. HTTP 200; title=Саяхат — SIVA; headings=[\"Саяхат\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/travel.",
+      "Reloaded the audited URL, now /journey/travel."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Саяхат — SIVA",
+      "headings: Саяхат | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/travel\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 1-курс 2-курс 3-курс 4-курс Жаңа қала мен адамдар ой-өрісті кеңейтеді. Қадамдар 0/2 Жақын бір қалаға немесе табиғатқа бір күндік сапар жоспарла Студенттік жеңілдіктерді тексер Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/debate",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/debate directly. HTTP 200; title=Дебат және кейс-чемпионат — SIVA; headings=[\"Дебат және кейс-чемпионат\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /events.",
+      "Browser Back returned to /journey/debate.",
+      "Browser Forward returned to /journey/debate.",
+      "Browser Back restored /events.",
+      "Reloaded the audited URL, now /journey/debate."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Дебат және кейс-чемпионат — SIVA",
+      "headings: Дебат және кейс-чемпионат | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/debate\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 1-курс 2-курс Дәлелдеп сөйлеуді және командада тез шешім қабылдауды үйретеді. Қадамдар 0/2 Университеттегі дебат клубына бір рет қатыс 2–3 адаммен кейс-чемпионатқа команда жина Қазір ашық Барлығын көру Қазақстандық стартаптар Қытай нарығында Академиялық · Мерзімі шектелмеген Іс-шараларды ашу Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/volunteering",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/volunteering directly. HTTP 200; title=Волонтерлік — SIVA; headings=[\"Волонтерлік\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/volunteering.",
+      "Reloaded the audited URL, now /journey/volunteering."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Волонтерлік — SIVA",
+      "headings: Волонтерлік | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/volunteering\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 1-курс 2-курс Іс-шаралар мен қорларға көмектесіп, адамдармен танысасың. Грант өтінімдерінде қоғамдық белсенділік ретінде есептеледі. Қадамдар 0/4 Лентадан бір волонтерлік іс-шараны таңда Бір күндік іске қатысып көр Ұнаса, бір ұйыммен тұрақты жұмыс істе Сағаттарыңды және не істегеніңді жазып жүр Кеңес. Растайтын хат не сертификат сұра: кейін"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/student_orgs",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/student_orgs directly. HTTP 200; title=Студенттік ұйымдар — SIVA; headings=[\"Студенттік ұйымдар\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/student_orgs.",
+      "Reloaded the audited URL, now /journey/student_orgs."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Студенттік ұйымдар — SIVA",
+      "headings: Студенттік ұйымдар | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/student_orgs\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 1-курс 2-курс Клуб, студенттік кеңес не пәндік қоғамдастық. Көшбасшылық тәжірибе мен достар осында. Қадамдар 0/3 Университеттегі клубтар тізімін біл Екі клубтың жиналысына барып көр Бір жобаны басынан аяғына дейін өзің жүргіз Кеңес. Түйіндемеде «мүше» емес, «ұйымдастырдым, нәтижесі…» деп жаз. Қазір ашық Дәл қазір сәйкес хабарландыру жоқ. Жа"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/hackathons",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/hackathons directly. HTTP 200; title=Хакатондар — SIVA; headings=[\"Хакатондар\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /events.",
+      "Browser Back returned to /journey/hackathons.",
+      "Browser Forward returned to /journey/hackathons.",
+      "Browser Back restored /events.",
+      "Reloaded the audited URL, now /journey/hackathons."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Хакатондар — SIVA",
+      "headings: Хакатондар | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/hackathons\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 1-курс 2-курс 3-курс 1–3 күнде командамен жұмыс істейтін прототип жасайсың. Портфолио, жүлде және жұмыс берушілермен таныстық. Кімге Бағдарламашы болу міндетті емес: дизайнер, аналитик, презентация жасайтын адам да керек. Қадамдар 0/4 Лентадан онлайн не қалаңдағы хакатонды таңда Әр түрлі рөлдегі 3–4 адамнан команда жина Бір шағын мәселені т"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/summer_schools",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/summer_schools directly. HTTP 200; title=Жазғы мектептер — SIVA; headings=[\"Жазғы мектептер\",\"Қадамдар\",\"Қазір ашық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/summer_schools.",
+      "Reloaded the audited URL, now /journey/summer_schools."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Жазғы мектептер — SIVA",
+      "headings: Жазғы мектептер | Қадамдар | Қазір ашық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/summer_schools\"}]",
+      "body excerpt: Жаңа мүмкіндіктер 2-курс 3-курс Шетелдегі не Қазақстандағы 1–4 апталық қысқа бағдарламалар. Кейбіреуі толық қаржыландырылады. Қашан Жазғы мектептерге өтінім көбіне қыс пен көктемде қабылданады (шамамен). Қадамдар 0/3 Лентадан 3 жазғы мектепті белгіле Қаржыландыру шартын тексер: тегін, ішінара не ақылы Мотивациялық хатты әр бағдарламаға бөлек жаз Кеңес. Жазғы"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/photos",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/photos directly. HTTP 200; title=Достармен фото — SIVA; headings=[\"Достармен фото\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/photos.",
+      "Reloaded the audited URL, now /journey/photos."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Достармен фото — SIVA",
+      "headings: Достармен фото | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/photos\"}]",
+      "body excerpt: Естеліктер 1-курс 2-курс 3-курс 4-курс Студенттік жылдар тез өтеді. Суреттер қалады. Қадамдар 0/1 Бұл айда достарыңмен бір ортақ фото түсір Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/journal",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/journal directly. HTTP 200; title=Күнделік — SIVA; headings=[\"Күнделік\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/journal.",
+      "Reloaded the audited URL, now /journey/journal."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Күнделік — SIVA",
+      "headings: Күнделік | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/journal\"}]",
+      "body excerpt: Естеліктер 1-курс 2-курс 3-курс 4-курс Аз-аздан жазылған жазбалар кейін мотивациялық хатқа да материал болады. Қадамдар 0/1 Аптасына бір рет есте қалған бір сәтті жаз Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/meaningful",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/meaningful directly. HTTP 200; title=Мәнді студенттік өмір — SIVA; headings=[\"Мәнді студенттік өмір\",\"Қадамдар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /journey/meaningful.",
+      "Reloaded the audited URL, now /journey/meaningful."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Мәнді студенттік өмір — SIVA",
+      "headings: Мәнді студенттік өмір | Қадамдар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/meaningful\"}]",
+      "body excerpt: Естеліктер 1-курс 2-курс 3-курс 4-курс Не үшін оқып жүргеніңді түсіну және оны басқаларға пайдалы ету. Қадамдар 0/2 Бір волонтерлік іске қатыс Семестр соңында не үйренгеніңді 5 жолмен жаз Даму жоспарына қосу"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/masters_abroad",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/masters_abroad directly. HTTP 200; title=Шетелде магистратура — SIVA; headings=[\"Шетелде магистратура\",\"Қадамдар\",\"Қазір ашық\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /masters.",
+      "Browser Back returned to /journey/masters_abroad.",
+      "Browser Forward returned to /journey/masters_abroad.",
+      "Browser Back restored /masters.",
+      "Reloaded the audited URL, now /journey/masters_abroad."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Шетелде магистратура — SIVA",
+      "headings: Шетелде магистратура | Қадамдар | Қазір ашық | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/masters_abroad\"}]",
+      "body excerpt: Білім мен тәжірибе 3-курс 4-курс Бітіргеннен кейін Толық не ішінара гранттармен шетелде магистратурада оқу: Болашақ, Chevening, DAAD, GKS, MEXT, Türkiye Bursları және т.б. Кімге Шарттар әр грантта әр түрлі. Кейбіреуіне жұмыс тәжірибесі керек: мысалы, Chevening — бакалаврдан кейін 2 жыл (2 800 сағат). Қашан Оқу басталардан шамамен 1–1,5 жыл бұрын баста. Көп г"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey/:key",
+    "path": "/journey/grad_internship_abroad",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey/grad_internship_abroad directly. HTTP 200; title=Бітірген соң шетелде тағылымдама — SIVA; headings=[\"Бітірген соң шетелде тағылымдама\",\"Қадамдар\",\"Қазір ашық\",\"Дереккөздер\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .jr-actions button.btn:not(.ghost); URL is /grad-internships.",
+      "Browser Back returned to /journey/grad_internship_abroad.",
+      "Browser Forward returned to /journey/grad_internship_abroad.",
+      "Browser Back restored /grad-internships.",
+      "Reloaded the audited URL, now /journey/grad_internship_abroad."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Бітірген соң шетелде тағылымдама — SIVA",
+      "headings: Бітірген соң шетелде тағылымдама | Қадамдар | Қазір ашық | Дереккөздер",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey/grad_internship_abroad\"}]",
+      "body excerpt: Білім мен тәжірибе 4-курс Бітіргеннен кейін Мамандығың бойынша шетелде бірнеше айдан 1,5 жылға дейін тәжірибе алу. Мысалы, АҚШ-тың J-1 Intern визасы 12 айға дейін, Trainee 18 айға дейін. Кімге J-1 Intern: студент немесе бітіргеніне 12 айдан аспаған түлек. J-1 Trainee: диплом + шетелде мамандық бойынша 1 жыл тәжірибе (не 5 жыл тәжірибе). БҰҰ тағылымдамасы: ба"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/doc/:key",
+    "path": "/doc/study",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /doc/study directly. HTTP 200; title=Анықтама — SIVA; headings=[\"Оқу орнынан анықтама\",\"Не дайындау керек\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /doc/study.",
+      "Reloaded the audited URL, now /doc/study."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама — SIVA",
+      "headings: Оқу орнынан анықтама | Не дайындау керек",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/doc/study\"}]",
+      "body excerpt: Оқу орнынан анықтама Не үшін керек Әскери есепке, жәрдемақыға, жұмыс берушіге, жатақханаға. Қайдан алуға болады Тіркеу кеңсесі (офис регистратора) немесе университеттің ақпараттық жүйесі Онлайн ба? Көп жағдайда жүйе арқылы онлайн тапсырыс беруге болады Не дайындау керек ЖСН Факультет, курс, мамандық Анықтама қайда беріледі Дайын болуын университеттің ақпарат"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/doc/:key",
+    "path": "/doc/transcript",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /doc/transcript directly. HTTP 200; title=Анықтама — SIVA; headings=[\"Транскрипт\",\"Не дайындау керек\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /doc/transcript.",
+      "Reloaded the audited URL, now /doc/transcript."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама — SIVA",
+      "headings: Транскрипт | Не дайындау керек",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/doc/transcript\"}]",
+      "body excerpt: Транскрипт Не үшін керек Академиялық ұтқырлыққа, тағылымдамаға, шетелдік бағдарламаларға. Қайдан алуға болады Тіркеу кеңсесі Онлайн ба? Өтінішті онлайн беруге болады, түпнұсқасын өзіңіз аласыз Не дайындау керек Өтініш Тілі (қазақ / орыс / ағылшын) Дайын болуын университеттің ақпараттық жүйесінен немесе тіркеу кеңсесінен тексеріңіз."
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/doc/:key",
+    "path": "/doc/academic",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /doc/academic directly. HTTP 200; title=Анықтама — SIVA; headings=[\"Академиялық анықтама\",\"Не дайындау керек\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /doc/academic.",
+      "Reloaded the audited URL, now /doc/academic."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама — SIVA",
+      "headings: Академиялық анықтама | Не дайындау керек",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/doc/academic\"}]",
+      "body excerpt: Академиялық анықтама Не үшін керек Басқа университетке ауысу немесе оқудан шығу кезінде. Қайдан алуға болады Тіркеу кеңсесі, деканат Онлайн ба? Тек жеке келіп алынады Не дайындау керек Өтініш Кітапханадан және жатақханадан қарызы жоқ туралы белгі Дайын болуын университеттің ақпараттық жүйесінен немесе тіркеу кеңсесінен тексеріңіз."
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/doc/:key",
+    "path": "/doc/status",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /doc/status directly. HTTP 200; title=Анықтама — SIVA; headings=[\"Студент мәртебесін растау\",\"Не дайындау керек\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /doc/status.",
+      "Reloaded the audited URL, now /doc/status."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама — SIVA",
+      "headings: Студент мәртебесін растау | Не дайындау керек",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/doc/status\"}]",
+      "body excerpt: Студент мәртебесін растау Не үшін керек Банкке, көлік жеңілдігіне, серіктес жеңілдіктеріне. Қайдан алуға болады Деканат немесе ақпараттық жүйедегі электрондық анықтама Онлайн ба? Электрондық нұсқасы жиі жеткілікті Не дайындау керек Студенттік билет Дайын болуын университеттің ақпараттық жүйесінен немесе тіркеу кеңсесінен тексеріңіз."
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/doc/:key",
+    "path": "/doc/medical",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /doc/medical directly. HTTP 200; title=Анықтама — SIVA; headings=[\"Медициналық анықтамалар\",\"Не дайындау керек\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /welcome.",
+      "Browser Forward returned to /doc/medical.",
+      "Reloaded the audited URL, now /doc/medical."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама — SIVA",
+      "headings: Медициналық анықтамалар | Не дайындау керек",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/doc/medical\"}]",
+      "body excerpt: Медициналық анықтамалар Не үшін керек Жатақханаға, практикаға, спорт секциясына, шетелдік бағдарламаларға. Қайдан алуға болады Тіркелген емханаңыз немесе уәкілетті медициналық ұйым. Кейбір анықтамаларды (мысалы, диспансерлік есепте тұрмағаны туралы) eGov.kz береді. Онлайн ба? SIVA анықтама бермейді, тек қайдан алуға болатынын көрсетеді Не дайындау керек Жеке"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/doc/:key",
+    "path": "/doc/mobility",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /doc/mobility directly. HTTP 200; title=Анықтама — SIVA; headings=[\"Академиялық ұтқырлыққа құжаттар\",\"Не дайындау керек\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to blank.",
+      "Browser Forward returned to /doc/mobility.",
+      "Reloaded the audited URL, now /doc/mobility."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама — SIVA",
+      "headings: Академиялық ұтқырлыққа құжаттар | Не дайындау керек",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/doc/mobility\"}]",
+      "body excerpt: Академиялық ұтқырлыққа құжаттар Не үшін керек Шетелде немесе басқа ЖОО-да бір семестр оқу үшін. Қайдан алуға болады Академиялық ұтқырлық бөлімі Онлайн ба? Бөлімнің бекітілген тізімін тексеріңіз Не дайындау керек Транскрипт Тіл сертификаты Learning Agreement Төлқұжат Дайын болуын университеттің ақпараттық жүйесінен немесе тіркеу кеңсесінен тексеріңіз."
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-bolashak",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-bolashak directly. HTTP 200; title=Болашақ: құжаттар — SIVA; headings=[\"Болашақ: құжаттар\",\"Болашақ\",\"Құжаттарды дайындау\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-bolashak."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Болашақ: құжаттар — SIVA",
+      "headings: Болашақ: құжаттар | Болашақ | Құжаттарды дайындау",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-bolashak\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Болашақ Тізім bolashak.gov.kz сайтындағы магистратураға үміткерлерге арналған ресми хабарландырудан (2020). Тапсырар алдында ағымдағы қабылдау хабарландыруынан тексер. Құжаттарды дайындау 0/6 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Шетелдік ЖОО-ның сөзсіз қабылдау құж"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-chevening",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-chevening directly. HTTP 200; title=Chevening: құжаттар — SIVA; headings=[\"Chevening: құжаттар\",\"Chevening\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-chevening."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Chevening: құжаттар — SIVA",
+      "headings: Chevening: құжаттар | Chevening | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-chevening\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Chevening Құжаттарды дайындау 0/3 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Chevening эссе (4 сұраққа жауап) Ағылшын тілінде, сөз шегін сақтап; жауапты жасау үшін жасанды интеллектті қолдануға қатаң тыйым салынған Ресми дереккөз · тексерілді 27 қараша 2026 Екі ұсыныс ха"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-daad_epos",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-daad_epos directly. HTTP 200; title=DAAD EPOS: құжаттар — SIVA; headings=[\"DAAD EPOS: құжаттар\",\"DAAD EPOS\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-daad_epos."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: DAAD EPOS: құжаттар — SIVA",
+      "headings: DAAD EPOS: құжаттар | DAAD EPOS | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-daad_epos\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден DAAD EPOS Құжаттарды дайындау 0/10 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Қол қойылған тексеру парағы Ресми дереккөз · тексерілді 27 қараша 2026 EPOS өтінім нысаны Теріп немесе анық жазылған Ресми дереккөз · тексерілді 27 қараша 2026 CV Кері хронологиялық тәртіппен, "
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-gates_cambridge",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-gates_cambridge directly. HTTP 200; title=Gates Cambridge: құжаттар — SIVA; headings=[\"Gates Cambridge: құжаттар\",\"Gates Cambridge\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-gates_cambridge."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Gates Cambridge: құжаттар — SIVA",
+      "headings: Gates Cambridge: құжаттар | Gates Cambridge | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-gates_cambridge\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Gates Cambridge Құжаттарды дайындау 0/4 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Кембридж магистратурасына қабылдау бөлімі (курс және колледж) Академиялық білім, жоспарлар және курсқа сәйкестік туралы Ресми дереккөз · тексерілді 27 қараша 2026 Gates Cambridge іріктеу с"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-stipendium_hungaricum",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-stipendium_hungaricum directly. HTTP 200; title=Stipendium Hungaricum: құжаттар — SIVA; headings=[\"Stipendium Hungaricum: құжаттар\",\"Stipendium Hungaricum\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-stipendium_hungaricum."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Stipendium Hungaricum: құжаттар — SIVA",
+      "headings: Stipendium Hungaricum: құжаттар | Stipendium Hungaricum | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-stipendium_hungaricum\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Stipendium Hungaricum 2026/27 қабылдау тізімі (ресми құжат, 2025 ж. қазан). Жаңа қабылдау ашылғанда ағымдағы call-дан тексеріңіз. Құжаттарды дайындау 0/8 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Онлайн өтініш формасы Ағылшын тілінде толтырылады; соңғы 2 жыл ішіндегі фо"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-gks",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-gks directly. HTTP 200; title=Global Korea Scholarship (GKS): құжаттар — SIVA; headings=[\"Global Korea Scholarship (GKS): құжаттар\",\"Global Korea Scholarship (GKS)\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-gks."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Global Korea Scholarship (GKS): құжаттар — SIVA",
+      "headings: Global Korea Scholarship (GKS): құжаттар | Global Korea Scholarship (GKS) | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-gks\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Global Korea Scholarship (GKS) Тізім NIIED-тің 2026 жылғы GKS магистратура нұсқаулығынан (Италия СІМ сайтындағы ресми PDF көшірмесі; studyinkorea.go.kr тек нұсқаулыққа сілтейді). Жаңа нұсқаулық шыққанда тексеріңіз. Құжаттарды дайындау 0/12 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңд"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-mext",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-mext directly. HTTP 200; title=MEXT (Monbukagakusho): құжаттар — SIVA; headings=[\"MEXT (Monbukagakusho): құжаттар\",\"MEXT (Monbukagakusho)\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-mext."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: MEXT (Monbukagakusho): құжаттар — SIVA",
+      "headings: MEXT (Monbukagakusho): құжаттар | MEXT (Monbukagakusho) | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-mext\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден MEXT (Monbukagakusho) Елшілік арқылы ұсыну жолы (MEXT 2027 нұсқаулығы). Қабылдау мерзімін Жапонияның Қазақстандағы елшілігінен қара. Құжаттарды дайындау 0/10 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Өтінім формасы (Application Form) 2027 жылғы форманы қолдану; 1 түпнұс"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-turkiye_burslari",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-turkiye_burslari directly. HTTP 200; title=Türkiye Bursları: құжаттар — SIVA; headings=[\"Türkiye Bursları: құжаттар\",\"Türkiye Bursları\",\"Құжаттарды дайындау\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-turkiye_burslari."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Türkiye Bursları: құжаттар — SIVA",
+      "headings: Türkiye Bursları: құжаттар | Türkiye Bursları | Құжаттарды дайындау",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-turkiye_burslari\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Türkiye Bursları Құжаттарды дайындау 0/7 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Жеке куәлік немесе паспорт Ресми дереккөз · тексерілді 27 қараша 2026 Соңғы 1 жылдағы фото Ресми дереккөз · тексерілді 27 қараша 2026 Диплом немесе уақытша бітіру куәлігі Ресми дереккөз ·"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-csc_china",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-csc_china directly. HTTP 200; title=Chinese Government Scholarship (CSC): құжаттар — SIVA; headings=[\"Chinese Government Scholarship (CSC): құжаттар\",\"Chinese Government Scholarship (CSC)\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-csc_china."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Chinese Government Scholarship (CSC): құжаттар — SIVA",
+      "headings: Chinese Government Scholarship (CSC): құжаттар | Chinese Government Scholarship (CSC) | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-csc_china\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Chinese Government Scholarship (CSC) Тізім «Халықаралық бағдарламалар орталығының» 2026 жылғы үкіметаралық грант жадынамасынан. Құжаттарды дайындау 0/10 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. CSC онлайн-өтінім формасы (басып шығарылған, қол қойылған) campuschina.org "
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/sch-knight_hennessy",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/sch-knight_hennessy directly. HTTP 200; title=Knight-Hennessy Scholars: құжаттар — SIVA; headings=[\"Knight-Hennessy Scholars: құжаттар\",\"Knight-Hennessy Scholars\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/masters.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/sch-knight_hennessy."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Knight-Hennessy Scholars: құжаттар — SIVA",
+      "headings: Knight-Hennessy Scholars: құжаттар | Knight-Hennessy Scholars | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/sch-knight_hennessy\"}]",
+      "body excerpt: Шетелде магистратура Ресми беттерден Knight-Hennessy Scholars Құжаттарды дайындау 0/7 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Онлайн өтінім формасы Ресми дереккөз · тексерілді 27 қараша 2026 Резюме 1 бет (US Letter); фото мен гиперсілтемесіз; белгілі формат талап етілмейді Ресми дереккөз · тексерілді 27 "
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/gi-j1_intern",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/gi-j1_intern directly. HTTP 200; title=J-1 Intern: құжаттар — SIVA; headings=[\"J-1 Intern: құжаттар\",\"J-1 Intern\",\"Құжаттарды дайындау\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/internship.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/gi-j1_intern."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: J-1 Intern: құжаттар — SIVA",
+      "headings: J-1 Intern: құжаттар | J-1 Intern | Құжаттарды дайындау",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/gi-j1_intern\"}]",
+      "body excerpt: Шетелде тағылымдама Ресми беттерден J-1 Intern Бұл — J-1 визасына ортақ құжаттар (Мемдепартаменттің J-1 сайты). Демеуші (sponsor) қосымша құжат сұрауы мүмкін. Құжаттарды дайындау 0/5 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. DS-2019 нысаны (Exchange Visitor мәртебесінің сертификаты) Бағдарлама спонсоры SEV"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/gi-j1_trainee",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/gi-j1_trainee directly. HTTP 200; title=J-1 Trainee: құжаттар — SIVA; headings=[\"J-1 Trainee: құжаттар\",\"J-1 Trainee\",\"Құжаттарды дайындау\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/internship.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/gi-j1_trainee."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: J-1 Trainee: құжаттар — SIVA",
+      "headings: J-1 Trainee: құжаттар | J-1 Trainee | Құжаттарды дайындау",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/gi-j1_trainee\"}]",
+      "body excerpt: Шетелде тағылымдама Ресми беттерден J-1 Trainee Бұл — J-1 визасына ортақ құжаттар (Мемдепартаменттің J-1 сайты). Демеуші (sponsor) қосымша құжат сұрауы мүмкін. Құжаттарды дайындау 0/5 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. DS-2019 нысаны (Exchange Visitor мәртебесінің сертификаты) Бағдарлама спонсоры SE"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/gi-un_internship",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/gi-un_internship directly. HTTP 200; title=UN Internship Programme: құжаттар — SIVA; headings=[\"UN Internship Programme: құжаттар\",\"UN Internship Programme\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/internship.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/gi-un_internship."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: UN Internship Programme: құжаттар — SIVA",
+      "headings: UN Internship Programme: құжаттар | UN Internship Programme | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/gi-un_internship\"}]",
+      "body excerpt: Шетелде тағылымдама Ресми беттерден UN Internship Programme Тізім БҰҰ хатшылығының 2021 жылғы ресми анықтамасынан (fact sheet). Нақты талапты вакансиядан тексеріңіз. Құжаттарды дайындау 0/3 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Inspira профилі (резюме) Профиль, білім, жұмыс тәжірибесі, тілдер бөлімдері"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/gi-erasmus_traineeship",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/gi-erasmus_traineeship directly. HTTP 200; title=Erasmus+ traineeship: құжаттар — SIVA; headings=[\"Erasmus+ traineeship: құжаттар\",\"Erasmus+ traineeship\",\"Құжаттарды дайындау\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/internship.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/gi-erasmus_traineeship."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Erasmus+ traineeship: құжаттар — SIVA",
+      "headings: Erasmus+ traineeship: құжаттар | Erasmus+ traineeship | Құжаттарды дайындау",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/gi-erasmus_traineeship\"}]",
+      "body excerpt: Шетелде тағылымдама Ресми беттерден Erasmus+ traineeship Erasmus+ нұсқаулығы тек осы келісімдерді атайды; қалған құжаттарды жіберуші ЖОО-ң белгілейді. Құжаттарды дайындау 0/2 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Learning agreement (тағылымдама келісімі) Студент, жіберуші және қабылдаушы ұйым қол қояды"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/gi-de_opportunity_card",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/gi-de_opportunity_card directly. HTTP 200; title=Chancenkarte (Opportunity Card): құжаттар — SIVA; headings=[\"Chancenkarte (Opportunity Card): құжаттар\",\"Chancenkarte (Opportunity Card)\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/internship.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/gi-de_opportunity_card."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Chancenkarte (Opportunity Card): құжаттар — SIVA",
+      "headings: Chancenkarte (Opportunity Card): құжаттар | Chancenkarte (Opportunity Card) | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/gi-de_opportunity_card\"}]",
+      "body excerpt: Шетелде тағылымдама Ресми беттерден Chancenkarte (Opportunity Card) Құжаттарды дайындау 0/11 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Визалық өтініш нысаны (§ 54 AufenthG ескертуімен) Толық толтырылып, өз қолыңызбен қол қойылған, неміс немесе ағылшын тілінде Ресми дереккөз · тексерілді 27 қараша 2026 Биом"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/gi-bolashak_ns",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/gi-bolashak_ns directly. HTTP 200; title=Болашақ: ғылыми тағылымдама: құжаттар — SIVA; headings=[\"Болашақ: ғылыми тағылымдама: құжаттар\",\"Болашақ: ғылыми тағылымдама\",\"Құжаттарды дайындау\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/internship.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/gi-bolashak_ns."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Болашақ: ғылыми тағылымдама: құжаттар — SIVA",
+      "headings: Болашақ: ғылыми тағылымдама: құжаттар | Болашақ: ғылыми тағылымдама | Құжаттарды дайындау",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/gi-bolashak_ns\"}]",
+      "body excerpt: Шетелде тағылымдама Ресми беттерден Болашақ: ғылыми тағылымдама Құжаттарды дайындау 0/13 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Ғылыми тағылымдамаға қатысуға үміткердің анкетасы Жұмыс органы бекіткен нысан бойынша Ресми дереккөз · тексерілді 27 қараша 2026 Жұмыс берушінің өтінімі Жұмыс орны сақталу шарт"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/g-work_travel",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/g-work_travel directly. HTTP 200; title=Work and Travel USA (J-1 SWT): құжаттар — SIVA; headings=[\"Work and Travel USA (J-1 SWT): құжаттар\",\"Work and Travel USA (J-1 SWT)\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/wat.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/g-work_travel."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Work and Travel USA (J-1 SWT): құжаттар — SIVA",
+      "headings: Work and Travel USA (J-1 SWT): құжаттар | Work and Travel USA (J-1 SWT) | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/g-work_travel\"}]",
+      "body excerpt: Work and Travel Ресми беттерден Work and Travel USA (J-1 SWT) Бұл — J-1 визасына ортақ құжаттар (Мемдепартаменттің J-1 сайты). Демеуші (sponsor) қосымша құжат сұрауы мүмкін. Құжаттарды дайындау 0/6 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. DS-2019 формасы (алмасу қонағы мәртебесінің сертификаты) Спонсор SE"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/g-mobility",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/g-mobility directly. HTTP 200; title=Академиялық ұтқырлық (бюджет): құжаттар — SIVA; headings=[\"Академиялық ұтқырлық (бюджет): құжаттар\",\"Академиялық ұтқырлық (бюджет)\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/exchange.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/g-mobility."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Академиялық ұтқырлық (бюджет): құжаттар — SIVA",
+      "headings: Академиялық ұтқырлық (бюджет): құжаттар | Академиялық ұтқырлық (бюджет) | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/g-mobility\"}]",
+      "body excerpt: Алмасу, ұтқырлық Ресми беттерден Академиялық ұтқырлық (бюджет) Құжаттарды дайындау 0/6 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Білім алушының белгіленген үлгідегі өтініші Ресми дереккөз · тексерілді 27 қараша 2026 Қазақстан Республикасы азаматының төлқұжатының көшірмесі Ресми дереккөз · тексерілді 27 қар"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/prep/:key",
+    "path": "/prep/g-erasmus_exchange",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /prep/g-erasmus_exchange directly. HTTP 200; title=Erasmus+ алмасу: құжаттар — SIVA; headings=[\"Erasmus+ алмасу: құжаттар\",\"Erasmus+ алмасу\",\"Құжаттарды дайындау\",\"Қалай өтінім беріледі\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control #prepGuide; URL is /docguide/exchange.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /prep/g-erasmus_exchange."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Erasmus+ алмасу: құжаттар — SIVA",
+      "headings: Erasmus+ алмасу: құжаттар | Erasmus+ алмасу | Құжаттарды дайындау | Қалай өтінім беріледі",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/prep/g-erasmus_exchange\"}]",
+      "body excerpt: Алмасу, ұтқырлық Ресми беттерден Erasmus+ алмасу Erasmus+ нұсқаулығы тек осы келісімдерді атайды; қалған құжаттарды жіберуші ЖОО-ң белгілейді. Құжаттарды дайындау 0/2 дайын Өз мерзімің (міндетті емес) Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой. Оқу келісімі (Learning Agreement) Студент, жіберуші және қабылдаушы ұйым қол қояды; ұтқырлық баста"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/docguide/:key",
+    "path": "/docguide/masters",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /docguide/masters directly. HTTP 200; title=Құжаттар: жалпы бағдар — SIVA; headings=[\"Құжаттар: жалпы бағдар\",\"Шетелде магистратура: құжаттар\",\"Әдетте керек құжаттар\",\"Бағдарламалар бойынша тізім\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .doc-guide button; URL is /certificates.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /docguide/masters."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Құжаттар: жалпы бағдар — SIVA",
+      "headings: Құжаттар: жалпы бағдар | Шетелде магистратура: құжаттар | Әдетте керек құжаттар | Бағдарламалар бойынша тізім",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/docguide/masters\"}]",
+      "body excerpt: Жалпы бағдар Шетелде магистратура: құжаттар Стипендиялар мен ЖОО-лар әдетте сұрайтын құжаттар. Нақты тізім әр бағдарламаның бетінде. Бұл жалпы бағдар, ресми талап емес. Мерзімдер мемлекеттік қызмет ережелерінен және ресми сайттардан алынды; нақты тізім мен мерзімді бағдарламаның, ЖОО-ның не елшіліктің өз бетінен тексер. Әдетте керек құжаттар Төлқұжат (паспор"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/docguide/:key",
+    "path": "/docguide/internship",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /docguide/internship directly. HTTP 200; title=Құжаттар: жалпы бағдар — SIVA; headings=[\"Құжаттар: жалпы бағдар\",\"Шетелде тағылымдама: құжаттар\",\"Әдетте керек құжаттар\",\"Бағдарламалар бойынша тізім\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .doc-guide button; URL is /certificates.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /docguide/internship."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Құжаттар: жалпы бағдар — SIVA",
+      "headings: Құжаттар: жалпы бағдар | Шетелде тағылымдама: құжаттар | Әдетте керек құжаттар | Бағдарламалар бойынша тізім",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/docguide/internship\"}]",
+      "body excerpt: Жалпы бағдар Шетелде тағылымдама: құжаттар Тағылымдама бағдарламалары мен визаға әдетте керек құжаттар. Нақты тізім әр бағдарламаның бетінде. Бұл жалпы бағдар, ресми талап емес. Мерзімдер мемлекеттік қызмет ережелерінен және ресми сайттардан алынды; нақты тізім мен мерзімді бағдарламаның, ЖОО-ның не елшіліктің өз бетінен тексер. Әдетте керек құжаттар Төлқұжа"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/docguide/:key",
+    "path": "/docguide/exchange",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /docguide/exchange directly. HTTP 200; title=Құжаттар: жалпы бағдар — SIVA; headings=[\"Құжаттар: жалпы бағдар\",\"Алмасу және академиялық ұтқырлық: құжаттар\",\"Әдетте керек құжаттар\",\"Бағдарламалар бойынша тізім\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .doc-guide button; URL is /certificates.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /docguide/exchange."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Құжаттар: жалпы бағдар — SIVA",
+      "headings: Құжаттар: жалпы бағдар | Алмасу және академиялық ұтқырлық: құжаттар | Әдетте керек құжаттар | Бағдарламалар бойынша тізім",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/docguide/exchange\"}]",
+      "body excerpt: Жалпы бағдар Алмасу және академиялық ұтқырлық: құжаттар Бір семестр не бір жыл шетелде оқуға әдетте керек құжаттар. Конкурсты өз ЖОО-ңның халықаралық бөлімі жариялайды. Бұл жалпы бағдар, ресми талап емес. Мерзімдер мемлекеттік қызмет ережелерінен және ресми сайттардан алынды; нақты тізім мен мерзімді бағдарламаның, ЖОО-ның не елшіліктің өз бетінен тексер. Әд"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/docguide/:key",
+    "path": "/docguide/wat",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /docguide/wat directly. HTTP 200; title=Құжаттар: жалпы бағдар — SIVA; headings=[\"Құжаттар: жалпы бағдар\",\"Work and Travel: құжаттар\",\"Әдетте керек құжаттар\",\"Бағдарламалар бойынша тізім\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control .doc-guide button; URL is /certificates.",
+      "Browser Back then Forward returned to the audited route.",
+      "Reloaded the audited URL, now /docguide/wat."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Құжаттар: жалпы бағдар — SIVA",
+      "headings: Құжаттар: жалпы бағдар | Work and Travel: құжаттар | Әдетте керек құжаттар | Бағдарламалар бойынша тізім",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/docguide/wat\"}]",
+      "body excerpt: Жалпы бағдар Work and Travel: құжаттар J-1 Summer Work Travel бағдарламасы мен АҚШ визасына әдетте керек құжаттар. Бұл жалпы бағдар, ресми талап емес. Мерзімдер мемлекеттік қызмет ережелерінен және ресми сайттардан алынды; нақты тізім мен мерзімді бағдарламаның, ЖОО-ның не елшіліктің өз бетінен тексер. Әдетте керек құжаттар Төлқұжат (паспорт) Қайдан: «Азамат"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/journey",
+    "path": "/journey",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /journey directly. HTTP 200; title=Менің жолым — SIVA; headings=[\"Менің жолым\",\"Тағы\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Clicked safe page control button[aria-expanded=\"false\"]; URL is /journey.",
+      "Reloaded the audited URL, now /journey."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Менің жолым — SIVA",
+      "headings: Менің жолым | Тағы",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/journey\"}]",
+      "body excerpt: Студенттік жол Даму жоспары Университетте не істеуге болатынын ерте біл: Work and Travel, ұтқырлық, тағылымдама, ғылым, сертификаттар. Әр кезеңде — нақты қадамдар. Курсыңды көрсет Сонда өз кезеңің ашылып тұрады. 1-курс Сен осындасың 0/22 орындалды Негіз қалайтын жыл: GPA, ағылшын, клубтар және оқытушылармен таныстық. Әскери кафедраға өтінім де осы кезде баст"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/docs",
+    "path": "/docs",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /docs directly. HTTP 200; title=Анықтама мен құжаттар — SIVA; headings=[\"Анықтама мен құжаттар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /journey.",
+      "Browser Forward returned to /docs.",
+      "Reloaded the audited URL, now /docs."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Анықтама мен құжаттар — SIVA",
+      "headings: Анықтама мен құжаттар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/docs\"}]",
+      "body excerpt: Анықтама Құжаттар Оқу орнынан анықтама Әскери есепке, жәрдемақыға, жұмыс берушіге, жатақханаға. Транскрипт Академиялық ұтқырлыққа, тағылымдамаға, шетелдік бағдарламаларға. Академиялық анықтама Басқа университетке ауысу немесе оқудан шығу кезінде. Студент мәртебесін растау Банкке, көлік жеңілдігіне, серіктес жеңілдіктеріне. Медициналық анықтамалар Жатақханаға"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/masters",
+    "path": "/masters",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /masters directly. HTTP 200; title=Шетелде магистратура — SIVA; headings=[\"Шетелде магистратура\",\"Басқа бағдарламалар\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /docs.",
+      "Browser Forward returned to /masters.",
+      "Reloaded the audited URL, now /masters."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Шетелде магистратура — SIVA",
+      "headings: Шетелде магистратура | Басқа бағдарламалар",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/masters\"}]",
+      "body excerpt: Шетелдік магистратураға стипендиялар мен университеттер: талаптар, мерзімдер, ресми сілтемелер. Стипендиялар Университеттер Шансым Мерзімдер Шансымды бағала Ел Барлығы Әлемнің ұсынылған ЖОО-лары Ұлыбритания АҚШ Германия Еуропа (бірнеше ел) Венгрия Оңтүстік Корея Жапония Түркия Қытай Ұлыбритания (Кембридж) АҚШ (Стэнфорд) Бағыт Кез келген Даму Барлығы Толық гр"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/grad-internships",
+    "path": "/grad-internships",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /grad-internships directly. HTTP 200; title=Шетелде тағылымдама — SIVA; headings=[\"Шетелде тағылымдама\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /masters.",
+      "Browser Forward returned to /grad-internships.",
+      "Reloaded the audited URL, now /grad-internships."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Шетелде тағылымдама — SIVA",
+      "headings: Шетелде тағылымдама",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/grad-internships\"}]",
+      "body excerpt: Бакалаврды бітірген соң шетелде тағылымдамадан өтуге болатын бағдарламалар: кімге, қанша уақыт, қашан, қанша тұрады. АҚШ 12 ай J-1 Intern Кімге АҚШ-тан тыс (мысалы, Қазақстандағы) ЖОО студенті немесе бағдарлама басталғанға дейін 12 айдан аспай бітірген түлек. Қашан Тұрақты мерзім жоқ, демеушінің кестесіне байланысты. 12 айлық мерзім дипломнан бастап саналады"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  },
+  {
+    "pattern": "/roadmap",
+    "path": "/roadmap",
+    "state": "guest production",
+    "viewport": "desktop 1365x900 and mobile 390x844",
+    "actions": [
+      "Opened /roadmap directly. HTTP 200; title=Менің жолым — SIVA; headings=[\"Менің жолым\",\"Білім мен тәжірибе\",\"Қаржылық сауат\",\"Жеке даму\",\"Денсаулық\"]. Desktop 1365x900 and mobile 390x844, mobile scrollWidth=390px; overflow=false.",
+      "Scrolled to the page end and returned to the top.",
+      "No visible non-current same-site link was available. Browser Back moved to /grad-internships.",
+      "Browser Forward returned to /roadmap.",
+      "Reloaded the audited URL, now /roadmap."
+    ],
+    "network": [],
+    "console": [],
+    "evidence": [
+      "title: Менің жолым — SIVA",
+      "headings: Менің жолым | Білім мен тәжірибе | Қаржылық сауат | Жеке даму | Денсаулық",
+      "visible internal links: [{\"text\":\"Негізгі мазмұнға өту\",\"href\":\"/roadmap\"}]",
+      "body excerpt: Студенттік жол Даму жоспары Студенттік өмірдің 24 пунктінен өзіңе маңыздысын таңда: 3–5. Аптасына тек 1–3 нақты қадам көрсетеміз. Таңдалды: 0 / 5 Білім мен тәжірибе Work and Travel Тағылымдама Академиялық ұтқырлық Ғылыми жоба немесе мақала Сертификаттар Әскери кафедра IELTS және ағылшын Қосымша тіл Қаржылық сауат Жинақ шоты Инвестиция негіздері Фриланс немес"
+    ],
+    "status": "passed",
+    "next": "",
+    "language": "kk (site default)"
+  }
+]

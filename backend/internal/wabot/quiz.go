@@ -2,6 +2,7 @@ package wabot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/quiz"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
@@ -23,7 +25,11 @@ type QuizRequest struct {
 	FirstAnswerConfirmed  bool
 	LanguageExplicit      bool
 	AskCount              bool
-	Progress              func()
+	Progress              func()                           `json:"-"`
+	Checkpoint            func(int, json.RawMessage) error `json:"-"`
+	Resume                map[int]json.RawMessage
+	BudgetReserved        bool
+	Playable              bool
 	Data                  []byte
 	Count                 int
 	Notes                 bool
@@ -66,7 +72,7 @@ func quizSpelling(q string) string {
 var numberedSource = regexp.MustCompile(`(?m)^\s*\d{1,3}[.)]\s+`)
 
 func quizSourceText(value string) bool {
-	if len(numberedSource.FindAllStringIndex(value, 3)) >= 3 {
+	if len(numberedSource.FindAllStringIndex(value, 3)) >= 3 || quiz.IsReadyQuizText(value) {
 		return true
 	}
 	// WhatsApp can forward an exam list without its visible list numbering.
@@ -366,7 +372,7 @@ func quizReply(ctx context.Context, s Settings, u *auth.User, in Incoming, q, la
 	quizClear(key)
 	link := config.SiteURL() + result.URL
 	if strings.HasPrefix(result.URL, "/quiz/guest/") {
-		return text(tr(lang, fmt.Sprintf("%d сұрақтық квиз дайын:\n%s\nАккаунтсыз ойнай аласыз. Сілтеме 1 сағат жұмыс істейді. ЖИ құрастырған жауаптарды тексеріңіз.", result.Count, link), fmt.Sprintf("Квиз на %d вопросов готов:\n%s\nМожно играть без аккаунта. Ссылка действует 1 час. Проверьте ответы ИИ.", result.Count, link), fmt.Sprintf("Your %d-question quiz is ready:\n%s\nPlay without an account. Link lasts 1 hour. Review AI-generated answers.", result.Count, link))), true
+		return text(tr(lang, fmt.Sprintf("%d сұрақтық квиз дайын:\n%s\nАккаунтсыз ойнай аласыз. Сілтеме 24 сағат жұмыс істейді. ЖИ құрастырған жауаптарды тексеріңіз.", result.Count, link), fmt.Sprintf("Квиз на %d вопросов готов:\n%s\nМожно играть без аккаунта. Ссылка действует 24 часа. Проверьте ответы ИИ.", result.Count, link), fmt.Sprintf("Your %d-question quiz is ready:\n%s\nPlay without an account. Link lasts 24 hours. Review AI-generated answers.", result.Count, link))), true
 	}
 	if strings.HasPrefix(result.URL, "/quiz/new?import=") {
 		return text(tr(lang, fmt.Sprintf("Файлдан %d сұрақ табылды. Алдын ала қарап, қажетті сұрақтарды таңдаңыз:\n%s\nБұл сілтемені 15 минут ішінде ашыңыз. Квиз тек сақтағаннан кейін жасалады.", result.Count, link), fmt.Sprintf("В файле найдено %d вопросов. Проверьте и выберите нужные:\n%s\nОткройте ссылку в течение 15 минут. Квиз создастся после сохранения.", result.Count, link), fmt.Sprintf("Found %d questions. Review and select them:\n%s\nOpen within 15 minutes. The quiz is created when you save.", result.Count, link))), true

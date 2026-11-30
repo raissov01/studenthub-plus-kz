@@ -2,9 +2,7 @@ package quiz
 
 import (
 	"bytes"
-	"encoding/xml"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -40,6 +38,7 @@ var readyKeyPair = regexp.MustCompile(`(?i)(\d{1,4})\s*[.):—-]\s*([A-HАБВГ
 
 type readyDraft struct {
 	number, page    int
+	tagged          bool
 	prompt          string
 	options, labels []string
 	marked, bold    []int
@@ -53,6 +52,19 @@ func readyJoin(a, b string) string {
 	}
 	return a + " " + b
 }
+func (d *readyDraft) continueLine(line sourceLine, text string) {
+	d.noteWordObject(line)
+	last := len(d.options) - 1
+	if last < 0 {
+		d.prompt = readyJoin(d.prompt, text)
+		return
+	}
+	d.options[last] = readyJoin(d.options[last], text)
+	if line.Marked && !slices.Contains(d.marked, last) {
+		d.marked = append(d.marked, last)
+	}
+}
+
 func readyAnswerIndexes(answer string, options, labels []string) []int {
 	var out []int
 	tokens := strings.FieldsFunc(strings.ToUpper(answer), func(r rune) bool { return r == ',' || r == ';' || r == '/' || unicode.IsSpace(r) })
@@ -129,8 +141,10 @@ func readyFinalize(d *readyDraft, key string) readyItem {
 		} else {
 			issues = append(issues, "missing_answer")
 		}
-		if len(d.options) < 2 || len(d.options) > 6 {
+		if options, ok := cleanList(d.options, maxOption); !ok || len(options) < 2 || len(options) > 6 {
 			issues = append(issues, "bad_options")
+		} else if !distinctFold(options) && !slices.Contains(issues, "duplicate_option") {
+			issues = append(issues, "duplicate_option")
 		}
 		if key == "" && len(correct) == len(d.options) && len(correct) > 1 {
 			issues = append(issues, "conflicting_answers")
@@ -183,6 +197,29 @@ func parseReadyLines(lines []sourceLine) []readyItem {
 		if text == "" {
 			continue
 		}
+		// Number question records in document order. The tag suffix does not specify a key.
+		if tag := readyBankTag.FindStringIndex(text); tag != nil && tag[0] == 0 {
+			value := strings.TrimSpace(text[tag[1]:])
+			if !strings.EqualFold(text[:tag[1]], "<variant>") {
+				if len(drafts) > readyMaxQuestions {
+					break
+				}
+				cur = &readyDraft{number: len(drafts) + 1, page: line.Page, prompt: value, tagged: true}
+				drafts = append(drafts, cur)
+				keySection = false
+			} else if cur != nil && cur.tagged {
+				index := len(cur.options)
+				cur.options = append(cur.options, value)
+				cur.labels = append(cur.labels, string(rune('A'+index)))
+				if line.Marked {
+					cur.marked = append(cur.marked, index)
+				}
+			}
+			if cur != nil {
+				cur.noteWordObject(line)
+			}
+			continue
+		}
 		if readyKeyHeading.MatchString(text) {
 			keySection = true
 			continue
@@ -199,14 +236,20 @@ func parseReadyLines(lines []sourceLine) []readyItem {
 			continue
 		}
 		if m := readyAnswer.FindStringSubmatch(text); m != nil && cur != nil {
+			cur.noteWordObject(line)
 			if cur.answer != "" && cur.answer != m[1] {
 				cur.issues = append(cur.issues, "conflicting_answers")
 			}
 			cur.answer = m[1]
 			continue
 		}
+		if cur != nil && cur.tagged {
+			cur.continueLine(line, text)
+			continue
+		}
 		cleaned, explicit := stripMarker(text)
 		if m := readyOption.FindStringSubmatch(cleaned); m != nil && cur != nil {
+			cur.noteWordObject(line)
 			value, marker := stripMarker(m[2])
 			label := strings.ToUpper(m[1])
 			if slices.Contains(cur.labels, label) {
@@ -230,7 +273,7 @@ func parseReadyLines(lines []sourceLine) []readyItem {
 		} else if m := readyNamedQuestion.FindStringSubmatch(text); m != nil {
 			number = len(drafts) + 1
 			prompt = m[1]
-		} else if strings.HasSuffix(text, "?") && (cur == nil || len(cur.options) > 0) {
+		} else if strings.HasSuffix(text, "?") && (cur == nil || len(cur.options) > 0 || cur.answer != "") {
 			number = len(drafts) + 1
 			prompt = text
 		}
@@ -239,19 +282,12 @@ func parseReadyLines(lines []sourceLine) []readyItem {
 				break
 			}
 			cur = &readyDraft{number: number, page: line.Page, prompt: prompt}
+			cur.noteWordObject(line)
 			drafts = append(drafts, cur)
 			continue
 		}
 		if cur != nil {
-			if len(cur.options) > 0 {
-				last := len(cur.options) - 1
-				cur.options[last] = readyJoin(cur.options[last], text)
-				if line.Marked && !slices.Contains(cur.marked, last) {
-					cur.marked = append(cur.marked, last)
-				}
-			} else {
-				cur.prompt = readyJoin(cur.prompt, text)
-			}
+			cur.continueLine(line, text)
 		}
 	}
 	counts := map[int]int{}
@@ -268,183 +304,6 @@ func parseReadyLines(lines []sourceLine) []readyItem {
 		out = append(out, readyFinalize(d, key))
 	}
 	return out
-}
-
-// DOCX runs retain highlighting/shading and bold emphasis; raw question text never goes through generation.
-func readyDOCX(data []byte) ([]sourceLine, error) {
-	o, err := openOOXML(data)
-	if err != nil {
-		return nil, err
-	}
-	doc, err := o.read("word/document.xml")
-	if err != nil {
-		return nil, err
-	}
-	lists := readyWordLists(o)
-	counters := map[string]map[int]int{}
-	listID := ""
-	listLevel := 0
-	charCount := 0
-	d := xml.NewDecoder(bytes.NewReader(doc))
-	var lines []sourceLine
-	var paragraph, run strings.Builder
-	inP, inRun, inText := false, false, false
-	highlight, bold, pHighlight := false, false, false
-	markedChars, boldChars, totalChars := 0, 0, 0
-	flushRun := func() {
-		s := run.String()
-		paragraph.WriteString(s)
-		n := len([]rune(strings.TrimSpace(s)))
-		totalChars += n
-		if highlight {
-			markedChars += n
-		}
-		if bold {
-			boldChars += n
-		}
-		run.Reset()
-		highlight = false
-		bold = false
-	}
-	flushP := func() {
-		text := strings.TrimSpace(paragraph.String())
-		if definition, ok := lists[listID][listLevel]; ok && text != "" {
-			if counters[listID] == nil {
-				counters[listID] = map[int]int{}
-			}
-			n := counters[listID][listLevel]
-			if n == 0 {
-				n = max(1, definition.start)
-			}
-			counters[listID][listLevel] = n + 1
-			for level := range counters[listID] {
-				if level > listLevel {
-					delete(counters[listID], level)
-				}
-			}
-			switch definition.format {
-			case "decimal":
-				if listLevel > 0 && n <= 8 {
-					text = string(rune('A'+n-1)) + ") " + text
-				} else {
-					text = strconv.Itoa(n) + ". " + text
-				}
-			case "upperLetter", "lowerLetter":
-				if n <= 8 {
-					text = string(rune('A'+n-1)) + ") " + text
-				}
-			}
-		}
-		charCount += len([]rune(text))
-
-		if text != "" {
-			lines = append(lines, sourceLine{Text: text, Marked: pHighlight || (totalChars > 0 && markedChars*2 >= totalChars), Bold: totalChars > 0 && boldChars*10 >= totalChars*9})
-		}
-		paragraph.Reset()
-		markedChars = 0
-		boldChars = 0
-		totalChars = 0
-		pHighlight = false
-		listID = ""
-		listLevel = 0
-	}
-	for {
-		token, err := d.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, errZip
-		}
-		switch t := token.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "p":
-				if inP {
-					flushP()
-				}
-				inP = true
-			case "numId":
-				listID = readyXMLAttr(t.Attr, "val")
-			case "ilvl":
-				listLevel, _ = strconv.Atoi(readyXMLAttr(t.Attr, "val"))
-			case "r":
-				if inRun {
-					flushRun()
-				}
-				inRun = true
-			case "t":
-				inText = true
-			case "tab":
-				if inRun {
-					run.WriteByte(' ')
-				}
-			case "br", "cr":
-				if inRun {
-					run.WriteByte(' ')
-				}
-			case "b":
-				if inRun {
-					bold = true
-					for _, a := range t.Attr {
-						if a.Name.Local == "val" && (a.Value == "0" || a.Value == "false") {
-							bold = false
-						}
-					}
-				}
-			case "highlight":
-				for _, a := range t.Attr {
-					if a.Name.Local == "val" && a.Value != "none" && a.Value != "white" && a.Value != "black" {
-						highlight = true
-					}
-				}
-			case "shd":
-				for _, a := range t.Attr {
-					if a.Name.Local == "fill" && len(a.Value) == 6 {
-						rgb := [3]float64{}
-						valid := true
-						for i := 0; i < 3; i++ {
-							v, e := strconv.ParseUint(a.Value[i*2:i*2+2], 16, 8)
-							if e != nil {
-								valid = false
-							}
-							rgb[i] = float64(v) / 255
-						}
-						if valid && readyColored(rgb) {
-							if inRun {
-								highlight = true
-							} else {
-								pHighlight = true
-							}
-						}
-					}
-				}
-			}
-		case xml.CharData:
-			if inText && inRun {
-				run.Write(t)
-			}
-		case xml.EndElement:
-			switch t.Name.Local {
-			case "t":
-				inText = false
-			case "r":
-				flushRun()
-				inRun = false
-			case "p":
-				if inRun {
-					flushRun()
-					inRun = false
-				}
-				flushP()
-				inP = false
-			}
-		}
-		if len(lines) > 60000 || charCount > 1500000 {
-			return nil, errTooLarge
-		}
-	}
-	return lines, nil
 }
 
 func importReady(w http.ResponseWriter, r *http.Request, u *auth.User) {

@@ -264,6 +264,9 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		if ReadImage == nil || in.Document.Error != "" || len(in.Document.Data) == 0 || len(in.Document.Data) > 4<<20 {
 			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
 		}
+		if limited := agentAIBudget(cctx, s, lang); len(limited) != 0 {
+			return quote(limited[0].Text)
+		}
 		image, err := ReadImage(cctx, in.Document.Data)
 		if err != nil || strings.TrimSpace(image) == "" {
 			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
@@ -493,6 +496,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	lang := DetectLang(msg, "kk")
 	if Crisis(msg) {
+		interruptAgentTraining(ctx, s, chatHash, uid)
 		// before everything (commands, the dialog, linking); repeats at most once per 10 minutes
 		if ok, _ := allow(ctx, "wa:crisis:"+sndHash, 1, 10*time.Minute); !ok {
 			return nil
@@ -500,12 +504,16 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		return text(CrisisText(lang))
 	}
 	if MentionsPassword(msg) {
+		interruptAgentTraining(ctx, s, chatHash, uid)
 		abuse("password", chatHash, chatHash, msg)
 		return text(tr(lang, "SIVA ешқашан WhatsApp арқылы құпиясөз сұрамайды және қабылдамайды. Құпиясөзді ешкімге жібермеңіз. Platonus-ты тек SIVA сайтындағы Баптаулар → Platonus арқылы қосыңыз.",
 			"SIVA никогда не спрашивает и не принимает пароль в WhatsApp. Никому не отправляйте пароль. Platonus подключается только на сайте SIVA: Настройки → Platonus.",
 			"SIVA never asks for or accepts a password over WhatsApp. Don't send your password to anyone. Platonus is connected only on the SIVA site: Settings → Platonus."))
 	}
-	if replies, ok := publicExamScheduleReply(ctx, s, chatHash, sndHash, msg, lang); ok {
+	if replies, ok := handleAgentPrivate(ctx, s, in, uid, lang); ok {
+		return replies
+	}
+	if replies, ok := publicExamScheduleReply(ctx, s, chatHash, sndHash, msg, lang, false); ok {
 		return replies
 	}
 	if !features.Enabled("whatsapp_private") {
@@ -571,7 +579,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	if ok, _ := allow(ctx, "wa:pm:"+chatHash, 30, time.Minute); !ok {
 		return nil // flood
 	}
-	sess, err := loadSession(ctx, s, in.Chat)
+	sess, err := loadSession(ctx, s, in.Chat, uid)
 	if err != nil {
 		log.Printf("wabot: session: %v", err)
 	}

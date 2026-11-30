@@ -1,0 +1,1278 @@
+[
+  {
+    "pattern": "/quiz",
+    "path": "/quiz",
+    "state": "guest, clean disposable browser context; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Activated a visible catalog tab/filter control",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 1,
+      "buttons": 9,
+      "links": 5,
+      "inputs": 1,
+      "bodyTextChars": 297,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/page.tsx",
+      "interpretation": "Guest catalog route and controls rendered. Page refresh retained the route.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-import.spec.ts — catalog keyboard tabs load the selected collection and ready shortcut opens file import",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "passed",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz",
+    "fixtureActions": [
+      "Switched catalog tabs with keyboard and opened file import shortcut"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/page.tsx"
+  },
+  {
+    "pattern": "/quiz/guest/{code}",
+    "path": "/quiz/guest/NONEXISTENT-AUDIT",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "guestDataResponse": 404,
+      "targetedProbeResponses": [
+        "/api/me:200",
+        "/api/config:200",
+        "/api/content:200",
+        "/api/quiz/guest/NONEXISTENT-AUDIT:404"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 5,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 67,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/guest/[code]/page.tsx",
+      "interpretation": "Guest game endpoint returned HTTP 404 for synthetic code. No valid guest link was used.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-game.spec.ts — guest capability quiz is playable without signing in",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/guest/private-token",
+    "fixtureActions": [
+      "Started capability-link guest game",
+      "Submitted a synthetic answer and observed guest result"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/guest/[code]/page.tsx"
+  },
+  {
+    "pattern": "/quiz/homework/{id}",
+    "path": "/quiz/homework/999999999",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 105,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/homework/[id]/page.tsx",
+      "interpretation": "Synthetic report id only. A real homework report would expose student results and was not used.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/homework.spec.ts — owner reads the synthetic homework report",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/homework/11",
+    "fixtureActions": [
+      "Opened synthetic owner report",
+      "Inspected completion count, score distribution and hardest question"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/homework/[id]/page.tsx"
+  },
+  {
+    "pattern": "/quiz/hw/{code}",
+    "path": "/quiz/hw/NONEXISTENT-AUDIT",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 105,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/hw/[code]/page.tsx",
+      "interpretation": "Private homework code is required. Synthetic code was used, and no student assignment was opened.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/homework.spec.ts — synthetic group member opens homework, answers, and sees result",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/hw/HWCODE2345",
+    "fixtureActions": [
+      "Opened synthetic assignment",
+      "Answered and submitted through local fixture"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/hw/[code]/page.tsx"
+  },
+  {
+    "pattern": "/quiz/join",
+    "path": "/quiz/join",
+    "state": "guest, clean disposable browser context; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Focused first visible join input",
+      "Refreshed route successfully",
+      "Loaded a syntactically valid synthetic code in the input and confirmed the browser pattern constraint; did not submit"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/me:200",
+        "/api/config:200",
+        "/api/content:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 1,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 2,
+      "bodyTextChars": 138,
+      "emptyOrError": false,
+      "inputRequired": true,
+      "inputValidity": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/join/page.tsx",
+      "interpretation": "Join form rendered. Empty required code field reported invalid. No join request was submitted.",
+      "sixDigitSyntheticQueryValue": "123456",
+      "sixDigitSyntheticQueryPrefilled": true,
+      "sixDigitInputValid": true,
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/quiz-live-fixture-walk.json — join form submission",
+        "result": "passed",
+        "environment": "local replay; synthetic six-digit code and nickname; POST intercepted by browser fixture"
+      }
+    ],
+    "productionStatus": "passed",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/live in replay (same QuizJoin controls)",
+    "fixtureActions": [
+      "Entered a synthetic six-digit code and nickname in the join form.",
+      "Submitted to a browser-local POST fixture.",
+      "Reached the synthetic player route."
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/join/page.tsx"
+  },
+  {
+    "pattern": "/quiz/join",
+    "path": "/quiz/join?code=NONEXISTENT-AUDIT",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Focused first visible join input",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 1,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 2,
+      "bodyTextChars": 138,
+      "emptyOrError": false,
+      "inputRequired": true,
+      "inputValidity": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/join/page.tsx",
+      "interpretation": "Route rendered after invalid alphabetic query was sanitized by numeric-only input. No join request was submitted.",
+      "invalidQueryValueSanitized": true,
+      "joinRequestSubmitted": false,
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/quiz-live-fixture-walk.json — join form submission",
+        "result": "passed",
+        "environment": "local replay; synthetic six-digit code and nickname; POST intercepted by browser fixture"
+      }
+    ],
+    "productionStatus": "passed",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/live in replay (same QuizJoin controls)",
+    "fixtureActions": [
+      "Entered a synthetic six-digit code and nickname in the join form.",
+      "Submitted to a browser-local POST fixture.",
+      "Reached the synthetic player route."
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/join/page.tsx"
+  },
+  {
+    "pattern": "/quiz/live",
+    "path": "/quiz/live",
+    "state": "production guest; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "1440x900",
+    "actions": [
+      "Observed arrival at /quiz/join (document HTTP 200).",
+      "Opened URL directly and measured the rendered main region and page width.",
+      "Focused a visible entry field and pressed Tab; field focus verified."
+    ],
+    "network": {
+      "http": 200,
+      "httpErrors": 0,
+      "auditWritesIntercepted": 0,
+      "landedPath": "/quiz/join"
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "sourceRouteFile": "frontend/src/app/quiz/live/page.tsx",
+      "record": "/tmp/siva-pagewalk-1130/shell-remaining.jsonl row 8",
+      "mainRegion": true,
+      "controls": 3,
+      "forms": 1,
+      "overflow": 0,
+      "loading": false,
+      "errorPanel": false,
+      "fixtureBehaviorVerified": true,
+      "landedPath": "/quiz/join",
+      "fixturePlayerPath": "/quiz/live/123456"
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/shell-remaining.jsonl row 8",
+        "result": "passed",
+        "environment": "production guest; direct URL landed on /quiz/join; 0 page errors, no intercepted writes"
+      },
+      {
+        "source": "/tmp/siva-pagewalk-1130/quiz-live-fixture-walk.json — synthetic join flow",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; synthetic POST fixture, final route /quiz/live/123456"
+      }
+    ],
+    "productionStatus": "passed",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/live in replay → /quiz/live/123456 after join fixture",
+    "fixtureActions": [
+      "The replay rendered a join form while its URL remained /quiz/live; production shell evidence separately confirms landing on /quiz/join.",
+      "Entered a synthetic six-digit code and nickname.",
+      "Submitted to a browser-local API fixture and reached /quiz/live/123456."
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/live/page.tsx"
+  },
+  {
+    "pattern": "/quiz/live",
+    "path": "/quiz/live?code=NONEXISTENT-AUDIT",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/content:200",
+        "/api/me:200",
+        "/api/config:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 1,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 2,
+      "bodyTextChars": 138,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/live/page.tsx",
+      "interpretation": "Compatibility URL redirected to /quiz/join. Alphabetic synthetic code was sanitized. No join request was submitted.",
+      "joinRequestSubmitted": false,
+      "compatibilityRedirectAndPrefillVerifiedWith": "123456",
+      "queryCodeWasAlphabeticAndSanitized": true
+    },
+    "status": "unverified",
+    "next": "",
+    "fixtureRuns": [],
+    "productionStatus": "unverified",
+    "fixtureStatus": "unverified",
+    "fixturePath": "production query visit only",
+    "fixtureActions": [
+      "Rendered join form for alphabetic synthetic query value; numeric-only input sanitized it.",
+      "No join request was submitted."
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/live/page.tsx"
+  },
+  {
+    "pattern": "/quiz/live/{code}",
+    "path": "/quiz/live/NONEXISTENT-AUDIT",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 5,
+      "links": 2,
+      "inputs": 0,
+      "bodyTextChars": 84,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/live/[code]/page.tsx",
+      "interpretation": "Needs a real host session code to test the player lifecycle. Synthetic invalid code only rendered the guest player shell.",
+      "fixtureBehaviorVerified": false
+    },
+    "status": "unverified",
+    "next": "Verify the live WebSocket handshake, lobby, and first question using a local message fixture.",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/quiz-live-fixture-walk.json — local synthetic route fixture",
+        "result": "partial",
+        "environment": "The guest flow reached /quiz/live/123456 and the host displayed its room code. The WebSocket connection state was not verified."
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "unverified",
+    "fixturePath": "/quiz/live/123456",
+    "fixtureActions": [
+      "Loaded player route after synthetic join",
+      "WebSocket live connection and question round were not confirmed"
+    ],
+    "productionLimit": "The local join/host fixture reached the player route or displayed a room code, but the live WebSocket connection and interactive round were not confirmed.",
+    "sourceRouteFile": "frontend/src/app/quiz/live/[code]/page.tsx"
+  },
+  {
+    "pattern": "/quiz/new",
+    "path": "/quiz/new",
+    "state": "guest, clean disposable browser context; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 105,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/new/page.tsx",
+      "interpretation": "Guest gate rendered and refreshed, but the requested editor/host function requires a signed-in owner fixture. Behavior after sign-in is unverified.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-import.spec.ts — ready test preview keeps 475 questions, selects a range and saves only checked questions",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "e2e/quiz-import.spec.ts — catalog keyboard tabs load the selected collection and ready shortcut opens file import",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "e2e/quiz-import.spec.ts — a WhatsApp import link opens its owned preview without uploading again",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "e2e/quiz-import.spec.ts — a topic-generated draft asks to review AI answers without claiming a notes citation",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/new",
+    "fixtureActions": [
+      "Loaded owner editor with synthetic signed-in student",
+      "Uploaded synthetic source fixture, selected questions, and saved a quiz",
+      "Opened AI draft edit state and checked review instructions"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/new/page.tsx"
+  },
+  {
+    "pattern": "/quiz/new",
+    "path": "/quiz/new?notes=1",
+    "state": "guest, clean disposable browser context; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 105,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/new/page.tsx",
+      "interpretation": "Guest gate rendered and refreshed, but the requested editor/host function requires a signed-in owner fixture. Behavior after sign-in is unverified.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-import.spec.ts — ready test preview keeps 475 questions, selects a range and saves only checked questions",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "e2e/quiz-import.spec.ts — catalog keyboard tabs load the selected collection and ready shortcut opens file import",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "e2e/quiz-import.spec.ts — a WhatsApp import link opens its owned preview without uploading again",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "e2e/quiz-import.spec.ts — a topic-generated draft asks to review AI answers without claiming a notes citation",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      },
+      {
+        "source": "/tmp/siva-pagewalk-1130/quiz-live-fixture-walk.json — notes-mode file input selection",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay with synthetic signed-in account; fixture text selected locally, not uploaded"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/new?notes=1",
+    "fixtureActions": [
+      "Loaded notes-mode editor with synthetic signed-in account",
+      "Selected local synthetic text file",
+      "Verified file name appeared; did not submit or upload"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/new/page.tsx"
+  },
+  {
+    "pattern": "/quiz/s/{code}",
+    "path": "/quiz/s/NONEXISTENT-AUDIT",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 5,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 67,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/s/[code]/page.tsx",
+      "interpretation": "Synthetic share code. Detail data could not be retrieved for a non-existent code.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-import.spec.ts — share detail provides range selection and practice",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/s/testshare",
+    "fixtureActions": [
+      "Opened share detail",
+      "Selected a question range and started practice"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/s/[code]/page.tsx"
+  },
+  {
+    "pattern": "/quiz/{id}",
+    "path": "/quiz/999999999",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "quizDataResponse": 404,
+      "targetedProbeResponses": [
+        "/api/me:200",
+        "/api/config:200",
+        "/api/content:200",
+        "/api/quiz/quizzes/999999999/play:404"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 5,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 67,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/[id]/page.tsx",
+      "interpretation": "Synthetic quiz id returned GET /api/quiz/quizzes/999999999/play with HTTP 404. No real public quiz id was selected or played.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/homework.spec.ts — owner opens quiz and assigns homework to a synthetic group",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/5",
+    "fixtureActions": [
+      "Opened synthetic quiz detail",
+      "Opened homework assignment UI, selected a synthetic group and deadline, submitted to local fixture"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/[id]/page.tsx"
+  },
+  {
+    "pattern": "/quiz/{id}/edit",
+    "path": "/quiz/999999999/edit",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 105,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/[id]/edit/page.tsx",
+      "interpretation": "Guest gate rendered and refreshed, but the requested editor/host function requires a signed-in owner fixture. Behavior after sign-in is unverified.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-import.spec.ts — a topic-generated draft opens in the owner editor and preserves review messaging",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/88/edit",
+    "fixtureActions": [
+      "Loaded synthetic owner draft in editor",
+      "Checked AI draft review notice"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/[id]/edit/page.tsx"
+  },
+  {
+    "pattern": "/quiz/{id}/game",
+    "path": "/quiz/999999999/game",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 5,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 67,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/[id]/game/page.tsx",
+      "interpretation": "Game route opened with synthetic quiz id. No valid game fixture was available to test question or answer behavior.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-game.spec.ts — game powers, immediate feedback, sound preferences and final accuracy",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/71/game",
+    "fixtureActions": [
+      "Started synthetic quiz",
+      "Used hint/power controls, selected answers, inspected immediate feedback and final score"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/[id]/game/page.tsx"
+  },
+  {
+    "pattern": "/quiz/{id}/host",
+    "path": "/quiz/999999999/host",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 105,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/[id]/host/page.tsx",
+      "interpretation": "Guest gate rendered and refreshed, but the requested editor/host function requires a signed-in owner fixture. Behavior after sign-in is unverified.",
+      "fixtureBehaviorVerified": false
+    },
+    "status": "unverified",
+    "next": "Verify the live WebSocket handshake, lobby, and first question using a local message fixture.",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/quiz-live-fixture-walk.json — local synthetic route fixture",
+        "result": "partial",
+        "environment": "The guest flow reached /quiz/live/123456 and the host displayed its room code. The WebSocket connection state was not verified."
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "unverified",
+    "fixturePath": "/quiz/5/host",
+    "fixtureActions": [
+      "Created synthetic host session via browser-local POST",
+      "Room code displayed",
+      "WebSocket live connection was not confirmed"
+    ],
+    "productionLimit": "The local join/host fixture reached the player route or displayed a room code, but the live WebSocket connection and interactive round were not confirmed.",
+    "sourceRouteFile": "frontend/src/app/quiz/[id]/host/page.tsx"
+  },
+  {
+    "pattern": "/quiz/{id}/play",
+    "path": "/quiz/999999999/play",
+    "state": "guest, clean disposable browser context; dynamic id/code is synthetic, never submitted; functional behavior also exercised with isolated synthetic fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "quizDataResponse": 404,
+      "targetedProbeResponses": [
+        "/api/config:200",
+        "/api/me:200",
+        "/api/content:200",
+        "/api/quiz/quizzes/999999999/play:404"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 1
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 5,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 67,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/quiz/[id]/play/page.tsx",
+      "interpretation": "Synthetic quiz id returned GET /api/quiz/quizzes/999999999/play with HTTP 404. A valid public quiz is required to test answers and results.",
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "e2e/quiz-import.spec.ts — share link selects a question range and submits only selected question IDs",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 local replay; browser API fixtures only; no persistent server writes"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/quiz/77/play?from=51&limit=50&share=testshare",
+    "fixtureActions": [
+      "Opened selected shared question range",
+      "Advanced and submitted only fixture question IDs",
+      "Observed result"
+    ],
+    "productionLimit": "",
+    "sourceRouteFile": "frontend/src/app/quiz/[id]/play/page.tsx"
+  },
+  {
+    "pattern": "/sim",
+    "path": "/sim",
+    "state": "guest, clean disposable browser context; synthetic enabled simulator fixture; synthetic enabled simulator fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/config:200",
+        "/api/me:200",
+        "/api/content:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 91,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/sim/page.tsx",
+      "interpretation": "The exam simulation feature is reported disabled in the production configuration review. Catalog shell loads, but no live test catalog or start action was available.",
+      "productionFeature": "reported disabled in SITE_UX_AUDIT_2026-11-30.md",
+      "simFixturePath": "/sim",
+      "simFixtureOutcome": {
+        "h1": 1,
+        "buttons": 8,
+        "links": 2,
+        "bodyChars": 585,
+        "fixtureCardVisible": true
+      },
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/sim-fixture-walk-final.json — local synthetic simulator page walk",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 production bundle replay; all /api requests fulfilled locally; synthetic account/catalog/form/attempt data"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/sim",
+    "fixtureActions": [
+      "Confirmed the synthetic catalog card and selected the SAT filter"
+    ],
+    "productionLimit": "Production feature is disabled; the local enabled-feature test uses synthetic fixture data.",
+    "sourceRouteFile": "frontend/src/app/sim/page.tsx"
+  },
+  {
+    "pattern": "/sim/a/{attemptId}",
+    "path": "/sim/a/999999999",
+    "state": "guest, clean disposable browser context; synthetic enabled simulator fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/config:200",
+        "/api/me:200",
+        "/api/content:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 0,
+      "forms": 0,
+      "buttons": 1,
+      "links": 0,
+      "inputs": 0,
+      "bodyTextChars": 27,
+      "emptyOrError": false,
+      "afterRefreshH1": 0,
+      "sourceRouteFile": "frontend/src/app/sim/a/[attemptId]/page.tsx",
+      "interpretation": "Synthetic attempt id and disabled simulation feature. Bare runner shell (no H1, 27 body-text characters) did not establish an active exam attempt.",
+      "simFixturePath": "/sim/a/41",
+      "simFixtureOutcome": {
+        "h1": 0,
+        "buttons": 9,
+        "links": 0,
+        "bodyChars": 209,
+        "questionVisible": true,
+        "answerSelected": "true",
+        "syncRequestObserved": true
+      },
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/sim-fixture-walk-final.json — local synthetic simulator page walk",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 production bundle replay; all /api requests fulfilled locally; synthetic account/catalog/form/attempt data"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/sim/a/41",
+    "fixtureActions": [
+      "Selected a fixture runner answer and waited for a browser-local sync request"
+    ],
+    "productionLimit": "Production feature is disabled; the local enabled-feature test uses synthetic fixture data.",
+    "sourceRouteFile": "frontend/src/app/sim/a/[attemptId]/page.tsx"
+  },
+  {
+    "pattern": "/sim/a/{attemptId}/result",
+    "path": "/sim/a/999999999/result",
+    "state": "guest, clean disposable browser context; synthetic enabled simulator fixture; synthetic enabled simulator fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/config:200",
+        "/api/me:200",
+        "/api/content:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 91,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/sim/a/[attemptId]/result/page.tsx",
+      "interpretation": "Synthetic attempt id and disabled simulation feature. No result data was loaded.",
+      "simFixturePath": "/sim/a/41/result",
+      "simFixtureOutcome": {
+        "h1": 1,
+        "buttons": 5,
+        "links": 3,
+        "bodyChars": 461,
+        "resultHeadingVisible": true,
+        "scorePanelVisible": true
+      },
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/sim-fixture-walk-final.json — local synthetic simulator page walk",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 production bundle replay; all /api requests fulfilled locally; synthetic account/catalog/form/attempt data"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/sim/a/41/result",
+    "fixtureActions": [
+      "Loaded the result route and verified the fixture score panel"
+    ],
+    "productionLimit": "Production feature is disabled; the local enabled-feature test uses synthetic fixture data.",
+    "sourceRouteFile": "frontend/src/app/sim/a/[attemptId]/result/page.tsx"
+  },
+  {
+    "pattern": "/sim/a/{attemptId}/review",
+    "path": "/sim/a/999999999/review",
+    "state": "guest, clean disposable browser context; synthetic enabled simulator fixture; synthetic enabled simulator fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/config:200",
+        "/api/me:200",
+        "/api/content:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 91,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/sim/a/[attemptId]/review/page.tsx",
+      "interpretation": "Synthetic attempt id and disabled simulation feature. No review data was loaded.",
+      "simFixturePath": "/sim/a/41/review",
+      "simFixtureOutcome": {
+        "h1": 1,
+        "buttons": 10,
+        "links": 2,
+        "bodyChars": 160,
+        "reviewQuestionVisible": true,
+        "explanationVisible": true
+      },
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/sim-fixture-walk-final.json — local synthetic simulator page walk",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 production bundle replay; all /api requests fulfilled locally; synthetic account/catalog/form/attempt data"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/sim/a/41/review",
+    "fixtureActions": [
+      "Selected the synthetic review item and inspected its explanation"
+    ],
+    "productionLimit": "Production feature is disabled; the local enabled-feature test uses synthetic fixture data.",
+    "sourceRouteFile": "frontend/src/app/sim/a/[attemptId]/review/page.tsx"
+  },
+  {
+    "pattern": "/sim/{formId}",
+    "path": "/sim/999999999",
+    "state": "guest, clean disposable browser context; synthetic enabled simulator fixture; synthetic enabled simulator fixture",
+    "viewport": "390x844 CSS px",
+    "actions": [
+      "Directly opened route in browser",
+      "Waited 1s after DOMContentLoaded",
+      "Inspected page structure and safe interaction affordances",
+      "Refreshed route successfully"
+    ],
+    "network": {
+      "http": 200,
+      "nonGetRequestsAborted": 0,
+      "targetedProbeResponses": [
+        "/api/config:200",
+        "/api/me:200",
+        "/api/content:200"
+      ]
+    },
+    "console": {
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    "evidence": {
+      "hasH1": 1,
+      "forms": 0,
+      "buttons": 6,
+      "links": 1,
+      "inputs": 0,
+      "bodyTextChars": 91,
+      "emptyOrError": false,
+      "afterRefreshH1": 1,
+      "sourceRouteFile": "frontend/src/app/sim/[formId]/page.tsx",
+      "interpretation": "Simulation form id is synthetic. Production simulation feature is disabled, so no intro or start flow can be verified.",
+      "simFixturePath": "/sim/31",
+      "simFixtureOutcome": {
+        "h1": 1,
+        "buttons": 7,
+        "links": 2,
+        "bodyChars": 412,
+        "startEnabled": true,
+        "startedAttempt": true
+      },
+      "fixtureBehaviorVerified": true
+    },
+    "status": "passed",
+    "next": "",
+    "fixtureRuns": [
+      {
+        "source": "/tmp/siva-pagewalk-1130/sim-fixture-walk-final.json — local synthetic simulator page walk",
+        "result": "passed",
+        "environment": "127.0.0.1:43479 production bundle replay; all /api requests fulfilled locally; synthetic account/catalog/form/attempt data"
+      }
+    ],
+    "productionStatus": "blocked",
+    "fixtureStatus": "passed",
+    "fixturePath": "/sim/31",
+    "fixtureActions": [
+      "Checked the exam rules and verified Start enabled",
+      "Checked rules, confirmed Start enabled, and created a synthetic attempt through a browser-local mocked request"
+    ],
+    "productionLimit": "Production feature is disabled; the local enabled-feature test uses synthetic fixture data.",
+    "sourceRouteFile": "frontend/src/app/sim/[formId]/page.tsx"
+  }
+]

@@ -9,6 +9,7 @@ import { AnswerControl, QuestionMedia, ReviewAnswer, Timer } from './answer';
 import { ErrorText, Loading, useTask } from './common';
 import { awardText, newKey, pointsChanged } from '@/lib/points';
 import { reportGuestAction } from '@/lib/guestxp';
+import { QuizStage } from './stage';
 export function QuizPlayScreen({
   id,
   share = '',
@@ -133,6 +134,7 @@ export function QuizPlayScreen({
   if (!data) return <Loading />;
   const q = data.questions[index];
   if (!q) return <p>{tt('Сұрақтар жоқ.', 'Нет вопросов.')}</p>;
+  const exit = resultShare ? `/quiz/s/${encodeURIComponent(resultShare)}` : `/quiz/${id}`;
   const next = () =>
     void task.run(async () => {
       const all = [
@@ -164,55 +166,32 @@ export function QuizPlayScreen({
       setExpired(false);
       start.current = Date.now();
       setDeadline(Date.now() + (data.questions[index + 1].timeLimit || data.quiz.timePerQuestion) * 1000);
-      heading.current?.focus();
+      heading.current?.focus({ preventScroll: true });
     });
-  return (
-    <>
-      <p className="eyebrow">{data.quiz.title}</p>
-      <div className="quiz-inline">
-        <p>
-          {tt('Сұрақ', 'Вопрос')} {index + 1} / {data.questions.length}
-        </p>
+  return <QuizStage active>
+    <div className="quiz-stage-layout quiz-practice-stage">
+      <header className="quiz-stage-bar">
+        <Link className="quiz-stage-exit" href={exit}>{tt('Шығу', 'Выйти')}</Link>
+        <div className="quiz-stage-meta">
+          <span className="quiz-stage-title">{data.quiz.title}</span>
+          <span>{tt('Сұрақ', 'Вопрос')} {index + 1}/{data.questions.length}</span>
+          <progress className="quiz-progress" value={index + 1} max={data.questions.length} aria-label={tt('Орындалуы', 'Прогресс')} />
+        </div>
         {deadline > 0 && <Timer key={q.id} deadline={deadline} expire={expire} />}
+      </header>
+      <div className="quiz-stage-scroll">
+        <header className="quiz-stage-question"><h1 ref={heading} tabIndex={-1} data-stage-focus>{q.prompt}</h1></header>
+        {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
+        <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} disabled={task.busy} shuffle={data.quiz.shuffle} />
+        {expired && <p role="status">{tt('Уақыт бітті. Жаттығуда жауап беруді жалғастыра аласыз.', 'Время вышло. В тренировке можно продолжить отвечать.')}</p>}
+        {answer === null && <p className="note">{tt('Жауапсыз жалғастырсаңыз, сұрақ өткізіледі.', 'Если продолжить без ответа, вопрос будет пропущен.')}</p>}
       </div>
-      <progress
-        className="quiz-progress"
-        value={index + 1}
-        max={data.questions.length}
-        aria-label={tt('Орындалуы', 'Прогресс')}
-      />
-      <h1 ref={heading} tabIndex={-1}>
-        {q.prompt}
-      </h1>
-      {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
-      <AnswerControl
-        key={q.id}
-        q={q}
-        value={answer}
-        change={setAnswer}
-        disabled={task.busy}
-        shuffle={data.quiz.shuffle}
-      />
-      {expired && (
-        <p role="status">
-          {tt(
-            'Уақыт бітті. Жаттығуда жауап беруді жалғастыра аласыз.',
-            'Время вышло. В тренировке можно продолжить отвечать.',
-          )}
-        </p>
-      )}
-      <button type="button" className="btn" disabled={task.busy} onClick={next}>
-        {index + 1 === data.questions.length ? tt('Аяқтау', 'Завершить') : tt('Келесі', 'Далее')}
-      </button>
-      {answer === null && (
-        <p className="note">
-          {tt(
-            'Жауапсыз жалғастырсаңыз, сұрақ өткізіледі.',
-            'Если продолжить без ответа, вопрос будет пропущен.',
-          )}
-        </p>
-      )}
-      <ErrorText error={task.error} />
-    </>
-  );
+      <footer className="quiz-stage-footer">
+        <button type="button" className="btn quiz-stage-primary" disabled={task.busy} onClick={next}>
+          {index + 1 === data.questions.length ? tt('Аяқтау', 'Завершить') : tt('Келесі', 'Далее')}
+        </button>
+        <ErrorText error={task.error} />
+      </footer>
+    </div>
+  </QuizStage>;
 }

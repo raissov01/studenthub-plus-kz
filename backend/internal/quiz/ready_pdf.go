@@ -12,9 +12,10 @@ import (
 )
 
 type sourceLine struct {
-	Text         string
-	Marked, Bold bool
-	Page         int
+	Text                  string
+	Marked, Bold          bool
+	UnsupportedWordObject bool
+	Page                  int
 }
 type readyMatrix [6]float64
 
