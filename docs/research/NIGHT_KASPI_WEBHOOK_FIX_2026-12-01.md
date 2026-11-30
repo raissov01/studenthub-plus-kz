@@ -8,4 +8,6 @@ QR expiry starts a ten-minute status reconciliation window under the original ca
 
 The sidecar uses the existing Compose URL and data volume. On startup it copies old pending records from `webhook-retries.json` into the tracking state before removing the old file. A rollback to the previous image requires preserving the current volume and reconciling queued deliveries because the old image only reads its old retry format. The fix requires no database migration.
 
+The signed SIVA endpoint is available when either `FEATURE_CAFE` or `FEATURE_PRINT` is enabled. The existing Compose URL and signing secret work with café-only, print-only and combined installations.
+
 Loopback tests use a fake Kaspi status endpoint, a fake receiver, and a temporary private data directory. They cover HTTP rejection followed by acknowledgement, restart with an unsent event, duplicate tracking, delivery retry limits, redirects, invalid receipts, legacy state and late settlement on an expired QR. The sidecar remains disabled on SIVA production.

@@ -274,7 +274,7 @@ var routePolicies = map[string]RoutePolicy{
 	"GET /api/cafe/orders/{id}":                            {"signed-in (own order or staff of its café, RLS)", "no", "yes", "cafe"},
 	"POST /api/cafe/orders/{id}/cancel":                    {"signed-in (own order, only before the café accepts it)", "yes", "yes", "cafe"},
 	"POST /api/cafe/orders/{id}/pay":                       {"signed-in (own unpaid Kaspi order; idempotent: a live QR is returned, one invoice request at a time)", "yes", "yes", "cafe"},
-	"POST /api/cafe/kaspi/webhook":                         {"kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once)", "no", "yes", "cafe"},
+	"POST /api/cafe/kaspi/webhook":                         {"kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once)", "no", "yes", "cafe or print"},
 	"GET /api/cafe/staff/orders":                           {"signed-in (café staff; own café only, RLS)", "no", "yes", "cafe"},
 	"POST /api/cafe/staff/orders/{id}/accept":              {"signed-in (staff of the order's café)", "yes", "yes", "cafe"},
 	"POST /api/cafe/staff/orders/{id}/ready":               {"signed-in (staff of the order's café)", "yes", "yes", "cafe"},

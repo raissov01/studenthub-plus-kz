@@ -101,7 +101,7 @@ func init() {
 	})
 }
 
-// Routes wires every café endpoint, all behind FEATURE_CAFE.
+// Routes wires café endpoints and the shared café and print payment webhook.
 func Routes(mux httpx.Router) {
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, features.Require(Feature, fn)) }
 	// public menu
@@ -113,8 +113,13 @@ func Routes(mux httpx.Router) {
 	h("GET /api/cafe/orders/{id}", auth.Need(getOrder))
 	h("POST /api/cafe/orders/{id}/cancel", auth.Write(auth.Need(cancelOrder)))
 	h("POST /api/cafe/orders/{id}/pay", auth.Write(auth.Need(payOrder)))
-	// the sidecar (HMAC signature instead of a session)
-	h("POST /api/cafe/kaspi/webhook", webhook)
+	mux.HandleFunc("POST /api/cafe/kaspi/webhook", func(w http.ResponseWriter, r *http.Request) {
+		if !features.Enabled(Feature) && !features.Enabled("print") {
+			httpx.Error(w, r, http.StatusNotFound, "not_found", httpx.MsgNotFound)
+			return
+		}
+		webhook(w, r)
+	})
 	staffRoutes(h)
 	adminRoutes(h)
 }

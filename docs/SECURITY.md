@@ -468,7 +468,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/auth/platonus` | anonymous (Platonus login + password checked at the university's Platonus; never logged; kept encrypted with the session after the consent, for the automatic re-login) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/auth/telegram/webapp` | anonymous | yes | yes | — |
 | POST | `/api/auth/telegram/widget` | anonymous | yes | yes | — |
-| POST | `/api/cafe/kaspi/webhook` | kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once) | no | yes | cafe |
+| POST | `/api/cafe/kaspi/webhook` | kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once) | no | yes | cafe or print |
 | POST | `/api/cafe/orders` | signed-in (consented; prices recomputed from the menu, client totals ignored; idempotency key; max 2 active orders, daily cap, pay-ahead after no-shows) | yes (+ per-user order limit) | yes | cafe |
 | POST | `/api/cafe/orders/{id}/cancel` | signed-in (own order, only before the café accepts it) | yes | yes | cafe |
 | POST | `/api/cafe/orders/{id}/pay` | signed-in (own unpaid Kaspi order; idempotent: a live QR is returned, one invoice request at a time) | yes | yes | cafe |
