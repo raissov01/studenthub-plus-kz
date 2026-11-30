@@ -355,8 +355,8 @@ func AsksContact(text string) bool {
 		before := strings.TrimRightFunc(t[:start], unicode.IsSpace)
 		after := strings.TrimLeftFunc(t[end:], unicode.IsSpace)
 		prev, _ := utf8.DecodeLastRuneInString(before)
-		next, _ := utf8.DecodeRuneInString(after)
-		if unicode.IsDigit(prev) || strings.HasSuffix(before, "+") || unicode.IsDigit(next) || strings.ContainsRune("-.(", next) {
+		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(after, "-.() "))
+		if unicode.IsDigit(prev) || strings.HasSuffix(before, "+") || unicode.IsDigit(next) {
 			continue
 		}
 		t = t[:start] + " " + t[end:]
