@@ -79,7 +79,7 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		source, err := photoQuestions(ctx, in.Data)
 		if err != nil {
 			waRefund(ctx, u.ID, visionCost())
-			return WAResult{Error: waQuizMessage(replyLang, "Фото анық оқылмады. Анығырақ фото жіберіңіз.", "Не удалось чётко прочитать фото. Пришлите более чёткое.", "Unable to read the image clearly. Send a clearer photo.")}
+			return waPhotoReadError(replyLang, err)
 		}
 		in.Source = source
 		in.Data = nil
@@ -155,7 +155,7 @@ func waQuiz(ctx context.Context, u *auth.User, in WARequest) WAResult {
 		if material == "" {
 			material = in.Topic
 		}
-		material = clean(material, false)
+		material = clean(material, in.Source != "")
 		if runes(material) < 3 || (in.Source == "" && runes(material) > 500) {
 			return WAResult{Error: waQuizMessage(replyLang, "Тақырыпты 3–500 таңбамен жазыңыз.", "Напишите тему: 3–500 символов.", "Write a topic in 3–500 characters.")}
 		}
@@ -278,6 +278,18 @@ func waCountClarification(in WARequest, notesFile bool) WAResult {
 		return WAResult{NeedCount: true, Notes: true}
 	}
 	return WAResult{NeedCount: true, Notes: in.Notes, Source: in.Source, Count: len(parseReadyLines(readySourceText(in.Source)))}
+}
+
+func waPhotoReadError(lang string, err error) WAResult {
+	if errors.Is(err, ErrPhotoSourceTooLong) {
+		return WAResult{Error: PhotoSourceTooLongMessage(lang)}
+	}
+	return WAResult{Error: waQuizMessage(lang, "Фото анық оқылмады. Анығырақ фото жіберіңіз.", "Не удалось чётко прочитать фото. Пришлите более чёткое.", "Unable to read the image clearly. Send a clearer photo.")}
+}
+
+// PhotoSourceTooLongMessage asks for an image that fits the source limit.
+func PhotoSourceTooLongMessage(lang string) string {
+	return waQuizMessage(lang, "Фотодағы мәтін тым ұзын. Материалдың шағын бөлігін фотоға түсіріп жіберіңіз.", "Текст на фото слишком длинный. Пришлите фотографию меньшего фрагмента.", "The photo contains too much text. Send a photo of a smaller section.")
 }
 
 func waReadyError(w *httptest.ResponseRecorder, r *http.Request, lang, code string) WAResult {

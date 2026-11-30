@@ -233,7 +233,7 @@ func guestWAQuiz(ctx context.Context, in WARequest) WAResult {
 	if photo {
 		text, err := photoQuestions(ctx, in.Data)
 		if err != nil {
-			return errorResult("Фотодағы мәтін анық оқылмады. Анығырақ фото жіберіңіз.", "Текст на фото не удалось прочитать. Пришлите более чёткое фото.", "Unable to read the photo clearly. Send a clearer image.")
+			return waPhotoReadError(replyLang, err)
 		}
 		in.Source = text
 		in.Data = nil

@@ -393,6 +393,9 @@ func (t *agentThread) receiveMaterial(ctx context.Context, s Settings, q string,
 				return limited
 			}
 			source, err := ReadImage(ctx, d.Data)
+			if errors.Is(err, quiz.ErrPhotoSourceTooLong) {
+				return text(quiz.PhotoSourceTooLongMessage(lang))
+			}
 			if err != nil || strings.TrimSpace(source) == "" {
 				return text(tr(lang, "Фото анық оқылмады. Анығырақ фото жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое.", "Please send a clearer photo."))
 			}
@@ -723,6 +726,14 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		// A newly chosen task has no job yet. An older job continues under its
 		// original identity and can still deliver its own result.
 		t.JobID = ""
+	}
+	if t.Attachment == nil && quiz.IsPhotoMetaOnly(t.Source) {
+		// Earlier photo reads could save a provider comment as material. Keep
+		// the requested count and partition while asking for a readable source.
+		t.Source, a.Source, a.Topic = "", "previous", ""
+		if !a.LanguageExplicit {
+			a.Lang = lang
+		}
 	}
 	if a.Source == "notes" {
 		t.AttachmentNotes = true

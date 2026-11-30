@@ -211,6 +211,11 @@ type chatMsg struct {
 
 // complete calls /chat/completions and returns the first choice's text.
 func complete(ctx context.Context, model string, messages []chatMsg, maxTokens int, jsonMode bool) (string, error) {
+	text, _, err := completeWithFinishReason(ctx, model, messages, maxTokens, jsonMode)
+	return text, err
+}
+
+func completeWithFinishReason(ctx context.Context, model string, messages []chatMsg, maxTokens int, jsonMode bool) (string, string, error) {
 	body := map[string]any{"model": model, "messages": messages, "max_tokens": maxTokens, "temperature": 0.3}
 	if jsonMode {
 		body["response_format"] = map[string]string{"type": "json_object"}
@@ -218,32 +223,37 @@ func complete(ctx context.Context, model string, messages []chatMsg, maxTokens i
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, aiBase()+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		return "", errUpstream
+		return "", "", errUpstream
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+aiKey())
 	res, err := Client.Do(req)
 	if err != nil {
 		log.Printf("quiz: ai upstream: %v", err)
-		return "", errUpstream
+		return "", "", errUpstream
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil || res.StatusCode < 200 || res.StatusCode > 299 {
 		log.Printf("quiz: ai upstream status %d", res.StatusCode)
-		return "", errUpstream
+		return "", "", errUpstream
 	}
 	var data struct {
 		Choices []struct {
-			Message struct {
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 || strings.TrimSpace(data.Choices[0].Message.Content) == "" {
-		return "", errUpstream
+	if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 {
+		return "", "", errUpstream
 	}
-	return data.Choices[0].Message.Content, nil
+	choice := data.Choices[0]
+	if strings.TrimSpace(choice.Message.Content) == "" {
+		return "", choice.FinishReason, errUpstream
+	}
+	return choice.Message.Content, choice.FinishReason, nil
 }
 
 // --- quote check ------------------------------------------------------------------------
