@@ -281,15 +281,23 @@ func OpenPinnedPlatonusConn(ctx context.Context, userID int64) (*PinnedPlatonusC
 
 func (p *PinnedPlatonusConn) URL(path string) string { return p.conn.URL(path) }
 
+// PlatonusDispatchPrevented means the local pin check refused the request
+// before the HTTP transport was invoked.
+type PlatonusDispatchPrevented struct{ Cause error }
+
+func (e *PlatonusDispatchPrevented) Error() string      { return e.Cause.Error() }
+func (e *PlatonusDispatchPrevented) Unwrap() error      { return e.Cause }
+func (e *PlatonusDispatchPrevented) DispatchPrevented() {}
+
 func (p *PinnedPlatonusConn) Do(req *http.Request) (*http.Response, error) {
 	ctx, c := req.Context(), p.conn
 	var current bool
 	if err := db.QueryRow(ctx, `select exists (select 1 from platonus_links
 		where user_id = $1 and session_ciphertext = $2 and status = 'active')`, c.UserID, c.ciphertext).Scan(&current); err != nil {
-		return nil, err
+		return nil, &PlatonusDispatchPrevented{Cause: err}
 	}
 	if !current {
-		return nil, ErrSessionExpired
+		return nil, &PlatonusDispatchPrevented{Cause: ErrSessionExpired}
 	}
 	if req.Method != http.MethodGet && req.Method != http.MethodHead {
 		req = req.Clone(ctx)

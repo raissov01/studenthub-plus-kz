@@ -1,11 +1,13 @@
 package live
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/ssc"
 )
@@ -121,6 +123,64 @@ func TestCertificateRetriesKnownDraftBeforeSubmit(t *testing.T) {
 	}
 }
 
+type rotateBeforeCertificateWrite struct {
+	Session
+	path   string
+	rotate func()
+}
+
+func (s rotateBeforeCertificateWrite) Do(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, s.path) {
+		s.rotate()
+		return nil, &auth.PlatonusDispatchPrevented{Cause: auth.ErrSessionExpired}
+	}
+	return s.Session.Do(r)
+}
+
+func TestCertificateRestoresCheckpointAfterUnsentWrite(t *testing.T) {
+	for _, tc := range []struct {
+		path, checkpoint, restored string
+		creates                    int32
+	}{
+		{"/create", "creating", "preflight", 0},
+		{"/submit", "submitting", "draft", 1},
+	} {
+		t.Run(tc.restored, func(t *testing.T) {
+			m := newMini(t)
+			uid := readyStudent(t, m, "business")
+			m.createdVisible.Store(true)
+			m.statusAfterSubmit.Store(ssc.StatusIssued)
+			openOriginal := openCertificateSession
+			t.Cleanup(func() { openCertificateSession = openOriginal })
+			openCertificateSession = func(ctx context.Context, userID int64) (Session, error) {
+				s, err := openOriginal(ctx, userID)
+				if err != nil {
+					return nil, err
+				}
+				return rotateBeforeCertificateWrite{Session: s, path: tc.path, rotate: func() {
+					if state := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); state != tc.checkpoint {
+						t.Fatalf("local pin checked before the durable checkpoint: %s", state)
+					}
+					exec(t, `update platonus_links set session_ciphertext = session_ciphertext || '-refreshed' where user_id = $1`, uid)
+				}}, nil
+			}
+			const key = "local-pin-rotation"
+			w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
+			if w.Code != 409 || w.code() != "platonus_expired" || m.creates.Load() != tc.creates || m.submits.Load() != 0 {
+				t.Fatalf("blocked write: %d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+			}
+			if state := scalar[string](t, `select state from platonus_cert_requests where user_id = $1`, uid); state != tc.restored {
+				t.Fatalf("checkpoint was not restored: %s", state)
+			}
+			openCertificateSession = openOriginal
+			w = call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
+			if w.Code != 201 || m.creates.Load() != 1 || m.submits.Load() != 1 {
+				t.Fatalf("resumed write: %d %s creates %d submits %d", w.Code, w.Body, m.creates.Load(), m.submits.Load())
+			}
+		})
+	}
+}
+
 func TestCertificateDraftOnlyIsReconciledWithoutResubmission(t *testing.T) {
 	m := newMini(t)
 	uid := readyStudent(t, m, "business")
@@ -161,13 +221,14 @@ func TestCertificateReconciliationRequiresOriginalProviderOwner(t *testing.T) {
 	m.statusAfterSubmit.Store(ssc.StatusSaved)
 	const key = "bound-submission"
 	w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
-	if w.Code != 202 {
+	ref := w.json(t)["trackingRef"]
+	if w.Code != 202 || ref == nil || ref == "" {
 		t.Fatalf("uncertain submission: %d %s", w.Code, w.Body)
 	}
 	m.providerStudentID.Store(2002)
 	m.statusAfterSubmit.Store(ssc.StatusIssued)
-	if w := call(t, http.MethodGet, certPath, uid, nil); w.Code != 200 {
-		t.Fatalf("other account list: %d %s", w.Code, w.Body)
+	if w := call(t, http.MethodGet, certPath+"?trackApplication=900777", uid, nil); w.Code != 200 || w.json(t)["trackingRef"] == ref {
+		t.Fatalf("other account list matched the original reference: %d %s", w.Code, w.Body)
 	}
 	if w := call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key); w.Code != 409 || w.code() != "cert_account_changed" {
 		t.Fatalf("other account reconciliation: %d %s", w.Code, w.Body)
@@ -177,7 +238,7 @@ func TestCertificateReconciliationRequiresOriginalProviderOwner(t *testing.T) {
 	}
 	m.providerStudentID.Store(0)
 	w = call(t, http.MethodPost, certPath, uid, certBodyOK(), IdempotencyHeader, key)
-	if w.Code != 201 || w.json(t)["state"] != "ready" || m.submits.Load() != 1 || certServiceProof(t) != before+1 {
+	if w.Code != 201 || w.json(t)["state"] != "ready" || w.json(t)["trackingRef"] != ref || m.submits.Load() != 1 || certServiceProof(t) != before+1 {
 		t.Fatalf("original account reconciliation: %d %s", w.Code, w.Body)
 	}
 }
@@ -222,4 +283,12 @@ func TestCertificateLegacyZeroStatusIsUncertain(t *testing.T) {
 func certServiceProof(t *testing.T) int {
 	t.Helper()
 	return scalar[int](t, `select coalesce((select successes from platonus_service_success where service_id = 73), 0)`)
+}
+
+func TestApplicationViewRequiresRecognizedSubmissionStatus(t *testing.T) {
+	for _, status := range []int{0, ssc.StatusSaved, 99} {
+		if app := applicationView(ssc.Application{ID: 10, ServiceID: 73, StatusID: status}); app.State != "unknown" {
+			t.Fatalf("unverified SSC status %d was presented as %s", status, app.State)
+		}
+	}
 }

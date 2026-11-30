@@ -121,8 +121,9 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		return
 	}
 
+	sameRequest := row.key == key && (key != "" || hmac.Equal(row.fingerprint, fingerprint))
 	if row.state == "submitting" {
-		c.reconcile(findCertApplication(apps, row.appID, row.service), row.key == key)
+		c.reconcile(findCertApplication(apps, row.appID, row.service), sameRequest)
 		return
 	}
 
@@ -130,7 +131,7 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		a := findCertApplication(apps, row.appID, row.service)
 		switch {
 		case a.StatusID == ssc.StatusSaved:
-			if row.key != key {
+			if !sameRequest {
 				// A newly confirmed form may take over a draft whose submit never started.
 				if !c.reserve(key, req, fingerprint, row, original, c.previous(a)) {
 					return
@@ -178,6 +179,10 @@ func runCertRequest(w http.ResponseWriter, r *http.Request, uid int64, key strin
 		if c.saveDraft(id) {
 			c.submit(req)
 		}
+		return
+	}
+	if ssc.DispatchPrevented(err) {
+		c.restoreUnsent("preflight", 0, err)
 		return
 	}
 	var pe *ssc.PlatonusError
@@ -264,6 +269,8 @@ func (c *certRun) submit(req ssc.CertificateRequest) {
 			c.reject(row.appID, pe.Text)
 		case errors.Is(err, errCertCheckpoint):
 			certPersistenceFailure(c.w, c.r, row.appID, err)
+		case ssc.DispatchPrevented(err) && row.state == "submitting":
+			c.restoreUnsent("draft", row.appID, err)
 		case errors.Is(err, ssc.ErrStudentIDsMissing):
 			// No submit was sent. Retry the same known draft if the university
 			// fills in the missing information later.
@@ -291,6 +298,7 @@ func (c *certRun) submit(req ssc.CertificateRequest) {
 	}
 
 	app := applicationView(ssc.Application{ID: row.appID, ServiceID: row.service, Languages: row.languages})
+	app.State = "pending" // SSC explicitly acknowledged submission even if the status has not caught up.
 	if ssc.SubmittedStatus(res.StatusID) {
 		app = applicationView(ssc.Application{ID: row.appID, ServiceID: row.service, Languages: row.languages, Status: res.Status, StatusID: res.StatusID})
 	}
@@ -317,7 +325,21 @@ func (c *certRun) submit(req ssc.CertificateRequest) {
 			app = applicationView(a)
 		}
 	}
-	c.finish(app.State, app.ID, certResult(http.StatusCreated, app, c.in), row.service)
+	c.finish(app.State, app.ID, certResult(http.StatusCreated, app, c.in, row.providerOwner), row.service)
+}
+
+func (c *certRun) restoreUnsent(state string, appID int, dispatchErr error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), 5*time.Second)
+	defer cancel()
+	if err := c.row.checkpoint(ctx, state, appID); err != nil {
+		certPersistenceFailure(c.w, c.r, appID, err)
+		return
+	}
+	if c.t.isExpired(dispatchErr) {
+		c.upstreamFailure("cert dispatch", dispatchErr)
+		return
+	}
+	certPersistenceFailure(c.w, c.r, appID, dispatchErr)
 }
 
 func (c *certRun) upstreamFailure(what string, err error) {
@@ -363,7 +385,7 @@ func reconciledCertOutcome(r *http.Request, row *certRequest, a ssc.Application,
 		if row.state == "submitting" {
 			proven = row.service
 		}
-		return app.State, certResult(http.StatusCreated, app, in), proven, true
+		return app.State, certResult(http.StatusCreated, app, in, row.providerOwner), proven, true
 	}
 	return "", certResponse{}, 0, false
 }
@@ -383,8 +405,9 @@ func (c *certRun) openApplication(a ssc.Application, platonusMsg string) {
 	c.finish("rejected", 0, respondCert(http.StatusConflict, map[string]any{"error": body}), 0)
 }
 
-func certResult(status int, app Application, in instituteInfo) certResponse {
-	return respondCert(status, map[string]any{"application": app, "state": app.State, "applicationId": app.ID, "institute": in})
+func certResult(status int, app Application, in instituteInfo, owner []byte) certResponse {
+	return respondCert(status, map[string]any{"application": app, "state": app.State, "applicationId": app.ID, "institute": in,
+		"trackingRef": certTrackingReference(owner, app.ID)})
 }
 
 func certRejection(r *http.Request, appID int, msg string) certResponse {
@@ -402,6 +425,7 @@ func (c *certRun) unknown(appID int) {
 		a := applicationView(ssc.Application{ID: appID, ServiceID: c.row.service, Languages: c.row.languages})
 		a.State = "unknown"
 		body["application"], body["applicationId"] = a, appID
+		body["trackingRef"] = certTrackingReference(c.row.providerOwner, appID)
 	}
 	httpx.JSON(c.w, http.StatusAccepted, body)
 }
@@ -422,7 +446,7 @@ func storeCertList(ctx context.Context, uid int64, apps Applications) {
 
 // Only a fresh provider list can advance an uncertain submission. The same
 // lock serializes this with POST replay and keeps service proof exactly once.
-func reconcileListedCertificates(r *http.Request, uid int64, t *tracked, apps []ssc.Application) {
+func reconcileListedCertificates(r *http.Request, uid int64, t *tracked, owner []byte, apps []ssc.Application) {
 	ids := make([]int, 0, len(apps))
 	for _, a := range apps {
 		if a.ID > 0 && (ssc.SubmittedStatus(a.StatusID) || a.Failed()) {
@@ -464,10 +488,12 @@ func reconcileListedCertificates(r *http.Request, uid int64, t *tracked, apps []
 	if len(pending) == 0 {
 		return
 	}
-	owner, err := certificateOwner(ctx, uid, t)
-	if err != nil {
-		log.Printf("platonus live: cert reconciliation owner: %s", errClass(err))
-		return
+	if len(owner) == 0 {
+		owner, err = certificateOwner(ctx, uid, t)
+		if err != nil {
+			log.Printf("platonus live: cert reconciliation owner: %s", errClass(err))
+			return
+		}
 	}
 	for _, row := range pending {
 		if !hmac.Equal(owner, row.providerOwner) {

@@ -23,26 +23,26 @@ export function CertDisclaimer() {
   return <p className="tiny muted">{tt('SIVA ресми емес; өтінім сіздің Platonus аккаунтыңыздан ҚАТУ-ға жіберіледі.', 'SIVA неофициальна; заявка уходит в КАТУ из вашего аккаунта Platonus.')}</p>;
 }
 
-/** the certificates the student has, polled while one is pending (every 10 s, at most 3 minutes) */
-export function useCertList(enabled: boolean, followID?: number) {
+/** Poll the student's certificates every 20 seconds for up to three minutes while an application is pending. */
+export function useCertList(enabled: boolean, followID?: number, trackingRef?: string) {
   const { lang } = useApp();
   const [list, setList] = useState<CertList | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
   const [timedOut, setTimedOut] = useState(false);
   const since = useRef<number | null>(null);
   const load = useCallback(async () => {
-    try { setList(await getCertificates(lang)); setErr(null); } catch (e) { setErr(e instanceof ApiError ? e : null); }
-  }, [lang]);
+    try { setList(await getCertificates(lang, undefined, followID)); setErr(null); } catch (e) { setErr(e instanceof ApiError ? e : null); }
+  }, [lang, followID]);
   useEffect(() => {
     if (!enabled) return;
     let off = false;
-    getCertificates(lang).then(l => { if (!off) { setList(l); setErr(null); } }, e => { if (!off) setErr(e instanceof ApiError ? e : null); });
+    getCertificates(lang, undefined, followID).then(l => { if (!off) { setList(l); setErr(null); } }, e => { if (!off) setErr(e instanceof ApiError ? e : null); });
     return () => { off = true; };
-  }, [enabled, lang]);
-  const followed = list?.items.find(a => a.id === followID);
-  const pending = followID != null
+  }, [enabled, lang, followID]);
+  const followed = list?.trackingRef === trackingRef ? list?.items.find(a => a.id === followID) : undefined;
+  const pending = enabled && (followID != null
     ? followed?.state !== 'ready' && followed?.state !== 'failed'
-    : !!list?.items.some(a => a.certificate && (a.state === 'pending' || a.state === 'unknown'));
+    : !!list?.items.some(a => a.certificate && (a.state === 'pending' || a.state === 'unknown')));
   useEffect(() => {
     if (!pending || timedOut) { if (!pending) since.current = null; return; }
     since.current ??= Date.now();
@@ -99,7 +99,7 @@ export function CertRow({ a }: { a: CertApplication }) {
 /** the form: where it goes (typed by the student), the place (CATO search), the languages; `direct` (the chat card)
     confirms from the form itself, otherwise there is a summary step first */
 export function CertForm(props: {
-  initial?: Partial<CertDraft>; direct?: boolean; institute?: string; profileInstitute?: string; onSubmitted: (r: { app: CertApplication | null; id: number; state: CertState }) => void; onCancel?: () => void;
+  initial?: Partial<CertDraft>; direct?: boolean; institute?: string; profileInstitute?: string; onSubmitted: (r: { app: CertApplication | null; id: number; state: CertState; trackingRef?: string }) => void; onCancel?: () => void;
   /** another ЦОО service: the form follows its schema (region block, reason); tier 2 asks a second confirmation */
   service?: PltService;
 }) {
@@ -161,7 +161,7 @@ export function CertForm(props: {
       // «sent» only when the server named the application; anything else keeps the form (the key stays for a retry)
       if (id == null) { setErr(tt('Сервер өтінімді қабылдағанын растамады. Қайталап көріңіз.', 'Сервер не подтвердил приём заявки. Попробуйте ещё раз.')); return; }
       key.current = '';
-      onSubmitted({ app: r.application ?? null, id, state: r.state });
+      onSubmitted({ app: r.application ?? null, id, state: r.state, trackingRef: r.trackingRef });
     } catch (e) {
       if (errCode(e) === 'platonus_expired') setExpired(true);
       if (errCode(e) === 'institute_required') setNoInst(true);
@@ -310,21 +310,25 @@ export function CertificateSection({ service, start, onServiceDone }: { service?
 
 /** the card under an AI chat answer that carries a certificate draft: the fields stay editable and nothing is sent
     before «Растау»; afterwards it follows the application (pending → «Дайын» + PDF) */
-export function CertChatCard({ draft, appId, onSubmitted }: { draft: Partial<CertDraft>; appId?: number; onSubmitted: (id: number, state: CertState) => void }) {
+export function CertChatCard({ draft, appId, trackingRef, onSubmitted }: {
+  draft: Partial<CertDraft>; appId?: number; trackingRef?: string;
+  onSubmitted: (id: number, state: CertState, trackingRef?: string) => void;
+}) {
   const { tt } = useApp();
   const tracking = appId != null;
-  const c = useCertList(tracking, appId);
-  const app = c.list?.items.find(a => a.id === appId);
+  const c = useCertList(tracking && !!trackingRef, appId, trackingRef);
+  const app = trackingRef && c.list?.trackingRef === trackingRef ? c.list.items.find(a => a.id === appId) : undefined;
   if (tracking) {
-    const status = !app || app.state === 'unknown' || app.statusId === 1
-      ? tt('Өтінімнің күйі тексерілуде', 'Статус заявки проверяется')
+    const status = !trackingRef ? tt('Анықтама өтінімі', 'Заявка на справку')
+      : !app || app.state === 'unknown' || app.statusId === 1
+        ? tt('Өтінімнің күйі тексерілуде', 'Статус заявки проверяется')
       : app.state === 'failed'
         ? tt('Өтінім қабылданбады', 'Заявка отклонена')
         : tt('Анықтама өтінімі жіберілді', 'Заявка на справку отправлена');
     return (
       <div className="card plt-chat-card" id="certChatDone">
         <b role="status">{status}</b>
-        {app ? <ul className="plt-certs"><CertRow a={app} /></ul> : <p className="tiny muted" role="status">{tt('Күй тексерілуде… Нәтиже «Анықтама» бөлімінде көрінеді.', 'Проверяем статус… Результат будет в разделе «Справка».')}</p>}
+        {app ? <ul className="plt-certs"><CertRow a={app} /></ul> : <p className="tiny muted">{tt('Күйді «Анықтама» бөлімінен көре аласыз.', 'Статус можно проверить в разделе «Справка».')}</p>}
         {c.timedOut ? <button className="link-btn" type="button" onClick={c.restart}>{tt('Күйді тексеру', 'Проверить статус')}</button> : null}
       </div>
     );
@@ -332,7 +336,7 @@ export function CertChatCard({ draft, appId, onSubmitted }: { draft: Partial<Cer
   return (
     <div className="plt-chat-card" id="certChatCard">
       <p className="small"><b>{tt('Анықтама өтінімінің жобасы', 'Черновик заявки на справку')}</b>: {tt('тексеріп, қажет болса түзетіңіз. «Растау» басқанша ештеңе жіберілмейді.', 'проверьте и при необходимости поправьте. Пока вы не нажмёте «Подтвердить», ничего не отправляется.')}</p>
-      <CertForm initial={draft} direct onSubmitted={({ id, state }) => onSubmitted(id, state)} />
+      <CertForm initial={draft} direct onSubmitted={({ id, state, trackingRef }) => onSubmitted(id, state, trackingRef)} />
     </div>
   );
 }

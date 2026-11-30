@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,6 +96,17 @@ func certFingerprint(uid int64, req ssc.CertificateRequest) []byte {
 	fmt.Fprintf(mac, "platonus-certificate-v1:%d:", uid)
 	mac.Write(body)
 	return mac.Sum(nil)
+}
+
+// certTrackingReference binds a chat card to one provider account and
+// application. It carries no provider account ID and cannot authorize a read.
+func certTrackingReference(owner []byte, appID int) string {
+	if len(owner) == 0 || appID <= 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, owner)
+	fmt.Fprintf(mac, "platonus-certificate-tracking-v1:%d", appID)
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // reserveCert writes the audit and the preflight together. A takeover of a

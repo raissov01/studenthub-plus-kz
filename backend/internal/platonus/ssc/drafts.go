@@ -18,6 +18,9 @@ var ErrCreationUnconfirmed = errors.New("platonus ssc: draft creation unconfirme
 func (c *Client) CreateDraft(ctx context.Context, serviceID int) (int, error) {
 	createBody, _ := json.Marshal(map[string]int{"serviceID": serviceID})
 	body, _, err := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/create", nil, createBody)
+	if DispatchPrevented(err) {
+		return 0, err
+	}
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrCreationUnconfirmed, err)
 	}

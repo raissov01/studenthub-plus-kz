@@ -258,8 +258,7 @@ export function certErrorText(message: string, detail: Record<string, unknown> |
   return pm && !message.includes(pm) ? `${message} Platonus: «${pm}»` : message;
 }
 
-/** Did the server take the certificate request? Only a 201/202 that names the application counts; the card goes to its
-    «sent» state on this and on nothing else (an error, a missing id or an empty answer keeps the form open). Returns the id. */
+/** A named application can be followed. Its state still determines whether submission has been confirmed. */
 export function certAcceptedId(r: { application?: { id?: number } | null; applicationId?: number; state?: string } | null | undefined): number | null {
   if (!r || typeof r !== 'object') return null;
   if (r.state !== 'ready' && r.state !== 'pending' && r.state !== 'unknown' && r.state !== 'failed') return null;

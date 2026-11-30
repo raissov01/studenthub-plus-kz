@@ -222,7 +222,16 @@ func listCertificates(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			if err == nil {
 				stored, had = applicationsView(apps), true
 				storeCertList(ctx, u.ID, stored)
-				reconcileListedCertificates(r, u.ID, t, apps)
+				var owner []byte
+				if trackID, _ := strconv.Atoi(r.URL.Query().Get("trackApplication")); trackID > 0 {
+					// Only tag a fresh list from this same pinned session. Cached
+					// data may predate an account change.
+					owner, err = certificateOwner(ctx, u.ID, t)
+					if err == nil {
+						out["trackingRef"] = certTrackingReference(owner, trackID)
+					}
+				}
+				reconcileListedCertificates(r, u.ID, t, owner, apps)
 				out["cached"] = false
 				goto done
 			}

@@ -129,8 +129,11 @@ export function Chat() {
           <div key={i} className={`msg ${m.role === 'user' ? 'me' : 'ai'}`}>
             {m.role === 'user' ? m.content : <MdLite s={m.content} />}
             {m.role === 'assistant' && m.action?.type === 'platonus_certificate' ? (
-              <CertChatCard draft={m.action.draft} appId={m.action.appId}
-                onSubmitted={(id, state) => upd(s => { const x = s.chat[i]?.action; if (x) { x.done = state !== 'unknown'; x.appId = id; } })} />
+              <CertChatCard draft={m.action.draft} appId={m.action.appId} trackingRef={m.action.trackingRef}
+                onSubmitted={(id, state, trackingRef) => upd(s => {
+                  const x = s.chat[i]?.action;
+                  if (x) { x.done = state !== 'unknown'; x.appId = id; x.trackingRef = trackingRef; }
+                })} />
             ) : null}
           </div>
         ))}

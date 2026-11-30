@@ -21,8 +21,16 @@ import (
 )
 
 // Doer is an already authenticated HTTP client (adds sid/token headers and cookies).
+// A locally blocked request can report an error implementing DispatchPrevented.
 type Doer interface {
 	Do(*http.Request) (*http.Response, error)
+}
+
+// DispatchPrevented reports an explicit transport guarantee that a request
+// never reached the HTTP transport. Ordinary network errors are ambiguous.
+func DispatchPrevented(err error) bool {
+	var blocked interface{ DispatchPrevented() }
+	return errors.As(err, &blocked)
 }
 
 // Platonus document language ids (enums.Languages in the v6 sources;

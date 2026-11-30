@@ -208,7 +208,7 @@ export interface Card { q: string; a: string; src?: string }
 /** `subject`: the «Пәндер» subject id (lib/subjects.ts) a deck made from a note belongs to; older decks link by name */
 export interface Deck { id: string; name: string; cards: Card[]; subject?: string }
 /** an assistant answer's action card: a Platonus certificate draft the student can confirm (never submitted by itself) */
-export interface ChatAction { type: 'platonus_certificate'; draft: { languages: ('kz' | 'ru' | 'en')[]; orgName: string; regionQuery: string; regionId: number; regionName: string; institute?: string }; done?: boolean; appId?: number }
+export interface ChatAction { type: 'platonus_certificate'; draft: { languages: ('kz' | 'ru' | 'en')[]; orgName: string; regionQuery: string; regionId: number; regionName: string; institute?: string }; done?: boolean; appId?: number; trackingRef?: string }
 export interface ChatMsg { role: 'user' | 'assistant'; content: string; action?: ChatAction }
 export interface AppState {
   v: 1;

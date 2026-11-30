@@ -920,8 +920,9 @@ func TestPinnedPlatonusCertificatePOSTDoesNotReloginOrReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Do(req); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("expired pinned submission: %v", err)
+	var prevented *PlatonusDispatchPrevented
+	if _, err := conn.Do(req); !errors.Is(err, ErrSessionExpired) || errors.As(err, &prevented) {
+		t.Fatalf("upstream expiry must remain ambiguous: %v", err)
 	}
 	if f.logins.Load() != logins || f.certWrites.Load() != 1 {
 		t.Fatalf("expired mutation dispatched %d writes and %d re-logins", f.certWrites.Load(), f.logins.Load()-logins)
@@ -953,7 +954,8 @@ func TestPinnedPlatonusCertificatePOSTStopsAfterLinkReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Do(req); !errors.Is(err, ErrSessionExpired) || f.certWrites.Load() != 0 || f.logins.Load() != logins {
+	var prevented *PlatonusDispatchPrevented
+	if _, err := conn.Do(req); !errors.As(err, &prevented) || !errors.Is(err, ErrSessionExpired) || f.certWrites.Load() != 0 || f.logins.Load() != logins {
 		t.Fatalf("stale link dispatched a request: writes %d, relogins %d, err %v", f.certWrites.Load(), f.logins.Load()-logins, err)
 	}
 }

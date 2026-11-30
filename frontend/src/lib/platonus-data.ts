@@ -11,17 +11,18 @@ export const getPlatonusData = (lang: Lang, signal?: AbortSignal) => apiRead<Pla
 /** a manual refresh: 202 {running}; 429 rate_limited (once per manualEvery seconds), 409 platonus_expired */
 export const syncPlatonus = (lang: Lang) => api<{ running: boolean }>('/api/me/platonus/sync', { method: 'POST', body: {}, lang });
 
-export interface CertList { perDay: number; usedToday: number; institute: string; serviceId: number; instituteSource?: 'platonus' | 'profile' | ''; profileInstitute?: string; cached: boolean; expired?: boolean; items: CertApplication[] }
+export interface CertList { perDay: number; usedToday: number; institute: string; serviceId: number; instituteSource?: 'platonus' | 'profile' | ''; profileInstitute?: string; cached: boolean; expired?: boolean; items: CertApplication[]; trackingRef?: string }
 /** the gradebook of another term: read live at most once per 20 s per student, the stored copy otherwise (cached: true);
     429 when neither; 409 platonus_expired */
 export interface GradebookTermResp { data: Gradebook; fetchedAt: string; cached: boolean; expired?: boolean }
 export const getGradebookTerm = (year: number, term: number, lang: Lang, signal?: AbortSignal) =>
   api<GradebookTermResp>(`/api/me/platonus/gradebook?year=${year}&term=${term}`, { lang, cache: 'no-store', signal });
 export const getServices = (lang: Lang, signal?: AbortSignal) => api<PltServices>('/api/me/platonus/services', { lang, signal });
-export const getCertificates = (lang: Lang, signal?: AbortSignal) => api<CertList>('/api/me/platonus/certificates', { lang, cache: 'no-store', signal });
+export const getCertificates = (lang: Lang, signal?: AbortSignal, trackApplication?: number) =>
+  api<CertList>(`/api/me/platonus/certificates${trackApplication == null ? '' : `?trackApplication=${trackApplication}`}`, { lang, cache: 'no-store', signal });
 export const getRegions = (q: string, lang: Lang, signal?: AbortSignal) => api<{ items: { id: number; name: string; nameRu?: string; nameKz?: string }[] }>(`/api/me/platonus/regions?q=${encodeURIComponent(q)}`, { lang, cache: 'no-store', signal });
 /** 201 {application, state}: state "pending" until KATU issues it (a few minutes); only ever called after the student's «Растау» */
-export interface CertCreated { application?: CertApplication; applicationId?: number; state: CertState }
+export interface CertCreated { application?: CertApplication; applicationId?: number; state: CertState; trackingRef?: string }
 /** `key` (Idempotency-Key header, 8-64 of [A-Za-z0-9_-]): one per confirmed form, reused when the same request is retried */
 export const createCertificate = (d: CertDraft, key: string, lang: Lang) => api<CertCreated>('/api/me/platonus/certificates', { method: 'POST', body: certBody(d), headers: { 'idempotency-key': key }, lang });
 export const downloadCertificate = (id: number, language: string, lang: Lang) => apiDownload(`/api/me/platonus/certificates/${id}/pdf?lang=${language}`, `spravka-${id}-${language}.pdf`, lang);

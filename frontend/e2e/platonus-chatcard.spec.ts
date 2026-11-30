@@ -28,13 +28,14 @@ test('chat card: errors keep the draft editable and an unconfirmed application s
     { status: 409, json: { error: { code: 'platonus_expired', message: 'expired' } } },
     { status: 409, json: { error: { code: 'cert_in_progress', message: 'another request is running' } } },
     { status: 202, json: { state: 'unknown' } }, // no application id: not proof of anything
-    { status: 202, json: { applicationId: app.id, state: 'unknown' } },
+    { status: 202, json: { applicationId: app.id, state: 'unknown', trackingRef: 'original-provider-reference' } },
   ];
   let posts = 0;
-  let confirmed = false;
-  await page.route('**/api/me/platonus/certificates', async route => {
+  let observed = { ...app, statusId: 0, state: 'unknown' };
+  let trackingRef = 'original-provider-reference';
+  await page.route('**/api/me/platonus/certificates**', async route => {
     if (route.request().method() === 'POST') { const r = replies[Math.min(posts++, replies.length - 1)]; return route.fulfill(r); }
-    return route.fulfill({ json: { items: confirmed ? [app] : [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } });
+    return route.fulfill({ json: { items: [observed], trackingRef, perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } });
   });
   await page.goto('/chat');
   await page.locator('#chatIn').fill('справка');
@@ -70,8 +71,16 @@ test('chat card: errors keep the draft editable and an unconfirmed application s
   const tracking = page.locator('#certChatDone');
   const sent = t('Анықтама өтінімі жіберілді', 'Заявка на справку отправлена');
   await expect(tracking).toContainText(t('Өтінімнің күйі тексерілуде', 'Статус заявки проверяется'));
+  await expect(tracking.locator('.plt-cert')).toHaveCount(1);
   await expect(tracking).not.toContainText(sent);
-  confirmed = true;
+
+  observed = app;
+  trackingRef = 'other-provider-reference';
+  await page.clock.runFor(20_500);
+  await expect(tracking.locator('.plt-cert')).toHaveCount(0);
+  await expect(tracking).not.toContainText(sent);
+
+  trackingRef = 'original-provider-reference';
   await page.clock.runFor(20_500);
   await expect(tracking).toContainText(sent);
   expect(posts).toBe(4);

@@ -243,6 +243,9 @@ func (c *Client) fillSubmit(ctx context.Context, req CertificateRequest, d *Appl
 	}
 	sbody, _, submitErr := c.do(ctx, "POST", c.apiPrefix()+"/application/"+c.lang+"/submit",
 		url.Values{"acknowledged": {"false"}}, obj)
+	if DispatchPrevented(submitErr) {
+		return res, submitErr
+	}
 	ack, message, ackErr := decodeWriteAcknowledgment(sbody)
 	if submitErr == nil && ackErr == nil && (ack.ApplicationID == 0 || ack.ApplicationID == res.ApplicationID) {
 		res.Message = message.Text

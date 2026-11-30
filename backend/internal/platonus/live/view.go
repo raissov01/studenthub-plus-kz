@@ -423,14 +423,14 @@ func applicationsView(list []ssc.Application) Applications {
 }
 
 func applicationView(a ssc.Application) Application {
-	st := "pending"
+	st := "unknown"
 	switch {
 	case a.Done():
 		st = "ready"
 	case a.Failed():
 		st = "failed"
-	case a.StatusID == ssc.StatusSaved:
-		st = "unknown"
+	case ssc.SubmittedStatus(a.StatusID):
+		st = "pending"
 	}
 	langs := append([]int{}, a.Languages...)
 	cert := ssc.IsCertificateService(a.ServiceID)
