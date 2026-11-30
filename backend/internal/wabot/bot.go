@@ -469,6 +469,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		if cmd, _ := ParseGroupCmd(accountQ); cmd != gtNone && !explicitVoice(accountQ) {
 			return handlePublic(ctx, s, chatHash, sndHash, msg, lang)
 		}
+		if replies, ok := examCalcReply(ctx, chatHash, accountQ, lang); ok {
+			return replies
+		}
 		if ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
 			if ok, _ := allow(ctx, "wa:help:"+chatHash, 10, time.Hour); !ok {
 				return nil
@@ -556,6 +559,9 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	if !explicitVoice(msg) && IsHelp(msg) {
 		return text(helpMenu(lang))
 	}
+	if replies, ok := examCalcReply(ctx, chatHash, msg, lang); ok {
+		return replies
+	}
 	if !isLiteralVoice(msg) && (isGradeQuestion(msg) || gradeFollowup(msg, sess)) {
 		replies, next := gradeReply(ctx, u, lang, msg, sess)
 		if err := saveSession(ctx, s, in.Chat, uid, next); err != nil {
@@ -632,6 +638,9 @@ func handlePublic(ctx context.Context, s Settings, chatHash, sndHash, msg, lang 
 	// a greeting with no «Сива» needed in a 1:1 chat: a warm hello, not the «coming soon» line
 	if !explicitVoice(msg) && IsMenu(msg) && ParseCommand(msg) == CmdNone && !GroupPersonal(msg) {
 		return text(publicHello(lang))
+	}
+	if replies, ok := examCalcReply(ctx, chatHash, msg, lang); ok {
+		return replies
 	}
 	if !isLiteralVoice(msg) && (GroupPersonal(msg) || ParseCommand(msg) != CmdNone || IsStop(msg)) {
 		return text(soonText(lang))
