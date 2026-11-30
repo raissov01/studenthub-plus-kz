@@ -411,7 +411,7 @@ func groupHello(lang string) string {
 }
 
 func accountHelp(lang string) string {
-	link := config.SiteURL() + "/notifications"
+	link := config.SiteURL() + "/settings?s=notify#wa-settings"
 	return tr(lang, "Сайтты ашып, кіріңіз немесе тіркеліңіз:\n"+link+"\n1. «WhatsApp қосу» батырмасын басыңыз.\n2. Шыққан 7 таңбалы кодты маған жекеге жіберіңіз.\nPlatonus құпиясөзін тек сайтта енгізіңіз, WhatsApp-қа жібермеңіз.",
 		"Откройте сайт и войдите или зарегистрируйтесь:\n"+link+"\n1. Нажмите «Подключить WhatsApp».\n2. Отправьте мне в личные сообщения 7-значный код.\nПароль Platonus вводите только на сайте, не в WhatsApp.",
 		"Open the site and sign in or register:\n"+link+"\n1. Tap «Connect WhatsApp».\n2. Send me the 7-character code privately.\nEnter your Platonus password only on the site, never in WhatsApp.")
@@ -656,9 +656,9 @@ func groupTTInPrivate(lang string) string {
 // publicHello: a 1:1 greeting while the account features are off.
 func publicHello(lang string) string {
 	if privateOn() {
-		return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Жалпы сұрақ қоя беріңіз. Өз кестеңіз, бағаңыз не справка үшін сайттан WhatsApp-ты байланыстыру кодын алыңыз: "+config.SiteURL()+"/notifications",
-			"Привет! Я помощник SIVA. Задавайте общие вопросы. Для своего расписания, оценок или справки получите код подключения WhatsApp на сайте: "+config.SiteURL()+"/notifications",
-			"Hi! I'm the SIVA assistant. Ask me general questions. For your timetable, grades or certificates, get a WhatsApp linking code on the site: "+config.SiteURL()+"/notifications")
+		return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Жалпы сұрақ қоя беріңіз. Өз кестеңіз, бағаңыз не справка үшін сайттан WhatsApp-ты байланыстыру кодын алыңыз: "+config.SiteURL()+"/settings?s=notify#wa-settings",
+			"Привет! Я помощник SIVA. Задавайте общие вопросы. Для своего расписания, оценок или справки получите код подключения WhatsApp на сайте: "+config.SiteURL()+"/settings?s=notify#wa-settings",
+			"Hi! I'm the SIVA assistant. Ask me general questions. For your timetable, grades or certificates, get a WhatsApp linking code on the site: "+config.SiteURL()+"/settings?s=notify#wa-settings")
 	}
 	return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Оқу, грант, стипендия, Platonus, SIVA-ны қалай қолдану туралы сұрай беріңіз. Жеке деректер (кесте, баға, справка) WhatsApp-та жақында; әзірге сайтта: "+config.SiteURL(),
 		"Привет! Я помощник SIVA. Спрашивайте про учёбу, гранты, стипендии, Platonus, как пользоваться SIVA. Личные данные (расписание, оценки, справки) в WhatsApp скоро; пока на сайте: "+config.SiteURL(),
