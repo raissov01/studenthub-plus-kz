@@ -1,0 +1,20 @@
+# Independent feed channel delivery review
+
+Commit `aff0c22f` and its response parser follow-up | 2026-12-01 | Static review. The owner is running the Go checks. This review used no Telegram, provider, or production calls.
+
+## Resolved findings
+
+In `aff0c22f`, HTTP 429 with `{"ok":true,"ok":false,"error_code":429}` could schedule a retry and HTTP 200 with `{"OK":true,"result":{"message_id":42}}` could be recorded as delivered. The follow-up requires exact and unique outcome, receipt, and retry fields. It also rejects invalid UTF-8 before decoding and adds HTTP test cases for those failures. Static review found no remaining blockers in the revised classifier. [Channel classifier](../../backend/internal/notify/notify.go#L133) · [Classifier tests](../../backend/internal/notify/channel_test.go#L12)
+
+## Verified by inspection
+
+- Each claim locks one eligible row with `FOR UPDATE OF i SKIP LOCKED` and commits its `sending` state and incremented attempt before the request. Completion requires the same item and attempt, an active `sending` state, and an empty delivery timestamp. Confirmed acceptance and the timestamp are written in one statement. Only persisted acceptance increments `channel_posts`. [Claim and completion](../../backend/internal/feeds/channel.go#L33)
+- An explicit rejection schedules the item at the later of the 30-minute minimum and Telegram's valid 429 delay. Five attempts and the 48-hour publication window bound retries. Recovery drops retry records for items outside the window or no longer published. Stale `sending` records and ambiguous responses become `uncertain`, stay outside selection, and retain a reason without setting `channel_posted_at`. A delayed completion is fenced after recovery. [Recovery and retry bounds](../../backend/internal/feeds/channel.go#L53)
+- The HTTP client stops at redirects. Truncated, oversized, trailing-garbage, and non-JSON bodies are ambiguous. Missing `ok`, a success response without a positive message ID, a 2xx `ok:false`, and a mismatched HTTP error code produce an ambiguous outcome. [HTTP handling](../../backend/internal/notify/notify.go#L115)
+- Migration `20261205001500` marks pre-existing timestamps `legacy` and preserves each timestamp as an additional exclusion in the claim query. Neither ordinary site expiry nor unpublishing removes the delivery record. There is no server registration change. An empty channel skips delivery processing. A configured channel without `BOT_TOKEN` still recovers persisted states but creates no new claim and makes no send. [Migration](../../backend/migrations/20261205001500_feed_channel_delivery.sql) · [Collector wiring](../../backend/cmd/feeds-collect/main.go#L116) · [Collector gate](../../backend/internal/feeds/collect.go#L206)
+
+## Release and behavior limits
+
+- Apply migration `20261205001500` before the first updated collector run, and drain legacy collector jobs before enabling the updated sender. A legacy collector ignores the new state and can send an item already claimed or marked `uncertain` by the updated collector. The same issue applies when rolling back the collector. [Migration order](../../docker/vps-apply.sh#L144) · [Legacy behavior described in the fix report](NIGHT_FEED_DELIVERY_FIX_2026-12-01.md)
+- `retry_after` delays the rejected item and stops its current batch. Another collector, or a later timer run, can send other items during that interval. A shared channel cooldown would require persisted channel-level state. [Retry scheduling](../../backend/internal/feeds/channel.go#L95) · [Batch exit](../../backend/internal/feeds/channel.go#L138)
+- Recovery runs during a collector pass with a channel configured and after feed expiry processing succeeds. Turning the channel off leaves outstanding states in place until delivery processing resumes. An unpublish after a committed claim can race the external send. Items unpublished before selection are excluded. [Collector gate](../../backend/internal/feeds/collect.go#L206) · [Claim eligibility](../../backend/internal/feeds/channel.go#L33) · [Unpublish](../../backend/internal/feeds/publish.go#L378)
