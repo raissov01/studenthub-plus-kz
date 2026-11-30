@@ -4,15 +4,17 @@ import { useApp } from '@/components/app';
 import { quizApi, type Question, type ReadyImportItem } from '@/lib/quiz-api';
 import { ErrorText, Field, useTask } from './common';
 import { QuestionEditor } from './question-editor';
+import { hasAnswerSelection, isCorrectOption } from './answer-key';
 
 export const MAX_QUIZ_QUESTIONS = 1000;
 export function readyQuestionValid(q: Question): boolean {
-  if (!q.prompt.trim() || [...q.prompt].length > 1000) return false;
+  if (!q.prompt.trim() || [...q.prompt].length > 1000 || !hasAnswerSelection(q)) return false;
   if (['mcq', 'mcq_multi', 'dropdown'].includes(q.type)) {
     const opts = q.options || [];
-    if (opts.length < 2 || opts.length > 6 || opts.some(o => !o.trim() || [...o].length > 200) || new Set(opts.map(o => o.trim().toLowerCase())).size !== opts.length) return false;
-    if (q.type === 'mcq_multi') return !!q.correctIndexes?.length && q.correctIndexes.every(i => Number.isInteger(i) && i >= 0 && i < opts.length);
-    return q.correctIndex !== undefined && Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < opts.length;
+    const min = q.type === 'mcq_multi' ? 3 : 2;
+    return opts.length >= min && opts.length <= 6
+      && opts.every(o => o.trim() && [...o].length <= 200)
+      && new Set(opts.map(o => o.trim().toLowerCase())).size === opts.length;
   }
   if (q.type === 'true_false') return typeof q.correctBool === 'boolean';
   if (q.type === 'fill_blank') return !!q.answers?.length && q.answers.every(a => !!a.trim());
@@ -98,7 +100,7 @@ export function ReadyImport({ capacity, apply, code = '' }: { code?: string; cap
         return <section key={i} className="quiz-stack ready-question">
           <label className="quiz-check"><input type="checkbox" disabled={task.busy || loadingPreview} checked={selected.has(i)} aria-label={tt(`${i + 1}-сұрақты таңдау`, `Выбрать вопрос ${i + 1}`)} onChange={e => setSelected(prev => { const next = new Set(prev); if (e.target.checked) next.add(i); else next.delete(i); return next; })} /><strong>{i + 1}. {q.prompt || tt('Сұрақ мәтіні жоқ', 'Нет текста вопроса')}</strong></label>
           {item.page ? <small className="muted">{tt(`Түпнұсқа: ${item.page}-бет, №${item.number}`, `Источник: стр. ${item.page}, №${item.number}`)}</small> : null}
-          {q.options && <ol type="A" className="ready-options">{q.options.map((o, j) => <li key={j}>{o}{(q.correctIndex === j || q.correctIndexes?.includes(j)) && <strong> — {tt('дұрыс', 'верно')}</strong>}</li>)}</ol>}
+          {q.options && <ol type="A" className="ready-options">{q.options.map((o, j) => <li key={j}>{o}{isCorrectOption(q, j) && <strong> — {tt('дұрыс', 'верно')}</strong>}</li>)}</ol>}
           {q.type === 'fill_blank' && <p>{tt('Жауап', 'Ответ')}: {q.answers?.join(' / ') || '—'}</p>}
           {review && <p className="note">{review}</p>}
           <details><summary>{tt('Тексеру және түзету', 'Проверить и исправить')}</summary><div className="quiz-stack">

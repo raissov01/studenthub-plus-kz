@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/account';
 import { quizApi, type QuizInput, type QuestionType, type QuizLang } from '@/lib/quiz-api';
 import { ErrorText, Field, Loading, Select, TYPE_NAMES, useTask } from './common';
 import { emptyQuestion, QuestionEditor } from './question-editor';
+import { hasAnswerSelection } from './answer-key';
 import { ReadyImport, MAX_QUIZ_QUESTIONS } from './ready-import';
 import { useDraft } from '@/lib/draft';
 import { DraftNote } from '@/components/draft-note';
@@ -100,6 +101,21 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
   if (loadError) return <ErrorText error={loadError} />;
   if (!loaded) return <Loading />;
   const cur = Math.min(sel, Math.max(0, doc.questions.length - 1));
+  const showInvalidQuestion = (n: number) => {
+    if (!Number.isInteger(n) || n <= 0) return;
+    setInvalidQuestion(n);
+    setSel(n - 1);
+    // The question may only mount after its selection changes on a laptop or in a large quiz.
+    setTimeout(() => {
+      const section = document.getElementById(`quiz-question-${n}`);
+      const control = section?.querySelector<HTMLInputElement>(
+        'fieldset[aria-invalid="true"] :is(input[type="radio"], input[type="checkbox"])',
+      );
+      const target = control ?? section;
+      target?.focus();
+      target?.scrollIntoView({ block: 'center' });
+    }, 0);
+  };
   // one question's card: every question on a phone; the selected one in the middle column on a laptop
   const questionSection = (q: QuizInput['questions'][number], i: number) => (
               <section
@@ -329,6 +345,11 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
             void task.run(async () => {
               setInvalidQuestion(0);
               setConflict(false);
+              const missing = doc.questions.findIndex(q => !hasAnswerSelection(q));
+              if (missing !== -1) {
+                showInvalidQuestion(missing + 1);
+                return;
+              }
               try {
                 const r = await quizApi.save({ ...doc, isDraft: false }, lang, savedId, importSource);
                 setDirty(false);
@@ -337,15 +358,7 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
                 if (e instanceof ApiError) {
                   if (e.code === 'version_conflict') setConflict(true);
                   if (e.code === 'invalid_quiz') {
-                    const n = Number(e.detail.question);
-                    setInvalidQuestion(n);
-                    if (n > 0) setSel(n - 1);
-                    // after the render that shows it (a laptop shows only the selected question)
-                    setTimeout(() => {
-                      const section = document.getElementById(`quiz-question-${n}`);
-                      section?.focus();
-                      section?.scrollIntoView({ block: 'center' });
-                    }, 0);
+                    showInvalidQuestion(Number(e.detail.question));
                   }
                 }
                 throw e;

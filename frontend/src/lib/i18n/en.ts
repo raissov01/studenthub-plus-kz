@@ -80,6 +80,7 @@ export const EN: Record<string, string> = {
   "Сілтеме көшірілді.": "Link copied.",
   "Сұрақтар аралығы": "Question range",
   "Сұрақты таңдау": "Select question",
+  "Сақтау үшін дұрыс жауапты белгілеңіз.": "Select the correct answer before saving.",
   "Табылды: {0}. Таңдалды: {1}.": "Found: {0}. Selected: {1}.",
   "Таңдалған {0} сұрақты қосу": "Add {0} selected questions",
   "Таңдалған сұрақтар импортталды. Атауын, дұрыс жауаптарын және көріну баптауын тексеріп, сақтаңыз.": "Selected questions imported. Check the title, answers and visibility, then save.",

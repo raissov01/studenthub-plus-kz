@@ -2,10 +2,12 @@
 import { useApp } from '@/components/app';
 import { quizApi, QUESTION_TYPES, type Question, type QuestionType, type SubQuestion } from '@/lib/quiz-api';
 import { ErrorText, Field, Select, TYPE_NAMES, useTask, QuizMedia } from './common';
+import { hasAnswerSelection, isCorrectOption, removeOption, removeZone } from './answer-key';
 export function emptyQuestion(type: QuestionType = 'mcq'): Question {
   const base: Question = { type, prompt: '' };
-  if (['mcq', 'mcq_multi', 'dropdown', 'poll'].includes(type))
-    Object.assign(base, { options: ['', '', ''], correctIndex: 0, correctIndexes: [0] });
+  if (['mcq', 'mcq_multi', 'dropdown', 'poll'].includes(type)) base.options = ['', '', ''];
+  if (type === 'mcq' || type === 'dropdown') base.correctIndex = 0;
+  if (type === 'mcq_multi') base.correctIndexes = [0];
   if (type === 'true_false') base.correctBool = true;
   if (type === 'fill_blank') base.answers = [''];
   if (type === 'reorder') base.items = ['', ''];
@@ -19,7 +21,7 @@ export function emptyQuestion(type: QuestionType = 'mcq'): Question {
       { id: 'z1', x: 10, y: 10, w: 25, h: 25, label: '' },
       { id: 'z2', x: 55, y: 55, w: 25, h: 25, label: '' },
     ];
-    base.correctZone = 'z1';
+    if (type === 'hotspot') base.correctZone = 'z1';
   }
   if (type === 'comprehension') {
     base.passage = '';
@@ -44,6 +46,13 @@ export function QuestionEditor({
   const task = useTask();
   const patch = (p: Partial<Question>) => change({ ...q, ...p });
   const options = q.options || [];
+  const missingSelection = q.type !== 'comprehension' && !hasAnswerSelection(q);
+  const hintId = missingSelection ? `answer-hint-${index}` : undefined;
+  const selectionHint = missingSelection && (
+    <p id={hintId} className="quiz-error" role="status">
+      {tt('Сақтау үшін дұрыс жауапты белгілеңіз.', 'Чтобы сохранить, отметьте правильный ответ.')}
+    </p>
+  );
   const image = q.image ? quizApi.imageUrl(q.image) : '';
   const list = (key: 'items' | 'answers', label: string, max: number) => (
     <fieldset>
@@ -110,8 +119,9 @@ export function QuestionEditor({
         multiline
       />
       {options.length > 0 && (
-        <fieldset>
+        <fieldset aria-invalid={missingSelection || undefined} aria-describedby={hintId}>
           <legend>{tt('Жауап нұсқалары · дұрысын белгілеңіз', 'Варианты · отметьте верный')}</legend>
+          {selectionHint}
           {options.map((o, i) => (
             <div className="quiz-option-edit" key={i}>
               {q.type !== 'poll' && (
@@ -119,7 +129,7 @@ export function QuestionEditor({
                   <input
                     type={q.type === 'mcq_multi' ? 'checkbox' : 'radio'}
                     name={`correct-${index}`}
-                    checked={q.type === 'mcq_multi' ? !!q.correctIndexes?.includes(i) : q.correctIndex === i}
+                    checked={isCorrectOption(q, i)}
                     onChange={() =>
                       patch(
                         q.type === 'mcq_multi'
@@ -148,9 +158,7 @@ export function QuestionEditor({
                 type="button"
                 className="link-btn"
                 disabled={options.length <= (q.type === 'mcq_multi' ? 3 : 2)}
-                onClick={() =>
-                  patch({ options: options.filter((_, n) => n !== i), correctIndex: 0, correctIndexes: [0] })
-                }
+                onClick={() => change(removeOption(q, i))}
               >
                 {tt('Нұсқаны жою', 'Удалить вариант')}
               </button>
@@ -268,8 +276,9 @@ export function QuestionEditor({
         </div>
       )}
       {q.zones && (
-        <fieldset>
+        <fieldset aria-invalid={missingSelection || undefined} aria-describedby={hintId}>
           <legend>{tt('Аймақтар (сурет өлшемінің пайызы)', 'Области (проценты размера изображения)')}</legend>
+          {selectionHint}
           {q.zones.map((z, i) => (
             <div className="card quiz-stack" key={z.id}>
               <b>
@@ -315,19 +324,14 @@ export function QuestionEditor({
                     checked={q.correctZone === z.id}
                     onChange={() => patch({ correctZone: z.id })}
                   />
-                  {tt('Дұрыс аймақ', 'Верная область')}
+                  {tt('Дұрыс аймақ', 'Верная область')} {i + 1}
                 </label>
               )}
               <button
                 type="button"
                 className="link-btn"
                 disabled={q.zones!.length <= (q.type === 'labeling' ? 2 : 1)}
-                onClick={() =>
-                  patch({
-                    zones: q.zones!.filter((x) => x.id !== z.id),
-                    correctZone: q.zones!.find((x) => x.id !== z.id)?.id,
-                  })
-                }
+                onClick={() => change(removeZone(q, z.id))}
               >
                 {tt('Аймақты жою', 'Удалить область')}
               </button>
