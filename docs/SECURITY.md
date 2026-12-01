@@ -337,6 +337,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/quiz/live/history` | signed-in (own hosted games, RLS) | no | no (no input) | quiz |
 | GET | `/api/quiz/live/sessions/{code}` | anonymous (6-digit game code; title and counts only) | no | yes | quiz |
 | GET | `/api/quiz/live/ws` | anonymous (WebSocket upgrade: signed 2-minute join token from /join or /sessions, Origin must be in ALLOWED_HOSTS; 30 upgrades/IP/min, 5 msg/s per socket) | yes | yes | quiz |
+| GET | `/api/quiz/me/weak` | signed-in (own attempts only, RLS; feature weakspots) | no | yes | quiz |
 | GET | `/api/quiz/media/{name}` | anonymous (media of published public/unlisted quizzes or open live games; 128-bit random names); owner or admin otherwise | no | yes | quiz |
 | GET | `/api/quiz/mine` | signed-in | no | no (no input) | quiz |
 | GET | `/api/quiz/quizzes` | anonymous | no | yes | quiz |

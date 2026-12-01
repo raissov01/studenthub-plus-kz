@@ -97,6 +97,7 @@ quizzes are visible to the owner only.
 | `GET /api/quiz/attempts?quizId=` | signed in | My history (newest first, ≤200) |
 | `GET /api/quiz/attempts/{id}` | own attempt | Stored result |
 | `GET /api/quiz/attempts/{id}/retry` | own attempt | Play view of the wrong questions only («қате жауаптарды қайталау») |
+| `GET /api/quiz/me/weak?days=60` | own attempts (FEATURE_WEAKSPOTS) | Most-missed subjects and repeated-miss questions; `days` 7..180 else 400 `bad_days`; no answer key (docs/WEAKSPOTS.md) |
 | `POST /api/quiz/media?kind=image\|audio` | consented | Upload (multipart field `file`, or raw body) |
 | `GET /api/quiz/media/{name}` | see below | Media bytes |
 | `POST /api/quiz/import/ready` | signed in | Preview ready-made Word/PDF/Excel questions, keys and review issues; nothing saved |

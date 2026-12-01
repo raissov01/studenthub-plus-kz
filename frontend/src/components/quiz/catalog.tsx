@@ -11,6 +11,7 @@ import { quizApi, type AttemptSummary, type QuizMeta } from '@/lib/quiz-api';
 import { AccountGate, ErrorText, Loading, Modal, useTask } from './common';
 import { AssignHomework, HomeworkList } from './homework';
 import { useConfig } from '@/lib/config';
+import { WeakSpotsBlock } from './weak';
 export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }) {
   const { tt, lang } = useApp();
   const acc = useAccount();
@@ -86,6 +87,7 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
         </div>
       ) : tab === 'history' ? (
         <>
+          <WeakSpotsBlock />
           <h2>{tt('Соңғы нәтижелер', 'Последние результаты')}</h2>
           {history.length ? (
             history.map((a) => (

@@ -84,6 +84,7 @@ func Routes(mux httpx.Router) {
 	h("GET /api/quiz/attempts", auth.Need(history))
 	h("GET /api/quiz/attempts/{id}", auth.Need(getAttempt))
 	h("GET /api/quiz/attempts/{id}/retry", auth.Need(retryWrong))
+	h("GET /api/quiz/me/weak", weakOn(auth.Need(weakSpots)))
 	// media, import
 	h("POST /api/quiz/media", w(uploadMedia))
 	h("GET /api/quiz/media/{name}", serveMedia)
@@ -133,6 +134,7 @@ var msgs = map[string]httpx.Msg{
 	"bad_answers":       {KK: "Жауаптар дұрыс жіберілмеді.", RU: "Ответы отправлены неверно."},
 	"ai_off":            {KK: "AI уақытша қолжетімсіз.", RU: "AI временно недоступен."},
 	"ai_daily":          {KK: "Бүгінгі AI лимиті таусылды. Ертең қайталаңыз.", RU: "Дневной лимит AI исчерпан. Попробуйте завтра."},
+	"bad_days":          {KK: "Күн саны 7-ден 180-ге дейін болуы керек.", RU: "Число дней должно быть от 7 до 180."},
 	"ai_minute":         {KK: "Тым жиі. Бір минуттан кейін қайталаңыз.", RU: "Слишком часто. Повторите через минуту."},
 	"ai_upstream":       {KK: "AI дұрыс жауап бермеді. Қайталап көріңіз.", RU: "AI ответил некорректно. Попробуйте ещё раз."},
 	"text_too_short":    {KK: "Мәтін тым қысқа (кемінде 200 таңба).", RU: "Текст слишком короткий (минимум 200 символов)."},
