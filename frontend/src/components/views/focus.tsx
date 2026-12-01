@@ -93,9 +93,10 @@ function Focus() {
   // «24:59 · Фокус» in the tab title while it runs
   useEffect(() => {
     if (!live) return;
-    const before = document.title;
-    document.title = `${shown} · ${tt('Фокус', 'Фокус')}`;
-    return () => { document.title = before; };
+    const root = document.documentElement;
+    root.dataset.titleOverride = `${shown} · ${tt('Фокус', 'Фокус')}`;
+    document.title = root.dataset.titleOverride;
+    return () => { delete root.dataset.titleOverride; };
   }, [live, shown, tt]);
   useWakeLock(st.phase === 'running');
 

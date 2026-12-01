@@ -100,8 +100,9 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [S.lang, S.theme, tg.app]);
   useEffect(() => {
     // the prerendered <title> is Kazakh and Next may put it back after hydration (streamed metadata): keep ours
-    const want = name === 'home' ? 'SIVA' : `${title} — SIVA`;
-    const apply = () => { if (document.title !== want) document.title = want; };
+    const base = name === 'home' ? 'SIVA' : `${title} — SIVA`;
+    // a screen may own the tab title for a while (the focus timer shows the time left): data-title-override on <html>
+    const apply = () => { const want = document.documentElement.dataset.titleOverride || base; if (document.title !== want) document.title = want; };
     apply();
     const watch = new MutationObserver(apply);
     watch.observe(document.head, { subtree: true, childList: true, characterData: true });
