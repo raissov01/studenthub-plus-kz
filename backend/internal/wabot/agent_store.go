@@ -416,6 +416,11 @@ func LoadQuizArtifact(code string) ([]byte, error) {
 // Expired rows are inaccessible immediately. Each pass bounds locks and delete work.
 func sweepAgentState(ctx context.Context) error {
 	groupContexts.cache.expire()
+	// The memory sweep has its own transaction: a failure on either side never blocks the other.
+	return errors.Join(sweepAgentRows(ctx), sweepMemory(ctx))
+}
+
+func sweepAgentRows(ctx context.Context) error {
 	return db.Tx(ctx, func(tx pgx.Tx) error {
 		for _, q := range []string{
 			`delete from wa_sessions where chat_hash in
