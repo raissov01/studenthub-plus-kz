@@ -48,6 +48,9 @@ type AgentLoopRequest struct {
 	Tools     []AgentTool
 	MaxRounds int // 0 = MaxAgentRounds
 	MaxTokens int // 0 = 900
+	// ModelTimeout bounds each model call (0 = none). Tools run under the caller's own context: a long executor
+	// (a quiz takes up to two minutes) is never cut by the model's budget.
+	ModelTimeout time.Duration
 }
 
 // AgentCall is the metadata of one executed tool call (never its result).
@@ -119,7 +122,12 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 		if round == rounds-1 {
 			offered = nil // the last call must be words
 		}
-		resp, err := AgentModel(ctx, llm.Request{Messages: msgs, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.3)}, offered)
+		mctx, cancel := ctx, context.CancelFunc(func() {})
+		if r.ModelTimeout > 0 {
+			mctx, cancel = context.WithTimeout(ctx, r.ModelTimeout)
+		}
+		resp, err := AgentModel(mctx, llm.Request{Messages: msgs, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.3)}, offered)
+		cancel()
 		res.Rounds++
 		if err != nil {
 			res.Latency = time.Since(start)
@@ -168,13 +176,14 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 			}
 			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: c.ID, Text: out})
 		}
-		if silent {
-			res.Silent = true
+		// A tool that already answered (or changed something) wins over a no_reply in the same step.
+		if final {
+			res.Final = true
 			res.Latency = time.Since(start)
 			return res, nil
 		}
-		if final {
-			res.Final = true
+		if silent {
+			res.Silent = true
 			res.Latency = time.Since(start)
 			return res, nil
 		}

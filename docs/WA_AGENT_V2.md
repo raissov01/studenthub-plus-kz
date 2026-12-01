@@ -166,3 +166,16 @@ SIVA_TEST_LIVE_WA_AGENT=1 LLM_PRIMARY=openai:gpt-5.4-mini LLM_FALLBACK=off \
 
   It runs 23 synthetic messages through the real provider with dry-run executors and checks the chosen tool, key arguments,
   silence in a group and the reply language.
+
+## Review fixes (stage 2 review)
+
+- Private photo/material text reaches the model when the photo came in this message or the message points at it.
+- The organisation / city answers of an open certificate dialog are handled by the server (`stepCert`) before the model.
+- The model timeout (60 s) bounds each model call only; executors run under the request context (quizzes keep their own budgets).
+- «Forget me» is executed before the guards and limits, with variants («мені ұмытшы», «забудь меня пожалуйста», «забудь всё обо мне»);
+  in a group it gets a truthful answer (no personal memory there, write in private) and is not stored.
+- The cooldown notice says the message was NOT processed, is limited to once per 30 s and twice per hour per sender, and is charged to the group budget.
+- A command answered by a tool clears the duplicate mark; a bare yes/no with a pending group timetable is handled before the model.
+- `no_reply` next to a tool that already answered or changed something is ignored (the tool wins). A personal-data question in a group never meets silence (prompt rule plus a server safety net: the private-chat hint).
+- Shadow skips blocked groups, link codes and unlink words.
+- `remember_fact` is not offered when the turn has a document, stored material or pasted source, and refuses to save after a web search.

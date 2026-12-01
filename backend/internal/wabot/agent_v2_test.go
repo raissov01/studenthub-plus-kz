@@ -3,6 +3,7 @@ package wabot
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
@@ -220,7 +222,7 @@ func TestV2CooldownIsAnnouncedOnce(t *testing.T) {
 		t.Fatalf("first: %+v", out)
 	}
 	second := Handle(context.Background(), s, groupIn(g, who, "Сива, стипендия қанша?"))
-	if len(second) != 1 || !second[0].Quote || !strings.Contains(second[0].Text, "өңдеп жатырмын") {
+	if len(second) != 1 || !second[0].Quote || !strings.Contains(second[0].Text, "өңдемедім") {
 		t.Fatalf("the cooldown was not explained: %+v", second)
 	}
 	if third := Handle(context.Background(), s, groupIn(g, who, "Сива, жатақхана қайда?")); len(third) != 0 {
@@ -638,5 +640,182 @@ func TestV2GroupPersonalQuestionNeverMeetsSilence(t *testing.T) {
 	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, менің бағаларым қандай?"))
 	if len(out) != 1 || !out[0].Quote || !strings.Contains(out[0].Text, "жеке") && !strings.Contains(out[0].Text, "личн") {
 		t.Fatalf("silence on a personal question: %+v", out)
+	}
+}
+
+func TestV2PrivatePhotoTextReachesTheModel(t *testing.T) {
+	s := v2env(t, true)
+	who := nextChat(false)
+	key := s.HashHex("chat", who)
+	th := agentThread{Source: "Тақырып: Ньютонның екінші заңы F=ma"}
+	if err := saveAgentThread(context.Background(), s, key, &th); err != nil {
+		t.Fatal(err)
+	}
+	m := useModel(t, sayStep("Бұл F=ma."), sayStep("Қайдан білейін?"))
+	Handle(context.Background(), s, Incoming{ID: "p1", Chat: who, Text: "осы суреттегіні түсіндіріп берші"})
+	if !strings.Contains(m.allText(0), "Ньютонның екінші заңы") {
+		t.Fatalf("the stored photo text did not reach the model:\n%s", m.allText(0))
+	}
+	Handle(context.Background(), s, Incoming{ID: "p2", Chat: who, Text: "ал Қазақстан астанасы қай қала?"})
+	if strings.Contains(m.allText(1), "<image_transcription>") {
+		t.Fatal("unrelated turn got the stored material")
+	}
+}
+
+func TestV2CertificateOrgAnswerStaysInTheDialog(t *testing.T) {
+	s := v2env(t, true)
+	useTools(t)
+	uid := newUser(t, "kk")
+	who := nextChat(false)
+	linkChat(t, s, uid, who)
+	if err := saveSession(context.Background(), s, who, uid, &Session{Flow: "cert", Step: "org", ServiceID: 0, Tier: 1, NeedRegion: true}); err != nil {
+		t.Fatal(err)
+	}
+	m := useModel(t, sayStep("модель"))
+	out := Handle(context.Background(), s, Incoming{ID: "c1", Chat: who, Text: "Kaspi Bank"})
+	if m.calls() != 0 || len(out) != 1 || !strings.Contains(out[0].Text, "city") {
+		t.Fatalf("org answer: calls=%d %+v", m.calls(), out)
+	}
+	sess, err := loadSession(context.Background(), s, who, uid)
+	if err != nil || sess == nil || sess.Step != "region" || sess.Org != "Kaspi Bank" {
+		t.Fatalf("dialog did not advance: %+v %v", sess, err)
+	}
+}
+
+func TestV2ForgetVariantsComeBeforeGuardsAndLimits(t *testing.T) {
+	t.Setenv("WA_SENDER_DAILY", "1")
+	s := v2env(t, true)
+	m := useModel(t, sayStep("жауап"))
+	who := nextChat(false)
+	Handle(context.Background(), s, Incoming{ID: "f0", Chat: who, Text: "сәлем"}) // spends the daily limit
+	for i, q := range []string{"мені ұмытшы", "забудь меня пожалуйста", "забудь всё обо мне", "Forget me"} {
+		out := Handle(context.Background(), s, Incoming{ID: "f" + itoa(i+1), Chat: who, Text: q})
+		if len(out) != 1 || !strings.Contains(strings.ToLower(out[0].Text), "забыл") && !strings.Contains(out[0].Text, "ұмыттым") && !strings.Contains(out[0].Text, "forgot") {
+			t.Errorf("%q was not executed: %+v", q, out)
+		}
+	}
+	if m.calls() != 1 {
+		t.Fatalf("a forget request reached the model: %d", m.calls())
+	}
+}
+
+func TestV2GroupForgetIsTruthfulAndNotStored(t *testing.T) {
+	s := v2env(t, true)
+	m := useModel(t, sayStep("жауап"))
+	g := nextChat(true)
+	out := Handle(context.Background(), s, groupIn(g, nextChat(false), "Сива, мені ұмыт"))
+	if len(out) != 1 || strings.Contains(out[0].Text, "ұмыттым") || !strings.Contains(out[0].Text, "жеке") || m.calls() != 0 {
+		t.Fatalf("group forget: %+v calls=%d", out, m.calls())
+	}
+	if turns := groupContexts.load(context.Background(), s, g).turns; len(turns) != 0 {
+		t.Fatalf("the forget request was stored in the group context: %v", turns)
+	}
+}
+
+func TestV2CooldownNoticeIsChargedToTheGroupBudget(t *testing.T) {
+	t.Setenv("WA_GROUP_DAILY", "1")
+	s := v2env(t, true)
+	useModel(t, sayStep("Жауап."))
+	g, who := nextChat(true), nextChat(false)
+	Handle(context.Background(), s, groupIn(g, who, "Сива, бірінші"))
+	out := Handle(context.Background(), s, groupIn(g, who, "Сива, екінші"))
+	if len(out) != 1 || strings.Contains(out[0].Text, "өңдемедім") {
+		t.Fatalf("the notice must pass the group budget, got %+v", out)
+	}
+}
+
+func TestV2GroupCommandsAreRepeatableAndPendingYesNoIsDeterministic(t *testing.T) {
+	s := v2env(t, true)
+	noCooldown(t)
+	ttFixture(t)
+	m := useModel(t, callStep("group_timetable", `{"action":"status"}`))
+	g, who := nextChat(true), nextChat(false)
+	in := groupIn(g, who, "Сива, кесте қалай тұр")
+	in.SenderAdmin = true
+	for i := 0; i < 2; i++ {
+		out := Handle(context.Background(), s, in)
+		if len(out) != 1 || strings.Contains(out[0].Text, "жаңа ғана") {
+			t.Fatalf("repeat %d: %+v", i, out)
+		}
+	}
+	// a pending confirmation: the admin's bare «иә» is handled before the model
+	hash := s.HashHex("chat", g)
+	var gid int64
+	_ = db.QueryRow(context.Background(), `select group_id from katu_tt_groups where code='06-057-25-02'`).Scan(&gid)
+	enc, _ := s.Seal(0, NormalizeChat(g))
+	if err := gtExec(context.Background(), `insert into wa_group_timetable (group_hash, chat_enc, tt_group_id, code, status, lang, enabled_by, last_version) values ($1,$2,$3,'06-057-25-02','pending','kk',$4,0)`, hash, enc, gid, s.HashHex("sender", who)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gtExec(context.Background(), `delete from wa_group_timetable where group_hash = $1`, hash) })
+	before := m.calls()
+	yes := groupIn(g, who, "Сива, иә")
+	yes.SenderAdmin = true
+	out := Handle(context.Background(), s, yes)
+	if m.calls() != before || len(out) != 1 || !strings.Contains(out[0].Text, "07:30") {
+		t.Fatalf("pending confirmation: calls %d->%d %+v", before, m.calls(), out)
+	}
+}
+
+func TestV2ShadowSkipsBlockedGroupsAndLinkCodes(t *testing.T) {
+	s := env(t, true)
+	t.Setenv("WA_AGENT_V2_SHADOW", "true")
+	t.Setenv("WA_GROUP_KEYWORDS", "")
+	t.Setenv("OPENAI_API_KEY", "sk-test-not-used")
+	memLimits(t)
+	useAI(t)
+	m := useModel(t, sayStep("x"))
+	g := nextChat(true)
+	if err := gtExec(context.Background(), `insert into wa_group_blocks (group_hash) values ($1) on conflict do nothing`, s.HashHex("chat", g)); err != nil {
+		t.Skip("wa_group_blocks is not writable here: ", err)
+	}
+	Handle(context.Background(), s, groupIn(g, nextChat(false), "Сива, сәлем қалайсың"))
+	code, _ := NewCode()
+	Handle(context.Background(), s, Incoming{Chat: nextChat(false), Text: code})
+	Handle(context.Background(), s, Incoming{Chat: nextChat(false), Text: "тоқтат"})
+	waitShadow()
+	if m.calls() != 0 {
+		t.Fatalf("shadow sent %d blocked / account-state messages to the model", m.calls())
+	}
+}
+
+func TestV2RememberFactIsNotOfferedAroundMaterialOrWebSearch(t *testing.T) {
+	s := v2env(t, true)
+	mem := &fakeMemory{}
+	old := agentContextProvider
+	agentContextProvider = mem
+	t.Cleanup(func() { agentContextProvider = old })
+	now := time.Now()
+	u := &auth.User{ID: 1, Lang: "kk", ConsentAt: &now}
+	mk := func(th *agentThread, in Incoming, q string) *v2Turn {
+		return &v2Turn{s: s, in: in, q: q, lang: "kk", u: u, thread: th, memReq: &ContextRequest{}}
+	}
+	has := func(e *v2Turn) bool {
+		for _, tl := range e.toolSet(context.Background()) {
+			if tl.Tool.Name == "remember_fact" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(mk(&agentThread{}, Incoming{}, "мен 2-курс студентпін")) {
+		t.Fatal("remember_fact must be offered in a clean private turn")
+	}
+	if has(mk(&agentThread{Source: "конспект мәтіні"}, Incoming{}, "сәлем")) {
+		t.Error("offered with stored material")
+	}
+	if has(mk(&agentThread{}, Incoming{Document: &Document{FileName: "a.pdf"}}, "сәлем")) {
+		t.Error("offered with a document")
+	}
+	e := mk(&agentThread{}, Incoming{}, "мен физикамын")
+	var run func(context.Context, json.RawMessage) (chat.AgentToolResult, error)
+	for _, tl := range e.toolSet(context.Background()) {
+		if tl.Tool.Name == "remember_fact" {
+			run = tl.Run
+		}
+	}
+	e.kinds = append(e.kinds, "web_search")
+	r, _ := run(context.Background(), json.RawMessage(`{"fact":"сайттан алынған нәрсе"}`))
+	if len(mem.facts) != 0 || !strings.Contains(r.Output, "not saved") {
+		t.Fatalf("a fact was saved after a web search: %v %+v", mem.facts, r)
 	}
 }
