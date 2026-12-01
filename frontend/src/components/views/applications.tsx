@@ -11,7 +11,7 @@ import {
   byNextAction, canMove, editApp, markApplied, mergeApps, NOTE_MAX, sectionOf, STAGE_LABEL, STAGES, type AppRow, type Section, type Stage,
 } from '@/lib/applications';
 import type { Job } from '@/lib/types';
-import { ChecklistsSection } from '@/components/views/doccheck-list';
+import { ChecklistSyncNotice, ChecklistsSection, ImportDeviceChecklists } from '@/components/views/doccheck-list';
 
 const STAGE_ICON: Record<Stage, 'send' | 'mic' | 'award' | 'x' | 'back'> = { sent: 'send', interview: 'mic', offer: 'award', rejected: 'x', withdrawn: 'back' };
 const STAGE_TONE: Record<Stage, string> = { sent: 'b-sky', interview: 'b-sun', offer: 'b-ok', rejected: 'b-line', withdrawn: 'b-line' };
@@ -40,16 +40,22 @@ export function ApplicationsScreen() {
   const groups: [Section, string][] = [['active', tt('Жүріп жатқан', 'В процессе')], ['offer', tt('Ұсыныс', 'Офферы')], ['closed', tt('Жабылған', 'Закрытые')]];
   if (!rows.length && !preparing) {
     return (
-      <Empty icon="briefcase" action={<button className="btn secondary" type="button" onClick={() => go('opps:jobs')}>{tt('Жұмыс іздеу', 'Найти работу')}</button>}>
-        {tt('Әзірге өтінім жоқ. Вакансия бетінде «Өтінім бердім» дегенде, ол осында сатысымен, еске салу күнімен және жазбаңызбен шығады.',
-          'Откликов пока нет. Нажмите «Я откликнулся» на странице вакансии — он появится здесь со стадией, датой напоминания и заметкой.')}
-      </Empty>
+      <>
+        <ChecklistSyncNotice />
+        <ImportDeviceChecklists />
+        <Empty icon="briefcase" action={<button className="btn secondary" type="button" onClick={() => go('opps:jobs')}>{tt('Жұмыс іздеу', 'Найти работу')}</button>}>
+          {tt('Әзірге өтінім жоқ. Вакансия бетінде «Өтінім бердім» дегенде, ол осында сатысымен, еске салу күнімен және жазбаңызбен шығады.',
+            'Откликов пока нет. Нажмите «Я откликнулся» на странице вакансии — он появится здесь со стадией, датой напоминания и заметкой.')}
+        </Empty>
+      </>
     );
   }
   return (
     <>
       <p className="small muted">{tt('Сыртқы сайттағы және қосымшадағы өтінімдер бір жерде. Жазба мен еске салу күні тек осы құрылғыда сақталады.',
         'Отклики на внешних сайтах и в приложении — в одном месте. Заметка и дата напоминания хранятся только на этом устройстве.')}</p>
+      <ChecklistSyncNotice />
+      <ImportDeviceChecklists />
       <ChecklistsSection />
       {groups.map(([sec, title]) => {
         const list = rows.filter(r => sectionOf(r.stage) === sec);

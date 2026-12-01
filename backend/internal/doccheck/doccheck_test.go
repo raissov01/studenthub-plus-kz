@@ -54,7 +54,7 @@ func count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
-func do(t *testing.T, method, path string, uid int64, body any) *httptest.ResponseRecorder {
+func do(t *testing.T, method, path string, uid int64, body any, headers ...[2]string) *httptest.ResponseRecorder {
 	t.Helper()
 	var b []byte
 	if body != nil {
@@ -62,6 +62,9 @@ func do(t *testing.T, method, path string, uid int64, body any) *httptest.Respon
 	}
 	r := httptest.NewRequest(method, path, bytes.NewReader(b))
 	r.Header.Set("Origin", "http://localhost")
+	for _, h := range headers {
+		r.Header.Set(h[0], h[1])
+	}
 	if uid != 0 {
 		tok, err := auth.Sign(auth.Claims{UserID: uid, Version: 1, Exp: time.Now().Add(time.Hour).Unix()})
 		if err != nil {
@@ -83,7 +86,8 @@ func body(done []string, at int64) map[string]any {
 }
 
 type listResp struct {
-	Items []struct {
+	PrunedThrough int64
+	Items         []struct {
 		Key      string
 		Title    map[string]string
 		Done     []string
@@ -137,8 +141,11 @@ func TestChecklistRoundTripAndLaterChangeWins(t *testing.T) {
 	if w := do(t, "DELETE", "/api/me/doc-checklists/prog-sch-chevening", u, nil); w.Code != 200 {
 		t.Fatalf("delete is idempotent: %d", w.Code)
 	}
-	if n := count(t, `select count(*) from doc_checklists where user_id = $1`, u); n != 0 {
-		t.Fatalf("rows after delete: %d", n)
+	if got := get(t, u); len(got.Items) != 1 || len(got.Items[0].Done) != 0 || got.Items[0].Deadline != "" {
+		t.Fatalf("another device must see a clear after DELETE: %+v", got)
+	}
+	if w := do(t, "PUT", "/api/me/doc-checklists/prog-sch-chevening", u, b); w.Code != 200 || !strings.Contains(w.Body.String(), `"applied":false`) {
+		t.Fatalf("stale device write after DELETE: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -198,5 +205,98 @@ func TestChecklistCap(t *testing.T) {
 	// an existing list can still change
 	if w := do(t, "PUT", "/api/me/doc-checklists/opp-c0", u, body([]string{"x"}, ms(0))); w.Code != 200 {
 		t.Fatalf("existing at the cap: %d", w.Code)
+	}
+}
+
+func putCheck(t *testing.T, u int64, key string, done []string, at int64, wantStatus int, wantResult string) {
+	t.Helper()
+	b := body(done, at)
+	b["deadline"] = ""
+	w := do(t, "PUT", "/api/me/doc-checklists/"+key, u, b)
+	if w.Code != wantStatus || !strings.Contains(w.Body.String(), wantResult) {
+		t.Fatalf("put %s: %d %s, want %d %s", key, w.Code, w.Body, wantStatus, wantResult)
+	}
+}
+
+func TestChecklistsFollowSecondDeviceAfterHundredClears(t *testing.T) {
+	u := newUser(t)
+	first, cleared, next := ms(3), ms(2), ms(1)
+	for i := 0; i < 100; i++ {
+		putCheck(t, u, fmt.Sprintf("opp-list-%03d", i), []string{"id"}, first, 200, `"applied":true`)
+	}
+	// Device B has the old full snapshot while A clears its working copy.
+	old := get(t, u).Items
+	if len(old) != 100 {
+		t.Fatalf("device B saw %d started lists", len(old))
+	}
+	putCheck(t, u, "opp-next", []string{"id"}, next, 400, "too_many")
+	for _, c := range old {
+		putCheck(t, u, c.Key, nil, cleared, 200, `"applied":true`)
+	}
+	putCheck(t, u, "opp-next", []string{"id"}, next, 200, `"applied":true`)
+	// A delayed request from B has both an old version and a version tied with a clear.
+	putCheck(t, u, old[0].Key, old[0].Done, old[0].At, 200, `"applied":false`)
+	putCheck(t, u, old[1].Key, old[1].Done, cleared, 200, `"applied":false`)
+	var active []string
+	for _, c := range get(t, u).Items {
+		if len(c.Done) != 0 || c.Deadline != "" {
+			active = append(active, c.Key)
+		}
+	}
+	if len(active) != 1 || active[0] != "opp-next" {
+		t.Fatalf("device B should see only the 101st list: %v", active)
+	}
+	// An explicit later edit to a previously cleared key can restart it.
+	putCheck(t, u, old[0].Key, []string{"cv"}, next, 200, `"applied":true`)
+}
+
+func TestChecklistCompactionStillRejectsStaleDeviceWrites(t *testing.T) {
+	u, other := newUser(t), newUser(t)
+	start, cleared, later := ms(4), ms(3), ms(2)
+	putCheck(t, u, "opp-expired", []string{"id"}, start, 200, `"applied":true`)
+	putCheck(t, u, "opp-expired", nil, cleared, 200, `"applied":true`)
+	for i := 0; i < maxTombstones; i++ {
+		putCheck(t, u, fmt.Sprintf("opp-clear-%03d", i), nil, later, 200, `"applied":true`)
+	}
+	got := get(t, u)
+	if len(got.Items) != maxTombstones || got.PrunedThrough != cleared {
+		t.Fatalf("unexpected marker retention: %d rows, cutoff %d", len(got.Items), got.PrunedThrough)
+	}
+	for _, c := range got.Items {
+		if c.Key == "opp-expired" {
+			t.Fatal("the oldest clear was not compacted")
+		}
+	}
+	putCheck(t, u, "opp-expired", []string{"id"}, start, 409, "stale")
+	putCheck(t, u, "opp-expired", []string{"id"}, cleared, 409, "stale")
+	putCheck(t, other, "opp-expired", []string{"id"}, start, 200, `"applied":true`)
+	if got := get(t, other); got.PrunedThrough != 0 {
+		t.Fatalf("another account got the cutoff: %+v", got)
+	}
+	putCheck(t, u, "opp-expired", []string{"new-id"}, later, 200, `"applied":true`)
+}
+
+func TestChecklistImportCreatesOnlyAbsentKeys(t *testing.T) {
+	u := newUser(t)
+	accountAt, unownedAt := ms(2), ms(1)
+	putCheck(t, u, "opp-active", []string{"account"}, accountAt, 200, `"applied":true`)
+	putCheck(t, u, "opp-cleared", nil, accountAt, 200, `"applied":true`)
+	for _, key := range []string{"opp-active", "opp-cleared", "opp-new"} {
+		w := do(t, "PUT", "/api/me/doc-checklists/"+key, u, body([]string{"guest"}, unownedAt), [2]string{"If-None-Match", "*"})
+		switch key {
+		case "opp-new":
+			if w.Code != 200 || !strings.Contains(w.Body.String(), `"applied":true`) {
+				t.Fatalf("copy new key: %d %s", w.Code, w.Body)
+			}
+		default:
+			if w.Code != 412 || !strings.Contains(w.Body.String(), "already_exists") {
+				t.Fatalf("copy existing key: %d %s", w.Code, w.Body)
+			}
+		}
+	}
+	got := get(t, u)
+	if len(got.Items) != 3 || strings.Join(got.Items[0].Done, ",") != "account" || len(got.Items[1].Done) != 0 ||
+		strings.Join(got.Items[2].Done, ",") != "guest" {
+		t.Fatalf("copy changed an existing key: %+v", got)
 	}
 }

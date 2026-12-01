@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, onboard, fits, label, withContent, deviceState } from './fixtures';
 import { content, opportunity } from './content';
 import { PROGRAMMES } from '../src/features/doccheck/data';
-import { textKey } from '../src/features/doccheck/logic';
+import { textKey, type DocCheck } from '../src/features/doccheck/logic';
 import type { Lang } from '../src/lib/types';
 
 test.beforeEach(({}, info) => { test.skip(!/-390$/.test(info.project.name), '390 px projects only'); });
@@ -120,6 +120,8 @@ test('programme page: official sources, an own date, the card shows the progress
 
 const user = (lang: Lang) => ({ id: 616, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'Сейфуллин университеті', faculty: 'Экономика' });
 
+const accountChecks = (page: Page): Promise<DocCheck[]> => page.evaluate(() => JSON.parse(localStorage.getItem('studenthub.doccheck.owner.616') || '[]'));
+
 test('signed in: the server copy merges in and a tick is sent', async ({ page, lang }) => {
   await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
   await page.route('**/api/applications/my', route => route.fulfill({ json: { applications: [] } }));
@@ -135,7 +137,7 @@ test('signed in: the server copy merges in and a tick is sent', async ({ page, l
       const b = req.postDataJSON();
       puts.push({ key, done: b.done });
       items = [...items.filter(i => i.key !== key), { key, ...b }];
-      return route.fulfill({ json: { key } });
+      return route.fulfill({ json: { key, applied: true } });
     }
     return route.fulfill({ json: { deleted: true } });
   });
@@ -154,5 +156,68 @@ test('signed in: the server copy merges in and a tick is sent', async ({ page, l
   await page.getByRole('dialog').getByRole('button', { name: label(lang, 'Иә, тазалау', 'Да, очистить') }).click();
   await expect(page.locator('#docLists')).toHaveCount(0);
   await expect.poll(() => puts.findLast(p => p.key === 'prog-sch-gks')?.done.length ?? -1).toBe(0);
-  await expect.poll(async () => (await deviceState(page)).docChecks.length).toBe(0);
+  await expect.poll(async () => (await accountChecks(page)).length).toBe(0);
+});
+
+test('a rejected new list stays on this device and can be retried', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
+  const gks = PROGRAMMES.find(x => x.key === 'sch-gks')!;
+  const key = 'prog-sch-gks';
+  let accepts = false;
+  let items: DocCheck[] = [];
+  const attempts: DocCheck[] = [];
+  await page.route('**/api/me/doc-checklists**', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { items } });
+    const sent = { ...route.request().postDataJSON(), key } as DocCheck;
+    attempts.push(sent);
+    if (!accepts) return route.fulfill({ status: 400, json: { error: { code: 'too_many', message: 'fixture' } } });
+    items = [sent];
+    return route.fulfill({ json: { key, applied: true } });
+  });
+  await onboard(page, lang);
+  await page.goto('/prep/sch-gks');
+  const doc = page.locator('#docPrep');
+  const checkbox = doc.getByLabel(gks.docs[0].name[lang], { exact: true });
+  await checkbox.check();
+  const retry = doc.getByRole('button', { name: t('Синхрондауды қайталау', 'Повторить синхронизацию') });
+  await expect(doc.getByRole('status')).toContainText(t('Құжат тізімдері синхрондалмады.', 'Списки документов не синхронизированы.'));
+  await expect(checkbox).toBeChecked();
+  expect(items).toEqual([]);
+  expect(await accountChecks(page)).toEqual([attempts[0]]);
+  accepts = true;
+  await retry.focus();
+  await retry.press('Enter');
+  await expect(retry).toHaveCount(0);
+  expect(items).toEqual([attempts[0]]);
+  expect(attempts).toHaveLength(2);
+});
+
+test('a concurrent clear wins even if it landed between pull and push', async ({ page, lang }) => {
+  await page.route('**/api/me', route => route.fulfill({ json: { user: user(lang), needsConsent: false, inboxUnread: 0 } }));
+  const gks = PROGRAMMES.find(x => x.key === 'sch-gks')!;
+  const key = 'prog-sch-gks';
+  let server: DocCheck = { key, title: { kk: 'GKS', ru: 'GKS' }, done: [gks.docs[0].key], total: gks.docs.length, deadline: '', at: Date.now() - 60_000 };
+  let pushes = 0;
+  let pulls = 0;
+  await page.route('**/api/me/doc-checklists**', route => {
+    if (route.request().method() === 'GET') {
+      pulls++;
+      return route.fulfill({ json: { items: [server] } });
+    }
+    pushes++;
+    const { at } = route.request().postDataJSON();
+    server = { ...server, done: [], at }; // cleared on the second device with the same version time
+    return route.fulfill({ json: { key, applied: false } });
+  });
+  await onboard(page, lang);
+  await page.goto('/prep/sch-gks');
+  const doc = page.locator('#docPrep');
+  await expect(doc.getByLabel(gks.docs[0].name[lang], { exact: true })).toBeChecked();
+  const initialPulls = pulls;
+  await doc.getByLabel(gks.docs[1].name[lang], { exact: true }).check();
+  await expect(doc.locator('[data-progress]')).toHaveAttribute('data-progress', `0/${gks.docs.length}`);
+  expect(await accountChecks(page)).toEqual([]);
+  expect(pulls).toBeGreaterThanOrEqual(initialPulls + 2);
+  expect(pushes).toBe(1);
 });

@@ -119,7 +119,8 @@ export function daysLeft(deadline: string | null | undefined, today: Ymd): numbe
 /** can this list change: an existing list always; a new one only under the cap (MAX_LISTS started lists — the
     server keeps no more, so dropping an old list here would only make the server bring it back) */
 export function canStart(list: DocCheck[], key: string): boolean {
-  return list.some(c => c.key === key) || list.length < MAX_LISTS;
+  const active = list.filter(c => !isEmpty(c));
+  return active.some(c => c.key === key) || active.length < MAX_LISTS;
 }
 
 /** tick or untick one item; the list is created on the first change (unchanged when the cap is reached: canStart) */
@@ -127,24 +128,30 @@ export function toggleItem(list: DocCheck[], key: string, base: { title: Tr; tot
   const cur = list.find(c => c.key === key);
   const done = new Set(cur ? cur.done : seed ?? []);
   if (on) done.add(item); else done.delete(item);
-  const next: DocCheck = { key, title: base.title, done: [...done].slice(0, MAX_ITEMS), total: base.total, deadline: cur?.deadline ?? '', at: now };
-  if (cur) return list.map(c => (c.key === key ? next : c));
-  return canStart(list, key) ? [...list, next] : list;
+  const next: DocCheck = { key, title: base.title, done: [...done].slice(0, MAX_ITEMS), total: base.total, deadline: cur?.deadline ?? '', at: nextChange(cur, now) };
+  return changeList(list, cur, next);
 }
 
 /** the student's own target date ('' clears it) */
 export function setDeadline(list: DocCheck[], key: string, base: { title: Tr; total: number }, deadline: string, now: number, seed?: Set<string>): DocCheck[] {
   const d = isYmd(deadline) ? deadline : '';
   const cur = list.find(c => c.key === key);
-  const next: DocCheck = { key, title: base.title, done: cur ? cur.done : [...(seed ?? [])], total: base.total, deadline: d, at: now };
-  if (cur) return list.map(c => (c.key === key ? next : c));
-  return canStart(list, key) ? [...list, next] : list;
+  const next: DocCheck = { key, title: base.title, done: cur ? cur.done : [...(seed ?? [])], total: base.total, deadline: d, at: nextChange(cur, now) };
+  return changeList(list, cur, next);
 }
+
+function changeList(list: DocCheck[], current: DocCheck | undefined, next: DocCheck): DocCheck[] {
+  if (isEmpty(next) && !current) return list;
+  if (!isEmpty(next) && !canStart(list, next.key)) return list;
+  return current ? list.map(c => c.key === next.key ? next : c) : [...list, next];
+}
+
+const nextChange = (current: DocCheck | undefined, now: number) => current ? Math.max(now, current.at + 1) : now;
 
 /** «Тізімді тазалау»: the list becomes an empty tombstone with a fresh change time, so the clearing reaches the server
     and the other devices (a later empty copy wins the merge); it leaves the device once the server holds it (pruneSynced) */
 export function clearList(list: DocCheck[], key: string, now: number): DocCheck[] {
-  return list.map(c => (c.key === key ? { ...c, done: [], deadline: '', at: now } : c));
+  return list.map(c => (c.key === key ? { ...c, done: [], deadline: '', at: nextChange(c, now) } : c));
 }
 
 /** an empty list: nothing ticked, no date */
@@ -165,7 +172,7 @@ export function cleanDocChecks(raw: unknown): DocCheck[] {
     seen.add(c.key);
     out.push(c);
   }
-  return out.slice(-MAX_LISTS);
+  return out;
 }
 
 export function cleanOne(x: unknown): DocCheck | null {
@@ -188,7 +195,9 @@ export function mergeChecks(local: DocCheck[], server: DocCheck[]): DocCheck[] {
   const byKey = new Map(local.map(c => [c.key, c]));
   for (const s of server) {
     const l = byKey.get(s.key);
-    if (!l ? !isEmpty(s) : s.at > l.at) byKey.set(s.key, s);
+    if (!l ? !isEmpty(s) : s.at > l.at || (s.at === l.at && (isEmpty(s) || !isEmpty(l)))) {
+      byKey.set(s.key, s);
+    }
   }
   return [...byKey.values()];
 }
@@ -206,7 +215,7 @@ export function serialRunner(job: () => Promise<void>): () => Promise<void> {
   };
 }
 
-export const checkSig = (c: DocCheck) => `${c.at}|${c.deadline}|${c.total}|${[...c.done].sort().join(',')}`;
+export const checkSig = (c: DocCheck) => JSON.stringify([c.at, c.deadline, c.total, [...c.done].sort(), c.title.kk, c.title.ru]);
 
 /** what to send: lists the server does not hold in this version yet */
 export function checkPuts(list: DocCheck[], synced: Record<string, string>): DocCheck[] {

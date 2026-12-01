@@ -120,6 +120,19 @@ test('a new list over the cap is refused, not made by dropping an old one', () =
   assert.deepEqual(toggleItem(full, 'opp-o0', base, 'b', true, 999)[0].done, ['a', 'b']);
 });
 
+test('100 offline clears leave room for the 101st list and survive a reload together', () => {
+  let device: DocCheck[] = [];
+  for (let i = 0; i < 100; i++) {
+    const key = 'opp-list-' + i;
+    device = toggleItem(device, key, base, 'passport', true, i * 2 + 1);
+    device = clearList(device, key, i * 2 + 2);
+  }
+  device = toggleItem(device, 'opp-list-101', base, 'passport', true, 201);
+  const restored = cleanDocChecks(JSON.parse(JSON.stringify(device)));
+  assert.deepEqual(startedLists(restored, '2026-12-01').map(row => row.key), ['opp-list-101']);
+  assert.equal(checkPuts(restored, {}).length, 101, 'no offline clears were discarded on reload');
+});
+
 test('a sync asked for while one runs runs once more afterwards (no change is lost)', async () => {
   let runs = 0;
   let release: () => void = () => {};

@@ -5,17 +5,79 @@
 import { useState } from 'react';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Icon, SectionHead } from '@/components/ui';
-import { useAccount } from '@/lib/account';
-import { useHydrated } from '@/lib/store';
+import { getDeviceSession, useDeviceSession, type DeviceSession } from '@/lib/account';
+import { deviceDocChecksToImport, getState, useHydrated } from '@/lib/store';
 import { almatyYmd } from '@/lib/calendar';
 import {
   canStart, clearList, daysLeft, doneOf, MAX_LISTS, platonusShortcut, progressOf, setDeadline, startedLists, toggleItem, viewOfList, type DocCheck, type DocKind,
 } from '@/features/doccheck/logic';
+import { checklistChangeTime, checklistWasCleared, importDeviceChecklists, useChecklistSyncStatus } from '@/features/doccheck/sync';
 import type { LText, Opportunity } from '@/lib/types';
 
 export interface CheckItem { key: string; name: LText; note?: LText; kind?: DocKind; url?: string; checked?: string }
 
 const dateOf = (ymd: string) => new Date(ymd + 'T00:00:00');
+
+export function ChecklistSyncNotice() {
+  const { tt } = useApp();
+  const { issue, running, retry } = useChecklistSyncStatus();
+  const details = {
+    too_many: tt('Керек емес тізімді «Менің өтінімдерім» бетінде тазалаңыз.', 'Очистите ненужный список на странице «Мои отклики».'),
+    stale: tt('Ескі өзгерісті жіберу үшін тізімді қайта өзгертіңіз немесе тазалаңыз.', 'Чтобы отправить устаревшее изменение, обновите или очистите список.'),
+    invalid: tt('Тізімдегі белгілер мен мерзімді тексеріп, қайта көріңіз.', 'Проверьте отметки и срок в списке и попробуйте ещё раз.'),
+    retry: '',
+  };
+  return (
+    <div>
+      <div role="status">
+        {issue ? (
+          <p className="small">
+            {tt('Құжат тізімдері синхрондалмады. Өзгерістер әзірге осы құрылғыда.', 'Списки документов не синхронизированы. Изменения пока доступны на этом устройстве.')}
+            {details[issue] ? ` ${details[issue]}` : ''}
+          </p>
+        ) : null}
+      </div>
+      {issue ? (
+        <button className="btn secondary" type="button" disabled={running} onClick={retry}>
+          {running ? tt('Синхрондалып жатыр…', 'Синхронизация…') : tt('Синхрондауды қайталау', 'Повторить синхронизацию')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function ImportDeviceChecklists() {
+  const { S, tt, openSheet } = useApp();
+  const session = useDeviceSession();
+  const { canImport } = useChecklistSyncStatus();
+  const [attempt, setAttempt] = useState<{ session: DeviceSession; phase: 'copying' | 'done' | 'failed' }>();
+  if (!session.canSync || !canImport) return null;
+  const phase = attempt?.session === session ? attempt.phase : null;
+  const hasLists = deviceDocChecksToImport(S, checklistWasCleared).length > 0;
+  const copy = () => openSheet(<ConfirmSheet
+    msg={tt('Осы құрылғыда аккаунтсыз сақталған тізімдерді аккаунтыңызға көшіру керек пе?', 'Скопировать списки, сохранённые на этом устройстве без привязки к аккаунту, в ваш аккаунт?')}
+    yesLabel={tt('Тізімдерді көшіру', 'Скопировать списки')}
+    yes={async () => {
+      if (session !== getDeviceSession()) return;
+      setAttempt({ session, phase: 'copying' });
+      const copied = await importDeviceChecklists(session, deviceDocChecksToImport(getState(), checklistWasCleared));
+      if (session === getDeviceSession()) setAttempt({ session, phase: copied ? 'done' : 'failed' });
+    }} />);
+  return (
+    <div>
+      {hasLists || phase === 'copying' ? (
+        <button className="btn secondary" type="button" onClick={copy} disabled={phase === 'copying'}>
+          {tt('Құрылғыдағы тізімдерді көшіру', 'Скопировать списки с устройства')}
+        </button>
+      ) : null}
+      <div role="status" className="small">
+        {phase === 'copying' ? tt('Тізімдер көшіріліп жатыр…', 'Копируем списки…') : null}
+        {phase === 'done' ? tt('Көшіру аяқталды.', 'Копирование завершено.') : null}
+        {phase === 'failed' ? tt('Кейбір тізімдер көшірілмеді. Оларды аккаунтсыз режимде ашуға болады.', 'Некоторые списки не удалось скопировать. Их можно открыть без входа в аккаунт.') : null}
+      </div>
+    </div>
+  );
+}
 
 /** the progress line: «3/8 дайын», a meter and the days left */
 export function ProgressLine({ done, total, left }: { done: number; total: number; left: number | null }) {
@@ -37,6 +99,7 @@ export function DocChecklist({ listKey, title, items, deadline, ownDeadline, leg
   legacy?: Record<string, boolean>; rawDocs?: LText[];
 }) {
   const { S, tt, L, I, update, go, toast } = useApp();
+  const session = useDeviceSession();
   const check = S.docChecks.find(c => c.key === listKey);
   const done = doneOf(check, items, legacy, rawDocs);
   const p = progressOf(items, done);
@@ -48,6 +111,7 @@ export function DocChecklist({ listKey, title, items, deadline, ownDeadline, leg
   const base = { title, total: items.length };
   /** a new list over the cap: say so instead of dropping an old one */
   const room = () => {
+    if (session !== getDeviceSession()) return false;
     if (canStart(S.docChecks, listKey)) return true;
     toast(tt(`Ең көбі ${MAX_LISTS} тізім. «Менің өтінімдерім» бетінде керек емесін тазалаңыз.`, `Не больше ${MAX_LISTS} списков. Очистите ненужные на странице «Мои отклики».`));
     return false;
@@ -56,11 +120,12 @@ export function DocChecklist({ listKey, title, items, deadline, ownDeadline, leg
     <section className="section" id="docPrep" aria-labelledby="docPrepH">
       <SectionHead title={<span id="docPrepH">{tt('Құжаттарды дайындау', 'Подготовка документов')}</span>} />
       <ProgressLine done={p.done} total={p.total} left={left} />
+      <ChecklistSyncNotice />
       {ownDeadline && !deadline ? (
         <div className="field doc-own-date">
           <label htmlFor="docOwnDate">{tt('Өз мерзімің (міндетті емес)', 'Свой срок (необязательно)')}</label>
           <input className="input" id="docOwnDate" type="date" value={own} min={hydrated ? today : undefined}
-            onChange={e => { const v = e.target.value; if (!room()) return; update(s => { s.docChecks = setDeadline(s.docChecks, listKey, base, v, Date.now(), done); }); }} />
+            onChange={e => { const v = e.target.value; if (!room()) return; update(s => { s.docChecks = setDeadline(s.docChecks, listKey, base, v, checklistChangeTime(listKey), done); }); }} />
           <span className="tiny muted">{tt('Ресми мерзім жарияланбаған: өтінім беретін күніңді өзің қой.', 'Официальный срок не объявлен: поставьте свою дату подачи.')}</span>
         </div>
       ) : null}
@@ -70,7 +135,7 @@ export function DocChecklist({ listKey, title, items, deadline, ownDeadline, leg
           return (
             <div key={it.key} className="row check doc-item" data-key={it.key}>
               <input type="checkbox" id={`doc-${it.key}`} checked={done.has(it.key)}
-                onChange={e => { const on = e.target.checked; if (!room()) return; update(s => { s.docChecks = toggleItem(s.docChecks, listKey, base, it.key, on, Date.now(), done); }); }} />
+                onChange={e => { const on = e.target.checked; if (!room()) return; update(s => { s.docChecks = toggleItem(s.docChecks, listKey, base, it.key, on, checklistChangeTime(listKey), done); }); }} />
               <span className="row-main">
                 <label className="row-title" htmlFor={`doc-${it.key}`}>{L(it.name)}</label>
                 {it.note ? <span className="row-sub">{L(it.note)}</span> : null}
@@ -117,12 +182,13 @@ export function OppDocChecklist({ o, items }: { o: Opportunity; items: CheckItem
 /** «Менің өтінімдерім»: the lists being prepared */
 export function ChecklistsSection() {
   const { S, tt, L, go, content, update, openSheet, toast } = useApp();
-  const acc = useAccount();
+  const session = useDeviceSession();
   const clear = (key: string) => openSheet(<ConfirmSheet msg={tt('Бұл тізімдегі белгілерді өшіру керек пе?', 'Удалить отметки этого списка?')} yesLabel={tt('Иә, тазалау', 'Да, очистить')}
     yes={() => {
+      if (session !== getDeviceSession()) return;
       // signed in: an empty copy that reaches the server and the other devices (logic.ts clearList); else just gone
       update(s => {
-        s.docChecks = acc.user ? clearList(s.docChecks, key, Date.now()) : s.docChecks.filter(c => c.key !== key);
+        s.docChecks = session.canSync ? clearList(s.docChecks, key, checklistChangeTime(key)) : s.docChecks.filter(c => c.key !== key);
         if (key.startsWith('opp-')) delete s.oppDocs[key.slice(4)];
       });
       toast(tt('Тізім тазаланды', 'Список очищен'));

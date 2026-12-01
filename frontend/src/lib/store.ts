@@ -17,7 +17,7 @@ import { clearDrafts } from '@/lib/draft';
 import { cleanScores } from '@/lib/scores';
 import { cleanGpaSim } from '@/lib/gpa-sim';
 import { cleanApplications } from '@/lib/applications';
-import { cleanDocChecks } from '@/features/doccheck/logic';
+import { cleanDocChecks, isEmpty, MAX_LISTS, type DocCheck } from '@/features/doccheck/logic';
 import { guessSubject } from '@/lib/assignments';
 import { subjectsFrom } from '@/lib/subjects';
 
@@ -99,6 +99,11 @@ let state: AppState | null = null;
 const ERASE_KEY = 'studenthub.deviceErase';
 const HOMEWORK_PREFIX = 'studenthub.homework.v1.';
 const homeworkFallback = new Map<number, AppState['deadlines']>();
+const DOC_CHECK_PREFIX = 'studenthub.doccheck.';
+const DOC_OWNER_PREFIX = DOC_CHECK_PREFIX + 'owner.';
+const docCheckFallback = new Map<number, DocCheck[]>();
+const docCheckDirty = new Set<number>();
+let guestDocWork: Pick<AppState, 'docChecks' | 'oppDocs'> = { docChecks: [], oppDocs: {} };
 let stateOwner = 0;
 const SERVER_STATE = defaults('kk');
 const listeners = new Set<() => void>();
@@ -110,19 +115,34 @@ export function getState(): AppState {
   const uid = session.canSync ? session.uid : 0;
   if (state === null || stateOwner !== uid) {
     const base = state ?? load();
+    // Older bundles stored unowned checklist work in the shared device blob. Keep it available as guest work.
+    if (!state) guestDocWork = { docChecks: base.docChecks, oppDocs: base.oppDocs };
     // Older versions mixed unowned qhw records into the device list. Recover confirmed assignments from the API.
     const manual = base.deadlines.filter(d => !isHomeworkTask(d));
     let homework = uid ? homeworkFallback.get(uid) ?? [] : [];
+    let docChecks = uid ? docCheckFallback.get(uid) ?? [] : guestDocWork.docChecks;
     if (uid) {
       try {
         const raw = window.localStorage.getItem(HOMEWORK_PREFIX + uid);
         if (raw !== null) homework = cleanDeadlines(JSON.parse(raw)).filter(isHomeworkTask);
       } catch { /* unavailable storage: keep the in-memory working copy */ }
+      if (!docCheckDirty.has(uid)) {
+        try {
+          const raw = window.localStorage.getItem(DOC_OWNER_PREFIX + uid);
+          if (raw !== null) docChecks = cleanDocChecks(JSON.parse(raw));
+        } catch { /* unavailable storage */ }
+      }
     }
-    state = { ...base, deadlines: [...manual, ...homework] };
+    state = { ...base, deadlines: [...manual, ...homework], docChecks, oppDocs: uid ? {} : guestDocWork.oppDocs };
     stateOwner = uid;
   }
   return state;
+}
+
+export function deviceDocChecksToImport(state: AppState, wasCleared: (key: string) => boolean): DocCheck[] {
+  const keys = new Set(state.docChecks.map(c => c.key));
+  const room = Math.max(0, MAX_LISTS - state.docChecks.filter(c => !isEmpty(c)).length);
+  return guestDocWork.docChecks.filter(c => !isEmpty(c) && !keys.has(c.key) && !wasCleared(c.key)).slice(0, room);
 }
 
 /** Apply a change. The mutator gets a deep copy, so React sees a new object and nothing shared is mutated. */
@@ -137,9 +157,19 @@ export function update(mutate: (s: AppState) => void) {
       homeworkFallback.set(stateOwner, homework);
       try { window.localStorage.setItem(HOMEWORK_PREFIX + stateOwner, JSON.stringify(homework)); } catch { /* memory only */ }
     }
-  } else next.deadlines = manual;
+    if (docCheckDirty.has(stateOwner) || JSON.stringify(next.docChecks) !== JSON.stringify(previous.docChecks)) {
+      docCheckFallback.set(stateOwner, next.docChecks);
+      try {
+        window.localStorage.setItem(DOC_OWNER_PREFIX + stateOwner, JSON.stringify(next.docChecks));
+        docCheckDirty.delete(stateOwner);
+      } catch { docCheckDirty.add(stateOwner); }
+    }
+  } else {
+    next.deadlines = manual;
+    guestDocWork = { docChecks: next.docChecks, oppDocs: next.oppDocs };
+  }
   state = next;
-  lsSet(JSON.stringify({ ...next, deadlines: manual }));
+  lsSet(JSON.stringify({ ...next, deadlines: manual, ...guestDocWork }));
   emit();
 }
 
@@ -147,11 +177,15 @@ export function update(mutate: (s: AppState) => void) {
 export async function resetState() {
   retireDeviceWork();
   homeworkFallback.clear();
+  docCheckFallback.clear();
+  docCheckDirty.clear();
+  guestDocWork = { docChecks: [], oppDocs: {} };
   try {
     const ls = window.localStorage;
     for (let i = ls.length - 1; i >= 0; i--) {
       const key = ls.key(i);
-      if (key && (key === KEY || key === COOKIE_OWNER || OLD_KEYS.includes(key) || key.startsWith(HOMEWORK_PREFIX) || key.startsWith('studenthub.taskrem.'))) ls.removeItem(key);
+      if (key && (key === KEY || key === COOKIE_OWNER || OLD_KEYS.includes(key) || key.startsWith(HOMEWORK_PREFIX)
+        || key.startsWith('studenthub.taskrem.') || key.startsWith(DOC_CHECK_PREFIX))) ls.removeItem(key);
     }
     ls.setItem(ERASE_KEY, String(Date.now()));
   } catch { /* no storage */ }
@@ -176,10 +210,21 @@ if (typeof window !== 'undefined') {
     if (e.key === ERASE_KEY) {
       retireDeviceWork();
       homeworkFallback.clear();
+      docCheckFallback.clear();
+      docCheckDirty.clear();
+      guestDocWork = { docChecks: [], oppDocs: {} };
       forgetDeviceCerts();
     }
-    if (e.key === null || e.key === KEY || e.key === HOMEWORK_PREFIX + stateOwner) {
-      if (e.key !== KEY) homeworkFallback.delete(stateOwner);
+    if (e.key?.startsWith(DOC_OWNER_PREFIX)) {
+      const owner = Number(e.key.slice(DOC_OWNER_PREFIX.length));
+      if (!docCheckDirty.has(owner)) docCheckFallback.delete(owner);
+    }
+    if (e.key === null || e.key === ERASE_KEY || e.key === KEY || e.key === HOMEWORK_PREFIX + stateOwner || e.key === DOC_OWNER_PREFIX + stateOwner) {
+      if (e.key === null || e.key === HOMEWORK_PREFIX + stateOwner) homeworkFallback.delete(stateOwner);
+      if (e.key === null) {
+        docCheckFallback.clear();
+        docCheckDirty.clear();
+      }
       state = null;
       emit();
     }
