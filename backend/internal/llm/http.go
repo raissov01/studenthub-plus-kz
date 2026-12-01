@@ -62,8 +62,9 @@ func isTimeout(err error) bool {
 func errorCode(b []byte) string {
 	var e struct {
 		Error struct {
-			Type string `json:"type"`
-			Code any    `json:"code"`
+			Type  string `json:"type"`
+			Code  any    `json:"code"`
+			Param string `json:"param"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(b, &e) != nil {
@@ -72,6 +73,9 @@ func errorCode(b []byte) string {
 	code := e.Error.Type
 	if s, ok := e.Error.Code.(string); ok && s != "" {
 		code += "/" + s
+	}
+	if e.Error.Param == "reasoning_effort" {
+		code += "/reasoning_effort"
 	}
 	if len(code) > 80 {
 		code = code[:80]

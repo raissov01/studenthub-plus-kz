@@ -18,7 +18,7 @@ func msgs() []Message {
 
 func TestOpenAIBodyNoToolsHasNoToolFields(t *testing.T) {
 	for _, model := range []string{"gpt-4.1-mini", "gpt-5.4-mini"} {
-		b := openAIBody(model, Request{Messages: msgs(), MaxTokens: 100, Temperature: Temp(0.2)})
+		b := openAIBody(model, Request{Messages: msgs(), MaxTokens: 100, Temperature: Temp(0.2)}, "", 0)
 		if _, ok := b["tools"]; ok {
 			t.Errorf("%s: tools present", model)
 		}
@@ -29,12 +29,12 @@ func TestOpenAIBodyNoToolsHasNoToolFields(t *testing.T) {
 }
 
 func TestOpenAIBodyModelFamilies(t *testing.T) {
-	old := openAIBody("gpt-4.1-mini", Request{Messages: msgs(), MaxTokens: 100, Temperature: Temp(0.2)})
+	old := openAIBody("gpt-4.1-mini", Request{Messages: msgs(), MaxTokens: 100, Temperature: Temp(0.2)}, "", 0)
 	if old["max_tokens"] != 100 || old["temperature"] != 0.2 || old["max_completion_tokens"] != nil {
 		t.Errorf("gpt-4.1: %v", old)
 	}
 	for _, m := range []string{"gpt-5.4-mini", "gpt-5", "o3-mini", "o4-mini"} {
-		n := openAIBody(m, Request{Messages: msgs(), MaxTokens: 100, Temperature: Temp(0.2)})
+		n := openAIBody(m, Request{Messages: msgs(), MaxTokens: 100, Temperature: Temp(0.2)}, "none", 0)
 		if n["max_completion_tokens"] != 100 || n["max_tokens"] != nil || n["temperature"] != nil {
 			t.Errorf("%s: %v", m, n)
 		}
@@ -46,15 +46,15 @@ func TestOpenAIBodyModelFamilies(t *testing.T) {
 
 func TestOpenAIBodyToolsJSONSchema(t *testing.T) {
 	tools := []Tool{{Name: "w", Description: "d", Parameters: map[string]any{"type": "object"}}}
-	b := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), Tools: tools})
+	b := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), Tools: tools}, "none", 0)
 	if b["tool_choice"] != "auto" || len(b["tools"].([]map[string]any)) != 1 {
 		t.Errorf("%v", b)
 	}
-	j := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), JSON: true})
+	j := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), JSON: true}, "none", 0)
 	if j["response_format"].(map[string]string)["type"] != "json_object" {
 		t.Errorf("%v", j)
 	}
-	s := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), Schema: &Schema{Name: "x", Schema: map[string]any{"type": "object"}, Strict: true}})
+	s := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), Schema: &Schema{Name: "x", Schema: map[string]any{"type": "object"}, Strict: true}}, "none", 0)
 	if s["response_format"].(map[string]any)["type"] != "json_schema" {
 		t.Errorf("%v", s)
 	}
@@ -340,5 +340,73 @@ func TestAnthropicToolHistoryWithoutToolsIsFlattened(t *testing.T) {
 	s := string(mustJSON(b))
 	if strings.Contains(s, "tool_use") || strings.Contains(s, "tool_result") {
 		t.Error(s)
+	}
+}
+
+func TestReasoningEffortAndBudget(t *testing.T) {
+	cases := []struct {
+		model string
+		tools bool
+		want  string
+	}{{"gpt-5.4-mini", false, "none"}, {"gpt-5.4-mini", true, "none"}, {"gpt-5.1", false, "none"}, {"gpt-5-mini", false, "minimal"},
+		{"gpt-5-mini", true, ""}, {"o3-mini", false, ""}, {"gpt-4.1-mini", false, ""}}
+	for _, c := range cases {
+		if got := reasoningEffort(c.model, c.tools, ""); got != c.want {
+			t.Errorf("%s tools=%v: %q want %q", c.model, c.tools, got, c.want)
+		}
+	}
+	if reasoningEffort("gpt-5.4-mini", false, "off") != "" || reasoningEffort("gpt-5.4-mini", true, "low") != "" || reasoningEffort("gpt-5.4-mini", false, "low") != "low" {
+		t.Error("override")
+	}
+	// none: the cap is the caller's; any thinking: the caller's cap plus the reserve; a retry adds more
+	if b := openAIBody("gpt-5.4-mini", Request{Messages: msgs(), MaxTokens: 900}, "none", 0); b["max_completion_tokens"] != 900 || b["reasoning_effort"] != "none" {
+		t.Errorf("%v", b)
+	}
+	if b := openAIBody("o3-mini", Request{Messages: msgs(), MaxTokens: 900}, "", 0); b["max_completion_tokens"] != 900+reasoningReserve || b["reasoning_effort"] != nil {
+		t.Errorf("%v", b)
+	}
+	if b := openAIBody("gpt-4.1", Request{Messages: msgs(), MaxTokens: 900}, "none", 0); b["reasoning_effort"] != nil {
+		t.Error("non-reasoning model got effort")
+	}
+}
+
+func TestOpenAIRetriesAfterExhaustedReasoningBudget(t *testing.T) {
+	var caps []float64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		caps = append(caps, b["max_completion_tokens"].(float64))
+		if len(caps) == 1 {
+			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":""}}],"usage":{"completion_tokens":100,"completion_tokens_details":{"reasoning_tokens":100}}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+	o := &OpenAI{Key: "k", BaseURL: srv.URL, HTTP: http.DefaultClient, Effort: "low"}
+	r, err := o.Call(context.Background(), "gpt-5.4-mini", Request{Messages: msgs(), MaxTokens: 100})
+	if err != nil || r.Text != "ok" || len(caps) != 2 || caps[1] <= caps[0] {
+		t.Errorf("%+v %v %v", r, err, caps)
+	}
+}
+
+func TestOpenAIDropsRefusedReasoningEffort(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		n++
+		if b["reasoning_effort"] != nil {
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `{"error":{"type":"invalid_request_error","code":"unsupported_value","param":"reasoning_effort","message":"x"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+	o := &OpenAI{Key: "k", BaseURL: srv.URL, HTTP: http.DefaultClient}
+	r, err := o.Call(context.Background(), "gpt-5.4-mini", Request{Messages: msgs()})
+	if err != nil || r.Text != "ok" || n != 2 {
+		t.Errorf("%+v %v %d", r, err, n)
 	}
 }

@@ -47,7 +47,7 @@ func readPhoto(ctx context.Context, data []byte, questions bool) (string, error)
 	system += " " + photoAnswerMarksPrompt + " " + photoContentsPrompt
 	content := []map[string]any{{"type": "text", "text": request}, {"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg), "detail": "high"}}}
 	text, finishReason, err := completeWithFinishReason(ctx, llm.RoleVision, []chatMsg{{"system", system}, {"user", content}}, 4000, false)
-	if finishReason == "length" {
+	if finishReason == "length" && err == nil { // an empty cut answer is an upstream failure (spent reasoning), not a long source
 		return "", ErrPhotoSourceTooLong
 	}
 	if err != nil {

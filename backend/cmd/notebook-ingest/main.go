@@ -54,7 +54,7 @@ func main() {
 		log.Fatal("give one or more library file ids")
 	}
 	if !chat.Ready() {
-		log.Fatal("no AI provider key is set (OPENAI_API_KEY)")
+		log.Fatal("no OpenAI key is set: the notebook needs OPENAI_API_KEY (embeddings and page OCR run on OpenAI only, there is no fallback for them)")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
