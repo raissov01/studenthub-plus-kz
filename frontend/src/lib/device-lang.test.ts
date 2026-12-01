@@ -16,5 +16,5 @@ test("the first known language of the list decides", () => {
   assert.equal(deviceLang(["de-DE", "ru", "kk"]), "ru");
   assert.equal(browserLang({ languages: ["ru-KZ", "kk"], language: "kk" }), "ru");
   assert.equal(browserLang({ language: "en-GB" }), "en");
-  assert.equal(browserLang(undefined), "kk");
+  assert.equal(browserLang({}), "kk");
 });
