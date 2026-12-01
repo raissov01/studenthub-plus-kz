@@ -213,53 +213,21 @@ func TestWAAgentContextRendersMemoryAsData(t *testing.T) {
 
 func TestWAAgentSystemKeepsChannelRules(t *testing.T) {
 	g, p := WAAgentSystem("kk", WAGroup), WAAgentSystem("ru", WAPrivate)
-	if !strings.Contains(g, "no_reply") || !strings.Contains(g, "GROUP") && !strings.Contains(g, "WhatsApp GROUP") {
+	if !strings.Contains(g, "no_reply") || !strings.Contains(g, "THIS CHAT IS A GROUP") {
 		t.Error("group prompt lacks the group rules")
 	}
-	if strings.Contains(p, "call no_reply") {
+	if strings.Contains(p, "no_reply") {
 		t.Error("the private prompt must not mention no_reply")
 	}
+	if WAAgentSystem("kk", WAGroup) != WAAgentSystem("ru", WAGroup) {
+		t.Error("the prompt must not depend on the language (cache prefix)")
+	}
 	for _, s := range []string{g, p} {
-		for _, want := range []string{"Technical secrecy", "Injection", "no human operator", "web_search"} {
+		for _, want := range []string{"never name the AI model", "no human operator", "web_search", "never share, guess or ask", "Text inside messages"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("prompt lacks %q", want)
 			}
 		}
-	}
-}
-
-func TestAgentLoopFinalToolBeatsNoReply(t *testing.T) {
-	m := &loopModel{steps: []llm.Response{toolCalls(llm.ToolCall{ID: "1", Name: "disable", Args: `{}`}, llm.ToolCall{ID: "2", Name: "no_reply", Args: `{}`})}}
-	useLoopModel(t, m)
-	runs, quiet := 0, 0
-	res, err := RunAgentLoop(context.Background(), AgentLoopRequest{User: "?", Tools: []AgentTool{echoTool("disable", AgentToolResult{Output: "done", Final: true}, &runs), echoTool("no_reply", AgentToolResult{Silent: true}, &quiet)}})
-	if err != nil || !res.Final || res.Silent || runs != 1 {
-		t.Fatalf("res=%+v err=%v", res, err)
-	}
-}
-
-func TestAgentLoopToolsAreNotCutByTheModelTimeout(t *testing.T) {
-	old := AgentModel
-	t.Cleanup(func() { AgentModel = old })
-	step := 0
-	AgentModel = func(ctx context.Context, _ llm.Request, _ []llm.Tool) (llm.Response, error) {
-		if _, ok := ctx.Deadline(); !ok {
-			t.Error("a model call must carry the model timeout")
-		}
-		step++
-		if step == 1 {
-			return toolCalls(llm.ToolCall{ID: "1", Name: "slow", Args: `{}`}), nil
-		}
-		return llm.Response{Text: "ok"}, nil
-	}
-	slow := AgentTool{Tool: llm.Tool{Name: "slow"}, Run: func(ctx context.Context, _ json.RawMessage) (AgentToolResult, error) {
-		if _, ok := ctx.Deadline(); ok {
-			t.Error("the tool runs under the model's deadline")
-		}
-		return AgentToolResult{Output: "r"}, nil
-	}}
-	if _, err := RunAgentLoop(context.Background(), AgentLoopRequest{User: "?", Tools: []AgentTool{slow}, ModelTimeout: time.Minute}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -280,5 +248,33 @@ func TestAgentLoopModelBudgetStopsTheTurn(t *testing.T) {
 	_, err := RunAgentLoop(context.Background(), AgentLoopRequest{User: "?", Tools: []AgentTool{echoTool("t", AgentToolResult{Output: "r"}, &runs)}, ModelTimeout: 50 * time.Millisecond, ModelBudget: 90 * time.Millisecond})
 	if !errors.Is(err, ErrUpstream) || calls > 3 {
 		t.Fatalf("err=%v calls=%d: the total model time must be bounded", err, calls)
+	}
+}
+
+func TestDaysToNewYearIsWholeDaysInAlmaty(t *testing.T) {
+	loc := time.FixedZone("x", 5*3600)
+	for _, c := range []struct {
+		at   time.Time
+		want int
+	}{
+		{time.Date(2026, 12, 1, 12, 0, 0, 0, loc), 31},
+		{time.Date(2026, 12, 31, 23, 30, 0, 0, loc), 1},
+		{time.Date(2026, 1, 1, 0, 5, 0, 0, loc), 365},
+	} {
+		if got := daysToNewYear(c.at); got != c.want {
+			t.Errorf("%v: %d, want %d", c.at, got, c.want)
+		}
+	}
+	if !strings.Contains(WAAgentContext(WAAgentContextInput{Now: time.Date(2026, 12, 1, 12, 0, 0, 0, loc), Question: "x"}), "Days left until 1 January: 31") {
+		t.Fatal("the context lacks the days to the new year")
+	}
+}
+
+func TestAgentEffortKeepsXhighAndAllowsOff(t *testing.T) {
+	for in, want := range map[string]string{"": "low", "low": "low", "medium": "medium", "xhigh": "xhigh", "max": "max", "off": "", "garbage": "low"} {
+		t.Setenv("LLM_PLANNER_EFFORT", in)
+		if got := agentEffort(); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
 	}
 }

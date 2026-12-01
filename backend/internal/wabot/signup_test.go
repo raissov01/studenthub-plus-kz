@@ -402,7 +402,7 @@ func TestWebLinkNeedsTheChatCode(t *testing.T) {
 		t.Fatalf("peek of an unknown token: %v", err)
 	}
 	// the token alone opens nothing, and a failed try before any code was asked does not burn it
-	if _, err := ConsumeWebLink(ctx, s, tok, "123456"); err != errLinkCodeWrong {
+	if _, err := ConsumeWebLink(ctx, s, tok, "12345678"); err != errLinkCodeWrong {
 		t.Fatalf("token without a code: %v", err)
 	}
 	to, code := confirmCode(t, s, tok)
@@ -422,7 +422,7 @@ func TestWebLinkNeedsTheChatCode(t *testing.T) {
 	if count(t, `select count(*) from wa_outbox where delivery_kind='link_code' and private_user_id=$1`, uid) != 0 {
 		t.Fatal("the code delivery outlived the link")
 	}
-	if _, err := ConsumeWebLink(ctx, s, "short", "123456"); err != errLinkInvalid {
+	if _, err := ConsumeWebLink(ctx, s, "short", "12345678"); err != errLinkInvalid {
 		t.Fatalf("malformed: %v", err)
 	}
 }
@@ -438,9 +438,9 @@ func TestWebLinkWrongCodesBurnItAndResendIsLimited(t *testing.T) {
 	if err := SendLinkCode(ctx, s, tok); err != errLinkWait {
 		t.Fatalf("resend: %v", err)
 	}
-	wrong := "111111"
+	wrong := "11111111"
 	if code == wrong {
-		wrong = "222222"
+		wrong = "22222222"
 	}
 	for i := 0; i < LinkCodeMaxAttempts; i++ {
 		if _, err := ConsumeWebLink(ctx, s, tok, wrong); err != errLinkCodeWrong {
@@ -659,7 +659,7 @@ func TestWebLinkHTTPFlow(t *testing.T) {
 		t.Fatalf("peek: %d %s", w.Code, w.Body)
 	}
 	// without a code the token opens nothing and no session is set
-	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"123456"}`)
+	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"12345678"}`)
 	if w.Code != 400 || sessionOf(w) != "" {
 		t.Fatalf("no code asked: %d %s", w.Code, w.Body)
 	}
@@ -741,8 +741,8 @@ func pendingCode(t *testing.T, s Settings) (chat, code string) {
 	for _, m := range deliverable(context.Background(), s) {
 		if i := strings.Index(m.Text, "*"); i >= 0 {
 			rest := m.Text[i+1:]
-			if j := strings.Index(rest, "*"); j == 6 {
-				return m.Chat, rest[:6]
+			if j := strings.Index(rest, "*"); j == LoginCodeLen {
+				return m.Chat, rest[:LoginCodeLen]
 			}
 		}
 	}
@@ -767,7 +767,7 @@ func TestLoginCodeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	to, code := pendingCode(t, s)
-	if to != chat || len(code) != 6 {
+	if to != chat || len(code) != LoginCodeLen {
 		t.Fatalf("delivered to %q code %q", to, code)
 	}
 	// stored as a hash, never the code or its text
@@ -775,7 +775,7 @@ func TestLoginCodeFlow(t *testing.T) {
 		count(t, `select count(*) from wa_outbox where body like '%'||$1||'%'`, code) != 0 {
 		t.Fatal("the code is stored in the clear")
 	}
-	if _, err := VerifyLoginCode(ctx, s, digits, "000000"); err != errCodeWrong && code != "000000" {
+	if _, err := VerifyLoginCode(ctx, s, digits, "00000000"); err != errCodeWrong && code != "00000000" {
 		t.Fatalf("wrong code: %v", err)
 	}
 	u, err := VerifyLoginCode(ctx, s, digits, code)
@@ -813,9 +813,9 @@ func TestLoginCodeExpiryAndBurn(t *testing.T) {
 	_ = db.Tx(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, `delete from wa_login_codes`); return err })
 	_ = RequestLoginCode(ctx, s, digits)
 	_, code = pendingCode(t, s)
-	wrong := "111111"
+	wrong := "11111111"
 	if code == wrong {
-		wrong = "222222"
+		wrong = "22222222"
 	}
 	for i := 0; i < LoginMaxAttempts; i++ {
 		if _, err := VerifyLoginCode(ctx, s, digits, wrong); err != errCodeWrong {
@@ -879,12 +879,12 @@ func TestLoginThrottles(t *testing.T) {
 	}
 	// verification: 8 per window, a correct code does not help once throttled
 	for i := 0; i < 8; i++ {
-		_, _ = VerifyLoginCode(ctx, s, digits, "123456")
+		_, _ = VerifyLoginCode(ctx, s, digits, "12345678")
 	}
-	if _, err := VerifyLoginCode(ctx, s, digits, "123456"); err != errThrottled {
+	if _, err := VerifyLoginCode(ctx, s, digits, "12345678"); err != errThrottled {
 		t.Fatalf("verify not throttled: %v", err)
 	}
-	if _, err := VerifyLoginCode(ctx, s, ghost, "123456"); err != errCodeWrong {
+	if _, err := VerifyLoginCode(ctx, s, ghost, "12345678"); err != errCodeWrong {
 		t.Fatalf("an untried unregistered number: %v", err)
 	}
 }
@@ -909,7 +909,7 @@ func TestLoginHTTPNoEnumeration(t *testing.T) {
 	}
 	// the code reaches the registered number only
 	to, code := pendingCode(t, s)
-	if len(code) != 6 || to != chat {
+	if len(code) != LoginCodeLen || to != chat {
 		t.Fatal("no code for the registered number")
 	}
 	// verify: the same error for a wrong code on a registered number and for a number nobody has
@@ -1001,4 +1001,78 @@ func TestUnlinkParallelWithSendLinkCodeDoesNotDeadlock(t *testing.T) {
 			t.Fatalf("round %d: the binding or the link survived", round)
 		}
 	}
+}
+
+func TestLoginCodeIsEightDigits(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		c, err := newLoginCode()
+		if err != nil || len(c) != 8 || strings.Trim(c, "0123456789") != "" {
+			t.Fatalf("code %q: %v", c, err)
+		}
+	}
+	s := signupEnv(t)
+	ctx := context.Background()
+	clearOutbox(t)
+	chat := nextChat(false)
+	signUp(t, s, chat, "Айбек")
+	digits := strings.TrimSuffix(chat, privateSuffix)
+	if err := RequestLoginCode(ctx, s, digits); err != nil {
+		t.Fatal(err)
+	}
+	_, code := pendingCode(t, s)
+	if len(code) != 8 {
+		t.Fatalf("the delivered code has %d digits", len(code))
+	}
+	// a six-digit guess cannot even reach the comparison as a valid code
+	if _, err := VerifyLoginCode(ctx, s, digits, code[:6]); err != errCodeWrong {
+		t.Fatalf("a short code: %v", err)
+	}
+	if _, err := VerifyLoginCode(ctx, s, digits, code); err != nil {
+		t.Fatalf("the real code: %v", err)
+	}
+}
+
+func TestLoginVerifyHasPerNumberDailyCapAndNoGlobalCounter(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	seen := map[string]bool{}
+	old := allow
+	allow = func(c context.Context, key string, limit int, w time.Duration) (bool, time.Duration) {
+		for _, p := range []string{"wa:login:ver:", "wa:login:verday:", "wa:login:verall", "wa:login:verwrong"} {
+			if strings.HasPrefix(key, p) {
+				seen[p] = true
+			}
+		}
+		return old(c, key, limit, w)
+	}
+	t.Cleanup(func() { allow = old })
+	for i := 0; i < 130; i++ {
+		if _, err := VerifyLoginCode(ctx, s, "7766"+pad(1000+i), "12345678"); err == errThrottled {
+			t.Fatalf("number %d was throttled by something global", i)
+		}
+	}
+	if !seen["wa:login:ver:"] || !seen["wa:login:verday:"] {
+		t.Errorf("the per-number limits were not consulted: %v", seen)
+	}
+	if seen["wa:login:verall"] || seen["wa:login:verwrong"] {
+		t.Errorf("a global counter is back: %v", seen)
+	}
+}
+
+// pendingCodeFor reads the login code the outbox would deliver to one number.
+func pendingCodeFor(t *testing.T, s Settings, digits string) (string, string) {
+	t.Helper()
+	for _, m := range deliverable(context.Background(), s) {
+		if m.Chat != loginChat(digits) {
+			continue
+		}
+		if i := strings.Index(m.Text, "*"); i >= 0 {
+			rest := m.Text[i+1:]
+			if j := strings.Index(rest, "*"); j == LoginCodeLen {
+				return m.Chat, rest[:LoginCodeLen]
+			}
+		}
+	}
+	t.Fatal("no login code for the number in the outbox")
+	return "", ""
 }

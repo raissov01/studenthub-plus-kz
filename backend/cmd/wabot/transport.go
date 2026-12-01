@@ -23,6 +23,8 @@ type Incoming struct {
 	FromMe          bool                   `json:"fromMe"`
 	Forwarded       bool                   `json:"forwarded"`
 	HasAttachment   bool                   `json:"hasAttachment,omitempty"`
+	// QuotedText is the text of the message this one replies to (at most 500 characters); the API treats it as data.
+	QuotedText string `json:"quotedText,omitempty"`
 	// senderIDs are the sender JIDs (phone/LID) used by Enrich; never serialized.
 	senderIDs   []types.JID `json:"-"`
 	SenderAdmin bool        `json:"senderAdmin"`

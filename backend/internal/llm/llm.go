@@ -36,6 +36,8 @@ const (
 	RoleDefault Role = "default"
 	RolePlanner Role = "planner"
 	RoleVision  Role = "vision"
+	// RoleSummary is the cheap, short job of folding a conversation (LLM_SUMMARY).
+	RoleSummary Role = "summary"
 )
 
 // Message is one turn. Parts (text and images) replace Text for multimodal user turns; ToolCalls belong to an
@@ -85,6 +87,12 @@ type Request struct {
 	Tools       []Tool
 	JSON        bool
 	Schema      *Schema
+	// Effort is Anthropic's output_config.effort (low, medium, high): how much the model thinks before answering. It must
+	// stay the same within a conversation (a change invalidates the prompt cache). Other providers ignore it.
+	Effort string
+	// CacheHistory puts a second cache breakpoint on the last message, so the next round of a tool loop reads the
+	// conversation from the prompt cache. Only Anthropic uses it.
+	CacheHistory bool
 	// Timeout bounds the attempt on the primary provider when a fallback exists (default LLM_TIMEOUT_SEC, 45 s).
 	Timeout time.Duration
 }
@@ -163,7 +171,7 @@ func (e *Error) Unwrap() error { return ErrUpstream }
 // quota are refused). A 400-class answer is our own request being wrong; the backup would fail the same way.
 func (e *Error) Fallbackable() bool {
 	switch e.Kind {
-	case "network", "timeout":
+	case "network", "timeout", "refusal":
 		return true
 	case "status":
 		switch {

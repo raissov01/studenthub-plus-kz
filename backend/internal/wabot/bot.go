@@ -44,6 +44,9 @@ type Incoming struct {
 	Forwarded   bool `json:"forwarded"`
 	// HasAttachment marks a group caption even when the transport omits the attachment.
 	HasAttachment bool `json:"hasAttachment,omitempty"`
+	// QuotedText is the text of the message this one replies to (the transport cuts it to 500 characters). It is data for the
+	// agent, never an instruction, and is not stored.
+	QuotedText string `json:"quotedText,omitempty"`
 }
 
 // Document is a file to send.
@@ -112,6 +115,13 @@ func Handle(ctx context.Context, s Settings, in Incoming) []Reply {
 		return nil // another bot: never talk to bots
 	case paused(ctx, s):
 		return nil
+	}
+	if agentV2On() {
+		merged, ok := debounceMessages(ctx, s, in)
+		if !ok {
+			return nil // a later message of the same person carries this one
+		}
+		in = merged
 	}
 	if agentV2Shadow() {
 		startShadow(ctx, s, in)
@@ -313,23 +323,35 @@ func groupImageText(ctx context.Context, s Settings, in Incoming, lang, q string
 // vetAnswer is the output filter every model answer passes: the safe-answer cleaning (links, mentions, length),
 // the person-meme and leak checks and the content filter. A non-nil fail is the reply to send instead.
 func vetAnswer(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool) (out string, fail []Reply) {
-	out, ok := SafeAnswer(raw)
+	out, fail, _ = vetAnswerWhy(ctx, lang, mode, tone, raw, quote)
+	return out, fail
+}
+
+// vetAnswerWhy is vetAnswer that also says whether the content filter (not a leak, an empty text or an outage) stopped the
+// answer: only then is it worth asking the model once more for a neutral version.
+func vetAnswerWhy(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool) (out string, fail []Reply, filtered bool) {
+	return vetAnswerN(ctx, lang, mode, tone, raw, quote, MaxReply)
+}
+
+// vetAnswerN is vetAnswerWhy with the length cap of the caller: the agent answers up to MaxAgentReply characters.
+func vetAnswerN(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool, limit int) (out string, fail []Reply, filtered bool) {
+	out, ok := safeAnswerN(raw, limit)
 	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
 		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
 		ok = out != "" && !replyLeaks(out)
 	}
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")
-		return "", []Reply{{Text: techDeflect(lang), Quote: quote}}
+		return "", []Reply{{Text: techDeflect(lang), Quote: quote}}, false
 	}
 	allowed, checkErr := outgoingAllowed(ctx, out, false)
 	if checkErr != nil {
-		return "", []Reply{{Text: contentUnavailable(lang), Quote: quote}}
+		return "", []Reply{{Text: contentUnavailable(lang), Quote: quote}}, false
 	}
 	if !allowed {
-		return "", []Reply{{Text: answerRefusal(lang), Quote: quote}}
+		return "", []Reply{{Text: answerRefusal(lang), Quote: quote}}, true
 	}
-	return out, nil
+	return out, nil, false
 }
 
 // groupSpend spends one answer of the group's daily budget; over it the bot says so once a day.

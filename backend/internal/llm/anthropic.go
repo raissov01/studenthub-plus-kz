@@ -87,6 +87,11 @@ func anthropicBody(model string, req Request) map[string]any {
 	if len(system) > 0 {
 		system[0]["cache_control"] = map[string]string{"type": "ephemeral"}
 	}
+	if req.CacheHistory && len(msgs) > 0 {
+		if blocks, ok := msgs[len(msgs)-1]["content"].([]map[string]any); ok && len(blocks) > 0 {
+			blocks[len(blocks)-1]["cache_control"] = map[string]string{"type": "ephemeral"}
+		}
+	}
 	forced := ""
 	if len(req.Tools) == 0 && req.Schema != nil {
 		forced = forcedToolName(req.Schema)
@@ -94,6 +99,9 @@ func anthropicBody(model string, req Request) map[string]any {
 		system = append(system, map[string]any{"type": "text", "text": strings.TrimSpace(jsonSuffix)})
 	}
 	body := map[string]any{"model": model, "max_tokens": defaultMax(req.MaxTokens), "messages": msgs}
+	if req.Effort != "" && supportsEffort(model) {
+		body["output_config"] = map[string]any{"effort": req.Effort}
+	}
 	if len(system) > 0 {
 		body["system"] = system
 	}
@@ -196,6 +204,11 @@ func parseAnthropic(model string, req Request, b []byte) (Response, error) {
 		}
 	}
 	r.Text = text.String()
+	// A refusal (or nothing at all) is a failure of THIS provider for THIS request: the router tries the backup, the same
+	// request is not sent to Anthropic again.
+	if d.StopReason == "refusal" || (forced == "" && strings.TrimSpace(r.Text) == "" && len(r.ToolCalls) == 0 && d.StopReason != "max_tokens") {
+		return Response{}, &Error{Provider: "anthropic", Model: model, Kind: "refusal"}
+	}
 	if forced == "" && req.Schema == nil && req.JSON {
 		r.Text = extractJSONObject(r.Text)
 	}
@@ -270,4 +283,11 @@ func (a *Anthropic) Call(ctx context.Context, model string, req Request) (Respon
 		return Response{}, err
 	}
 	return parseAnthropic(model, req, b)
+}
+
+// supportsEffort: the models that accept output_config.effort (Haiku 5.5 and the 5.x Sonnet and Opus). Others would answer
+// 400 to the field, so it is simply not sent.
+func supportsEffort(model string) bool {
+	m := strings.ToLower(model)
+	return strings.Contains(m, "haiku-5") || strings.Contains(m, "sonnet-5") || strings.Contains(m, "opus-5")
 }

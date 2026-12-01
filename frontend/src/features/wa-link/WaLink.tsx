@@ -104,10 +104,10 @@ export function WaLink() {
       ) : null}
       {phase === 'code' ? (
         <form className="card" id="waLinkCodeForm" onSubmit={confirm} autoComplete="off">
-          <p>{tt('WhatsApp-қа 6 санды код жіберілді. Оны осында енгізіңіз.', 'В WhatsApp отправлен 6-значный код. Введите его здесь.')}</p>
+          <p>{tt('WhatsApp-қа 8 санды код жіберілді. Оны осында енгізіңіз.', 'В WhatsApp отправлен 8-значный код. Введите его здесь.')}</p>
           <div className="field"><label htmlFor="waLinkCode">{tt('WhatsApp-тағы код', 'Код из WhatsApp')}</label>
-            <input className="input" id="waLinkCode" value={code} onChange={e => setCode(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 9))} inputMode="numeric"
-              autoComplete="one-time-code" pattern="[0-9 -]*" maxLength={9} placeholder="123456" autoFocus required /></div>
+            <input className="input" id="waLinkCode" value={code} onChange={e => setCode(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 11))} inputMode="numeric"
+              autoComplete="one-time-code" pattern="[0-9 -]*" maxLength={11} placeholder="12345678" autoFocus required /></div>
           {err ? <p className="small urgent" role="alert">{err}</p> : null}
           <div className="btn-row">
             <button className="btn" type="submit" id="waLinkConfirm" disabled={busy || !cleanCode(code)}>{busy ? tt('Тексеріліп жатыр…', 'Проверяем…') : tt('Растау', 'Подтвердить')}</button>

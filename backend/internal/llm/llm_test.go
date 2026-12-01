@@ -367,3 +367,67 @@ func TestRoleSpecificFallbackForThePlanner(t *testing.T) {
 		t.Fatalf("an explicit off must disable the planner backup: %q", f)
 	}
 }
+
+func TestAnthropicEffortAndSecondCacheBreakpoint(t *testing.T) {
+	req := Request{Messages: []Message{{Role: "system", Text: "static"}, {Role: "system", Text: "dynamic"}, {Role: "user", Text: "a"}, {Role: "assistant", Text: "b"}, {Role: "user", Text: "c"}}, Effort: "low", CacheHistory: true}
+	b := anthropicBody("claude-haiku-5-5", req)
+	oc, _ := b["output_config"].(map[string]any)
+	if oc["effort"] != "low" {
+		t.Fatalf("effort not sent: %v", b["output_config"])
+	}
+	system, _ := b["system"].([]map[string]any)
+	if len(system) == 0 || system[0]["cache_control"] == nil {
+		t.Fatal("the static prefix lost its cache breakpoint")
+	}
+	msgs, _ := b["messages"].([]map[string]any)
+	last, _ := msgs[len(msgs)-1]["content"].([]map[string]any)
+	if len(last) == 0 || last[len(last)-1]["cache_control"] == nil {
+		t.Fatalf("the history lacks the second cache breakpoint: %v", msgs[len(msgs)-1])
+	}
+	// without the flags neither field is sent
+	b = anthropicBody("claude-haiku-5-5", Request{Messages: []Message{{Role: "user", Text: "x"}}})
+	if _, ok := b["output_config"]; ok {
+		t.Error("output_config must be absent without an effort")
+	}
+	msgs, _ = b["messages"].([]map[string]any)
+	if blocks, _ := msgs[0]["content"].([]map[string]any); blocks[len(blocks)-1]["cache_control"] != nil {
+		t.Error("no history breakpoint expected")
+	}
+}
+
+func TestAnthropicRefusalAndEmptyAnswerFallBackToTheBackup(t *testing.T) {
+	for name, body := range map[string]string{
+		"refusal": `{"content":[{"type":"text","text":"I can't help with that"}],"stop_reason":"refusal","usage":{}}`,
+		"empty":   `{"content":[],"stop_reason":"end_turn","usage":{}}`,
+	} {
+		_, err := parseAnthropic("claude-haiku-5-5", Request{}, []byte(body))
+		le, ok := err.(*Error)
+		if !ok || le.Kind != "refusal" || !le.Fallbackable() {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// a tool call without text is a normal answer
+	if _, err := parseAnthropic("m", Request{}, []byte(`{"content":[{"type":"tool_use","id":"1","name":"t","input":{}}],"stop_reason":"tool_use","usage":{}}`)); err != nil {
+		t.Errorf("tool_use must pass: %v", err)
+	}
+	p, b := &fake{name: "p", errs: []*Error{{Kind: "refusal"}}}, &fake{name: "b"}
+	r, _ := router(p, b)
+	resp, err := r.Complete(context.Background(), Request{})
+	if err != nil || resp.Text != "b" || p.calls != 1 || b.calls != 1 {
+		t.Fatalf("a refusal must go to the backup once: %+v %v", resp, err)
+	}
+}
+
+func TestEffortIsSentOnlyToModelsThatKnowIt(t *testing.T) {
+	for model, want := range map[string]bool{"claude-haiku-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5-1": true, "claude-haiku-4-5": false, "claude-3-5-haiku": false, "claude-sonnet-4": false} {
+		b := anthropicBody(model, Request{Messages: []Message{{Role: "user", Text: "x"}}, Effort: "xhigh"})
+		_, has := b["output_config"]
+		if has != want {
+			t.Errorf("%s: output_config=%v want %v", model, has, want)
+		}
+	}
+	b := anthropicBody("claude-haiku-5-5", Request{Messages: []Message{{Role: "user", Text: "x"}}, Effort: "xhigh"})
+	if oc, _ := b["output_config"].(map[string]any); oc["effort"] != "xhigh" {
+		t.Fatalf("xhigh must be passed as it is: %v", b["output_config"])
+	}
+}

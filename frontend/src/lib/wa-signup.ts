@@ -27,10 +27,10 @@ export function phoneOk(raw: string): boolean {
   return d.length >= 10 && d.length <= 15;
 }
 
-/** «123 456» → «123456»; '' unless it is exactly six digits */
+/** «1234 5678» → «12345678»; '' unless it is exactly eight digits */
 export function cleanCode(raw: string): string {
   const d = raw.replace(/[\s-]/g, '');
-  return /^\d{6}$/.test(d) ? d : '';
+  return /^\d{8}$/.test(d) ? d : '';
 }
 
 /** the wa.me link that opens the bot's chat (no text), '' while the number is unknown */

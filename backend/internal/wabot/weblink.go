@@ -6,7 +6,7 @@ package wabot
 //
 // The token alone never signs anyone in: an attacker could send their own link to a victim, who would then connect their
 // Platonus to the attacker's account (login CSRF). So the page first shows whose account it is (peek, nothing spent),
-// and «continue» makes the bot send a 6-digit confirmation code to the account's own chat; the token is spent only
+// and «continue» makes the bot send an 8-digit confirmation code to the account's own chat; the token is spent only
 // together with that code, which only the owner of the chat sees.
 
 import (
@@ -252,7 +252,7 @@ func ConsumeWebLink(ctx context.Context, s Settings, token, code string) (*auth.
 			return nil
 		}
 		th := s.Hash("weblink", token)
-		if r.codeHash == nil || r.codeExp == nil || !Now().Before(*r.codeExp) || r.attempts >= LinkCodeMaxAttempts || len(code) != 6 {
+		if r.codeHash == nil || r.codeExp == nil || !Now().Before(*r.codeExp) || r.attempts >= LinkCodeMaxAttempts || len(code) != LoginCodeLen {
 			outcome = errLinkCodeWrong
 			return nil
 		}

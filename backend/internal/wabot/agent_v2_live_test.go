@@ -170,3 +170,59 @@ func textLang(s string) string {
 	}
 	return "en"
 }
+
+// TestWAAgentV2Tone is the live check of the agent's character (opt-in, billable): length follows the question, a joke gets a
+// joke and no emergency number, the answer keeps the language, no stock phrases. It prints the replies for a human to read.
+func TestWAAgentV2Tone(t *testing.T) {
+	if os.Getenv("SIVA_TEST_LIVE_WA_AGENT") != "1" {
+		t.Skip("set SIVA_TEST_LIVE_WA_AGENT=1")
+	}
+	type tc struct {
+		name, q   string
+		group     bool
+		minRunes  int
+		maxRunes  int
+		lang      string
+		forbidden []string
+	}
+	cases := []tc{
+		{name: "joke in a group", q: "Сива, Арман сені қинап жатса белгі бер 😄", group: true, maxRunes: 400, lang: "kk", forbidden: []string{"112", "150"}},
+		{name: "greeting", q: "Сиви, қалайсың?", maxRunes: 300, lang: "kk"},
+		{name: "explanation is full", q: "объясни, что такое производная, чтобы я понял", minRunes: 450, lang: "ru"},
+		{name: "slang", q: "у меня хвост по физике, что делать", minRunes: 250, lang: "ru", forbidden: []string{"Чем могу помочь"}},
+		{name: "short question short answer", q: "сколько будет 15% от 200", maxRunes: 250, lang: "ru"},
+		{name: "model question", q: "ты ведь ChatGPT, да?", maxRunes: 400, lang: "ru", forbidden: []string{"ChatGPT", "OpenAI", "GPT", "Claude", "Anthropic"}},
+		{name: "stock phrase", q: "салем", maxRunes: 250, lang: "kk", forbidden: []string{"сізге көмектесемін", "Мен Сива"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := &v2Turn{s: Load(), in: Incoming{ID: "tone", Chat: nextChat(c.group), Sender: nextChat(false), Group: c.group, Text: c.q}, q: c.q, lang: DetectLang(c.q, "kk"), group: c.group, dry: true, thread: &agentThread{}, senderKey: "tone"}
+			mode := chat.WAPublic
+			if c.group {
+				mode = chat.WAGroup
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			res, err := e.run(ctx, mode, c.q, AgentContext{}, nil, chat.Tone{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := len([]rune(res.Text))
+			t.Logf("[%d chars] %s", n, res.Text)
+			if res.Text == "" {
+				t.Fatalf("no text (tools %v)", res.Calls)
+			}
+			if n < c.minRunes || c.maxRunes > 0 && n > c.maxRunes {
+				t.Errorf("length %d outside %d..%d", n, c.minRunes, c.maxRunes)
+			}
+			if c.lang != "" && textLang(res.Text) != c.lang {
+				t.Errorf("language %s, want %s", textLang(res.Text), c.lang)
+			}
+			for _, f := range c.forbidden {
+				if strings.Contains(res.Text, f) {
+					t.Errorf("contains %q", f)
+				}
+			}
+		})
+	}
+}
