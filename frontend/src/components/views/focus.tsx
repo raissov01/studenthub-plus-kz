@@ -96,7 +96,7 @@ function Focus() {
     const root = document.documentElement;
     root.dataset.titleOverride = `${shown} · ${tt('Фокус', 'Фокус')}`;
     document.title = root.dataset.titleOverride;
-    return () => { delete root.dataset.titleOverride; };
+    return () => { delete root.dataset.titleOverride; document.title = `${tt('Фокус', 'Фокус')} — SIVA`; };
   }, [live, shown, tt]);
   useWakeLock(st.phase === 'running');
 
