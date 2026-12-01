@@ -313,6 +313,13 @@ func groupImageText(ctx context.Context, s Settings, in Incoming, lang, q string
 // vetAnswer is the output filter every model answer passes: the safe-answer cleaning (links, mentions, length),
 // the person-meme and leak checks and the content filter. A non-nil fail is the reply to send instead.
 func vetAnswer(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool) (out string, fail []Reply) {
+	out, fail, _ = vetAnswerWhy(ctx, lang, mode, tone, raw, quote)
+	return out, fail
+}
+
+// vetAnswerWhy is vetAnswer that also says whether the content filter (not a leak, an empty text or an outage) stopped the
+// answer: only then is it worth asking the model once more for a neutral version.
+func vetAnswerWhy(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool) (out string, fail []Reply, filtered bool) {
 	out, ok := SafeAnswer(raw)
 	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
 		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
@@ -320,16 +327,16 @@ func vetAnswer(ctx context.Context, lang, mode string, tone chat.Tone, raw strin
 	}
 	if !ok {
 		log.Printf("wabot: answer withheld (leak or empty)")
-		return "", []Reply{{Text: techDeflect(lang), Quote: quote}}
+		return "", []Reply{{Text: techDeflect(lang), Quote: quote}}, false
 	}
 	allowed, checkErr := outgoingAllowed(ctx, out, false)
 	if checkErr != nil {
-		return "", []Reply{{Text: contentUnavailable(lang), Quote: quote}}
+		return "", []Reply{{Text: contentUnavailable(lang), Quote: quote}}, false
 	}
 	if !allowed {
-		return "", []Reply{{Text: answerRefusal(lang), Quote: quote}}
+		return "", []Reply{{Text: answerRefusal(lang), Quote: quote}}, true
 	}
-	return out, nil
+	return out, nil, false
 }
 
 // groupSpend spends one answer of the group's daily budget; over it the bot says so once a day.

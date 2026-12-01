@@ -47,7 +47,7 @@ type AgentLoopRequest struct {
 	User      string
 	Tools     []AgentTool
 	MaxRounds int // 0 = MaxAgentRounds
-	MaxTokens int // 0 = 900
+	MaxTokens int // 0 = 1800
 	// ModelTimeout bounds each model call (0 = none). Tools run under the caller's own context: a long executor
 	// (a quiz takes up to two minutes) is never cut by the model's budget.
 	ModelTimeout time.Duration
@@ -97,7 +97,7 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 	}
 	maxTok := r.MaxTokens
 	if maxTok <= 0 {
-		maxTok = 900
+		maxTok = 1800
 	}
 	var res AgentLoopResult
 

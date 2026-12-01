@@ -315,7 +315,7 @@ var (
 )
 
 // MaxReply caps one answer (characters).
-const MaxReply = 1500
+const MaxReply = 3500
 
 // Format turns the model's Markdown into WhatsApp text: **x** → *x*, headings → *x*, «- » → «• », [t](u) → t: u,
 // tables → «a — b» lines, no code fences; at most MaxReply characters.

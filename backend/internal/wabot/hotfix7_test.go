@@ -2,6 +2,7 @@ package wabot
 
 import (
 	"context"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
 	"strings"
 	"sync"
@@ -161,3 +162,120 @@ func TestPlainAnswerDoesNotLeaveAPendingEvent(t *testing.T) {
 }
 
 var currentChat string
+
+func TestV2PromptDropsTheOldLengthLimitsOnlyForTheAgent(t *testing.T) {
+	for _, mode := range []string{chat.WAGroup, chat.WAPrivate, chat.WAPublic, chat.WAUnlinked} {
+		agent := chat.WAAgentSystem("kk", mode)
+		old := chat.WhatsAppPrompt("kk", mode)
+		for _, limit := range []string{"at most 6 short lines", "at most 8 short lines", "Keep it short", "Be concise"} {
+			if strings.Contains(agent, limit) {
+				t.Errorf("%s: the agent prompt still carries %q", mode, limit)
+			}
+		}
+		if !strings.Contains(old, "Keep it short") && !strings.Contains(old, "Be concise") {
+			t.Errorf("%s: the old prompt must keep its limits", mode)
+		}
+		for _, want := range []string{"Length and style", "NOT a quiz", "never resend the quiz link", "No promises without a tool", "group_schedule"} {
+			if !strings.Contains(agent, want) {
+				t.Errorf("%s: the agent prompt lacks %q", mode, want)
+			}
+		}
+	}
+}
+
+func TestV2HistoryRecordsTheRealShortenedReplyNotAPlaceholder(t *testing.T) {
+	s := v2env(t, true)
+	uid := newUser(t, "kk")
+	who := nextChat(false)
+	linkChat(t, s, uid, NormalizeChat(who))
+	useTools(t)
+	useModel(t, callStep("timetable", `{"day":"today"}`), callStep("exam_calc", `{"request":"x"}`))
+	Handle(context.Background(), s, Incoming{ID: "h1", Chat: who, Text: "бүгінгі кестем қандай?"})
+	th, _ := loadAgentThread(context.Background(), s, s.HashHex("chat", who), uid)
+	if len(th.History) != 2 {
+		t.Fatalf("history: %+v", th.History)
+	}
+	user, _ := th.History[0].Content.(string)
+	asst, _ := th.History[1].Content.(string)
+	if user != "бүгінгі кестем қандай?" || strings.Contains(asst, "Personal service request") || strings.Contains(asst, "Математика") || !strings.Contains(asst, "Жеке деректер") {
+		t.Fatalf("a personal turn must record the question and a localized note without values: %q / %q", user, asst)
+	}
+}
+
+func TestV2GroupScheduleWorksWithoutAnAccountAndIsRecordedInHistory(t *testing.T) {
+	s := v2env(t, true)
+	ttFixture(t)
+	old := GroupDay
+	GroupDay = func(context.Context, int64, time.Time) ([]Class, bool, error) {
+		return []Class{{Starts: "09:00", Ends: "09:50", Subject: "Физика", Room: "2-101"}}, false, nil
+	}
+	t.Cleanup(func() { GroupDay = old })
+	who := nextChat(false) // not linked
+	m := useModel(t, callStep("group_schedule", `{"code":"06-057-25-02","day":"tomorrow"}`))
+	out := Handle(context.Background(), s, Incoming{ID: "gs1", Chat: who, Text: "расписание группы 06-057-25-02 на завтра"})
+	if len(out) != 1 || !strings.Contains(out[0].Text, "Физика") || !strings.Contains(out[0].Text, "06-057-25-02") || m.calls() != 1 {
+		t.Fatalf("group schedule: %+v calls=%d", out, m.calls())
+	}
+	if !contains(m.toolNames(0), "group_schedule") || contains(m.toolNames(0), "timetable") {
+		t.Fatalf("tools for an unlinked chat: %v", m.toolNames(0))
+	}
+	th, _ := loadAgentThread(context.Background(), s, s.HashHex("chat", who))
+	asst, _ := th.History[1].Content.(string)
+	if !strings.Contains(asst, "Физика") || strings.Contains(asst, "was shown") {
+		t.Fatalf("history must hold the real reply, got %q", asst)
+	}
+}
+
+func TestV2FilteredAnswerGetsOneRetryThenANeutralRefusal(t *testing.T) {
+	s := v2env(t, true)
+	t.Setenv("WA_CONTENT_FILTER", "false")
+	who := nextChat(false)
+	m := useModel(t, sayStep("Менің нөмірім 8 701 123 45 67, қоңырау шал."), sayStep("Қоңырау шалудың орнына сайттағы бөлімді қараңыз."))
+	out := Handle(context.Background(), s, Incoming{ID: "r1", Chat: who, Text: "кімге хабарласу керек?"})
+	if len(out) != 1 || !strings.Contains(out[0].Text, "сайттағы бөлімді") || m.calls() != 2 {
+		t.Fatalf("one retry must produce a neutral answer: %+v calls=%d", out, m.calls())
+	}
+	if !strings.Contains(m.allText(1), "stopped by the content filter") {
+		t.Fatal("the retry did not carry the note")
+	}
+	m2 := useModel(t, sayStep("Нөмір: 8 701 123 45 67"))
+	out = Handle(context.Background(), s, Incoming{ID: "r2", Chat: nextChat(false), Text: "нөмір бер"})
+	if len(out) != 1 || out[0].Text != answerRefusal("kk") || m2.calls() != 2 {
+		t.Fatalf("after a second block the neutral refusal is sent: %+v calls=%d", out, m2.calls())
+	}
+}
+
+func TestReadyImportThatFailsTwiceStopsRepeatingItself(t *testing.T) {
+	s := v2env(t, true)
+	who := nextChat(false)
+	key := s.HashHex("chat", who)
+	th := agentThread{Source: "Т-1 сұрақ\nЖауап: А", Task: chat.WAAction{Kind: "quiz", Source: "ready", Lang: "kk", Total: 5}, Waiting: "source", LastAsked: "source"}
+	if err := saveAgentThread(context.Background(), s, key, &th); err != nil {
+		t.Fatal(err)
+	}
+	old := CreateQuiz
+	calls := 0
+	CreateQuiz = func(context.Context, *auth.User, QuizRequest) QuizResult {
+		calls++
+		return QuizResult{Error: "Кейбір дұрыс жауаптар белгіленбеген."}
+	}
+	t.Cleanup(func() { CreateQuiz = old })
+	m := useModel(t, sayStep("жалпы жауап"))
+	var outs []string
+	for i := 0; i < 4; i++ {
+		outs = append(outs, joined(Handle(context.Background(), s, Incoming{ID: "q" + itoa(i), Chat: who, Text: "квиз жаса"})))
+	}
+	repeats := 0
+	for _, o := range outs {
+		if strings.Contains(o, "белгіленбеген") {
+			repeats++
+		}
+	}
+	if repeats > 2 || !strings.Contains(outs[1], "жаңа квиз жасауға болады") {
+		t.Fatalf("the failing import was repeated: %q", outs)
+	}
+	if calls > 2 {
+		t.Fatalf("the importer was called %d times for one failing file", calls)
+	}
+	_ = m
+}

@@ -78,6 +78,7 @@ type agentThread struct {
 	Attachment  *Document     `json:"attachment,omitempty"`
 	FirstAnswer bool          `json:"firstAnswer"`
 	JobID       string        `json:"jobId"`
+	ReadyFails  int           `json:"readyFails,omitempty"`
 	LastID      string        `json:"lastId"`
 	LastReplies []Reply       `json:"lastReplies,omitempty"`
 	UserID      int64         `json:"-"`

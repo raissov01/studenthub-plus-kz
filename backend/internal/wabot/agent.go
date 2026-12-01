@@ -955,6 +955,16 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 		return ask("first", tr(lang, fmt.Sprintf("Файлдан %d сұрақ оқылды, бірақ жауап кілті толық емес. Белгіленбеген сұрақтарда бірінші нұсқа дұрыс па? Иә немесе жоқ деп жазыңыз.", r.Count), fmt.Sprintf("Прочитано %d вопросов, но ключ неполный. В неотмеченных вопросах верен первый вариант? Ответьте да или нет.", r.Count), fmt.Sprintf("Read %d questions, but some keys are missing. Is the first option correct for unmarked questions? Reply yes or no.", r.Count)))
 	}
 	if r.Error != "" {
+		if request.ReadyOnly {
+			// The same prepared file failed again: stop asking for the same import (it was repeated four times in one chat)
+			// and offer a way out that works.
+			t.ReadyFails++
+			if t.ReadyFails >= 2 {
+				t.ReadyFails, t.Waiting, t.LastAsked = 0, "", ""
+				t.Task.Source = ""
+				return text(r.Error + "\n\n" + tr(lang, "Бұл файлды дайын сұрақ ретінде оқи алмадым. Сол мәтіннен жаңа квиз жасауға болады: «осы мәтіннен квиз жаса, 10 сұрақ» деп жазыңыз.", "Этот файл не читается как готовый тест. Могу сделать новый квиз из этого текста: напишите «сделай квиз из этого текста, 10 вопросов».", "I cannot read this file as a ready-made test. I can make a new quiz from the text: write «make a quiz from this text, 10 questions».")), "The prepared-quiz import failed twice; a different way was offered."
+			}
+		}
 		return text(r.Error), "Quiz generation failed; no completed quiz was reported."
 	}
 	if r.URL == "" || r.Count < 1 || (!r.Ready && request.Count > 0 && r.Count != request.Count) {

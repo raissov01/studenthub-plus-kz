@@ -281,7 +281,7 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 				return chat.AgentToolResult{Output: "The linking instructions were sent to the chat.", Final: true}, nil
 			})
 		}
-		add(tool("quiz", "Create a quiz (test) for the student: from a topic, from the material/photo/file already in this chat (source=previous), from an imported ready question file (ready) or from lecture notes (notes). Leave total/parts/per_part at 0 when the user did not say them; never invent a count. The server asks the user for anything missing and sends the quiz.",
+		add(tool("quiz", "Create a quiz (test) ONLY when the user asks for a quiz, a test or practice questions; a presentation, essay, referat, article, project or an advice question is NOT a quiz. Create it for the student: from a topic, from the material/photo/file already in this chat (source=previous), from an imported ready question file (ready) or from lecture notes (notes). Leave total/parts/per_part at 0 when the user did not say them; never invent a count. The server asks the user for anything missing and sends the quiz.",
 			map[string]any{
 				"topic":             pStr("Quiz topic, only if the user named one."),
 				"source":            pEnum("topic = a new subject; previous = the material/photo/file already supplied; ready = import prepared questions with answers; notes = generate from lecture notes.", "topic", "previous", "ready", "notes"),
@@ -299,6 +299,8 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 			return e.runAction(c, chat.WAAction{Kind: "cancel"}, false)
 		})
 	}
+	add(tool("group_schedule", "Show the OFFICIAL class timetable of a university group by its code (like 06-057-25-02) for today or tomorrow. Public data: no account is needed, so use it when the user gives a group code and wants a timetable, including in a chat without a linked account. It is not the exam schedule and not the user's personal timetable.",
+		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", "today", "tomorrow")}, "code"), e.runGroupSchedule)
 	add(tool("exam_schedule", "Find the PUBLIC exam/session schedule of a university group (no account needed). Not the personal class timetable.",
 		map[string]any{"request": pStr("The question with the group code if the user gave one.")}, "request"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
 		var a struct{ Request string }
@@ -455,6 +457,61 @@ func (e *v2Turn) runVoice(ctx context.Context, raw json.RawMessage) (chat.AgentT
 	return chat.AgentToolResult{Output: "The voice answer was sent to the chat.", Final: true}, nil
 }
 
+func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
+	var a struct{ Code, Day string }
+	if json.Unmarshal(raw, &a) != nil {
+		return chat.AgentToolResult{Output: "invalid arguments"}, nil
+	}
+	e.kinds = append(e.kinds, "group_schedule")
+	if e.dry {
+		return chat.AgentToolResult{Output: "(dry-run) executed", Final: true}, nil
+	}
+	if GroupDay == nil {
+		return chat.AgentToolResult{Output: "the group timetable is not available now; say so honestly"}, nil
+	}
+	_, code := ParseGroupCmd("кесте " + a.Code)
+	if code == "" {
+		return chat.AgentToolResult{Output: "the group code is missing or malformed; ask the user for the full code like 06-057-25-02"}, nil
+	}
+	exact, near, err := findTTGroups(ctx, code)
+	var out string
+	switch {
+	case err != nil:
+		out = gtError(e.lang)
+	case len(exact) == 0 && len(near) > 0:
+		out = tr(e.lang, code+" тобын таппадым. Мүмкін: ", "Группу "+code+" не нашёл. Возможно: ", "Could not find group "+code+". Maybe: ") + strings.Join(near, ", ")
+	case len(exact) == 0:
+		out = tr(e.lang, code+" тобын ресми ҚАТУ кестесінен таппадым. Топ кодын тексеріңіз.", "Группу "+code+" не нашёл в официальном расписании КАТУ. Проверьте код группы.", "Could not find group "+code+" in the official KATU timetable. Check the group code.")
+	case len(exact) > 1:
+		var codes []string
+		for _, g := range exact {
+			codes = append(codes, g.Code)
+		}
+		out = tr(e.lang, "Бірнешеуі бар, нақтылаңыз: ", "Их несколько, уточните: ", "There are several, pick one: ") + strings.Join(codes, ", ")
+	default:
+		tomorrow := a.Day == "tomorrow"
+		day := Now().In(almaty)
+		if tomorrow {
+			day = day.AddDate(0, 0, 1)
+		}
+		classes, off, derr := GroupDay(ctx, exact[0].ID, day)
+		switch {
+		case derr != nil:
+			out = gtError(e.lang)
+		case off:
+			out = fmt.Sprintf("*%s*\n", exact[0].Code) + tr(e.lang, "Демалыс күні.", "Выходной.", "A day off.")
+		case len(classes) == 0:
+			out = fmt.Sprintf("*%s*\n", exact[0].Code) + tr(e.lang, "Сабақ жоқ.", "Пар нет.", "No classes.")
+		default:
+			out = GroupDigest(e.lang, exact[0].Code, day, tomorrow, classes, false)
+		}
+	}
+	e.executed++
+	e.replies = append(e.replies, Reply{Text: out, Quote: e.group})
+	e.summaries = append(e.summaries, "A group timetable was shown.")
+	return chat.AgentToolResult{Output: "The timetable was sent to the chat.", Final: true}, nil
+}
+
 func (e *v2Turn) runGroupTimetable(ctx context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
 	var a struct{ Action, Code string }
 	if json.Unmarshal(raw, &a) != nil {
@@ -577,6 +634,43 @@ func argSummary(raw string) string {
 		}
 	}
 	return strings.Join(parts, ",")
+}
+
+// historyAnswer is what the conversation history records for a turn answered by tools: the real reply, shortened and in the
+// user's language (a model that sees «A quiz with 10 questions was created.» answers in English and loses the thread). A
+// personal result (grades, timetable, certificate) records only that it was shown, never the values.
+func (e *v2Turn) historyAnswer(lang string) string {
+	if e.personal {
+		return tr(lang, "Жеке деректер көрсетілді (мәндері сақталмайды).", "Показаны личные данные (значения не сохраняются).", "Personal data was shown (the values are not stored).")
+	}
+	var parts []string
+	voice := false
+	for _, r := range e.replies {
+		if t := strings.TrimSpace(r.Text); t != "" {
+			parts = append(parts, t)
+		}
+		voice = voice || r.Audio != nil
+	}
+	if len(parts) == 0 && voice {
+		return tr(lang, "(дауыстық жауап жіберілді)", "(отправлено голосовое сообщение)", "(a voice reply was sent)")
+	}
+	return clipRunes(strings.Join(parts, "\n"), 300)
+}
+
+// answerWithRetry vets the model's final text. When the content filter stops the bot's own answer, the model gets ONE more
+// try with a note to answer neutrally (no phone numbers, links or quoted insults) before the neutral refusal is sent.
+func (e *v2Turn) answerWithRetry(ctx context.Context, mode, user string, actx AgentContext, state []string, tone chat.Tone, res chat.AgentLoopResult, quote bool) (string, []Reply) {
+	out, fail, filtered := vetAnswerWhy(ctx, e.lang, mode, tone, res.Text, quote)
+	if fail == nil || !filtered {
+		return out, fail
+	}
+	again := append(append([]string{}, state...), "Your previous answer was stopped by the content filter. Answer the same question again, briefly and neutrally: no phone numbers, no links, no quoted insults or personal data.")
+	res2, err := e.run(ctx, mode, user, actx, again, tone)
+	if err != nil || res2.Silent || res2.Final || strings.TrimSpace(res2.Text) == "" {
+		return "", fail
+	}
+	out, fail, _ = vetAnswerWhy(ctx, e.lang, mode, tone, res2.Text, quote)
+	return out, fail
 }
 
 // replyLen is the length in characters of what the turn is about to send: the model's text or the tools' replies.
@@ -711,9 +805,9 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	switch {
 	case res.Final:
 		replies = e.replies
-		answer = strings.TrimSpace(strings.Join(e.summaries, "\n"))
+		answer = e.historyAnswer(lang)
 	default:
-		out, fail := vetAnswer(ctx, lang, mode, chat.Tone{}, res.Text, false)
+		out, fail := e.answerWithRetry(ctx, mode, userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), actx, state, chat.Tone{}, res, false)
 		if fail != nil {
 			return fail, true
 		}
@@ -747,7 +841,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	}
 	if e.personal {
 		thread.record(in.ID, nil)
-		thread.add("Personal service request.", answer)
+		thread.add(q, answer)
 	} else {
 		thread.record(in.ID, replies)
 		thread.add(q, answer)
@@ -994,7 +1088,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		return e.replies
 	}
-	out, fail := vetAnswer(ctx, lang, chat.WAGroup, tone, res.Text, true)
+	out, fail := e.answerWithRetry(ctx, chat.WAGroup, userWithMaterial(q, image, true), actx, state, tone, res, true)
 	if fail != nil {
 		resetLimit(ctx, dupKey)
 		return fail
