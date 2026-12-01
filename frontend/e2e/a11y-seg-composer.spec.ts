@@ -50,6 +50,7 @@ test.describe('console Ctrl/⌘K', () => {
     await page.route('**/api/admin/**', route => route.fulfill({ status: 503, json: { error: { code: 'server' } } })); // the palette does not need the dashboard
     await onboard(page, lang);
     await page.goto('/admin');
+    await expect(page.locator('nav.adm-nav')).toBeVisible(); // the key handler is registered with the console layout
     await page.keyboard.press('Control+k');
     const dialog = page.getByRole('dialog', { name: label(lang, 'Бөлімге өту', 'Перейти к разделу') });
     await expect(dialog).toBeVisible();

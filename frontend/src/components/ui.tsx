@@ -81,8 +81,16 @@ export function Seg({ items, cur, onPick, className, filter, label }: { items: [
     e.preventDefault();
     n = (n + keys.length) % keys.length;
     const list = e.currentTarget; // React clears currentTarget once the handler returns
+    const nth = Array.from(document.querySelectorAll('[role="tablist"]')).indexOf(list);
     onPick(keys[n]);
-    requestAnimationFrame(() => list.querySelectorAll<HTMLElement>('[role="tab"]')[n]?.focus());
+    // a pick that remounts the list (a view switch) loses the focused node: find the same list again in the document
+    const focusTab = () => {
+      const root = list.isConnected ? list : document.querySelectorAll<HTMLElement>('[role="tablist"]')[nth];
+      const tab = root?.querySelectorAll<HTMLElement>('[role="tab"]')[n];
+      if (tab && document.activeElement !== tab) tab.focus();
+    };
+    requestAnimationFrame(focusTab);
+    setTimeout(focusTab, 120);
   };
   return (
     <div className={cls} role="tablist" aria-label={label} onKeyDown={onKey}>
