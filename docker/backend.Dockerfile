@@ -3,7 +3,7 @@
 #   docker build -f docker/backend.Dockerfile -t studenthub-api:<sha> backend/
 # One static binary for the API, one for migrations, one for the opportunity feed collector, the SQL migrations and the bundled content
 # (data/*.json, the API's fallback when Google Sheets are down). Runs as a non-root user.
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27-alpine AS builder
 WORKDIR /src
 ENV CGO_ENABLED=0 GOOS=linux GOFLAGS="-trimpath -p=2" GOMAXPROCS=3
 COPY go.mod go.sum ./
