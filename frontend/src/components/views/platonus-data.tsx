@@ -261,7 +261,17 @@ export function CertificatesScreen() {
   const { data, loading, error, reload } = usePlatonusData(lang);
   if (!cfg.platonusConnect) return <Empty icon="search">{tt('Platonus байланысы қосылмаған.', 'Подключение Platonus не включено.')}</Empty>;
   if (!acc.loaded) return <Loading />;
-  if (!hasAccount(acc)) return <SignInCard text={tt('Анықтама алу үшін аккаунтқа кіріңіз.', 'Войдите, чтобы получить справку.')} />;
+  if (!hasAccount(acc)) return (
+    <SignInCard wall={{
+      title: tt('Анықтама алу үшін аккаунт керек', 'Чтобы получить справку, нужен аккаунт'),
+      perks: [
+        tt('«По месту требования» анықтамасы Platonus арқылы алынады, ҚАТУ оны бірнеше минутта береді.', 'Справка «по месту требования» заказывается через Platonus, КАТУ выдаёт её за несколько минут.'),
+        tt('Platonus: университеттің оқу порталы. Алдымен SIVA аккаунтына кіресің, содан кейін өз Platonus-ыңды қосасың.', 'Platonus: учебный портал университета. Сначала вы входите в аккаунт SIVA, затем подключаете свой Platonus.'),
+        tt('Қолжетімді құжат түрлерінің тізімі кіргеннен кейін осы бетте ашылады.', 'Список доступных видов документов откроется на этой странице после входа.'),
+      ],
+      label: tt('Кіру немесе аккаунт ашу', 'Войти или создать аккаунт'),
+    }} />
+  );
   if (loading) return <Loading />;
   if (error && !data) return <ErrorState kind={errKind(error)} err={error.message} retry={reload} />;
   if (!data || data.status !== 'active') {
