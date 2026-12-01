@@ -194,6 +194,8 @@ const thinLine = (page: Page, lang: E2ELang) =>
 test('offline: «Бүгін», the timetable and the Platonus grades open from the last data, writes say «интернет керек»', async ({ page, context, lang }) => {
   await signedIn(page, lang);
   await onDevice(page, lang);
+  // the student has already seen an older mark for this subject, so the saved one is new («Жаңа баға» compares with what was seen)
+  await page.addInitScript(() => { try { if (!localStorage.getItem('siva.today.marks.v1')) localStorage.setItem('siva.today.marks.v1', JSON.stringify({ uid: 702, marks: { 'Офлайн математика': '70' } })); } catch { /* ignore */ } });
   await page.goto('/');
   await seedTimetable(page, [0, 1, 2, 3, 4, 5, 6]);
   // online once: the grades snapshot is kept for this account, the shell by the worker

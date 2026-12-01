@@ -25,7 +25,7 @@ test('guest: Профиль → Platonus opens sign-in, and after signing in lan
   await page.goto('/grades?t=platonus');
   // not the manual form: the sign-in dialog opens at once
   const dlg = page.getByRole('dialog');
-  await expect(dlg.getByRole('heading', { name: new RegExp(t('кіру', 'Вход|Войти')) })).toBeVisible();
+  await expect(dlg.getByRole('heading', { name: /кіру|Вход|Войти/ })).toBeVisible();
   // signing in elsewhere (the Telegram widget is mocked out) flips the account; the same URL then shows the tab
   signedIn = true;
   await page.reload();
@@ -79,7 +79,7 @@ test('subjects: «added» is said only when the subject was kept on the device',
   await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true }); });
   await page.goto('/subjects');
   await page.locator('#subjNew').fill('Экология-2');
-  await page.getByRole('button', { name: t('Қосу', 'Добавить') }).click();
+  await page.getByRole('button', { name: t('Қосу', 'Добавить'), exact: true }).click();
   await expect(page.getByText(t('Пән тек осы сессияда қалды', 'Предмет остался только в этой сессии'))).toBeVisible();
   await expect(page.getByText(t('Пән қосылды', 'Предмет добавлен'), { exact: true })).toHaveCount(0);
 });
