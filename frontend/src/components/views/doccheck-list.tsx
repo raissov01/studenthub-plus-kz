@@ -47,20 +47,20 @@ export function ChecklistSyncNotice() {
 }
 
 export function ImportDeviceChecklists() {
-  const { S, tt, openSheet } = useApp();
+  const { S, tt, openSheet, content } = useApp();
   const session = useDeviceSession();
   const { canImport } = useChecklistSyncStatus();
   const [attempt, setAttempt] = useState<{ session: DeviceSession; phase: 'copying' | 'done' | 'failed' }>();
   if (!session.canSync || !canImport) return null;
   const phase = attempt?.session === session ? attempt.phase : null;
-  const hasLists = deviceDocChecksToImport(S, checklistWasCleared).length > 0;
+  const hasLists = deviceDocChecksToImport(S, checklistWasCleared, content.opportunities).length > 0;
   const copy = () => openSheet(<ConfirmSheet
     msg={tt('Осы құрылғыда аккаунтсыз сақталған тізімдерді аккаунтыңызға көшіру керек пе?', 'Скопировать списки, сохранённые на этом устройстве без привязки к аккаунту, в ваш аккаунт?')}
     yesLabel={tt('Тізімдерді көшіру', 'Скопировать списки')}
     yes={async () => {
       if (session !== getDeviceSession()) return;
       setAttempt({ session, phase: 'copying' });
-      const copied = await importDeviceChecklists(session, deviceDocChecksToImport(getState(), checklistWasCleared));
+      const copied = await importDeviceChecklists(session, deviceDocChecksToImport(getState(), checklistWasCleared, content.opportunities));
       if (session === getDeviceSession()) setAttempt({ session, phase: copied ? 'done' : 'failed' });
     }} />);
   return (

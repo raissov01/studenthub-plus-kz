@@ -100,6 +100,20 @@ export function doneOf(check: DocCheck | undefined, items: { key: string }[], le
   return out;
 }
 
+/** Old per-index marks of the opportunity pages (AppState.oppDocs) as checklists, for copying unowned device work into
+    an account. Only opportunities that still exist and whose marks still point at a document line produce a list. */
+export function legacyOppChecks(oppDocs: Record<string, Record<string, boolean>>, opps: { id: string; title: LText; docs: LText[] }[], now: number): DocCheck[] {
+  const out: DocCheck[] = [];
+  for (const o of opps) {
+    const marks = oppDocs[o.id];
+    if (!marks) continue;
+    const items = oppItems(o.docs);
+    const done = [...doneOf(undefined, items, marks, o.docs)].slice(0, MAX_ITEMS);
+    if (done.length) out.push({ key: 'opp-' + o.id, title: { kk: o.title.kk, ru: o.title.ru || o.title.kk }, done, total: items.length, deadline: '', at: now });
+  }
+  return out;
+}
+
 export interface Progress { done: number; total: number; pct: number }
 /** ticks that are still items of the list (an item that left the list does not count) */
 export function progressOf(items: { key: string }[], done: Set<string> | string[]): Progress {

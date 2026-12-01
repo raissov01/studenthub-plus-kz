@@ -8,7 +8,7 @@ import { COOKIE_OWNER, getDeviceSession, retireDeviceWork, subscribeAccount } fr
 import { isHomeworkTask } from '@/lib/quizhw';
 import { deviceCerts, forgetDeviceCerts } from '@/lib/certstore';
 import { deviceKV } from '@/features/reader/storage';
-import type { AppState } from '@/lib/types';
+import type { AppState, LText } from '@/lib/types';
 import { defaults, dropDemo, UI_INIT, type UiState } from '@/lib/defaults';
 import { clearTickets } from '@/lib/tickets';
 import { clearReadCache } from '@/lib/offline';
@@ -17,7 +17,7 @@ import { clearDrafts } from '@/lib/draft';
 import { cleanScores } from '@/lib/scores';
 import { cleanGpaSim } from '@/lib/gpa-sim';
 import { cleanApplications } from '@/lib/applications';
-import { cleanDocChecks, isEmpty, MAX_LISTS, type DocCheck } from '@/features/doccheck/logic';
+import { cleanDocChecks, isEmpty, legacyOppChecks, MAX_LISTS, type DocCheck } from '@/features/doccheck/logic';
 import { guessSubject } from '@/lib/assignments';
 import { subjectsFrom } from '@/lib/subjects';
 
@@ -139,10 +139,16 @@ export function getState(): AppState {
   return state;
 }
 
-export function deviceDocChecksToImport(state: AppState, wasCleared: (key: string) => boolean): DocCheck[] {
+/** Unowned device lists the account does not hold yet: the guest checklists, then the old per-index marks of
+    opportunity pages (oppDocs) that have no checklist of their own. */
+export function deviceDocChecksToImport(state: AppState, wasCleared: (key: string) => boolean,
+  opps: { id: string; title: LText; docs: LText[] }[] = [], now = Date.now()): DocCheck[] {
   const keys = new Set(state.docChecks.map(c => c.key));
   const room = Math.max(0, MAX_LISTS - state.docChecks.filter(c => !isEmpty(c)).length);
-  return guestDocWork.docChecks.filter(c => !isEmpty(c) && !keys.has(c.key) && !wasCleared(c.key)).slice(0, room);
+  const guest = guestDocWork.docChecks.filter(c => !isEmpty(c));
+  const own = new Set(guestDocWork.docChecks.map(c => c.key));
+  const legacy = legacyOppChecks(guestDocWork.oppDocs, opps, now).filter(c => !own.has(c.key));
+  return [...guest, ...legacy].filter(c => !keys.has(c.key) && !wasCleared(c.key)).slice(0, room);
 }
 
 /** Apply a change. The mutator gets a deep copy, so React sees a new object and nothing shared is mutated. */

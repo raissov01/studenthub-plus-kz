@@ -69,7 +69,7 @@ test('shared browser isolates guest, legacy and account data, including retired 
     return getDeviceSession();
   };
   // Before this release, open and completed homework shared storage with manual deadlines.
-  ls.setItem('studenthub.v1', JSON.stringify({ docChecks: [check('opp-device')], deadlines: [
+  ls.setItem('studenthub.v1', JSON.stringify({ docChecks: [check('opp-device')], oppDocs: { x: { 1: true }, device: { 0: true } }, deadlines: [
     { id: 'qhw-9', title: 'Unowned old task', date: '', done: 100 },
     { id: 'manual', title: 'Device task', date: '' },
   ] }));
@@ -85,6 +85,14 @@ test('shared browser isolates guest, legacy and account data, including retired 
   const a = await login(31);
   assert.deepEqual(getState().docChecks, [], 'unowned device data does not follow automatic sign-in');
   assert.deepEqual(deviceDocChecksToImport(getState(), () => false), [check('opp-device')]);
+  const oppDocs = [{ kk: 'Түйіндеме', ru: 'Резюме' }, { kk: 'Транскрипт', ru: 'Транскрипт' }];
+  const opps = [{ id: 'x', title: { kk: 'X', ru: 'X' }, docs: oppDocs }, { id: 'device', title: { kk: 'D', ru: 'D' }, docs: oppDocs }];
+  assert.deepEqual(getState().oppDocs, {}, 'old opportunity marks stay out of the account view');
+  // old index marks of an opportunity page are offered too, unless a checklist of that key already exists
+  const offered = deviceDocChecksToImport(getState(), () => false, opps, 5);
+  assert.deepEqual(offered.map(c => c.key), ['opp-device', 'opp-x']);
+  assert.equal(offered[1].done.length, 1);
+  assert.deepEqual(deviceDocChecksToImport(getState(), k => k === 'opp-x', opps, 5).map(c => c.key), ['opp-device']);
   update(s => { s.docChecks = [check('opp-first-account')]; });
   const aReader = readerData(a);
   assert.deepEqual((await aReader.pull('148', 'kk')).marks, []);
