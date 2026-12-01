@@ -5351,6 +5351,7 @@ export const EN: Record<string, string> = {
   "Platonus-тан деректер алынып жатыр, бір минутқа дейін созылады.": "Loading data from Platonus, this takes up to a minute.",
   "Сессия аяқталды: сақталған тізім көрсетілген.": "Session ended: showing the saved list.",
   "Соңғы жаңарту": "Last updated",
+  "Жаңартылған": "Updated",
   "Справка алу": "Get a certificate",
   "Тексеріңіз": "Review",
   "Транскрипт GPA": "Transcript GPA",
