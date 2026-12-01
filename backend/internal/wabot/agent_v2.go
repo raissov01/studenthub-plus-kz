@@ -342,7 +342,7 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 		add(tool("job_status", "Report the progress of the student's running quiz job. The server sends the status.", map[string]any{}), func(c context.Context, _ json.RawMessage) (chat.AgentToolResult, error) {
 			return e.runAction(c, chat.WAAction{Kind: "status"}, false)
 		})
-		add(tool("cancel_job", "Stop the student's running quiz task.", map[string]any{}), func(c context.Context, _ json.RawMessage) (chat.AgentToolResult, error) {
+		add(tool("cancel_job", "STOP and abandon the student's quiz task. Only when the user wants to stop or cancel it; changing the language, the count or the split is a new quiz call, not a cancellation.", map[string]any{}), func(c context.Context, _ json.RawMessage) (chat.AgentToolResult, error) {
 			return e.runAction(c, chat.WAAction{Kind: "cancel"}, false)
 		})
 	}

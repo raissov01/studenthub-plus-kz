@@ -282,3 +282,22 @@ func TestAgentLoopModelBudgetStopsTheTurn(t *testing.T) {
 		t.Fatalf("err=%v calls=%d: the total model time must be bounded", err, calls)
 	}
 }
+
+func TestDaysToNewYearIsWholeDaysInAlmaty(t *testing.T) {
+	loc := time.FixedZone("x", 5*3600)
+	for _, c := range []struct {
+		at   time.Time
+		want int
+	}{
+		{time.Date(2026, 12, 1, 12, 0, 0, 0, loc), 31},
+		{time.Date(2026, 12, 31, 23, 30, 0, 0, loc), 1},
+		{time.Date(2026, 1, 1, 0, 5, 0, 0, loc), 365},
+	} {
+		if got := daysToNewYear(c.at); got != c.want {
+			t.Errorf("%v: %d, want %d", c.at, got, c.want)
+		}
+	}
+	if !strings.Contains(WAAgentContext(WAAgentContextInput{Now: time.Date(2026, 12, 1, 12, 0, 0, 0, loc), Question: "x"}), "Days left until 1 January: 31") {
+		t.Fatal("the context lacks the days to the new year")
+	}
+}

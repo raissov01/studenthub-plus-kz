@@ -185,6 +185,7 @@ type vclock struct {
 	hits map[string][]time.Time
 }
 
+func (v *vclock) reset(key string)        { v.mu.Lock(); delete(v.hits, key); v.mu.Unlock() }
 func (v *vclock) advance(d time.Duration) { v.mu.Lock(); v.now = v.now.Add(d); v.mu.Unlock() }
 func (v *vclock) allow(_ context.Context, key string, limit int, window time.Duration) (bool, time.Duration) {
 	v.mu.Lock()
@@ -257,12 +258,13 @@ func newEvalAgent(t *testing.T, mode string, live bool) *evalAgent {
 	t.Setenv("WA_AGENT_V2", fmt.Sprint(mode == "v2"))
 	s = Load()
 	a := &evalAgent{t: t, s: s, mode: mode, clock: &vclock{now: time.Now(), hits: map[string][]time.Time{}}}
-	oldAllow := allow
+	oldAllow, oldReset := allow, resetLimit
 	allow = a.clock.allow
+	resetLimit = func(_ context.Context, key string) { a.clock.reset(key) }
 	a.tools = useTools(t)
 	a.quiz = dialogQuiz(t)
 	oldPlan, oldAsk := PlanAgent, Ask
-	t.Cleanup(func() { allow, PlanAgent, Ask = oldAllow, oldPlan, oldAsk })
+	t.Cleanup(func() { allow, resetLimit, PlanAgent, Ask = oldAllow, oldReset, oldPlan, oldAsk })
 	realPlan, realAsk := chat.PlanWhatsAppTurn, chat.WhatsAppAnswer
 	if !live {
 		realPlan = func(_ context.Context, in chat.WAAgentInput) (chat.WAAgentPlan, error) {
