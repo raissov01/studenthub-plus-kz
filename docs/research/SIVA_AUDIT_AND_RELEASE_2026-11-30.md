@@ -80,3 +80,15 @@ Transport алдымен жаңартылды. API мен ішкі worker-лер
 - **Smoke.** API мен web `healthy`, API логында `status 400|upstream failed|panic` жоқ, `schema_migrations` = 86, `doc_checklist_sync` кестесі бар, басты бет пен `/api/health` 200, `/api/me/doc-checklists` аутентификациясыз 401. wabot қайта іске қосылмады, соңғы `WhatsApp connected` оқиғасы өзгеріссіз.
 - **Қайтару.** `/opt/studenthub/docker/.env`: `API_TAG`=`a8ff0aceda23`, `WEB_TAG`=`0067422418b6`, кейін `docker compose up -d --no-deps api web`. Миграция аддитивті болуы тиіс, бірақ қайтарар алдында `doc_checklist_sync` деректерін тексеру керек.
 - **Ашық.** Нақты қолданушы құрылғыларында чек-лист синхроны, екі құрылғы арасындағы қайшылық жағдайлары тексерілмеді.
+
+## Бесінші релиз
+
+1 желтоқсан, шамамен 22:55 Қазақстан уақыты. API, web және WhatsApp transport бір нұсқада: **`1530c5c65ad9`**. Құрамы: WhatsApp арқылы тіркелу, Platonus-қа бір реттік сілтеме мен чат коды, WhatsApp кодымен кіру (`agent-wa-signup`) және `20261205002000_wa_signup.sql`. Фича `FEATURE_WA_SIGNUP` флагымен **өшік** күйде шықты: флаг прод `.env` файлдарында да, API контейнерінде де жоқ.
+
+- **Merge.** Бір конфликт: `frontend/src/lib/i18n/en.ts` (екі жақ та жаңа аудармалар қосқан), екі блок да сақталды, қайталанған кілт жоқ.
+- **CI.** Run [46706236501](https://github.com/raissov01/studenthub-plus-kz/actions/runs/46706236501): барлық job өтті. Жергілікті: auth, features, server, wabot, me, cmd/wabot Go тесттері (`go1.25.0`), `test:ts` 533/533, секрет-скан таза.
+- **Бэкап.** `/root/studenthub-before-release5-20261201T174228Z.dump`, 5 688 926 байт, 214 `TABLE DATA`; uploads tgz 204 байт.
+- **Деплой.** `DEPLOY_BACKEND=true RUN_MIGRATIONS=true DEPLOY_FRONTEND=true DEPLOY_WABOT=true`. Drain қажет болмады, миграция аддитивті.
+- **Smoke.** API мен web `healthy`, API логында `status 400|upstream failed|panic` жоқ, `schema_migrations`=87, `wa_signups`, `wa_web_links`, `wa_login_codes` кестелері бар, басты бет пен `/api/health` 200, `/api/auth/whatsapp/request` флаг өшік кезде 404. Wabot қайта қосылғанда `WhatsApp connected`, QR сұралмады. Нақты WhatsApp хабарламасы жіберілмеді.
+- **Қайтару.** `.env`: `API_TAG`=`WEB_TAG`=`0a83c0264522`, `WABOT_TAG`=`a8ff0aceda23`, содан кейін `docker compose up -d --no-deps api web wabot`. Жаңа кестелер қалады, олар флагсыз қолданылмайды.
+- **Ашық.** Флагты қосып, нақты WhatsApp арқылы тіркелу мен кіру ағынын тексеру әлі жасалмады.
