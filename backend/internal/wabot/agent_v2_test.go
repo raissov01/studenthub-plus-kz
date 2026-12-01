@@ -1184,3 +1184,41 @@ func TestV2ShadowCoversMessagesOutsideTheAllowList(t *testing.T) {
 		t.Fatalf("allow-listed: v2=%d old=%d", m.calls(), ai.calls)
 	}
 }
+
+// With WA_AGENT_V2 off and an empty allow-list nothing about the old behaviour changes: both chat kinds stay on the old
+// path, the agent model is never called and no memory row is written.
+func TestV2OffAndEmptyAllowListChangesNothing(t *testing.T) {
+	s := env(t, true)
+	t.Setenv("WA_AGENT_ENABLED", "true")
+	t.Setenv("WA_AGENT_V2", "false")
+	t.Setenv("WA_AGENT_V2_ALLOW", "")
+	t.Setenv("WA_AGENT_V2_SHADOW", "false")
+	t.Setenv("WA_GROUP_KEYWORDS", "")
+	memLimits(t)
+	ai := useAI(t)
+	ai.answer = "Ескі жол."
+	oldPlan := PlanAgent
+	PlanAgent = func(context.Context, chat.WAAgentInput) (chat.WAAgentPlan, error) {
+		return chat.WAAgentPlan{Lang: "kk", Reply: "Ескі жоспар."}, nil
+	}
+	t.Cleanup(func() { PlanAgent = oldPlan })
+	m := useModel(t, sayStep("жаңа"))
+	s = Load()
+	uid := newUser(t, "kk")
+	who := nextChat(false)
+	linkChat(t, s, uid, NormalizeChat(who))
+	if out := Handle(context.Background(), s, Incoming{ID: "o1", Chat: who, Text: "сәлем"}); len(out) != 1 || out[0].Text != "Ескі жоспар." {
+		t.Fatalf("private: %+v", out)
+	}
+	if out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, грант дегеніміз не?")); len(out) != 1 || out[0].Text != "Ескі жол." {
+		t.Fatalf("group: %+v", out)
+	}
+	waitShadow()
+	memCompactWG.Wait()
+	if m.calls() != 0 {
+		t.Fatalf("the agent model was called %d times", m.calls())
+	}
+	if pc, facts := memoryRows(t, s, who, uid); len(pc.Recent) != 0 || len(facts) != 0 {
+		t.Fatalf("the memory was written: %+v %+v", pc.Recent, facts)
+	}
+}
