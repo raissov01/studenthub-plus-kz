@@ -41,6 +41,13 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 		}
 	}()
 	if !config.Bool("WA_AGENT_ENABLED", true) {
+		fuid := uid
+		if !privateOn() {
+			fuid = 0
+		}
+		if replies, ok := agentV2Forget(ctx, s, in, q, lang, fuid); ok {
+			return replies, true // erasing data does not depend on the agent switch either
+		}
 		return nil, false
 	}
 	if utf8.RuneCountInString(q) > 8000 || len(in.ID) > 512 {
@@ -49,11 +56,10 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 	if !privateOn() {
 		uid = 0
 	}
-	if agentV2On() {
-		// «Forget me» comes before the guards and limits: an injection filter or a spent daily limit must not stop it.
-		if replies, ok := agentV2Forget(ctx, s, in, q, lang, uid); ok {
-			return replies, true
-		}
+	// «Forget me» comes before the guards and limits (an injection filter or a spent daily limit must not stop it) and
+	// works whether or not WA_AGENT_V2 is on: erasing data is never gated by a rollout flag.
+	if replies, ok := agentV2Forget(ctx, s, in, q, lang, uid); ok {
+		return replies, true
 	}
 	// Unlinking and account binding remain in the account state machine.
 	if _, ok := NormalizeCode(q); ok || IsStop(q) {

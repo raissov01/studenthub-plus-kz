@@ -76,14 +76,16 @@ type ContextProvider interface {
 	Remember(ctx context.Context, s Settings, r *ContextRequest, user, answer string)
 	// SupportsFacts: the provider stores durable facts, so the remember_fact tool is offered (private, linked account).
 	SupportsFacts() bool
-	RememberFact(ctx context.Context, s Settings, r *ContextRequest, fact string) error
+	RememberFact(ctx context.Context, s Settings, r *ContextRequest, key, value string) error
 	// IsForget: the message asks to forget the user («мені ұмыт»). Such a message is never stored in the memory.
 	IsForget(text string) bool
 	// Forget erases the user's memory AND the in-process private cache and the history of the agent thread.
 	Forget(ctx context.Context, s Settings, r *ContextRequest) error
 }
 
-var agentContextProvider ContextProvider = legacyContext{}
+// agentContextProvider is the long-term memory (stage 3) on top of the legacy thread/group context. Memory WRITES happen
+// only while WA_AGENT_V2 is on; forgetting works either way.
+var agentContextProvider ContextProvider = memoryContext{}
 
 var errNoFacts = errors.New("wabot: facts are not supported by this context provider")
 
@@ -102,20 +104,10 @@ func (legacyContext) Context(ctx context.Context, s Settings, r *ContextRequest)
 }
 
 func (legacyContext) SupportsFacts() bool { return false }
-func (legacyContext) RememberFact(context.Context, Settings, *ContextRequest, string) error {
+func (legacyContext) RememberFact(context.Context, Settings, *ContextRequest, string, string) error {
 	return errNoFacts
 }
 
-// reForget accepts only an imperative «forget me» (with a polite word at either end) as the WHOLE message. Negations
-// («мені ұмытпа», «не забудь меня»), questions («ты забудешь меня?», «мені ұмытқан жоқсың ба»), «please don't forget me»
-// and anything with extra words around it do not match.
-var reForget = regexp.MustCompile(`^(?:(?:please|pls|пожалуйста|пжл|пж)\s+)?(?:мени\s+умыт(?:ши|шы|ыныз|ынызши|ыншы)?|умыт(?:ши|шы|ыныз)?\s+мени|забудь(?:те)?\s+(?:меня|все\s+обо\s+мне|обо\s+мне)|forget\s+(?:me|everything\s+about\s+me))(?:\s+(?:please|pls|пожалуйста|пжл|пж|рахмет))?$`)
-
-func (legacyContext) IsForget(text string) bool {
-	t := strings.TrimSpace(commandLetters.Replace(strings.ToLower(Normalize(text))))
-	t = strings.TrimRight(t, " .!")
-	return len([]rune(t)) <= 40 && !strings.ContainsAny(t, "?,") && reForget.MatchString(t)
-}
 func (legacyContext) Forget(ctx context.Context, s Settings, r *ContextRequest) error {
 	privateConversations.forget(r.ChatHash)
 	if r.Thread == nil {
@@ -247,10 +239,10 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 				_ = json.Unmarshal(raw, &a)
 				return e.runAction(c, chat.WAAction{Kind: "certificate", Request: strings.TrimSpace(a.Request)}, true)
 			})
-			if agentContextProvider.SupportsFacts() && in0Clean(e) {
+			if agentContextProvider.SupportsFacts() && e.memReq != nil && e.memReq.UserID > 0 && in0Clean(e) {
 				add(tool("remember_fact", "Save ONE durable fact the user told you about themselves that will help later (study track, group, exam dates, preferences). Never save secrets, passwords, other people's data or anything the user did not say about themselves. Keep it to a short sentence in the user's language.",
-					map[string]any{"fact": pStr("The fact, one short sentence.")}, "fact"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
-					var a struct{ Fact string }
+					map[string]any{"key": pEnum("What kind of fact.", "name", "group", "language", "subjects", "preferences", "note"), "fact": pStr("The fact, one short sentence.")}, "fact"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
+					var a struct{ Key, Fact string }
 					_ = json.Unmarshal(raw, &a)
 					e.kinds = append(e.kinds, "remember_fact")
 					a.Fact = strings.TrimSpace(a.Fact)
@@ -262,7 +254,7 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 					if e.dry || a.Fact == "" || utf8.RuneCountInString(a.Fact) > 300 || MentionsPassword(a.Fact) || OthersData(a.Fact) {
 						return chat.AgentToolResult{Output: "not saved"}, nil
 					}
-					if err := agentContextProvider.RememberFact(c, e.s, e.memReq, a.Fact); err != nil {
+					if err := agentContextProvider.RememberFact(c, e.s, e.memReq, a.Key, a.Fact); err != nil {
 						return chat.AgentToolResult{Output: "not saved"}, nil
 					}
 					return chat.AgentToolResult{Output: "saved"}, nil
@@ -734,7 +726,9 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		thread.record(in.ID, replies)
 		thread.add(q, answer)
 	}
-	agentContextProvider.Remember(ctx, s, req, q, answer)
+	if !e.personal {
+		agentContextProvider.Remember(ctx, s, req, q, answer) // a personal-service turn is never written to the memory
+	}
 	if err := saveAgentThread(ctx, s, key, thread); err != nil {
 		log.Printf("wabot: agent checkpoint write unavailable")
 		return replies, true

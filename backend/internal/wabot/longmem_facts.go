@@ -125,10 +125,10 @@ func (m *Memory) ForgetFact(ctx context.Context, userID int64, key string) (bool
 }
 
 var reForgetMe = regexp.MustCompile(`^(?:сива|siva)?[\s,:.!-]*(?:` +
-	`мені\s+ұмыт(?:шы|ші)?(?:\s+кет)?|ұмыт\s+мені|мені\s+ұмытып\s+кет|жадың(?:ды)?\s+өшір(?:ші|шы)?|жадыңды\s+тазала|есіңнен\s+шығар|менің\s+деректерімді\s+ұмыт|` +
+	`мені\s+ұмыт(?:шы|ші|ыңыз|ыңызшы)?(?:\s+кет)?|ұмыт\s+мені|мені\s+ұмытып\s+кет|жадың(?:ды)?\s+өшір(?:ші|шы)?|жадыңды\s+тазала|есіңнен\s+шығар|менің\s+деректерімді\s+ұмыт|` +
 	`забудь\s+меня|удали\s+(?:мою\s+|свою\s+)?память|очисти\s+(?:свою\s+|мою\s+)?память|сотри\s+(?:свою\s+|мою\s+)?память|забудь\s+(?:всё|все)(?:\s+обо\s+мне)?|` +
 	`(?:please\s+)?forget\s+me(?:\s+please)?|forget\s+everything(?:\s+about\s+me)?|(?:clear|erase|wipe|delete)\s+(?:your|my)\s+memory)` +
-	`[\s.!?…]*$`)
+	`(?:\s+(?:please|pls|пожалуйста|пжл|пж|рахмет|өтінемін))?[\s.!?…]*$`)
 
 // IsForgetRequest: the whole message is a request to forget the user («Мені ұмыт», «жадыңды өшір», «забудь меня»,
 // «forget me»). A sentence that merely contains such words is not one.
