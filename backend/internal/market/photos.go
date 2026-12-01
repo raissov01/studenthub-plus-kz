@@ -30,6 +30,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safemedia"
 )
 
 const (
@@ -72,9 +73,8 @@ func sniff(b []byte) string {
 	return ""
 }
 
-// decodeSem keeps at most one full-size decode in memory at a time (the API runs with
-// MemoryMax=150M; a 12 MP RGBA image alone is ~48 MB).
-var decodeSem = make(chan struct{}, 1)
+// Decodes run one at a time through safemedia.Acquire (the API runs with MemoryMax=150M; a 12 MP RGBA image
+// alone is ~48 MB) and safemedia.CheckDecode caps the decoded size in bytes, not only in pixels.
 
 // Process validates an upload and re-encodes it as a JPEG of at most MaxSide px on the long
 // side. Decoding to pixels and encoding anew drops every metadata block — EXIF (with GPS),
@@ -98,15 +98,14 @@ func Process(ctx context.Context, data []byte) (out []byte, w, h int, err error)
 	if err != nil {
 		return nil, 0, 0, errDecode
 	}
-	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width*cfg.Height > maxPixels {
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width*cfg.Height > maxPixels || safemedia.CheckDecode(cfg) != nil {
 		return nil, 0, 0, errPixels
 	}
-	select {
-	case decodeSem <- struct{}{}:
-		defer func() { <-decodeSem }()
-	case <-ctx.Done():
-		return nil, 0, 0, ctx.Err()
+	release, err := safemedia.Acquire(ctx) // one decode at a time across quiz, market and portfolio
+	if err != nil {
+		return nil, 0, 0, err
 	}
+	defer release()
 	var src image.Image
 	switch kind {
 	case "jpeg":

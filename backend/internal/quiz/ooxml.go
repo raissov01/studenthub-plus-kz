@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safemedia"
 )
 
 // Office Open XML files (xlsx, docx, pptx) are zip archives. Everything here reads them from
@@ -33,6 +35,10 @@ func isZip(b []byte) bool { return len(b) >= 4 && string(b[:4]) == "PK\x03\x04" 
 func openOOXML(data []byte) (*ooxml, error) {
 	if !isZip(data) {
 		return nil, errType
+	}
+	// zip.NewReader loads the whole central directory: refuse an oversized one before it is read
+	if safemedia.CheckZip(data, zipMaxEntries, 2<<20) != nil {
+		return nil, errZip
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil || len(zr.File) > zipMaxEntries {

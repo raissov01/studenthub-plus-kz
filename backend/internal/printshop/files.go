@@ -47,6 +47,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/pdf"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safemedia"
 )
 
 const (
@@ -102,6 +103,9 @@ func Sniff(b []byte) string {
 }
 
 func sniffOffice(b []byte) string {
+	if safemedia.CheckZip(b, 10000, 4<<20) != nil { // before zip.NewReader reads the whole directory
+		return ""
+	}
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil || len(zr.File) > 10000 {
 		return ""
@@ -156,6 +160,9 @@ var (
 // OfficeHint is the page (DOCX) or slide (PPTX) count the document itself claims, 0 when it says nothing.
 // Word writes it at save time, so it can be stale: only a pre-fill for the student, never the price.
 func OfficeHint(b []byte, kind string) int {
+	if safemedia.CheckZip(b, 10000, 4<<20) != nil {
+		return 0
+	}
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return 0
