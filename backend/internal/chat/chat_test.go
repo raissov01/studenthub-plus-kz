@@ -221,8 +221,8 @@ func TestChat(t *testing.T) {
 	})
 
 	t.Run("history is cut to the last 16 messages", func(t *testing.T) {
+		u := newUpstream(t) // resets CHAT_ANON_HISTORY, so the override comes after it
 		t.Setenv("CHAT_ANON_HISTORY", "16") // anonymous visitors default to 6; TestChatAbuseCaps covers that
-		u := newUpstream(t)
 		var history []any
 		for i := 0; i < 20; i++ {
 			history = append(history, user(fmt.Sprint("m", i)))
