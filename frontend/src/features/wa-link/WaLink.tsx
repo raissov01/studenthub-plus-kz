@@ -24,12 +24,6 @@ export function WaLink() {
     setPhase(token.current ? 'ready' : 'missing');
   }, []);
 
-  useEffect(() => {
-    if (phase !== 'done' || !next) return;
-    const t = window.setTimeout(() => window.location.assign(next), 2500);
-    return () => window.clearTimeout(t);
-  }, [phase, next]);
-
   const go = async () => {
     if (phase !== 'ready' || !token.current) return;
     const t = token.current;

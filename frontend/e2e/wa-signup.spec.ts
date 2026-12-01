@@ -103,7 +103,7 @@ test('the link page: a spent link, a missing token and an off-site redirect', as
   await expect(page.locator('#waLinkGo')).toHaveCount(0);
 
   await page.route('**/api/auth/whatsapp/link', route => route.fulfill({ json: { ok: true, redirect: '//evil.example/x' } }));
-  await page.goto('/wa-link#t=' + TOKEN);
+  await page.goto('/wa-link?again=1#t=' + TOKEN); // a different URL: a same-page hash change would not reload the page
   await page.locator('#waLinkGo').click();
   expect(await page.locator('#waLinkNext').getAttribute('href')).toBe('/grades?t=platonus');
 });
