@@ -342,3 +342,28 @@ func TestAnthropicToolHistoryWithoutToolsIsFlattened(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// The agent runs on Anthropic's haiku with OpenAI as its own backup, while every other role keeps OpenAI first.
+func TestRoleSpecificFallbackForThePlanner(t *testing.T) {
+	m := map[string]string{"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "a", "LLM_PRIMARY": "openai:gpt-5.4-mini", "LLM_FALLBACK": "anthropic:claude-haiku-5-5",
+		"LLM_PLANNER": "anthropic:claude-haiku-5-5", "LLM_PLANNER_FALLBACK": "openai:gpt-5.4-mini"}
+	env := func(k string) string { return m[k] }
+	p, f := Specs(env, RolePlanner, "")
+	if p != "anthropic:claude-haiku-5-5" || f != "openai:gpt-5.4-mini" {
+		t.Fatalf("planner: %s %s", p, f)
+	}
+	r := New(env, RolePlanner, "", nil)
+	if len(r.Targets) != 2 || r.Targets[0].Provider.Name() != "anthropic" || r.Targets[1].Provider.Name() != "openai" {
+		t.Fatalf("planner targets %+v", r.Targets)
+	}
+	for _, role := range []Role{RoleDefault, RoleVision} {
+		p, f := Specs(env, role, "")
+		if p != "openai:gpt-5.4-mini" || f != "anthropic:claude-haiku-5-5" {
+			t.Fatalf("%s: %s %s", role, p, f)
+		}
+	}
+	m["LLM_PLANNER_FALLBACK"] = "off"
+	if _, f := Specs(env, RolePlanner, ""); f != "" {
+		t.Fatalf("an explicit off must disable the planner backup: %q", f)
+	}
+}

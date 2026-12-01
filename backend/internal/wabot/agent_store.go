@@ -169,6 +169,20 @@ func (t *agentThread) reserve(id string) {
 	}
 }
 
+// clearStalePending forgets pending events (other than id) older than age: their turn will never finish. It returns how
+// many were cleared.
+func (t *agentThread) clearStalePending(id string, age time.Duration) int {
+	n := 0
+	for i := range t.Events {
+		e := &t.Events[i]
+		if e.Pending && e.ID != id && time.Since(e.At) > age {
+			e.Pending, e.Replies = false, nil
+			n++
+		}
+	}
+	return n
+}
+
 func (t *agentThread) interrupted(id string) bool {
 	for i := len(t.Events) - 1; i >= 0; i-- {
 		e := t.Events[i]

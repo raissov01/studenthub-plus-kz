@@ -578,6 +578,23 @@ func argSummary(raw string) string {
 	return strings.Join(parts, ",")
 }
 
+// replyLen is the length in characters of what the turn is about to send: the model's text or the tools' replies.
+func (e *v2Turn) replyLen(res chat.AgentLoopResult) int {
+	n := utf8.RuneCountInString(res.Text)
+	for _, r := range e.replies {
+		n += utf8.RuneCountInString(r.Text)
+	}
+	return n
+}
+
+func replyLen(replies []Reply) int {
+	n := 0
+	for _, r := range replies {
+		n += utf8.RuneCountInString(r.Text)
+	}
+	return n
+}
+
 func logAgentTurn(tag, mode string, res chat.AgentLoopResult, err error, replyLen int) {
 	var calls []string
 	for _, c := range res.Calls {
@@ -681,7 +698,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		material = thread.Source // the photo read in this turn (or earlier) or the pasted material
 	}
 	res, err := e.run(ctx, mode, userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), actx, state, chat.Tone{})
-	logAgentTurn("private", mode, res, err, 0)
+	logAgentTurn("private", mode, res, err, e.replyLen(res))
 	if err != nil {
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: agent-v2 private: %v", err)
@@ -872,7 +889,8 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+dupText)
 	// The duplicate mark is set when the question is taken and cleared again whenever nothing was said (a failure or a
 	// deliberate silence), so a retried message is always processed.
-	if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok {
+	// A voice request is never a duplicate (the old path did not filter it either): it is retried freely.
+	if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok && !explicitVoice(q) {
 		return notice("wa:dupnote:"+dupKey, 10*time.Minute, msgDuplicate(lang))
 	}
 	if ok, _ := allow(ctx, "wa:sd:"+snd, s.SenderDaily, 24*time.Hour); !ok {
@@ -883,11 +901,22 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		resetLimit(ctx, dupKey)
 		return note
 	}
+	req := &ContextRequest{Group: true, Chat: in.Chat, ChatHash: g}
+	if explicitVoice(q) && !hasImage {
+		// «гс1», «гс2», «дауыспен жауап бер», «ответь голосом»: decided here, before the model. The old answer-and-speak
+		// path (its own AI budget, safety filter and spoken reply) produces the audio.
+		vctx := chat.WithWhatsAppHistory(ctx, agentContextProvider.Context(ctx, s, req).Recent)
+		replies, ok := answerAIResult(vctx, s, lang, chat.WAGroup, q, snd, true)
+		if !ok {
+			resetLimit(ctx, dupKey)
+		}
+		logAgentTurn("group-voice", chat.WAGroup, chat.AgentLoopResult{Final: true}, nil, replyLen(replies))
+		return replies
+	}
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {
 		resetLimit(ctx, dupKey)
 		return notice("wa:ainote:"+g, 24*time.Hour, msgAIDaily(lang))
 	}
-	req := &ContextRequest{Group: true, Chat: in.Chat, ChatHash: g}
 	actx := agentContextProvider.Context(ctx, s, req)
 	image := ""
 	if hasImage {
@@ -920,7 +949,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		state = append(state, "The sender is a group admin.")
 	}
 	res, err := e.run(ctx, chat.WAGroup, userWithMaterial(q, image, true), actx, state, tone)
-	logAgentTurn("group", chat.WAGroup, res, err, 0)
+	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
 	switch {
 	case err != nil:
 		resetLimit(ctx, dupKey)

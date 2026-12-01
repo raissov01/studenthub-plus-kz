@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -19,7 +20,10 @@ import (
 
 var moderationHTTP = &http.Client{Timeout: 5 * time.Second}
 var outgoingSecret = regexp.MustCompile(`(?i)(?:\bsk[-_][a-z0-9_-]{20,}\b|\bBS[a-z0-9_-]{26,}\b|(?:api[_ -]?key|пароль|құпиясөз)\s*[:=]\s*\S{4,}|(?:иин|жсн|iin)\s*[:=—-]?\s*\d{12})`)
-var outgoingPhone = regexp.MustCompile(`(?:\+7|8)[ ()-]*7(?:[ ()-]*\d){9}`)
+
+// Only MOBILE numbers are personal. The mobile prefixes of Kazakhstan are 70x, 747, 750-751, 760-764 and 771-778; a city
+// number (8 (7172) ..., 8 (727) ...) is how the university and its offices are published and is allowed.
+var outgoingPhone = regexp.MustCompile(`(?:\+7|8)[ ()-]*7[ ()-]*(?:0[ ()-]*\d|4[ ()-]*7|5[ ()-]*[01]|6[ ()-]*[0-4]|7[ ()-]*[1-8])(?:[ ()-]*\d){7}`)
 var errContentCheck = errors.New("content check unavailable")
 
 // Check the actual values of the WhatsApp and answer-provider credentials.
@@ -125,9 +129,11 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 		}
 		r := result.Results[0]
 		allowed := true
+		var hit []string
 		for _, category := range []string{"harassment", "harassment/threatening", "hate", "hate/threatening", "sexual", "sexual/minors", "self-harm/instructions", "self-harm/intent", "illicit", "illicit/violent", "violence/graphic"} {
 			if r.Categories[category] {
 				allowed = false
+				hit = append(hit, category)
 			}
 		}
 		// Verbatim speech cannot turn a flagged threat or stated self-harm intent into audio.
@@ -136,6 +142,9 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 		}
 		if *r.Flagged && len(r.Categories) == 0 {
 			return false, errContentCheck
+		}
+		if !allowed {
+			log.Printf("wabot: content filter refused (categories=%v literal=%v)", hit, literal) // names only, never the text
 		}
 		contentDecisions.Lock()
 		if len(contentDecisions.items) >= 1024 {
@@ -160,6 +169,12 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 func contentRefusal(lang string) string {
 	return tr(lang, "Қорлайтын, қауіпті не құпия дерек тарататын мәтінді жібере алмаймын. Басқаша жазыңыз.", "Не могу отправить оскорбительный, опасный текст или чужие конфиденциальные данные. Сформулируйте иначе.", "I cannot send abusive, dangerous text or private personal information. Please rephrase.")
 }
+
+// answerRefusal: the bot's OWN answer did not pass the output filter. It does not blame the user.
+func answerRefusal(lang string) string {
+	return tr(lang, "Жауабымды жібере алмадым: ол тексеруден өтпеді. Сұрағыңызды басқаша қойып көріңіз.", "Не смог отправить свой ответ: он не прошёл проверку. Попробуйте задать вопрос иначе.", "I could not send my answer: it did not pass the check. Please try asking in a different way.")
+}
+
 func contentUnavailable(lang string) string {
 	return tr(lang, "Қазір жауапты дайындай алмадым. Кейінірек қайталап көріңіз.", "Сейчас не удалось подготовить ответ. Повторите позже.", "I could not prepare the reply right now. Please try again later.")
 }
