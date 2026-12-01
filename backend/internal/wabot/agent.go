@@ -251,6 +251,13 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 		// The organisation / city answer of an open certificate dialog belongs to the dialog, not to the model.
 		plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "certificate", Lang: lang}}}
 	}
+	if agentV2On() && len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut && in.Document == nil {
+		// An explicit voice request («дауыспен жауап бер», «ответь голосом», «голосовое») is decided by the server, not by
+		// the model: the old answer-and-speak path produces the audio reply.
+		if _, yes := voiceQuestion(q); yes {
+			voiceShortcut = true
+		}
+	}
 	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut && agentV2On() {
 		return agentV2Private(ctx, s, in, q, lang, u, uid, consentUID, &thread, sess, certOpen, status, grant)
 	}

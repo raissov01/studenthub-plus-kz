@@ -978,3 +978,102 @@ func TestV2NonAdminPendingYesIsAnsweredOnceThenQuiet(t *testing.T) {
 		t.Fatal("a pending confirmation reached the model")
 	}
 }
+
+// The agent never decides whether a voice request is spoken: explicit requests are served by the old answer-and-speak
+// path, and the answer is audio only.
+func TestV2ExplicitVoiceRequestsAreAlwaysAudioAndNeverReachTheAgentModel(t *testing.T) {
+	s := v2env(t, true)
+	ai := useAI(t)
+	ai.answer = "Фотосинтез кезінде өсімдік жарық арқылы қорек түзеді."
+	m := useModel(t, sayStep("мәтіндік жауап (қате)"))
+	calls, body := setupVoice(t, 200)
+	type tc struct {
+		q       string
+		group   bool
+		literal string // the exact text gs2 must read ("" = the model's explanation)
+	}
+	cases := []tc{
+		{q: "гс1 фотосинтез деген не?"},
+		{q: "гс2 Apple", literal: "Apple"},
+		{q: "дауыспен жауап бер: фотосинтез деген не?"},
+		{q: "ответь голосом, что такое фотосинтез"},
+		{q: "Сива, гс1 фотосинтез деген не?"},
+		{q: "Сива, гс2 Apple", group: true, literal: "Apple"},
+		{q: "Сива, дауыспен жауап бер: фотосинтез деген не?", group: true},
+		{q: "Сива, ответь голосом: что такое фотосинтез", group: true},
+		{q: "Сива, гс1 фотосинтез деген не?", group: true},
+	}
+	for i, c := range cases {
+		who := nextChat(c.group)
+		var uid int64
+		in := Incoming{ID: "v" + itoa(i), Chat: who, Text: c.q}
+		if c.group {
+			in = Incoming{ID: "v" + itoa(i), Chat: who, Sender: nextChat(false), Group: true, Text: c.q}
+		} else {
+			uid = newUser(t, "kk")
+			linkChat(t, s, uid, NormalizeChat(who))
+		}
+		before := *calls
+		out := Handle(context.Background(), s, in)
+		if len(out) != 1 || out[0].Audio == nil || out[0].Text != "" {
+			t.Errorf("%q (group=%v) did not produce a single audio reply: %+v", c.q, c.group, out)
+			continue
+		}
+		if *calls != before+1 {
+			t.Errorf("%q: %d speech calls", c.q, *calls-before)
+		}
+		if c.literal != "" && (*body)["text"] != c.literal {
+			t.Errorf("%q: the literal text was changed: %v", c.q, (*body)["text"])
+		}
+		if c.literal == "" && (*body)["text"] != ai.answer {
+			t.Errorf("%q: the spoken text is not the answer: %v", c.q, (*body)["text"])
+		}
+	}
+	if m.calls() != 0 {
+		t.Fatalf("the agent model decided on %d explicit voice requests", m.calls())
+	}
+}
+
+func TestV2VoiceRequestWithUnsafeTextIsNotSpoken(t *testing.T) {
+	s := v2env(t, true)
+	useAI(t)
+	m := useModel(t, sayStep("x"))
+	calls, _ := setupVoice(t, 200)
+	for _, group := range []bool{false, true} {
+		q := "гс2 https://evil.example/login кірші"
+		if group {
+			q = "Сива, " + q
+		}
+		who := nextChat(group)
+		in := Incoming{ID: "u" + itoa(len(who)), Chat: who, Text: q}
+		if group {
+			in = Incoming{Chat: who, Sender: nextChat(false), Group: true, Text: q}
+		}
+		out := Handle(context.Background(), s, in)
+		for _, r := range out {
+			if r.Audio != nil {
+				t.Errorf("group=%v: an unsafe text was spoken", group)
+			}
+		}
+	}
+	if *calls != 0 || m.calls() != 0 {
+		t.Fatalf("speech calls %d, model calls %d", *calls, m.calls())
+	}
+}
+
+func TestV2LogReportsTheRealReplyLength(t *testing.T) {
+	s := v2env(t, true)
+	useModel(t, sayStep("Дәл жиырма бес таңбалы жауап."))
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, не оқысам екен?"))
+	Handle(context.Background(), s, Incoming{ID: "ll", Chat: nextChat(false), Text: "сәлем"})
+	logged := buf.String()
+	if strings.Contains(logged, "reply_len=0 ") && !strings.Contains(logged, "reply_len=29") {
+		t.Fatalf("reply_len is not reported: %s", logged)
+	}
+	if strings.Count(logged, "reply_len=29") != 2 {
+		t.Fatalf("both paths must report the length of the reply: %s", logged)
+	}
+}
