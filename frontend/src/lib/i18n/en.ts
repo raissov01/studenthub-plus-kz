@@ -2,6 +2,8 @@
    Drafted by tools/i18n-translate.mjs, reviewed by hand; the test src/lib/i18n/en.test.ts fails on a missing key.
    {0} {1} … are the holes of a template string; {0|day|days} picks the word form for the count in hole 0. */
 export const EN: Record<string, string> = {
+  "Тізім жүктелмеді.": "The list did not load.",
+  "Тізімді жаңарту мүмкін болмады. Соңғы жаңарту: {0}.": "Could not refresh the list. Last updated: {0}.",
   "{0} сұрақ. Әр жауаптан кейін дұрыс жауабы мен түсіндірмесін көресіз.": "{0} questions. After each answer, see the correct option and explanation.",
   "Білім мен жылдамдық": "Knowledge and speed",
   "Бұл күшейткіш қазір қолжетімсіз.": "This power-up is unavailable right now.",

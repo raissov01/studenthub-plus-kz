@@ -9,6 +9,7 @@ import { useApp, copyText } from '@/components/app';
 import { useDeviceSession, type DeviceSession } from '@/lib/account';
 import { ScreenLoading } from '@/components/ScreenLoading';
 import { useConfig } from '@/lib/config';
+import { useDialog } from '@/lib/use-dialog';
 import { findQuote, itemRects } from './anchor';
 import { bookById, textUrl } from './books';
 import { burnIn, exportName } from './export';
@@ -761,10 +762,11 @@ function MarkDialog({ dialog, marks, onClose, onNote, onDelete, onCard, onMakeCa
   const [backText, setBack] = useState(cur?.kind === 'highlight' ? (cur.data as HighlightData).note ?? '' : '');
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
+  const { ref: dlgRef, onKeyDown: dlgKey } = useDialog<HTMLDivElement>(onClose);
   if (dialog.kind === 'card') {
     return (
       <div className="rd-dialog" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-        <div role="dialog" aria-modal="true" aria-labelledby="rdCardH" id="rdCardDialog">
+        <div role="dialog" aria-modal="true" aria-labelledby="rdCardH" id="rdCardDialog" ref={dlgRef} tabIndex={-1} onKeyDown={dlgKey}>
           <h2 id="rdCardH">{tt('Карточка жаса', 'Новая карточка')}</h2>
           <div className="rd-field"><label htmlFor="rdCardQ">{tt('Алдыңғы жағы (сұрақ)', 'Лицевая сторона (вопрос)')}</label>
             <textarea id="rdCardQ" className="input" value={front} onChange={e => setFront(e.target.value)} maxLength={1000} /></div>
@@ -782,7 +784,7 @@ function MarkDialog({ dialog, marks, onClose, onNote, onDelete, onCard, onMakeCa
   const isHl = cur?.kind === 'highlight';
   return (
     <div className="rd-dialog" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="rdNoteH" id="rdNoteDialog">
+      <div role="dialog" aria-modal="true" aria-labelledby="rdNoteH" id="rdNoteDialog" ref={dlgRef} tabIndex={-1} onKeyDown={dlgKey}>
         <h2 id="rdNoteH">{isHl ? tt('Бояуға жазба', 'Заметка к выделению') : cur ? tt('Жазба', 'Заметка') : tt('Жаңа жазба', 'Новая заметка')}</h2>
         {isHl ? <p className="small muted">«{(cur!.data as HighlightData).quote.slice(0, 200)}»</p> : null}
         <div className="rd-field"><label htmlFor="rdNoteText">{tt('Мәтін', 'Текст')}</label>
