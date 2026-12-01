@@ -377,7 +377,7 @@ func TestFeedModelOverride(t *testing.T) {
 	ai := NewAI(func(k string) string {
 		return map[string]string{"OPENAI_MODEL": "chat-model", "FEEDS_AI_MODEL": "feed-model"}[k]
 	})
-	if ai.Model != "feed-model" || ai.Key != "" {
+	if ai.Model != "feed-model" || ai.On() {
 		t.Errorf("%+v", ai)
 	}
 	_ = os.Getenv

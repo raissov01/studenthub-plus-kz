@@ -116,7 +116,7 @@ func TestChat(t *testing.T) {
 			t.Fatalf("%d %v", r.code, r.body)
 		}
 		got := u.last(t)
-		if got["model"] != "gpt-4.1-mini" || got["max_tokens"] != float64(1500) || u.auth != "Bearer sk-test" {
+		if got["model"] != "gpt-5.4-mini" || got["max_completion_tokens"] != float64(1500) || got["max_tokens"] != nil || got["temperature"] != nil || u.auth != "Bearer sk-test" {
 			t.Fatalf("%v %q", got, u.auth)
 		}
 		msgs := got["messages"].([]any)

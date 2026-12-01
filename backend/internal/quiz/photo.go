@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
 func isQuizPhoto(data []byte) bool {
@@ -44,7 +46,7 @@ func readPhoto(ctx context.Context, data []byte, questions bool) (string, error)
 	}
 	system += " " + photoAnswerMarksPrompt + " " + photoContentsPrompt
 	content := []map[string]any{{"type": "text", "text": request}, {"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg), "detail": "high"}}}
-	text, finishReason, err := completeWithFinishReason(ctx, visionModel(), []chatMsg{{"system", system}, {"user", content}}, 4000, false)
+	text, finishReason, err := completeWithFinishReason(ctx, llm.RoleVision, []chatMsg{{"system", system}, {"user", content}}, 4000, false)
 	if finishReason == "length" {
 		return "", ErrPhotoSourceTooLong
 	}

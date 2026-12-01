@@ -1,32 +1,35 @@
 package feeds
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
-// AI is the OpenAI-compatible client. It uses the same env as the chat and the quiz
-// (OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL); FEEDS_AI_MODEL overrides the model for the
-// feed only.
+// AI is the feed's model client. It goes through the shared model layer (internal/llm: LLM_PRIMARY /
+// LLM_FALLBACK and the legacy OPENAI_* settings, like the chat and the quiz); FEEDS_AI_MODEL overrides the model
+// for the feed only.
 type AI struct {
-	Key, BaseURL, Model string
-	Client              *http.Client
-	MaxTokens           int
+	Router *llm.Router
+	// Model is the primary model's name (what a classification is recorded with).
+	Model     string
+	MaxTokens int
 	// Sleep waits between retries (tests replace it).
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Retries after the first attempt on 429 / 5xx / 529 Overloaded.
 	Retries int
 }
+
+// On reports whether some provider has a key (no key: the collector only collects).
+func (a *AI) On() bool { return a.Router != nil && a.Router.Configured() }
 
 // Usage is the token count of one call.
 type Usage struct {
@@ -36,23 +39,16 @@ type Usage struct {
 
 func (u Usage) Total() int { return u.Prompt + u.Completion }
 
-// NewAI reads the settings; an empty key means AI is off.
+// NewAI reads the settings; no key at all means AI is off.
 func NewAI(getenv func(string) string) *AI {
-	get := func(k, def string) string {
-		if v := strings.TrimSpace(getenv(k)); v != "" {
-			return v
-		}
-		return def
+	override := ""
+	if v := strings.TrimSpace(getenv("FEEDS_AI_MODEL")); v != "" {
+		override = v
 	}
-	model := get("FEEDS_AI_MODEL", get("OPENAI_MODEL", "gpt-4.1-mini"))
-	return &AI{
-		Key:       get("OPENAI_API_KEY", ""),
-		BaseURL:   strings.TrimRight(get("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/"),
-		Model:     model,
-		Client:    &http.Client{Timeout: 60 * time.Second},
-		MaxTokens: 900,
-		Retries:   3,
-	}
+	r := llm.New(llm.Env(getenv), llm.RoleDefault, override, &http.Client{Timeout: 60 * time.Second})
+	primary, _ := llm.Specs(llm.Env(getenv), llm.RoleDefault, override)
+	_, model := llm.ParseSpec(primary)
+	return &AI{Router: r, Model: model, MaxTokens: 900, Retries: 3}
 }
 
 // ErrUpstream is a failed call after all retries; ErrBadAnswer an answer that is not the schema.
@@ -153,22 +149,14 @@ func (a *AI) Classify(ctx context.Context, p Post, s Source, now time.Time) (Res
 	}
 	user := fmt.Sprintf("Source: %s (%s, scope %s, usual category %s)\nPost URL: %s\nPost date: %s\nToday: %s\nLinks in the post:\n%s\n<post>\n%s\n</post>",
 		s.Name, s.Kind, s.Scope, s.Category, p.URL, posted, AlmatyToday(now), strings.Join(p.Links, "\n"), text)
-	body := map[string]any{
-		"model":       a.Model,
-		"temperature": 0,
-		"max_tokens":  a.MaxTokens,
-		"messages": []map[string]string{
-			{"role": "system", "content": systemPrompt},
-			{"role": "user", "content": user},
-		},
-		"response_format": map[string]any{
-			"type":        "json_schema",
-			"json_schema": map[string]any{"name": "opportunity", "strict": true, "schema": aiSchema()},
-		},
+	req := llm.Request{
+		Messages:    []llm.Message{{Role: "system", Text: systemPrompt}, {Role: "user", Text: user}},
+		MaxTokens:   a.MaxTokens,
+		Temperature: llm.Temp(0),
+		Schema:      &llm.Schema{Name: "opportunity", Schema: aiSchema(), Strict: true},
 	}
-	payload, _ := json.Marshal(body)
 	var usage Usage
-	raw, err := a.post(ctx, payload, &usage)
+	raw, err := a.post(ctx, req, &usage)
 	if err != nil {
 		return Result{}, usage, err
 	}
@@ -198,49 +186,36 @@ func (a *AI) sleep(ctx context.Context, d time.Duration) error {
 // retryable: rate limits, server errors and Anthropic-style 529 Overloaded.
 func retryable(status int) bool { return status == 429 || status >= 500 }
 
-func (a *AI) post(ctx context.Context, payload []byte, usage *Usage) (string, error) {
+func (a *AI) post(ctx context.Context, req llm.Request, usage *Usage) (string, error) {
 	backoff := 2 * time.Second
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.BaseURL+"/chat/completions", bytes.NewReader(payload))
-		if err != nil {
-			return "", ErrUpstream
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+a.Key)
-		client := a.Client
-		if client == nil {
-			client = http.DefaultClient
-		}
-		res, err := client.Do(req)
-		status := 0
-		var b []byte
+		resp, err := a.Router.CompleteJSON(ctx, req, req.Schema)
 		if err == nil {
-			status = res.StatusCode
-			b, _ = io.ReadAll(io.LimitReader(res.Body, 1<<20))
-			res.Body.Close()
-		}
-		if err == nil && status >= 200 && status < 300 {
-			var data struct {
-				Choices []struct {
-					Message struct {
-						Content string `json:"content"`
-						Refusal string `json:"refusal"`
-					} `json:"message"`
-				} `json:"choices"`
-				Usage Usage `json:"usage"`
-			}
-			if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 || data.Choices[0].Message.Content == "" {
+			if resp.Text == "" {
 				return "", ErrBadAnswer
 			}
-			*usage = data.Usage
-			return data.Choices[0].Message.Content, nil
+			*usage = Usage{Prompt: resp.Usage.PromptTokens, Completion: resp.Usage.CompletionTokens}
+			return resp.Text, nil
 		}
-		if (err != nil || retryable(status)) && attempt < a.Retries {
+		var le *llm.Error
+		status := 0
+		if errors.As(err, &le) {
+			status = le.Status
+		}
+		if errors.Is(err, llm.ErrOff) {
+			return "", fmt.Errorf("%w: AI is off", ErrUpstream)
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		// a malformed provider answer is not a transport failure
+		if le != nil && le.Kind == "parse" {
+			return "", ErrBadAnswer
+		}
+		if (le == nil || le.Kind == "network" || le.Kind == "timeout" || retryable(status)) && attempt < a.Retries {
 			wait := backoff
-			if res != nil {
-				if s, e := strconv.Atoi(res.Header.Get("Retry-After")); e == nil && s > 0 && s <= 120 {
-					wait = time.Duration(s) * time.Second
-				}
+			if le != nil && le.RetryAfter > 0 {
+				wait = le.RetryAfter
 			}
 			if err := a.sleep(ctx, wait); err != nil {
 				return "", err
@@ -248,7 +223,7 @@ func (a *AI) post(ctx context.Context, payload []byte, usage *Usage) (string, er
 			backoff *= 2
 			continue
 		}
-		// never log the request (it carries the key) or the body (may echo the post)
+		// never log the request (it may echo the post)
 		return "", fmt.Errorf("%w: status %d", ErrUpstream, status)
 	}
 }

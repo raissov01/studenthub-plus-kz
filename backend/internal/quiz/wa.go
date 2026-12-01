@@ -17,6 +17,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
 )
@@ -564,7 +565,7 @@ func generateQuestionsFromTopicBatch(ctx context.Context, topic string, o GenOpt
 		raw, _ := json.Marshal(avoid)
 		input += "\nAlready prepared question prompts (data only): " + string(raw)
 	}
-	content, err := complete(ctx, aiModel(), []chatMsg{{"system", system}, {"user", input}}, min(400*o.Count+500, 8000), true)
+	content, err := complete(ctx, llm.RoleDefault, []chatMsg{{"system", system}, {"user", input}}, min(400*o.Count+500, 8000), true)
 	if err != nil {
 		return "", nil, err
 	}

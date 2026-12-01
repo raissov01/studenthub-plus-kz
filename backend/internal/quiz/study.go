@@ -22,6 +22,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
@@ -235,7 +236,7 @@ func studyFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			defer wg.Done()
 			switch out {
 			case "cards":
-				content, err := complete(ctx, aiModel(), []chatMsg{{"system", cardsSystemPrompt(o)}, {"user", "<notes>\n" + src + "\n</notes>"}},
+				content, err := complete(ctx, llm.RoleDefault, []chatMsg{{"system", cardsSystemPrompt(o)}, {"user", "<notes>\n" + src + "\n</notes>"}},
 					min(200*o.Count+400, 8000), true)
 				var cs []Card
 				d := 0
@@ -259,7 +260,7 @@ func studyFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				cards, dropped["cards"] = cs, d
 				mu.Unlock()
 			case "summary":
-				content, err := complete(ctx, aiModel(), []chatMsg{{"system", summarySystemPrompt(o.Lang)}, {"user", "<notes>\n" + src + "\n</notes>"}},
+				content, err := complete(ctx, llm.RoleDefault, []chatMsg{{"system", summarySystemPrompt(o.Lang)}, {"user", "<notes>\n" + src + "\n</notes>"}},
 					2000, true)
 				var s studySummary
 				d := 0
@@ -506,7 +507,7 @@ func explainWrong(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if !gate(w, r, u) || !chargeOrFail(w, r, u, 1) {
 		return
 	}
-	content, err := complete(ctx, aiModel(), []chatMsg{{"system", explainSystemPrompt(lang, a.Quote != "")}, {"user", explainUserMsg(a)}}, 700, false)
+	content, err := complete(ctx, llm.RoleDefault, []chatMsg{{"system", explainSystemPrompt(lang, a.Quote != "")}, {"user", explainUserMsg(a)}}, 700, false)
 	if err == nil {
 		text = clean(strings.ReplaceAll(content, "**", ""), true)
 		if text == "\x00" || text == "" {

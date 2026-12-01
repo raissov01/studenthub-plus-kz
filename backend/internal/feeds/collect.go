@@ -197,7 +197,7 @@ func (c *Collector) Run(ctx context.Context) (Report, error) {
 		}
 	}
 
-	if c.AI != nil && c.AI.Key != "" {
+	if c.AI != nil && c.AI.On() {
 		if err := c.process(ctx, &rep); err != nil {
 			return rep, err
 		}

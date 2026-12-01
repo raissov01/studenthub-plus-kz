@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
 // AssistantToolsEnabled reports whether the public-info tools are on.
@@ -81,8 +82,8 @@ const maxToolRounds = 2
 // AnswerWithTools runs the assistant, letting the model call the enabled public tools, and returns the final text.
 // The caller filters the output (links, mentions, length). When tools are off or none are enabled it is a plain call.
 func AnswerWithTools(ctx context.Context, r ToolRequest) (string, error) {
-	cfg := load()
-	if cfg.apiKey == "" {
+	r0 := router(llm.RoleDefault)
+	if !r0.Configured() {
 		return "", ErrOff
 	}
 	var tools []tool
@@ -102,48 +103,82 @@ func AnswerWithTools(ctx context.Context, r ToolRequest) (string, error) {
 	for _, t := range tools {
 		byName[t.name] = t
 	}
-	messages := []map[string]any{{"role": "system", "content": r.System}}
+	messages := []llm.Message{{Role: "system", Text: r.System}}
 	if strings.TrimSpace(r.Context) != "" {
-		messages = append(messages, map[string]any{"role": "system", "content": r.Context})
+		messages = append(messages, llm.Message{Role: "system", Text: r.Context})
 	}
 	if len(r.History) > 0 {
 		for _, m := range r.History {
 			if c, ok := m.Content.(string); ok && (m.Role == "user" || m.Role == "assistant") {
-				messages = append(messages, map[string]any{"role": m.Role, "content": c})
+				messages = append(messages, llm.Message{Role: m.Role, Text: c})
 			}
 		}
 	} else {
-		messages = append(messages, map[string]any{"role": "user", "content": r.Question})
+		messages = append(messages, llm.Message{Role: "user", Text: r.Question})
 	}
 	maxTok := r.MaxTokens
 	if maxTok <= 0 {
 		maxTok = 700
 	}
+	llmTools := toolsFromSpecs(anySlice(specs))
 	for round := 0; ; round++ {
 		// after the round cap, ask once more with NO tools so the model must produce a final answer
-		roundTools := specs
+		roundTools := llmTools
 		if round >= maxToolRounds {
 			roundTools = nil
 		}
-		assistant, calls, content, _, err := CompleteTools(ctx, "", maxTok, messages, roundTools)
+		resp, err := r0.CompleteTools(ctx, llm.Request{Messages: messages, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.2)}, roundTools)
 		if err != nil {
 			return "", err
 		}
-		if len(calls) == 0 || roundTools == nil {
-			if strings.TrimSpace(content) == "" {
+		observeCache(resp.Usage.PromptTokens, resp.Usage.CachedTokens)
+		if len(resp.ToolCalls) == 0 || roundTools == nil {
+			if strings.TrimSpace(resp.Text) == "" {
 				return "", ErrUpstream
 			}
-			return content, nil
+			return resp.Text, nil
 		}
-		messages = append(messages, assistant)
-		for _, c := range calls {
-			messages = append(messages, map[string]any{"role": "tool", "tool_call_id": c.ID, "content": runOneTool(ctx, byName, c, r)})
+		messages = append(messages, llm.Message{Role: "assistant", Text: resp.Text, ToolCalls: resp.ToolCalls})
+		for _, c := range resp.ToolCalls {
+			messages = append(messages, llm.Message{Role: "tool", ToolCallID: c.ID, Text: runOneTool(ctx, byName, c, r)})
 		}
 	}
 }
 
+func anySlice(specs []map[string]any) []any {
+	out := make([]any, 0, len(specs))
+	for _, s := range specs {
+		out = append(out, s)
+	}
+	return out
+}
+
+// toolsFromSpecs converts OpenAI function specs ({type:function, function:{name, description, parameters}}) into
+// provider-neutral tools; anything else is skipped. No specs gives nil: a request with no tool fields at all.
+func toolsFromSpecs(specs []any) []llm.Tool {
+	var out []llm.Tool
+	for _, s := range specs {
+		m, ok := s.(map[string]any)
+		if !ok {
+			continue
+		}
+		fn, ok := m["function"].(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := fn["name"].(string)
+		if name == "" {
+			continue
+		}
+		desc, _ := fn["description"].(string)
+		params, _ := fn["parameters"].(map[string]any)
+		out = append(out, llm.Tool{Name: name, Description: desc, Parameters: params})
+	}
+	return out
+}
+
 // runOneTool executes a tool call under the caller's gate; a disabled, rate-limited or failed call returns a short note.
-func runOneTool(ctx context.Context, byName map[string]tool, c ToolCallOut, r ToolRequest) string {
+func runOneTool(ctx context.Context, byName map[string]tool, c llm.ToolCall, r ToolRequest) string {
 	t, ok := byName[c.Name]
 	if !ok {
 		return "tool unavailable"
