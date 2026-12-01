@@ -4,7 +4,7 @@
   height: 100%;
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: clamp(6px, 1dvh, 10px);
+  gap: clamp(4px, .8dvh, 8px);
   overflow: hidden;
 }
 
@@ -15,6 +15,8 @@
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
+  padding: 5px 8px;
+  border-radius: 24px;
 }
 
 .quiz-stage .quiz-live-stage__exit { grid-area: exit; }
@@ -51,7 +53,7 @@
 .quiz-stage .quiz-live-stage__stats p {
   min-width: 54px;
   padding: 6px 9px;
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: none;
 }
 .quiz-stage .quiz-live-stage__stats strong { font-size: 1.05rem; }
@@ -94,7 +96,7 @@
   min-height: 44px;
   padding: 9px 12px;
   gap: 10px;
-  border-radius: 13px;
+  border-radius: 14px;
 }
 .quiz-stage .quiz-live-stage__content .quiz-choice span { overflow-wrap: anywhere; }
 .quiz-stage .quiz-live-stage__feedback { gap: 8px; padding: 12px; }
@@ -106,8 +108,8 @@
   min-width: 0;
   min-height: 0;
   overflow: visible;
-  padding-top: 5px;
-  border-top: 1px solid var(--quiz-separator, var(--line));
+  padding: 5px 6px;
+  border-radius: 26px;
 }
 .quiz-stage .quiz-live-stage__footer .quiz-actions--compact {
   justify-content: flex-end;
@@ -127,7 +129,7 @@
 .quiz-stage .quiz-live-stage__footer .quiz-power--compact {
   min-height: 44px;
   padding: 5px 3px;
-  border-radius: 10px;
+  border-radius: 22px;
   text-align: center;
   font-size: .75rem;
   overflow-wrap: anywhere;
@@ -153,6 +155,7 @@
     grid-template-columns: auto minmax(0, 1fr) minmax(110px, auto) auto auto;
     grid-template-areas: "exit identity connection stats audio";
     gap: 4px 7px;
+    padding: 1px 6px;
   }
   .quiz-stage .quiz-live-stage__header-audio { display: block; grid-area: audio; }
   .quiz-stage .quiz-live-stage__header-audio .quiz-actions--compact { display: flex; gap: 4px; }
@@ -162,7 +165,7 @@
     grid-template-areas: "powers submit" "ack ack" "error error";
     align-items: center;
     gap: 4px 8px;
-    padding-top: 3px;
+    padding: 1px 6px;
   }
   .quiz-stage .quiz-live-stage__footer > .quiz-actions--compact { display: none; }
   .quiz-stage .quiz-live-stage__footer > .quiz-stack--compact { grid-area: powers; }

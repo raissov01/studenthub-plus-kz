@@ -17,9 +17,10 @@ export function Timer({ deadline, expire }: { deadline: number; expire?: () => v
     const t = setInterval(tick, 250);
     return () => clearInterval(t);
   }, [deadline, expire]);
+  const left = Math.max(0, Math.ceil((deadline - now) / 1000));
   return (
-    <p className="quiz-timer" role="timer">
-      {tt('Қалған уақыт', 'Осталось времени')}: <b>{Math.max(0, Math.ceil((deadline - now) / 1000))}</b>{' '}
+    <p className="quiz-timer" role="timer" data-low={left <= 5 || undefined}>
+      {tt('Қалған уақыт', 'Осталось времени')}: <b>{left}</b>{' '}
       {tt('с', 'с')}
     </p>
   );
@@ -281,7 +282,7 @@ export function ReviewAnswer({ a, attemptId = null }: { a: ReviewedAnswer; attem
   const { tt, lang } = useApp();
   const cite = a.sourcePage || a.sourceFile ? citeLabel(a.sourcePage, a.sourceFile || '', true, lang) : '';
   return (
-    <article className="card quiz-stack">
+    <article className="card quiz-stack" data-state={!a.graded ? 'neutral' : a.isCorrect ? 'correct' : 'wrong'}>
       <h3>
         {a.position}. {a.prompt}
       </h3>
