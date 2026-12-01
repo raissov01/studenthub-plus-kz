@@ -69,3 +69,14 @@ Transport алдымен жаңартылды. API мен ішкі worker-лер
 - **Smoke.** API мен web `healthy`, `WhatsApp connected` (сессия сақталды), 10 минутта `status 400|upstream failed|panic` бойынша API логы бос, сайттың басты беті мен `/api/health` 200. Нақты WhatsApp хабарламасы жіберілмеді.
 - **Қайтару.** `/opt/studenthub/docker/.env` ішінде `API_TAG` пен `WABOT_TAG` мәнін `0067422418b6`-ге қайтарып, `docker compose up -d --no-deps api wabot`. Миграция аддитивті, бұрынғы API онымен үйлесімді.
 - **Ашық.** Doccheck синхронизациясы (`agent-night-doccheck`) бұл релизге кірмеді. Нақты WhatsApp-та түзетілген квиз сценарийлерін тексеру, физикалық телефондағы ойын және жеке Platonus құжат жеткізуі ашық. Жергілікті Go 1.27 мен CI Go 1.25 арасындағы айырмашылық қайталанбас үшін жергілікті тексерісте `GOTOOLCHAIN=go1.25.0` қолдану керек.
+
+## Төртінші релиз
+
+1 желтоқсан, шамамен 20:30 Қазақстан уақыты. API және web **`0a83c0264522`** нұсқасында, WhatsApp transport өзгеріссіз `a8ff0aceda23` (wabot-қа тиген өзгеріс жоқ). Құрамы: құжат чек-листінің сервер синхроны (`agent-night-doccheck`) және `20261205001900_doc_checklist_sync.sql` миграциясы. Drain қажет болмады.
+
+- **CI.** Run [46675174797](https://github.com/raissov01/studenthub-plus-kz/actions/runs/46675174797): 9/9 өтті. Бірінші әрекетте Playwright shard 4/4 тест емес, `playwright install --with-deps chromium` қадамында құлады (`security.ubuntu.com` қаріп пакеттерін жүктей алмады, желі сәтсіздігі). Қайта іске қосқанда shard нақты тестпен өтті.
+- **Жергілікті тексеріс.** doccheck және server Go пакеттері `go1.25.0`-мен өтті, doccheck/device-privacy TS тесттері 18/18, diff-те секрет жоқ.
+- **Бэкап.** `/root/studenthub-before-release4-20261201T151014Z.dump`, 5 449 675 байт, 213 `TABLE DATA`; uploads tgz 204 байт (бос каталогтар).
+- **Smoke.** API мен web `healthy`, API логында `status 400|upstream failed|panic` жоқ, `schema_migrations` = 86, `doc_checklist_sync` кестесі бар, басты бет пен `/api/health` 200, `/api/me/doc-checklists` аутентификациясыз 401. wabot қайта іске қосылмады, соңғы `WhatsApp connected` оқиғасы өзгеріссіз.
+- **Қайтару.** `/opt/studenthub/docker/.env`: `API_TAG`=`a8ff0aceda23`, `WEB_TAG`=`0067422418b6`, кейін `docker compose up -d --no-deps api web`. Миграция аддитивті болуы тиіс, бірақ қайтарар алдында `doc_checklist_sync` деректерін тексеру керек.
+- **Ашық.** Нақты қолданушы құрылғыларында чек-лист синхроны, екі құрылғы арасындағы қайшылық жағдайлары тексерілмеді.
