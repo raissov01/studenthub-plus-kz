@@ -320,7 +320,7 @@ test('menu cleanup 2026-11-27: every old module id, view and URL resolves to its
   }
   // visible entries per hub (every switch on, signed in, a full feed)
   const n = (h: Parameters<typeof hubMenu>[0]) => { const m = hubMenu(h, ALL_ON); return m.primary.length + m.more.length; };
-  assert.deepEqual(HUB_IDS.map(n), [12, 11, 11, 7]);
+  assert.deepEqual(HUB_IDS.map(n), [13, 11, 11, 7]);
   // old pins and recents are cleaned to the new ids, once
   assert.deepEqual(cleanIds(['assignments', 'calendar', 'roadmap', 'nope', 'docs', 'certificates'], 8), ['calendar', 'journey', 'certificates']);
 });
