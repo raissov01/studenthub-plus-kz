@@ -9,6 +9,7 @@ async function setup(page: import('@playwright/test').Page, lang: 'kk' | 'ru', i
   await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, reader: true, notebook: true } } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 717, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'Сейфуллин университеті' }, needsConsent: false, inboxUnread: 0 } }));
   await page.route('**/api/applications/my', route => route.fulfill({ json: { applications: [] } }));
+  await page.route('**/api/reader/books', route => route.fulfill({ json: { items: [] } }));
   await page.route('**/api/notebook/uploads', route => {
     const status = onGet?.() ?? 200;
     return status === 200 ? route.fulfill({ json: { items, max: 10, maxMB: 20, maxPages: 300 } }) : route.fulfill({ status, json: { error: { code: 'server' } } });

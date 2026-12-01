@@ -28,7 +28,7 @@ test('Seg: a tablist with one tab stop, aria-selected, ←/→/Home/End', async 
 
 test('AI composer: the field has an accessible name that stays while typing', async ({ page, lang }) => {
   await onboard(page, lang);
-  await page.goto('/ai');
+  await page.goto('/chat');
   const box = page.locator('#chatIn');
   await expect(box).toHaveAccessibleName(label(lang, 'Сұрақ', 'Вопрос'));
   await box.fill('test');
@@ -37,7 +37,7 @@ test('AI composer: the field has an accessible name that stays while typing', as
 
 test('404: a named heading and the way home', async ({ page, lang }) => {
   await onboard(page, lang);
-  await page.goto('/event/abc');
+  await page.goto('/no-such-page-xyz');
   await expect(page.getByRole('heading', { level: 1, name: label(lang, 'Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
   await expect(page.getByRole('button', { name: label(lang, 'Басты бетке', 'На главную') })).toBeVisible();
 });
@@ -47,6 +47,7 @@ test.describe('console Ctrl/⌘K', () => {
   test('one owner: a single palette opens and toggles', async ({ page, lang }) => {
     await signedIn(page, lang, 'admin', []);
     await page.route('**/api/console/me', route => route.fulfill({ json: { ...none, admin: true } }));
+    await page.route('**/api/admin/**', route => route.fulfill({ status: 503, json: { error: { code: 'server' } } })); // the palette does not need the dashboard
     await onboard(page, lang);
     await page.goto('/admin');
     await page.keyboard.press('Control+k');
@@ -58,9 +59,8 @@ test.describe('console Ctrl/⌘K', () => {
   });
 });
 
-test('unknown path: a real 404 status, no onboarding sheet over it, <main> is not a live region', async ({ page, lang }) => {
-  const res = await page.goto('/no-such-page-xyz');
-  expect(res?.status()).toBe(404);
+test('unknown path: the neutral 404 screen, no onboarding sheet over it, <main> is not a live region', async ({ page, lang }) => {
+  await page.goto('/no-such-page-xyz'); // streamed after the shell: the framework answers 200 and the page says noindex (seo.spec.ts)
   await expect(page.getByRole('heading', { level: 1, name: label(lang, 'Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
   await page.waitForTimeout(3000);
   await expect(page.getByRole('dialog')).toHaveCount(0);

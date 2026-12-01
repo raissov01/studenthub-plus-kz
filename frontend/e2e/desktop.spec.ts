@@ -32,7 +32,7 @@ test('sidebar: search on top, the five tabs as flat items, the pinned services, 
   await expect(pins.getByRole('button', { name: 'Тағылымдама', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(tabs.getByRole('button', { name: 'Барлығы', exact: true })).toHaveAttribute('aria-current', 'true');
   // «Тағылымдама» keeps the same panel | list geometry as its sibling sections; its kinds are the tabs, said in the panel
-  await expect(page.getByRole('complementary', { name: 'Сүзгілер' })).toContainText('Бұл бөлімде қосымша сүзгі жоқ');
+  await expect(page.getByRole('complementary', { name: 'Сүзгілер' })).toContainText('Түрін (грант, айырбас, мобильдік) жоғарыдағы');
   await expect(page.locator('.filter-btn')).toHaveCount(0);
   // «Жұмыс» through «Барлығы»: the filters in a side panel instead of a sheet
   await tabs.getByRole('button', { name: 'Барлығы', exact: true }).click();

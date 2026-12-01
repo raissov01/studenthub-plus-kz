@@ -80,8 +80,9 @@ export function Seg({ items, cur, onPick, className, filter, label }: { items: [
     else return;
     e.preventDefault();
     n = (n + keys.length) % keys.length;
+    const list = e.currentTarget; // React clears currentTarget once the handler returns
     onPick(keys[n]);
-    requestAnimationFrame(() => e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[n]?.focus());
+    requestAnimationFrame(() => list.querySelectorAll<HTMLElement>('[role="tab"]')[n]?.focus());
   };
   return (
     <div className={cls} role="tablist" aria-label={label} onKeyDown={onKey}>

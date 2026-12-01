@@ -198,7 +198,7 @@ test('phones: no page wider than the screen on any tab, the tab bar on screen be
     await page.setViewportSize({ width, height: 780 });
     for (const path of ['/', '/learn', '/ai', '/all', '/profile']) {
       await page.goto(path);
-      await expect(page.locator('main > *').first()).toBeVisible();
+      await expect(page.locator('main > :not(script)').first()).toBeVisible(); // the landing carries a JSON-LD script first
       const r = await page.evaluate(() => ({ sw: document.scrollingElement!.scrollWidth, iw: innerWidth,
         wide: [...document.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.tagName + '#' + e.id + '.' + e.className).slice(0, 5) }));
       expect(r.sw, `${width}px ${path}: ${r.wide.join(', ')}`).toBeLessThanOrEqual(r.iw);
