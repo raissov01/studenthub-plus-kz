@@ -233,7 +233,8 @@ type v2Turn struct {
 }
 
 func (e *v2Turn) personalOK() bool {
-	return !e.group && e.u != nil && !e.u.NeedsConsent() && privateOn()
+	// A forwarded message or a pasted source text can carry instructions: it never gets the personal tools.
+	return !e.group && e.u != nil && !e.u.NeedsConsent() && privateOn() && !e.in.Forwarded && !quizSourceText(e.q)
 }
 
 func tool(name, desc string, props map[string]any, required ...string) llm.Tool {
@@ -273,7 +274,7 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 			}, "action"), e.runGroupTimetable)
 	} else {
 		if e.personalOK() {
-			add(tool("timetable", "Show the student's OWN class timetable for today or tomorrow. The result is sent to the chat by the server.",
+			add(tool("timetable", "Show the student's OWN class timetable for today or tomorrow ONLY. For any other day (the day after tomorrow, a weekday, a date) do not call it: say honestly that you can show today and tomorrow, and point to the Timetable section of SIVA. The result is sent to the chat by the server.",
 				map[string]any{"day": pEnum("Which day.", "today", "tomorrow")}, "day"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
 				var a struct{ Day string }
 				_ = json.Unmarshal(raw, &a)
@@ -986,6 +987,12 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		// Safety net: a question about the sender's own data must never meet silence, whatever the model decided.
 		if addressed && asksOwnData(q) {
 			return quote(privateHint(lang))
+		}
+		if cmd, code := ParseGroupCmd(q); addressed && cmd != gtNone {
+			// a timetable command of the group is never met with silence: the same executor answers it
+			if r, ok := groupTimetableRun(ctx, s, in, q, lang, cmd, code); ok && r != "" {
+				return quote(r)
+			}
 		}
 		if addressed && !explicitVoice(q) && quizQuestion(q) {
 			return quote(tr(lang, "Квиз жасау үшін маған жекеге тақырыпты немесе Word/PDF/Excel файлын жіберіңіз.", "Для создания квиза напишите мне в личку тему или пришлите Word/PDF/Excel.", "To create a quiz, send me the topic or Word/PDF/Excel file in private."))
