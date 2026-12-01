@@ -16,6 +16,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium',
+    timezoneId: 'Asia/Almaty', // the campus clock: «today» in the app and in the specs is the same day whatever the runner's zone
     serviceWorkers: 'allow', trace: 'retain-on-failure', screenshot: 'only-on-failure',
     // Chromium's Local Network Access checks stop a public page (the mocked web.telegram.org) from framing 127.0.0.1,
     // which the Telegram-frame security spec needs; in production the site is not on a local address, so it doesn't apply
