@@ -3,6 +3,10 @@ import { quizRange } from './split-links';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/components/app';
+import { useConfig } from '@/lib/config';
+import { useStudy } from '@/lib/studydb';
+import { subjectsFrom } from '@/lib/subjects';
+import { cardsFromAnswers, ensureMistakeDeck, subjectIdFor, wrongCount } from '@/lib/mistake-cards';
 import { useAccount } from '@/lib/account';
 import { quizApi, type Answer, type AnswerInput, type QuizPlay, type QuizResult } from '@/lib/quiz-api';
 import { AnswerControl, QuestionMedia, ReviewAnswer, Timer } from './answer';
@@ -20,7 +24,9 @@ export function QuizPlayScreen({
   share?: string;
   attempt?: string;
 }) {
-  const { tt, lang, toast } = useApp();
+  const { tt, lang, toast, update, go, S } = useApp();
+  const cfg = useConfig();
+  const study = useStudy();
   const account = useAccount();
   const [initialLang] = useState(lang);
   const [data, setData] = useState<QuizPlay | null>(null),
@@ -93,6 +99,19 @@ export function QuizPlayScreen({
       setDeadline(Date.now() + (r.questions[0].timeLimit || r.quiz.timePerQuestion) * 1000);
       setResult(null);
     });
+  const [carded, setCarded] = useState<string | null>(null);
+  const toCards = () => {
+    if (!result) return;
+    const { cards } = cardsFromAnswers(result.answers, tt);
+    if (!cards.length) return;
+    const subject = subjectIdFor(subjectsFrom(S.timetable, study.subjects), data?.quiz.subject);
+    let out = { id: '', added: 0 };
+    update((st) => { out = ensureMistakeDeck(st.decks, result.quizId, result.quizTitle, cards, subject); });
+    setCarded(out.id);
+    toast(out.added
+      ? tt(`${out.added} карточка қосылды`, `Добавлено карточек: ${out.added}`)
+      : tt('Бұл карточкалар колодада бар', 'Эти карточки уже в наборе'));
+  };
   if (loadError) return <ErrorText error={loadError} />;
   const resultShare = share || (data?.quiz.visibility === 'unlisted' ? data.quiz.shareCode : '');
   if (result)
@@ -127,6 +146,34 @@ export function QuizPlayScreen({
             {tt('Тарих', 'История')}
           </Link>
         </div>
+        {cfg.features.mistakecards && result.attemptId != null && wrongCount(result.answers) > 0 && (() => {
+          const wrong = wrongCount(result.answers);
+          const { cards, skipped } = cardsFromAnswers(result.answers, tt);
+          return (
+            <section className="card quiz-stack" aria-label={tt('Қателерді карточкаға', 'Ошибки в карточки')}>
+              <p>
+                {tt(
+                  `Қателер: ${wrong}. Карточкаға қосуға болады: ${cards.length}.`,
+                  `Ошибок: ${wrong}. Можно добавить в карточки: ${cards.length}.`,
+                )}
+                {skipped > 0 && ' ' + tt(
+                  `Өткізілді: ${skipped} (бұл сұрақ түрі қысқа жауапқа келмейді).`,
+                  `Пропущено: ${skipped} (этот тип вопроса не сводится к короткому ответу).`,
+                )}
+              </p>
+              <div className="quiz-actions">
+                <button className="btn" type="button" disabled={!cards.length} onClick={toCards}>
+                  {tt(`Қателерді карточкаға (${cards.length})`, `Ошибки в карточки (${cards.length})`)}
+                </button>
+                {carded && (
+                  <button className="btn ghost" type="button" onClick={() => go('deck:' + carded)}>
+                    {tt('Колоданы ашу', 'Открыть набор')}
+                  </button>
+                )}
+              </div>
+            </section>
+          );
+        })()}
         {!account.user && (
           <p className="note">
             {tt(

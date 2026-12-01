@@ -92,6 +92,8 @@ export interface Config {
     feed?: boolean;
     /** «Сенің кезеңің»: the current stage of «Студенттік жол» on the home screen (FEATURE_JOURNEY, on by default) */
     journey?: boolean;
+    /** «Қателерді карточкаға»: a quiz result's wrong answers become one FSRS deck per quiz (FEATURE_MISTAKECARDS, off by default; docs/MISTAKECARDS.md) */
+    mistakecards?: boolean;
     /** the in-app book reader /read/<id> for the library's PDFs: marks, text mode, export (FEATURE_READER, on by default; docs/READER.md) */
     reader?: boolean;
     /** «Емтихан симуляторлары»: timed SAT / IELTS Academic practice mocks at /sim (FEATURE_EXAMSIM, off by default; docs/exam-sim.md) */
@@ -124,7 +126,7 @@ export const CONFIG: Config = {
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
   mapSatellite: null,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false, mistakecards: false },
 };
 
 export type FeatureName = keyof Config['features'];

@@ -6241,4 +6241,10 @@ export const EN: Record<string, string> = {
   "Жалғастыру: код жіберу": "Continue: send the code",
   "Сілтеме 10 минут жарамды және 5 қате кодтан кейін жабылады. WhatsApp-та SIVA ботына «Platonus қосу» деп жазып, жаңасын алыңыз.": "The link is valid for 10 minutes and closes after 5 wrong codes. Write «connect Platonus» to the SIVA bot in WhatsApp to get a new one.",
   "Сілтеме мына аккаунтқа апарады:": "The link leads to this account:",
+  "Қателер: {0}. Карточкаға қосуға болады: {1}.": "Mistakes: {0}. Can be added as cards: {1}.",
+  "Өткізілді: {0} (бұл сұрақ түрі қысқа жауапқа келмейді).": "Skipped: {0} (this question type does not reduce to a short answer).",
+  "Қателерді карточкаға": "Mistakes to cards",
+  "Қателерді карточкаға ({0})": "Mistakes to cards ({0})",
+  "Колоданы ашу": "Open the deck",
+  "Бұл карточкалар колодада бар": "These cards are already in the deck",
 };
