@@ -686,7 +686,7 @@ func TestV2ForgetVariantsComeBeforeGuardsAndLimits(t *testing.T) {
 	t.Setenv("WA_SENDER_DAILY", "1")
 	s := v2env(t, true)
 	m := useModel(t, sayStep("жауап"))
-	for i, q := range []string{"мені ұмытшы", "забудь меня пожалуйста", "забудь всё обо мне", "Forget me"} {
+	for i, q := range []string{"мені ұмытшы", "забудь меня пожалуйста", "Forget me"} {
 		who := nextChat(false) // each variant in its own chat, whose daily limit is already spent
 		Handle(context.Background(), s, Incoming{ID: "f0" + itoa(i), Chat: who, Text: "сәлем"})
 		out := Handle(context.Background(), s, Incoming{ID: "f" + itoa(i+1), Chat: who, Text: q})
@@ -694,8 +694,8 @@ func TestV2ForgetVariantsComeBeforeGuardsAndLimits(t *testing.T) {
 			t.Errorf("%q was not executed: %+v", q, out)
 		}
 	}
-	if m.calls() != 4 {
-		t.Fatalf("model calls %d, want 4 (the greetings only)", m.calls())
+	if m.calls() != 3 {
+		t.Fatalf("model calls %d, want 3 (the greetings only)", m.calls())
 	}
 }
 

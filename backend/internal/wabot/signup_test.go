@@ -438,9 +438,9 @@ func TestWebLinkWrongCodesBurnItAndResendIsLimited(t *testing.T) {
 	if err := SendLinkCode(ctx, s, tok); err != errLinkWait {
 		t.Fatalf("resend: %v", err)
 	}
-	wrong := "111111"
+	wrong := "11111111"
 	if code == wrong {
-		wrong = "222222"
+		wrong = "22222222"
 	}
 	for i := 0; i < LinkCodeMaxAttempts; i++ {
 		if _, err := ConsumeWebLink(ctx, s, tok, wrong); err != errLinkCodeWrong {
@@ -767,7 +767,7 @@ func TestLoginCodeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	to, code := pendingCode(t, s)
-	if to != chat || len(code) != 6 {
+	if to != chat || len(code) != LoginCodeLen {
 		t.Fatalf("delivered to %q code %q", to, code)
 	}
 	// stored as a hash, never the code or its text
@@ -813,9 +813,9 @@ func TestLoginCodeExpiryAndBurn(t *testing.T) {
 	_ = db.Tx(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, `delete from wa_login_codes`); return err })
 	_ = RequestLoginCode(ctx, s, digits)
 	_, code = pendingCode(t, s)
-	wrong := "111111"
+	wrong := "11111111"
 	if code == wrong {
-		wrong = "222222"
+		wrong = "22222222"
 	}
 	for i := 0; i < LoginMaxAttempts; i++ {
 		if _, err := VerifyLoginCode(ctx, s, digits, wrong); err != errCodeWrong {
@@ -909,7 +909,7 @@ func TestLoginHTTPNoEnumeration(t *testing.T) {
 	}
 	// the code reaches the registered number only
 	to, code := pendingCode(t, s)
-	if len(code) != 6 || to != chat {
+	if len(code) != LoginCodeLen || to != chat {
 		t.Fatal("no code for the registered number")
 	}
 	// verify: the same error for a wrong code on a registered number and for a number nobody has
@@ -1032,14 +1032,13 @@ func TestLoginCodeIsEightDigits(t *testing.T) {
 	}
 }
 
-func TestLoginVerifyHasDailyAndGlobalCaps(t *testing.T) {
+func TestLoginVerifyHasPerNumberDailyCapAndNoGlobalCounter(t *testing.T) {
 	s := signupEnv(t)
 	ctx := context.Background()
-	t.Setenv("WA_LOGIN_VERIFY_HOURLY", "100")
 	seen := map[string]bool{}
 	old := allow
 	allow = func(c context.Context, key string, limit int, w time.Duration) (bool, time.Duration) {
-		for _, p := range []string{"wa:login:ver:", "wa:login:verday:", "wa:login:verall"} {
+		for _, p := range []string{"wa:login:ver:", "wa:login:verday:", "wa:login:verall", "wa:login:verwrong"} {
 			if strings.HasPrefix(key, p) {
 				seen[p] = true
 			}
@@ -1047,20 +1046,33 @@ func TestLoginVerifyHasDailyAndGlobalCaps(t *testing.T) {
 		return old(c, key, limit, w)
 	}
 	t.Cleanup(func() { allow = old })
-	// the whole service: guessing across many numbers hits the global hourly cap
-	var throttled int
 	for i := 0; i < 130; i++ {
-		ghost := "7766" + pad(1000+i)
-		if _, err := VerifyLoginCode(ctx, s, ghost, "12345678"); err == errThrottled {
-			throttled++
+		if _, err := VerifyLoginCode(ctx, s, "7766"+pad(1000+i), "12345678"); err == errThrottled {
+			t.Fatalf("number %d was throttled by something global", i)
 		}
 	}
-	if throttled < 25 || throttled > 30 {
-		t.Fatalf("the global cap of 100 per hour let %d of 130 through", 130-throttled)
+	if !seen["wa:login:ver:"] || !seen["wa:login:verday:"] {
+		t.Errorf("the per-number limits were not consulted: %v", seen)
 	}
-	for _, p := range []string{"wa:login:ver:", "wa:login:verday:", "wa:login:verall"} {
-		if !seen[p] {
-			t.Errorf("limit %s was not consulted", p)
+	if seen["wa:login:verall"] || seen["wa:login:verwrong"] {
+		t.Errorf("a global counter is back: %v", seen)
+	}
+}
+
+// pendingCodeFor reads the login code the outbox would deliver to one number.
+func pendingCodeFor(t *testing.T, s Settings, digits string) (string, string) {
+	t.Helper()
+	for _, m := range deliverable(context.Background(), s) {
+		if m.Chat != loginChat(digits) {
+			continue
+		}
+		if i := strings.Index(m.Text, "*"); i >= 0 {
+			rest := m.Text[i+1:]
+			if j := strings.Index(rest, "*"); j == LoginCodeLen {
+				return m.Chat, rest[:LoginCodeLen]
+			}
 		}
 	}
+	t.Fatal("no login code for the number in the outbox")
+	return "", ""
 }

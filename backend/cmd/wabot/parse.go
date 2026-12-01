@@ -156,7 +156,8 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 			}
 		}
 		in.Forwarded = ci.GetIsForwarded() || ci.GetForwardingScore() > 0
-		if q := ci.GetQuotedMessage(); q != nil {
+		// the text of someone else's message; a reply to the bot's own message needs no quote (the bot has it in its history)
+		if q := ci.GetQuotedMessage(); q != nil && !in.ReplyToBot {
 			qt, _ := extractText(q)
 			in.QuotedText = clipQuoted(qt)
 		}

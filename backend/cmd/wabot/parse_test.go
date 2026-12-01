@@ -264,7 +264,7 @@ func TestIsStale(t *testing.T) {
 func TestReplyCarriesTheQuotedText(t *testing.T) {
 	long := strings.Repeat("а", 700)
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("Сива, ответь на это"), ContextInfo: &waE2E.ContextInfo{
-		Participant:   proto.String("77001112233@s.whatsapp.net"),
+		Participant:   proto.String("77009998877@s.whatsapp.net"),
 		QuotedMessage: &waE2E.Message{Conversation: proto.String("Кто такой Абай?\x00" + long)},
 	}}}
 	in, ok := parseMessage(group(msg), self, nil)
@@ -274,5 +274,16 @@ func TestReplyCarriesTheQuotedText(t *testing.T) {
 	plain, _ := parseMessage(group(&waE2E.Message{Conversation: proto.String("hi")}), self, nil)
 	if plain.QuotedText != "" {
 		t.Fatal("a plain message has no quote")
+	}
+}
+
+func TestReplyToTheBotsOwnMessageCarriesNoQuote(t *testing.T) {
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("а подробнее?"), ContextInfo: &waE2E.ContextInfo{
+		Participant:   proto.String("77001112233@s.whatsapp.net"), // the bot itself
+		QuotedMessage: &waE2E.Message{Conversation: proto.String("мой прошлый ответ")},
+	}}}
+	in, ok := parseMessage(group(msg), self, nil)
+	if !ok || !in.ReplyToBot || in.QuotedText != "" {
+		t.Fatalf("a reply to the bot's own message: %+v", in)
 	}
 }

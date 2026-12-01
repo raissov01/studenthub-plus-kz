@@ -12,12 +12,10 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 )
 
@@ -140,9 +138,6 @@ func loginCodeText(lang, code string) string {
 		fmt.Sprintf("SIVA sign-in code: *%s*. Valid for %d minutes. Never share it. If you did not ask for it, ignore this message.", code, min))
 }
 
-// loginLockedUntil is set when too many wrong codes were tried against live codes (unix nanoseconds).
-var loginLockedUntil atomic.Int64
-
 // dummyCode is compared when a number has no live code, so the answer takes the same path.
 var dummyCode = make([]byte, 32)
 
@@ -154,15 +149,10 @@ func VerifyLoginCode(ctx context.Context, s Settings, digits, code string) (*aut
 	if ok, _ := allow(ctx, "wa:login:ver:"+s.HashHex("loginphone", chat), 8, 15*time.Minute); !ok {
 		return nil, errThrottled
 	}
-	// a number can be tried only so often per day, and the whole service only so often per hour: guessing one code over
-	// hundreds of numbers at once is stopped by the global cap, not just by the per-number one
+	// a number can be tried only so often per day. There is deliberately NO global lock: a service-wide counter would let a
+	// few requests lock every student out. The 8-digit code, the 5 tries per code, these per-number caps and the IP limit
+	// keep a guess at about 5 in 10^8 per number.
 	if ok, _ := allow(ctx, "wa:login:verday:"+s.HashHex("loginphone", chat), 24, 24*time.Hour); !ok {
-		return nil, errThrottled
-	}
-	// Global guard against guessing one code over many numbers: only WRONG tries against a number that holds a live code
-	// count (random numbers without a code cost the attacker nothing and must not lock everybody out); after
-	// LoginGlobalWrong of them within 15 minutes verification pauses for the rest of the window.
-	if loginLockedUntil.Load() > time.Now().UnixNano() {
 		return nil, errThrottled
 	}
 	if len(code) != LoginCodeLen {
@@ -186,9 +176,6 @@ func VerifyLoginCode(ctx context.Context, s Settings, digits, code string) (*aut
 			return err
 		}
 		if !hmac.Equal(want, s.loginCodeHash(uid, h, code)) {
-			if ok, _ := allow(ctx, "wa:login:verwrong", max(5, config.Int("WA_LOGIN_GLOBAL_WRONG", 30)), 15*time.Minute); !ok {
-				loginLockedUntil.Store(time.Now().Add(15 * time.Minute).UnixNano())
-			}
 			_, err := tx.Exec(ctx, `update wa_login_codes set attempts = attempts + 1,
 				used_at = case when attempts + 1 >= $2 then $3::timestamptz else null end where id = $1::uuid`, id, LoginMaxAttempts, Now())
 			wrong = true
