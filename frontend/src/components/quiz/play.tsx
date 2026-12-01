@@ -44,9 +44,19 @@ export function QuizPlayScreen({
   usePwaReloadDeferral(!!data && !loadError);
   useEffect(() => {
     let active = true;
+    // ?retry=<attempt>: play that attempt's wrong questions again (the «Менің әлсіз жерлерім» link)
+    const retryOf = Number(new URLSearchParams(window.location.search).get('retry')) || 0;
     const p = attempt
       ? quizApi.result(attempt, initialLang).then((r) => {
           if (active) setResult(r);
+        })
+      : retryOf
+      ? quizApi.retry(retryOf, initialLang).then((r) => {
+          if (!active) return;
+          if (!r.questions.length) throw new Error(initialLang === 'ru' ? 'Нет вопросов для повторения.' : 'Қайталайтын сұрақ жоқ.');
+          setData(r);
+          start.current = Date.now();
+          setDeadline(Date.now() + (r.questions[0].timeLimit || r.quiz.timePerQuestion) * 1000);
         })
       : quizApi.play(id, initialLang, share).then((r) => {
           if (active) {

@@ -152,6 +152,12 @@ export interface ReviewedAnswer {
   graded: boolean;
   timeSpent: number;
 }
+export interface WeakSpots {
+  days: number;
+  /** `percent` is null while there are fewer than 8 graded answers */
+  subjects: { subject: string; answered: number; correct: number; percent: number | null; lastAt: string }[];
+  questions: { quizId: number; quizTitle: string; prompt: string; wrongCount: number; lastAttemptId: number; position: number; lastAt: string }[];
+}
 export interface ReadyImportItem {
   number: number;
   page?: number;
@@ -344,6 +350,8 @@ export const quizApi = {
     ),
   history: (lang: Lang, quizId = '') =>
     api<{ attempts: AttemptSummary[] }>(`${root}/attempts?quizId=${enc(quizId)}`, { lang }),
+  /** «Менің әлсіз жерлерім» (FEATURE_WEAKSPOTS): the student's own most-missed subjects and questions of the last `days` days */
+  weak: (days: number, lang: Lang) => api<WeakSpots>(`${root}/me/weak?days=${days}`, { lang }),
   result: (id: string | number, lang: Lang) =>
     api<QuizResult>(`${root}/attempts/${enc(String(id))}`, { lang }),
   retry: (id: number, lang: Lang) => api<QuizPlay>(`${root}/attempts/${id}/retry`, { lang }),
