@@ -104,3 +104,16 @@ Transport алдымен жаңартылды. API мен ішкі worker-лер
 - **Бақылау (15 мин).** API `healthy`, API мен wabot логында `status 400|upstream failed|panic|fallback` жоқ, `llm: role=planner provider=openai model=gpt-5.4-mini ok`, кешігу 1,2–2,3 с, басты бет пен `/api/health` 200. WhatsApp-қа хабарлама жіберілмеді.
 - **Қайтару.** `.env`-те `WA_AGENT_V2=false` және API-ді қайта қосу; жеткіліксіз болса `API_TAG=1530c5c65ad9`.
 - **Ашық.** Нақты қолданушы сынағы пайдаланушыда. Hotfix 7 (Haiku-ға ауысу, дыбыстау тыйымы, стиль түзетулері) бөлек шығады.
+
+## Жетінші релиз (hotfix)
+
+2 желтоқсан, шамамен 01:45 Қазақстан уақыты. API **`6309343a0674`** (`agent-hotfix7` `f00c7808` + прод платформа + тест түзетулері). Web мен WhatsApp transport өзгеріссіз `1530c5c65ad9` (`cmd/wabot` пен frontend-ке өзгеріс жоқ). Миграция жоқ.
+
+- **Құрамы.** Дыбыстау тек аудио, қорлау тыйымы, рөлге бөлек fallback (`LLM_PLANNER_FALLBACK`), pending тазалау, жеке чат FIFO кезегі, телефон сүзгісі, кінәламайтын бас тарту, қазақ тілін анықтау.
+- **Env (`/opt/studenthub/.env`, құқық 600).** `WA_AGENT_V2=true`, `LLM_PRIMARY=openai:gpt-5.4-mini`, `LLM_FALLBACK=anthropic:claude-haiku-5-5`, `LLM_PLANNER=anthropic:claude-haiku-5-5`, `LLM_PLANNER_FALLBACK=openai:gpt-5.4-mini`. `ANTHROPIC_API_KEY` қолданушы қойған жаңа мәнмен қалды. Sonnet қойылмады (қаржы себебі).
+- **CI.** Run [46728634527](https://github.com/raissov01/studenthub-plus-kz/actions/runs/46728634527): 9/9 өтті. Алдыңғы run-да үш тест құлаған, барлығы біздің өзгеріске қатысы жоқ, уақытқа тәуелді тест ақаулары: `feeds` `TestCollectorPipeline` (қатты жазылған дедлайн `2026-12-01` нақты сағатпен салыстырылып `expired`), `printshop` `TestEstimateEndpointEtaReminderAndReport` (`shopkit.Clock` `24:00` қабылдамайды, `OpenAt` жабылу минутын қоспайды, сондықтан 23:59-да дүкен жабық), gradebook e2e (аналитиканың 1,5 с таймерімен `POST /api/events`). Үшеуі де тест кодында түзетілді, өнімдегі `OpenAt`-қа тиген жоқ.
+- **Нағыз провайдер.** `TestLiveProviders` екі провайдерде 15/15. V2 live: Haiku-да `public_schedule_typo` құлайды (`agent-release6` кодымен де, яғни hotfix регресі емес), бір жүгіруде `quiz_without_count` да; OpenAI-да 2/3 жүгіруде әр жолы басқа тест құлады (дисперсия). Hotfix8-де промпт ережесімен түзетіледі.
+- **Бэкап.** `/root/studenthub-before-release7-20261201T194221Z.dump`, 6 175 599 байт, 217 `TABLE DATA`; `/opt/studenthub/.env.bak-release7`.
+- **Smoke.** API `healthy`, `llm` env API контейнерінде дұрыс, басты бет пен `/api/health` 200, API мен wabot логында `status 400|upstream failed|panic` жоқ, wabot қайта қосылмады (соңғы `WhatsApp connected` өзгеріссіз, QR жоқ). Бақылау кезінде (01:43–01:58) трафик болмады: `llm:` жолдары жоқ, сондықтан `role=planner provider=anthropic` және `reply_len` нақты мәндері әлі расталмады. WhatsApp-қа хабарлама жіберілмеді.
+- **Қайтару.** `API_TAG=c874e8c13700` және `.env.bak-release7` қалпына келтіру, `docker compose up -d --no-deps api`.
+- **Ашық.** Нақты трафикте planner/reply_len логын қарау, Haiku `public_schedule_typo` (hotfix8).
