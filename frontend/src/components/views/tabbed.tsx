@@ -9,9 +9,10 @@ import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNo
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/components/app';
 import { Icon } from '@/components/ui';
+import { ConsentSheet, SignInSheet } from '@/components/views/account';
 import { useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
-import { pageOfView, pageTabView, pickPageTab, visiblePageTabs, type TabPage } from '@/lib/pages';
+import { pageOfView, pageTabView, pickPageTab, signInGatedTab, visiblePageTabs, type TabPage } from '@/lib/pages';
 import { pathOf } from '@/lib/routes';
 import { Cards, Exam } from '@/components/views/ai';
 import { Docs, Edit, Gpa, Portfolio, Settings } from '@/components/views/profile';
@@ -78,7 +79,7 @@ const SCREENS: Record<string, () => ReactNode> = {
 };
 
 function Body({ page, name }: { page: TabPage; name: string }) {
-  const { tt, go } = useApp();
+  const { tt, go, openSheet } = useApp();
   const cfg = useConfig();
   const acc = useAccount();
   const sp = useSearchParams();
@@ -95,6 +96,16 @@ function Body({ page, name }: { page: TabPage; name: string }) {
     setSt(live === urlT ? { urlT, tab: urlT } : { ...st, urlT });
   }
   const cur = pickPageTab(page, name, st.tab, env);
+  // a signed-out viewer who followed a link to an account-only tab (Профиль → Platonus): the sign-in sheet opens once;
+  // after signing in the URL's tab appears and is the one shown
+  const gated = acc.loaded ? signInGatedTab(page, urlT, env) : null;
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!gated) { asked.current = null; return; }
+    if (asked.current === gated) return;
+    asked.current = gated;
+    openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />);
+  }, [gated, acc.user, openSheet]);
   const pick = (id: string) => {
     if (id === cur) return;
     setSt(s => ({ ...s, tab: id }));

@@ -130,3 +130,12 @@ export function pickPageTab(p: TabPage, name: string, t: string | null | undefin
 
 /** the view id that opens a page on a tab: the first tab is the plain address */
 export const pageTabView = (p: TabPage, tab: string) => (tab === p.tabs[0].id ? p.view : `${p.view}?t=${encodeURIComponent(tab)}`);
+
+/** the tab the URL asks for (?t=) when only the sign-in keeps it from being offered: a signed-out viewer who followed
+    a link to it (Профиль → Platonus) is taken to sign-in, and once signed in the same URL lands on the tab. null: not
+    that case (no such tab, a switch is off, or the viewer is signed in already) */
+export function signInGatedTab(p: TabPage, t: string | null | undefined, e: TabEnv): string | null {
+  const tab = t ? p.tabs.find(x => x.id === t) : undefined;
+  if (!tab || !tab.account || e.signedIn) return null;
+  return tabOn(tab, { ...e, signedIn: true }) ? tab.id : null;
+}

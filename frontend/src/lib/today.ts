@@ -38,3 +38,31 @@ export function remindedDeadlines<T extends DatedItem>(items: T[], o: { today: Y
     .sort((a, b) => (a.date < o.today ? 0 : 1) - (b.date < o.today ? 0 : 1) || a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''))
     .slice(0, o.max ?? 5);
 }
+
+/* ---------- «Жаңа баға»: a Platonus mark is new only against what the student has already seen ---------- */
+export interface MarkRow { name: string; mark: string }
+export interface SeenMarks { uid: number; marks: Record<string, string> }
+export const MARKS_KEY = 'siva.today.marks.v1';
+type MarkKV = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** the marks the student has already seen on this device, for this account (null: none recorded yet, or another account's) */
+export function readSeenMarks(ls: MarkKV | null, uid: number): Record<string, string> | null {
+  try {
+    const j = JSON.parse(ls?.getItem(MARKS_KEY) || 'null') as Partial<SeenMarks> | null;
+    if (!j || j.uid !== uid || !j.marks || typeof j.marks !== 'object') return null;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(j.marks)) if (typeof v === 'string') out[k] = v;
+    return out;
+  } catch { return null; }
+}
+export function writeSeenMarks(ls: MarkKV | null, uid: number, rows: MarkRow[]): void {
+  const marks: Record<string, string> = {};
+  for (const r of rows) marks[r.name] = r.mark;
+  try { ls?.setItem(MARKS_KEY, JSON.stringify({ uid, marks } satisfies SeenMarks)); } catch { /* private mode: nothing is remembered, nothing is called new */ }
+}
+/** the marks that differ from the last seen ones (a subject not seen before counts). Nothing recorded yet: none is new
+    (the first look only sets the baseline), never «new» just because the list was never compared */
+export function freshMarks(rows: MarkRow[], seen: Record<string, string> | null): MarkRow[] {
+  if (!seen) return [];
+  return rows.filter(r => r.mark && seen[r.name] !== r.mark);
+}

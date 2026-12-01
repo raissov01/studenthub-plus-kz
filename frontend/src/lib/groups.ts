@@ -278,6 +278,26 @@ export function cleanMine(raw: unknown): Mine {
   };
 }
 
+/* ---------- the device copy of /api/groups/mine: who it belongs to and how old it is ---------- */
+/** what lib/groupstore.ts keeps on the device (`siva.groups.v1`): the answer, the account it was fetched for and when */
+export interface GroupsSnapshot { v: 2; uid: number; savedAt: number; mine: Mine }
+export const packSnapshot = (mine: Mine, uid: number, now: number): GroupsSnapshot => ({ v: 2, uid, savedAt: now, mine });
+/** the stored value -> the copy with its owner. The first format was the bare answer (no owner, no date): it is still
+    read, with `uid: null` and `savedAt: null`. Anything else -> null. */
+export function readSnapshot(raw: unknown): { mine: Mine; uid: number | null; savedAt: number | null } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = raw as Partial<GroupsSnapshot> & Record<string, unknown>;
+  if (x.v === 2 && x.mine && typeof x.mine === 'object') {
+    const uid = typeof x.uid === 'number' && Number.isFinite(x.uid) && x.uid > 0 ? x.uid : null;
+    const savedAt = typeof x.savedAt === 'number' && Number.isFinite(x.savedAt) && x.savedAt > 0 ? x.savedAt : null;
+    return { mine: cleanMine(x.mine), uid, savedAt };
+  }
+  if (Array.isArray(x.groups) || Array.isArray(x.entries)) return { mine: cleanMine(raw), uid: null, savedAt: null };
+  return null;
+}
+/** may this account see the copy? Its own, or one from before owners were recorded; another account's never */
+export const snapshotFor = (owner: number | null, uid: number) => owner === null || owner === uid;
+
 function cleanOfficial(v: unknown): Official | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Official;

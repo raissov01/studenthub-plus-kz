@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   catalogMatches, catalogTree, classesForDate, cleanMine, cleanSubgroup, ddmm, entryTitle, officialName, pickedSubgroup, subgroupLabel, officialWeek, type CatalogGroup, type Official, fromManual, groupDay, guessKind, joinLinks, nextOf, occurs, pollInput, pollShare, parseDay, parsePaste, parseTimes, repeatOn,
+  packSnapshot, readSnapshot, snapshotFor,
   weekParity, weekdayYmd, type GroupEntry, type Mine,
 } from './groups';
 
@@ -194,4 +195,29 @@ test('cleanSubgroup: a cached answer from before the field existed, or a broken 
   const m = cleanMine({ groups: [], entries: [], overrides: [], broadcasts: [], today: '', official: { ...OFF, group_id: 9, subgroup: { options: ['A', 'B'], subjects: [], choice: { all: '', subjects: {} } } } });
   assert.deepEqual(m.official?.subgroup?.options, ['A', 'B']);
   assert.equal(cleanMine({ groups: [], entries: [], overrides: [], broadcasts: [], today: '', official: { ...OFF, group_id: 9 } }).official?.subgroup, null);
+});
+
+test('device copy of the groups: the owner and the date are kept, an old copy is still read, another account never sees it', () => {
+  const snap = packSnapshot(mine, 701, 1_700_000_000_000);
+  assert.equal(snap.uid, 701);
+  const back = readSnapshot(JSON.parse(JSON.stringify(snap)));
+  assert.ok(back);
+  assert.equal(back.uid, 701);
+  assert.equal(back.savedAt, 1_700_000_000_000);
+  assert.deepEqual(back.mine.groups, mine.groups);
+  assert.ok(snapshotFor(back.uid, 701));
+  assert.ok(!snapshotFor(back.uid, 702), 'another account');
+  // the first format: the bare answer, no owner and no date
+  const old = readSnapshot(JSON.parse(JSON.stringify(mine)));
+  assert.ok(old);
+  assert.equal(old.uid, null);
+  assert.equal(old.savedAt, null);
+  assert.equal(old.mine.entries.length, mine.entries.length);
+  assert.ok(snapshotFor(old.uid, 702), 'an unowned copy is read until the first fresh answer replaces it');
+  // junk
+  assert.equal(readSnapshot(null), null);
+  assert.equal(readSnapshot('x'), null);
+  assert.equal(readSnapshot({ v: 2, uid: 5 }), null);
+  assert.equal(readSnapshot({ foo: 1 }), null);
+  assert.equal(readSnapshot({ v: 2, uid: -3, savedAt: 'x', mine: {} })?.uid, null);
 });

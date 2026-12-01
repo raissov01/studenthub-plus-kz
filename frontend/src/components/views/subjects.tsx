@@ -72,9 +72,9 @@ function SubjectList() {
     const dup = list.find(s => s.names.some(x => x.toLowerCase() === n.toLowerCase()));
     if (dup) { go('subjects:' + dup.id); return; }
     const id = 'c' + Date.now().toString(36);
-    void saveSubject({ id, name: n, custom: true, exam: '' });
     setName('');
-    toast(tt('Пән қосылды', 'Предмет добавлен'));
+    void saveSubject({ id, name: n, custom: true, exam: '' }).then(ok => toast(ok ? tt('Пән қосылды', 'Предмет добавлен')
+      : tt('Пән тек осы сессияда қалды: құрылғыға сақталмады', 'Предмет остался только в этой сессии: на устройство не сохранён')));
   };
   const intro = S.timetable.length
         ? <p className="small muted">{tt('Пәндер сіздің сабақ кестеңізден алынды. Әр пәннің бетінде сабақ, дедлайн, конспект, карточка, емтихан мен баға бір жерде.', 'Предметы взяты из вашего расписания. На странице предмета — пары, дедлайны, конспекты, карточки, экзамен и оценка в одном месте.')}</p>

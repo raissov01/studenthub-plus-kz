@@ -31,7 +31,8 @@ test('sign-in sheet: Platonus button next to Google, form with the opted-in chec
   await dialog.locator('#platonusSignIn').click();
   await expect(dialog.locator('#plSiUniOne')).toHaveText(label(lang, 'ҚАТУ', 'КАТУ'));
   await expect(dialog.getByLabel(label(lang, 'Университет email, мысалы 25B12345@kazatu.edu.kz', 'Email университета, например 25B12345@kazatu.edu.kz'))).toBeVisible();
-  await expect(dialog.locator('#plSiKeep')).toBeChecked();
+  await expect(dialog.locator('#plSiKeep')).not.toBeChecked(); // connecting the data is an explicit choice
+  await expect(dialog.locator('#plSiWhat')).toContainText(label(lang, 'университеттің оқу жүйесі', 'учебная система университета'));
   await expect(dialog.locator('#platonusSignInForm')).toContainText(label(lang, 'ресми емес', 'неофициальное'));
   await expect(dialog.getByRole('button', { name: label(lang, 'Кіру', 'Войти'), exact: true })).toBeDisabled();
   await fits(page);
@@ -63,6 +64,7 @@ test('new account: sign in, consent, the password once more, connected; the pass
   });
   await onboard(page, lang);
   const dialog = await openPlatonus(page);
+  await dialog.locator('#plSiKeep').check();
   await dialog.locator('#plSiLogin').fill(LOGIN);
   await dialog.locator('#plSiPass').fill(PASS);
   await dialog.getByRole('button', { name: label(lang, 'Кіру', 'Войти'), exact: true }).click();
@@ -124,7 +126,8 @@ for (const keep of [false, true]) test(`existing account: sign-in with import ${
   await page.route('**/api/me/notifications**', r => r.fulfill({ json: { items: [], unread: 0 } }));
   await onboard(page, lang);
   const dialog = await openPlatonus(page);
-  if (!keep) {
+  if (keep) await dialog.locator('#plSiKeep').check();
+  else {
     await dialog.locator('#plSiKeep').uncheck();
     await expect(dialog).toContainText(label(lang, 'тек кіру үшін', 'только для этого входа'));
   }

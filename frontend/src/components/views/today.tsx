@@ -3,11 +3,12 @@
    Platonus, else the most urgent reminded deadline), the 2×4 grid of pinned services, 2×2 quick actions, the «Бүгін»
    block as ONE bordered list (next class if there is a timetable, reminded deadlines: lib/today.ts, new Platonus
    grades; one compact hint row when there is nothing), then «Соңғы ашылғандар» as horizontal cards. */
+import { useEffect } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
 import { calItems, relLabel, todayYmd, UpcomingDeadlines } from '@/components/views/calendar';
 import { SignInSheet } from '@/components/views/account';
-import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
+import { PLATONUS_WHAT, PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
 import { hasAccount } from '@/components/views/common';
 import { kindLabel } from '@/components/views/group';
 import { OfficialSource, officialStamp } from '@/components/views/official-tt';
@@ -21,7 +22,7 @@ import { classesForDate, nextOf, ymdOf, type DayClass } from '@/lib/groups';
 import { useMyGroups } from '@/lib/groupstore';
 import { usePlatonusData } from '@/lib/platonus-data';
 import { resolveIds } from '@/lib/pins';
-import { remindedDeadlines } from '@/lib/today';
+import { freshMarks, readSeenMarks, remindedDeadlines, writeSeenMarks, type MarkRow } from '@/lib/today';
 import type { IconName } from '@/lib/icons';
 
 /** the reminded deadlines (own tasks and exams, and only the catalogue items the student asked to be reminded of) */
@@ -58,7 +59,7 @@ export function HomeBanner() {
       <section className="home-banner" id="homeBanner" aria-labelledby="homeBannerH">
         <div className="hb-txt">
           <h2 id="homeBannerH" className="hb-title">{tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</h2>
-          <p className="hb-sub">{tt('Platonus-ты қос: транскрипт, GPA, журнал, анықтама', 'Подключи Platonus: транскрипт, GPA, журнал, справка')}</p>
+          <p className="hb-sub">{PLATONUS_WHAT(tt)}</p>
           <div className="hb-btns"><button type="button" className="hb-pill" onClick={() => openSheet(<SignInSheet />)}>{tt('Қосу', 'Подключить')}</button></div>
         </div>
         <span className="hb-ico" aria-hidden="true"><Icon n="link" s={26} /></span>
@@ -147,9 +148,16 @@ export function TodayBlock() {
   const hasTT = S.timetable.length > 0 || (groups?.entries.length ?? 0) > 0;
   const items = useReminded();
   const { data } = usePlatonusData(lang);
-  const marks = data?.status === 'active'
-    ? (data.data.gradebook?.data.subjects ?? []).map(s => ({ name: s.name, mark: [s.finalLetter, s.r2, s.rk2, s.r1, s.rk1].find(v => v && v.trim()) ?? '' })).filter(s => s.mark).slice(0, 2)
+  const uid = useAccount().user?.id ?? 0;
+  const all: MarkRow[] = data?.status === 'active'
+    ? (data.data.gradebook?.data.subjects ?? []).map(s => ({ name: s.name, mark: [s.finalLetter, s.r2, s.rk2, s.r1, s.rk1].find(v => v && v.trim()) ?? '' })).filter(s => s.mark)
     : [];
+  const ls = typeof window === 'undefined' ? null : (() => { try { return window.localStorage; } catch { return null; } })();
+  const seen = uid ? readSeenMarks(ls, uid) : null;
+  // «new» = differs from what the student has already seen; the first look only records the baseline
+  const marks = freshMarks(all, seen).slice(0, 2);
+  useEffect(() => { if (uid && all.length && !seen) writeSeenMarks(ls, uid, all); });
+  const seeMarks = () => { if (uid) writeSeenMarks(ls, uid, all); go('grades?t=platonus'); };
   const next = hasTT ? nextOf(today, now.getHours() * 60 + now.getMinutes()) : null;
   let classRow = null;
   if (hasTT && next) {
@@ -183,8 +191,8 @@ export function TodayBlock() {
             sub={(c.cancelled ? '' : tt(`${c.t}, аудитория ${c.room || '—'}`, `${c.t}, аудитория ${c.room || '—'}`)) + (c.note ? (c.cancelled ? '' : ' — ') + c.note : '')} />
         ))}
         {items.length ? <UpcomingDeadlines items={items} bare /> : null}
-        {marks.map(s => <TodayRow key={'mk' + s.name} cls="today-mark" icon="chart" title={s.name} sub={tt(`Жаңа баға: ${s.mark}`, `Новая оценка: ${s.mark}`)} onClick={() => go('grades?t=platonus')} />)}
-        {empty ? <TodayRow id="todayEmpty" icon="check" title={tt('Бүгін бос', 'Сегодня свободно')} sub={tt('Platonus-ты қос немесе дедлайнды еске сал', 'Подключи Platonus или включи напоминание о дедлайне')} /> : null}
+        {marks.map(s => <TodayRow key={'mk' + s.name} cls="today-mark" icon="chart" title={s.name} sub={tt(`Жаңа баға: ${s.mark}`, `Новая оценка: ${s.mark}`)} onClick={seeMarks} />)}
+        {empty ? <TodayRow id="todayEmpty" icon="timetable" title={tt('Бүгінгі сабақтар белгісіз', 'Пары на сегодня неизвестны')} sub={tt('Кестені қос, Platonus-ты қос немесе дедлайнды еске сал', 'Добавь расписание, подключи Platonus или включи напоминание о дедлайне')} onClick={() => go('timetable')} /> : null}
       </div>
       {official ? <p className="tiny muted today-source" id="todaySource"><OfficialSource o={official} /></p> : null}
     </section>

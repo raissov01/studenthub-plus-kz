@@ -71,11 +71,13 @@ export function nudgeMode(d: Dismissal, now: number, surface: 'home' | 'grades')
 }
 
 /* ---------- Бағалар: what an empty list says ---------- */
-export type GradesEmpty = 'gradebook-empty' | 'connect' | 'manual';
+export type GradesEmpty = 'gradebook-empty' | 'connect' | 'manual' | 'error';
 /** why the list is empty, so the text can say what to do: Platonus is connected but its gradebook has no subjects;
     not connected while the university is offered (KATU keeps no timetable in Platonus, the gradebook is the source);
-    otherwise only the manual add */
-export function gradesEmptyKind(a: { offered: boolean; signedIn: boolean; status: 'none' | 'active' | 'expired' | null; gradebookSubjects: number }): GradesEmpty {
+    otherwise only the manual add. `failed`: the first load of the Platonus data failed and there is no answer to go on —
+    that is «error» (retry), never «manual»: a failure must not look like «you calculate by hand» */
+export function gradesEmptyKind(a: { offered: boolean; signedIn: boolean; status: 'none' | 'active' | 'expired' | null; gradebookSubjects: number; failed?: boolean }): GradesEmpty {
+  if (a.failed && a.status == null) return 'error';
   if (a.status === 'active' || a.status === 'expired') return a.gradebookSubjects === 0 ? 'gradebook-empty' : 'manual';
   if (a.offered && a.signedIn && a.status === 'none') return 'connect';
   return 'manual';

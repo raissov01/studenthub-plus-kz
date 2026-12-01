@@ -121,12 +121,24 @@ export function StageBlock() {
 function StageBlock_() {
   const app = useApp();
   const { S, tt, L, I, go } = app;
-  const { stage } = useStage();
+  const { stage, known } = useStage();
   const items = useOpenFeed();
   const next = nextGuides(S.roadmap, stage, 3);
   const near = nearestDeadline(items, guidesOf(stage).filter(g => guideProgress(S.roadmap, g).state !== 'done'));
   const pr = stageProgress(S.roadmap, stage);
   if (!GUIDES.length) return null;
+  // the course is not set: the stage is a guess, so say so instead of «Твой этап: 1 курс»
+  if (!known) {
+    return (
+      <section className="section" id="homeStage" aria-labelledby="homeStageH">
+        <SectionHead title={<span id="homeStageH">{tt('Сенің кезеңің', 'Твой этап')}</span>}
+          more={<button className="link-btn" type="button" onClick={() => go('journey')}>{tt('Студенттік жол', 'Студенческий путь')}</button>} />
+        <div className="group">
+          <Row icon="user" title={tt('Курсың белгісіз', 'Курс не указан')} sub={tt('Курсты көрсет — сонда өз кезеңің мен қадамдарың шығады', 'Укажи курс — тогда появятся твой этап и шаги')} go="edit" />
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="section" id="homeStage" aria-labelledby="homeStageH">
       <SectionHead title={<span id="homeStageH">{tt('Сенің кезеңің', 'Твой этап')}: {L(STAGE_INTRO[stage].title)}</span>}

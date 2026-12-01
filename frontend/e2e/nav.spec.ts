@@ -164,7 +164,7 @@ test('«Бүгін»: 2×4 grid, 2×2 actions, the day block (reminded deadlines
   // nothing to show today: no timetable card on home, one compact row instead; the catalogue's deadlines stay away
   await expect(page.locator('#nextClass')).toHaveCount(0);
   await expect(page.locator('#addTimetable')).toHaveCount(0);
-  await expect(page.locator('#homeToday .today-list #todayEmpty')).toContainText(t('Бүгін бос', 'Сегодня свободно'));
+  await expect(page.locator('#homeToday .today-list #todayEmpty')).toContainText(t('Бүгінгі сабақтар белгісіз', 'Пары на сегодня неизвестны'));
   await expect(page.locator('#homeBanner')).toHaveCount(0); // no Platonus offered in e2e, nothing reminded
   await expect(page.locator('#homeDeadlines')).toHaveCount(0);
   await page.locator('nav.tabbar #tab-all').click();

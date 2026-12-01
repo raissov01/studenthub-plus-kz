@@ -7,12 +7,13 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
+import { ConsentSheet, SignInSheet } from '@/components/views/account';
 import { ErrorLine, errText, hasAccount, useFeature, useLoad } from '@/components/views/common';
 import { kindLabel } from '@/components/views/group';
 import { api, useAccount } from '@/lib/account';
 import { SEIFULLIN } from '@/lib/universities';
 import { catalogMatches, catalogTree, ddmm, entryTitle, officialName, officialWeek, pickedSubgroup, subgroupLabel, type CatalogGroup, type Official, type SubgroupInfo } from '@/lib/groups';
-import { reloadGroups, useMyGroups } from '@/lib/groupstore';
+import { reloadGroups, useGroupsFailed, useGroupsSavedAt, useMyGroups } from '@/lib/groupstore';
 import type { Lang } from '@/lib/types';
 
 type TT = (kk: string, ru: string) => string;
@@ -89,14 +90,62 @@ function SubgroupChooser({ o, info }: { o: Official; info: SubgroupInfo }) {
 export function OfficialCard() {
   const on = useFeature('katu_timetable');
   const acc = useAccount();
-  if (!on || !hasAccount(acc)) return null;
+  if (!on) return null;
+  if (!hasAccount(acc)) return acc.loaded ? <OfficialGuest /> : null;
   return <OfficialCardIn />;
+}
+
+/** a guest (or an account that has not given consent yet): the way to the official timetable is to sign in and pick a group */
+function OfficialGuest() {
+  const { tt, openSheet } = useApp();
+  const acc = useAccount();
+  return (
+    <section className="section" id="officialGuest" aria-labelledby="officialGuestH">
+      <SectionHead title={<span id="officialGuestH">{tt('Ресми сабақ кестесі', 'Официальное расписание')}</span>} />
+      <div className="card form">
+        <span className="row-sub">{tt('Алдымен топты таңда: сонда университеттің ресми кестесі «Бүгін» мен күнтізбеде шығады. Топты таңдау үшін аккаунтқа кіру керек.', 'Сначала выбери группу: тогда официальное расписание университета появится в «Сегодня» и в календаре. Для выбора группы нужен вход в аккаунт.')}</span>
+        <div className="btn-row">
+          <button className="btn" type="button" id="officialGuestSignIn" onClick={() => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />)}><Icon n="send" s={18} /> {tt('Кіру', 'Войти')}</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** «Қолжетімсіз»: the groups could not be loaded and there is no copy on the device, so the official block says so and
+    offers a retry instead of vanishing; with a copy it is the note under the week (stale) */
+function OfficialUnavailable({ onRetry }: { onRetry: () => void }) {
+  const { tt } = useApp();
+  return (
+    <section className="section" id="officialTT" aria-labelledby="officialTTH">
+      <SectionHead title={<span id="officialTTH">{tt('Ресми сабақ кестесі', 'Официальное расписание')}</span>} />
+      <div className="card net-state" role="alert" id="officialUnavailable">
+        <b>{tt('Ресми кесте қазір қолжетімсіз', 'Официальное расписание сейчас недоступно')}</b>
+        <p className="small">{tt('Кестені жүктей алмадық. Бұл кестенің жоғалғанын білдірмейді: қайта жүктеп көріңіз.', 'Не удалось загрузить расписание. Это не значит, что оно пропало: попробуйте загрузить снова.')}</p>
+        <button className="btn" type="button" id="officialRetry" onClick={onRetry}>{tt('Қайта жүктеу', 'Загрузить снова')}</button>
+      </div>
+    </section>
+  );
+}
+
+/** «Құрылғыдағы көшірме: DD.MM HH:MM»: shown while the refresh fails, so a stale week is not taken for the current one */
+function CopyNote({ at }: { at: number | null }) {
+  const { tt } = useApp();
+  const d = at ? new Date(at) : null;
+  const when = d ? `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '';
+  return (
+    <p className="note" id="officialCopy" role="status">
+      {tt('Жаңартылмады: құрылғыдағы көшірме көрсетіліп тұр', 'Не обновилось: показана копия на устройстве') + (when ? ' · ' + when : '')}
+    </p>
+  );
 }
 
 function OfficialCardIn() {
   const { tt, wd, lang, toast } = useApp();
   const acc = useAccount();
   const mine = useMyGroups();
+  const failed = useGroupsFailed();
+  const savedAt = useGroupsSavedAt();
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -110,7 +159,7 @@ function OfficialCardIn() {
     setBusy(true); setErr('');
     try { await setFollow(body, lang); toast(done); setPicking(false); return true; } catch (e) { setErr(errText(e)); return false; } finally { setBusy(false); }
   };
-  if (!mine) return null;
+  if (!mine) return failed && acc.user?.university === SEIFULLIN ? <OfficialUnavailable onRetry={() => void reloadGroups()} /> : null;
   // the picker only for KATU students (or a Platonus group that matched): other universities see nothing
   if (!o && !mine.official_match && acc.user?.university !== SEIFULLIN) return null;
   if (!o || picking) {
@@ -128,6 +177,7 @@ function OfficialCardIn() {
   return (
     <section className="section" id="officialTT" aria-labelledby="officialTTH">
       <SectionHead title={<span id="officialTTH">{tt('Ресми сабақ кестесі', 'Официальное расписание')}</span>} />
+      {failed ? <CopyNote at={savedAt} /> : null}
       <div className="card official-card">
         <span className="row-title" id="officialCode">{officialName(o.code, l => langLabel(l, tt))}</span>
         <span className="row-sub">{[o.programme, o.course ? tt(`${o.course}-курс`, `${o.course} курс`) : '', o.institute].filter(Boolean).join(' · ')}</span>
