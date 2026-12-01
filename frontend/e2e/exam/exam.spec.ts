@@ -50,14 +50,15 @@ async function fakeDesmos(context: BrowserContext) {
 }
 
 async function startAttempt(page: Page, formId: number) {
-  // the first visit of /sim/<id> in a run makes `next dev` compile the route and reload the page, which aborts this
-  // navigation (net::ERR_ABORTED); one retry, a dev-server artefact only
-  await page.goto(`/sim/${formId}`).catch(async (e: Error) => {
-    if (!/ERR_ABORTED/.test(e.message)) throw e;
-    await page.goto(`/sim/${formId}`);
-  });
+  // the first visit of /sim/<id> in a run makes `next dev` compile the route and reload the page. That reload either
+  // aborts this navigation (net::ERR_ABORTED) or, when the page being left reloads itself first, quietly lands on the
+  // previous URL (seen in CI: /sim/<id> ended on /sim without a single /api/exam/form request). Dev-server artefacts
+  // only: navigate again until the intro of this form is really there.
   const start = page.getByRole('button', { name: 'Тестті бастау' });
-  await expect(start).toBeDisabled();
+  await expect(async () => {
+    await page.goto(`/sim/${formId}`).catch((e: Error) => { if (!/ERR_ABORTED/.test(e.message)) throw e; });
+    await expect(start).toBeDisabled({ timeout: 8_000 });
+  }).toPass({ timeout: 60_000 });
   await page.getByLabel('Ережелермен таныстым').check();
   await start.click();
   await page.waitForURL(/\/sim\/a\/\d+$/);
