@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
@@ -47,7 +48,7 @@ type AgentLoopRequest struct {
 	User      string
 	Tools     []AgentTool
 	MaxRounds int // 0 = MaxAgentRounds
-	MaxTokens int // 0 = 1800
+	MaxTokens int // 0 = 2000
 	// ModelTimeout bounds each model call (0 = none). Tools run under the caller's own context: a long executor
 	// (a quiz takes up to two minutes) is never cut by the model's budget.
 	ModelTimeout time.Duration
@@ -97,7 +98,7 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 	}
 	maxTok := r.MaxTokens
 	if maxTok <= 0 {
-		maxTok = 1800
+		maxTok = 2000
 	}
 	var res AgentLoopResult
 
@@ -141,7 +142,7 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 			mctx, cancel = context.WithTimeout(ctx, limit)
 		}
 		t0 := time.Now()
-		resp, err := AgentModel(mctx, llm.Request{Messages: msgs, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.3)}, offered)
+		resp, err := AgentModel(mctx, llm.Request{Messages: msgs, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.3), Effort: agentEffort(), CacheHistory: true}, offered)
 		cancel()
 		spent += time.Since(t0)
 		res.Rounds++
@@ -206,4 +207,17 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 	}
 	res.Latency = time.Since(start)
 	return res, ErrUpstream
+}
+
+// agentEffort is the thinking effort of the agent's model (LLM_PLANNER_EFFORT, default low): a chat answer does not need
+// deep thinking, and the default (medium) more than doubles the output tokens and the latency. It is a constant of the
+// deployment, never changed inside a conversation (that would invalidate the prompt cache).
+func agentEffort() string {
+	switch v := strings.ToLower(strings.TrimSpace(config.Str("LLM_PLANNER_EFFORT", "low"))); v {
+	case "low", "medium", "high", "max":
+		return v
+	case "off", "none", "":
+		return ""
+	}
+	return "low"
 }

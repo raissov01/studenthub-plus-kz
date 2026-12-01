@@ -87,6 +87,11 @@ func anthropicBody(model string, req Request) map[string]any {
 	if len(system) > 0 {
 		system[0]["cache_control"] = map[string]string{"type": "ephemeral"}
 	}
+	if req.CacheHistory && len(msgs) > 0 {
+		if blocks, ok := msgs[len(msgs)-1]["content"].([]map[string]any); ok && len(blocks) > 0 {
+			blocks[len(blocks)-1]["cache_control"] = map[string]string{"type": "ephemeral"}
+		}
+	}
 	forced := ""
 	if len(req.Tools) == 0 && req.Schema != nil {
 		forced = forcedToolName(req.Schema)
@@ -94,6 +99,9 @@ func anthropicBody(model string, req Request) map[string]any {
 		system = append(system, map[string]any{"type": "text", "text": strings.TrimSpace(jsonSuffix)})
 	}
 	body := map[string]any{"model": model, "max_tokens": defaultMax(req.MaxTokens), "messages": msgs}
+	if req.Effort != "" {
+		body["output_config"] = map[string]any{"effort": req.Effort}
+	}
 	if len(system) > 0 {
 		body["system"] = system
 	}
@@ -196,6 +204,11 @@ func parseAnthropic(model string, req Request, b []byte) (Response, error) {
 		}
 	}
 	r.Text = text.String()
+	// A refusal (or nothing at all) is a failure of THIS provider for THIS request: the router tries the backup, the same
+	// request is not sent to Anthropic again.
+	if d.StopReason == "refusal" || (forced == "" && strings.TrimSpace(r.Text) == "" && len(r.ToolCalls) == 0 && d.StopReason != "max_tokens") {
+		return Response{}, &Error{Provider: "anthropic", Model: model, Kind: "refusal"}
+	}
 	if forced == "" && req.Schema == nil && req.JSON {
 		r.Text = extractJSONObject(r.Text)
 	}
