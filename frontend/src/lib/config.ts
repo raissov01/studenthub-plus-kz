@@ -10,6 +10,8 @@ export interface Config {
   reportUrl: string;
   /** Telegram bot username without @, empty until the bot is public */
   botUsername: string;
+  /** the WhatsApp bot's public number, digits only («7701…»), '' while FEATURE_WHATSAPP is off or the number is not set */
+  botNumber: string;
   /** «Көшіп жатырсың ба?» period of the market (MARKET_SEASON), null when none */
   marketSeason: { from: string; to: string; active: boolean } | null;
   /** email + password sign-in is offered (the server can deliver codes) */
@@ -104,12 +106,15 @@ export interface Config {
     whatsapp?: boolean;
     /** the WhatsApp private chat's account features (link code, timetable, grades, certificates): FEATURE_WHATSAPP_PRIVATE, off by default */
     whatsapp_private?: boolean;
+    /** sign-up in the WhatsApp chat, the one-time Platonus link and «WhatsApp арқылы кіру» (FEATURE_WA_SIGNUP; needs both switches above; docs/WA_SIGNUP.md) */
+    wa_signup?: boolean;
   };
 }
 
 export const CONFIG: Config = {
   reportUrl: 'https://t.me/raissov01',
   botUsername: '',
+  botNumber: '',
   marketSeason: null,
   emailAuth: false,
   googleLogin: false,
@@ -119,7 +124,7 @@ export const CONFIG: Config = {
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
   mapSatellite: null,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false },
 };
 
 export type FeatureName = keyof Config['features'];
@@ -193,6 +198,7 @@ function parseConfig(value: unknown): Config | null {
   return {
     reportUrl: str(j.reportUrl, '') || DEFAULT_CONFIG.reportUrl,
     botUsername: str(j.botUsername, DEFAULT_CONFIG.botUsername).replace(/^@/, ''),
+    botNumber: str(j.botNumber, '').replace(/\D/g, '').slice(0, 15),
     marketSeason: season(j.marketSeason),
     emailAuth: j.emailAuth === true,
     googleLogin: j.googleLogin === true,

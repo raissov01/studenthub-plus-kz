@@ -586,6 +586,28 @@ func startSession(w http.ResponseWriter, r *http.Request, u *User, webapp bool) 
 	httpx.JSON(w, http.StatusOK, resp)
 }
 
+// ErrSessionRole: the role may not sign in without its own credentials (see OpenSession).
+var ErrSessionRole = errors.New("auth: role needs a stronger sign-in")
+
+// OpenSession signs u in on this browser (the session cookie, nothing written to the body) for sign-in paths that
+// belong to other packages and prove the person themselves (WhatsApp: a one-time code or link delivered to the bound
+// number). Only students and ambassadors: a staff role (admin, university staff, employer) never opens a session
+// this way, because a phone number alone is a weaker proof than the staff sign-ins.
+func OpenSession(w http.ResponseWriter, r *http.Request, u *User) error {
+	if u == nil || u.DeletedAt != nil {
+		return errSessionEnded
+	}
+	if !Sliding(u.Role) {
+		return ErrSessionRole
+	}
+	tok, err := Sign(newClaims(u.ID, u.SessionVersion, u.Role, time.Now()))
+	if err != nil {
+		return err
+	}
+	setCookie(w, r, tok, int(SessionTTLFor(u.Role).Seconds()))
+	return nil
+}
+
 // bootstrapAdmin makes ADMIN_TELEGRAM_IDS (Telegram id) and ADMIN_EMAILS (verified email, case-insensitive)
 // admins on login. The grant is audited when the role actually changes, so it is logged once.
 func bootstrapAdmin(ctx context.Context, tx pgx.Tx, u *User) error {

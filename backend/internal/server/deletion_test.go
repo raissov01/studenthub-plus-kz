@@ -340,6 +340,8 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into wa_link_codes(code_hash,user_id,expires_at) values (decode(repeat('ab',32),'hex'),$1,now()+interval '10 minutes')`, uid)
 		exec(`insert into wa_links(user_id,chat_hash,chat_enc) values ($1,decode(repeat('cd',32),'hex'),'v1:fixture')`, uid)
 		exec(`insert into wa_sessions(chat_hash,user_id,state,expires_at) select chat_hash,user_id,'{}',now()+interval '10 minutes' from wa_links where user_id=$1`, uid)
+		exec(`insert into wa_web_links(token_hash,user_id,chat_hash,expires_at) values (decode(repeat('ef',32),'hex'),$1,decode(repeat('cd',32),'hex'),now()+interval '10 minutes')`, uid)
+		exec(`insert into wa_login_codes(user_id,chat_hash,code_hash,expires_at) values ($1,decode(repeat('cd',32),'hex'),decode(repeat('01',32),'hex'),now()+interval '5 minutes')`, uid)
 		exec(`insert into wa_cert_pending(user_id,application_id) values ($1,7)`, uid)
 		exec(`insert into wa_remind_sends(user_id,on_date,starts) values ($1,current_date,'08:00')`, uid)
 		exec(`update wa_control set updated_by = $1`, uid)

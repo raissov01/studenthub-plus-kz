@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { ApiError, connectPlatonus, disconnectPlatonus, getPlatonusStatus, type PlatonusStatus } from '@/lib/account';
 import { useConfig } from '@/lib/config';
+import { botChatLink, RETURN_KEY } from '@/lib/wa-signup';
 
 const errText = (e: unknown, fb: string) => (e instanceof ApiError || e instanceof Error ? e.message : fb);
 
@@ -59,9 +60,18 @@ export function PlatonusCard() {
     try { setSt(await disconnectPlatonus(lang)); toast(tt('Platonus ажыратылды', 'Platonus отключён')); } catch (x) { toast(errText(x, tt('Болмады', 'Не получилось'))); } finally { setBusy(false); }
   };
 
+  const fromWa = (() => { try { return window.sessionStorage.getItem(RETURN_KEY) === '1'; } catch { return false; } })();
+  const waBack = botChatLink(cfg.botNumber);
   return (
     <section className="section" aria-labelledby="platonusH">
       <h2 id="platonusH">Platonus</h2>
+      {fromWa ? (
+        <div className="card" id="waReturn" role="note">
+          <b>{st.status === 'active' ? tt('Platonus қосылды — WhatsApp-қа оралыңыз', 'Platonus подключён — вернитесь в WhatsApp') : tt('Platonus-ты қосып, WhatsApp-қа оралыңыз', 'Подключите Platonus и вернитесь в WhatsApp')}</b>
+          <p className="note">{tt('Құпиясөзді тек осы бетте енгізіңіз, WhatsApp-қа жазбаңыз. Біткен соң ботқа «бағаларым» деп жазыңыз.', 'Пароль вводите только на этой странице, не пишите его в WhatsApp. Когда закончите, напишите боту «мои оценки».')}</p>
+          {waBack ? <a className="btn ghost" href={waBack} target="_blank" rel="noreferrer noopener">{tt('WhatsApp-қа оралу', 'Вернуться в WhatsApp')}</a> : null}
+        </div>
+      ) : null}
       <div className="card">
         {st.status === 'active' ? (
           <>
