@@ -20,6 +20,7 @@ import { cleanApplications } from '@/lib/applications';
 import { cleanDocChecks, isEmpty, legacyOppChecks, MAX_LISTS, type DocCheck } from '@/features/doccheck/logic';
 import { guessSubject } from '@/lib/assignments';
 import { subjectsFrom } from '@/lib/subjects';
+import { browserLang } from '@/lib/device-lang';
 
 export { defaults, type UiState };
 
@@ -61,7 +62,10 @@ function load(): AppState {
   migrateStorage();
   const d = defaults();
   let s: Partial<AppState> & { ai?: unknown } | null = null;
-  try { const raw = lsGet(); if (raw) s = JSON.parse(raw); } catch { s = null; }
+  let raw: string | null = null;
+  try { raw = lsGet(); if (raw) s = JSON.parse(raw); } catch { s = null; }
+  // a first visit (nothing stored) follows the browser language; a stored state always keeps its own choice
+  if (raw === null) d.lang = browserLang();
   if (!s || typeof s !== 'object') return d;
   const merged = Object.assign(d, s, { profile: Object.assign(d.profile, s.profile || {}), roadmap: cleanRoadmap(s.roadmap, readStamp()), deadlines: cleanDeadlines(s.deadlines, timetableGuess(s.timetable)), calendarPins: cleanPins(s.calendarPins), scores: cleanScores(s.scores), gpaSim: cleanGpaSim(s.gpaSim), applications: cleanApplications(s.applications, s.applied), docChecks: cleanDocChecks(s.docChecks) }) as AppState & { ai?: unknown };
   writeStamp();

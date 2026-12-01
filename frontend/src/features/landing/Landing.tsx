@@ -200,7 +200,11 @@ export function Landing({ stats }: { stats: LandingStats }) {
   }, [live]);
 
   // the page frame (Shell) is not mounted here, so the document language follows the choice itself
-  useEffect(() => { document.documentElement.lang = S.lang; }, [S.lang]);
+  useEffect(() => {
+    document.documentElement.lang = S.lang;
+    // the prerendered title is Kazakh; it follows the language too
+    document.title = S.lang === 'ru' ? 'SIVA — неофициальное приложение для студентов' : S.lang === 'en' ? 'SIVA — an unofficial app for students' : 'SIVA — студенттерге арналған ресми емес қосымша';
+  }, [S.lang]);
 
   // another language changes line lengths: measure the pinned parts again
   useEffect(() => {
