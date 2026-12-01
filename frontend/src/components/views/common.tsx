@@ -16,7 +16,7 @@ import { useOnline } from '@/lib/pwa';
 /** the same screen as an unknown page: a switched-off feature or a foreign role must not be distinguishable */
 export function NotFound() {
   const { tt, go } = useApp();
-  return <Empty icon="search" action={<button className="btn secondary" type="button" onClick={() => go('home')}>{tt('Басты бетке', 'На главную')}</button>}>{tt('Мұндай бет жоқ.', 'Такой страницы нет.')}</Empty>;
+  return <Empty icon="search" action={<button className="btn secondary" type="button" onClick={() => go('home')}>{tt('Басты бетке', 'На главную')}</button>}><span role="heading" aria-level={1}>{tt('Мұндай бет жоқ.', 'Такой страницы нет.')}</span></Empty>;
 }
 
 export function Loading() {

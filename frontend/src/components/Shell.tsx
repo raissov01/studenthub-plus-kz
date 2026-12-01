@@ -2,7 +2,7 @@
 /* Page frame: sticky header (on a tab: search field / bell / avatar; elsewhere: back / title), the screen, the four-tab bar
    (Бүгін · Оқу · ЖИ · Барлығы; the profile is the header avatar), the bottom sheet and the toast.
    Screens render only after hydration: they depend on the device's data, date and clock, which the server cannot know. */
-import { Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SheetScope, useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
@@ -45,7 +45,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
   const tg = useTelegram();
   const pathname = usePathname();
-  const v = viewOfPath(pathname) ?? 'home';
+  const routed = viewOfPath(pathname);
+  const v = routed ?? 'home';
   const meta = screenMeta(v, { I, S, ui });
   const name = meta.name;
   // a section opened on a sub-tab (/internships?t=grants) is titled by the tab; set by <SectionTabTitle> below
@@ -136,13 +137,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const asked = useRef(false);
   const accLoaded = useAccount().loaded;
   useEffect(() => {
-    if (!hydrated || S.onboarded || asked.current || name !== 'home') return;
+    if (!hydrated || S.onboarded || asked.current || name !== 'home' || !routed) return;
     // wait for the account answer (at most 2.5 s) before deciding the sheet is needed
     const id = setTimeout(() => { asked.current = true; if (!getState().onboarded && !document.querySelector('.sheet')) openSheet(<Onboarding />); }, accLoaded ? 300 : 2500);
     return () => clearTimeout(id);
     // later resets open it themselves
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, name, accLoaded, S.onboarded]);
+  }, [hydrated, name, routed, accLoaded, S.onboarded]);
 
   // laptop: «/» focuses the screen's search box (or opens «Іздеу»), like most web apps
   const desktop = useDesktop();
@@ -243,7 +244,7 @@ export function Shell({ children }: { children: ReactNode }) {
             onSignIn={acc.loaded && !hasAccount(acc) ? () => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />) : undefined} />
         ) : null}
       </aside>
-      <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined} aria-live={name === 'quiz' ? undefined : 'polite'}>{hydrated ? <><InstallHint /><NetBanner /><SessionBar onSignIn={() => setRelogin(<SignInSheet />)} />{children}</> : null}</main>
+      <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined}>{hydrated ? <><InstallHint /><NetBanner /><SessionBar onSignIn={() => setRelogin(<SignInSheet />)} />{children}</> : null}</main>
       {hydrated ? <Boot root={root} /> : null}
       <nav className="tabbar" aria-label="SIVA">
         <div className="tabbar-in">
@@ -277,6 +278,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 /** the bottom sheet (a centred dialog on a laptop): named by its first heading, focus moves in on open, stays inside
     while it is open (Tab wraps) and goes back to whatever opened it on close; a 44px close button in the corner */
 function SheetDialog({ children, onClose, closeLabel, fallbackLabel, layer }: { children: ReactNode; onClose: () => void; closeLabel: string; fallbackLabel: string; layer?: boolean }) {
+  const uid = useId();
   const box = useRef<HTMLDivElement>(null);
   const [labelId, setLabelId] = useState<string | undefined>(undefined);
   const [ownClose, setOwnClose] = useState(false);
@@ -298,7 +300,7 @@ function SheetDialog({ children, onClose, closeLabel, fallbackLabel, layer }: { 
     setOwnClose(own);
     const h = box.current?.querySelector<HTMLElement>('h1, h2, h3');
     if (!h) { setLabelId(undefined); return; }
-    if (!h.id) h.id = 'sheet-title';
+    if (!h.id) h.id = `${uid}-title`;
     setLabelId(h.id);
   }, [children]);
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
