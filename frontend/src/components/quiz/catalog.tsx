@@ -23,7 +23,8 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
     [history, setHistory] = useState<AttemptSummary[]>([]),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(''),
-    [more, setMore] = useState(false);
+    [more, setMore] = useState(false),
+    [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
     if (tab !== 'discover' && !acc.user) return;
@@ -45,6 +46,10 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
       },
       (e) => {
         if (active) {
+          // a failed request is an error state: no cards from the previous answer, no «no quizzes found»
+          setQuizzes([]);
+          setHistory([]);
+          setMore(false);
           setError(e.message);
           setBusy(false);
         }
@@ -53,12 +58,27 @@ export function QuizCatalog({ initialTab = 'discover' }: { initialTab?: string }
     return () => {
       active = false;
     };
-  }, [tab, search, page, lang, acc.user]);
+  }, [tab, search, page, lang, acc.user, reload]);
   const body = (
     <>
       <ErrorText error={error} />
       {tab === 'homework' ? (
         <HomeworkList />
+      ) : error ? (
+        <div className="quiz-actions">
+          <button
+            type="button"
+            className="btn ghost"
+            id="quiz-catalog-retry"
+            onClick={() => {
+              setBusy(true);
+              setError('');
+              setReload((n) => n + 1);
+            }}
+          >
+            {tt('Қайталау', 'Повторить')}
+          </button>
+        </div>
       ) : busy ? (
         <div className="quiz-loading">
           <Loading />
