@@ -274,23 +274,19 @@ func TestV2SenderDailyLimitAnnouncedOnce(t *testing.T) {
 	}
 }
 
-func TestV2KeywordHitsNeverGetNotices(t *testing.T) {
+func TestV2KeywordHitsStayOnTheOldPath(t *testing.T) {
 	t.Setenv("WA_GROUP_KEYWORDS", "true")
 	s := v2env(t, true)
 	t.Setenv("WA_GROUP_KEYWORDS", "true")
-	m := useModel(t, sayStep("Жауап."))
-	g, who := nextChat(true), nextChat(false)
+	m := useModel(t, sayStep("жаңа"))
+	ai := useAI(t)
+	ai.answer = "Ескі жол."
 	if _, ok := GroupKeywordHit("грантқа қалай өтінемін?"); !ok {
 		t.Skip("the keyword fixture is not a keyword hit any more")
 	}
-	if out := Handle(context.Background(), s, groupIn(g, who, "грантқа қалай өтінемін?")); len(out) != 1 {
-		t.Fatalf("a keyword hit was not answered: %+v", out)
-	}
-	if out := Handle(context.Background(), s, groupIn(g, who, "стипендияға қалай өтінемін?")); len(out) != 0 {
-		t.Fatalf("an unprompted message got a notice: %+v", out)
-	}
-	if m.calls() != 1 {
-		t.Fatalf("model calls %d", m.calls())
+	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "грантқа қалай өтінемін?"))
+	if len(out) != 1 || out[0].Text != "Ескі жол." || m.calls() != 0 {
+		t.Fatalf("keyword hit: %+v v2calls=%d", out, m.calls())
 	}
 }
 

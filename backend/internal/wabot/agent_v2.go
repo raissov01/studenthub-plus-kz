@@ -568,7 +568,7 @@ func logAgentTurn(tag, mode string, res chat.AgentLoopResult, err error, replyLe
 
 // agentV2Private is the model step of handleAgentPrivate. Everything before it (guards, the checkpoint, replays,
 // slot answers, certificate and training dialogs) has run; the model is reached only for free text.
-func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string, u *auth.User, uid, consentUID int64, thread *agentThread, sess *Session, certOpen bool, jobStatus string) ([]Reply, bool) {
+func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string, u *auth.User, uid, consentUID int64, thread *agentThread, sess *Session, certOpen bool, jobStatus string, grant TrainingConsent) ([]Reply, bool) {
 	key := s.HashHex("chat", in.Chat)
 	req := &ContextRequest{Chat: in.Chat, ChatHash: key, UserID: uid, Thread: thread}
 	if agentContextProvider.IsForget(q) {
@@ -671,8 +671,41 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	agentContextProvider.Remember(ctx, s, req, q, answer)
 	if err := saveAgentThread(ctx, s, key, thread); err != nil {
 		log.Printf("wabot: agent checkpoint write unavailable")
+		return replies, true
+	}
+	// Training samples need the user's explicit opt-in (grant) and are never taken from a personal-service turn.
+	if result := v2TrainingResult(e, res, replies, thread); grant.Enabled() && !e.personal && result != "" && len(replies) == 1 {
+		_, err := RecordTrainingExample(ctx, s, grant, in, TrainingTurn{Reply: replies[0].Text, Actions: e.kinds, Lang: lang, Result: result, Model: chat.Model()})
+		if err != nil {
+			log.Printf("wabot: training example not saved")
+		}
 	}
 	return replies, true
+}
+
+// v2TrainingResult classifies a finished turn for the training capture ("" = not a sample), like the old path.
+func v2TrainingResult(e *v2Turn, res chat.AgentLoopResult, replies []Reply, thread *agentThread) string {
+	if len(replies) != 1 || replies[0].Text == "" {
+		return ""
+	}
+	if !res.Final {
+		if strings.HasSuffix(strings.TrimSpace(replies[0].Text), "?") {
+			return "clarification"
+		}
+		return "answered"
+	}
+	if len(e.kinds) != 1 || e.kinds[0] != "quiz" || len(e.summaries) != 1 {
+		return ""
+	}
+	switch summary := e.summaries[0]; {
+	case thread.LastAsked != "" && replies[0].Text == summary:
+		return "clarification"
+	case thread.JobID != "" && replies[0].Text == summary:
+		return "queued"
+	case strings.HasPrefix(summary, "A quiz with "):
+		return "completed"
+	}
+	return ""
 }
 
 // ---------- group ----------

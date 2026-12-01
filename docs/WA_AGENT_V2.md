@@ -53,7 +53,7 @@ unavailable". The executors re-check identity and consent themselves; the model 
 
 | | Private | Group |
 | --- | --- | --- |
-| Who is answered | everyone who writes | only «Сива» / @mention / reply (and keyword hits when `WA_GROUP_KEYWORDS` is on) |
+| Who is answered | everyone who writes | only «Сива» / @mention / reply. Unprompted keyword hits (`WA_GROUP_KEYWORDS`) stay on the old path: no model call per message |
 | Silence | never by the model; a message is always answered | the model may call `no_reply` for thanks, «ок», laughter, bare calls |
 | Memory | the encrypted agent thread (`wa_agent_threads`) | the encrypted group context (`wa_group_context`) |
 | Personal tools | linked account only | none |
@@ -146,8 +146,8 @@ never in a group; the executor rejects empty, long, password-like or other-peopl
 - Executor errors never reach the model as text («the tool failed»); logs carry tool names and argument shapes only.
 - Model output is filtered like every WhatsApp answer; the technical-secrecy and injection rules of `WhatsAppPrompt` stay
   in the system prompt.
-- Training-data capture (`RecordTrainingExample`) is not done for V2 turns; the consent dialog itself still works (it is a
-  server-owned dialog).
+- Training capture works as in the old path: only with the user's explicit opt-in, encrypted, never from personal-service
+  turns (grades, timetable, certificate, exam calculation).
 
 ## Tests
 

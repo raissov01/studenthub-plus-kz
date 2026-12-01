@@ -171,7 +171,8 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		_, _ = spend()
 		return quote(CrisisText(lang))
 	}
-	if agentV2On() {
+	if agentV2On() && !keyword {
+		// V2 answers only what was addressed to the bot; an unprompted keyword hit stays on the cheap old path
 		return groupAgentV2(ctx, s, in, q, addressed, keyword, lang, g, snd)
 	}
 	// Commands must remain retryable after a refusal or a failed lookup. They run before AI dedup/cooldown,

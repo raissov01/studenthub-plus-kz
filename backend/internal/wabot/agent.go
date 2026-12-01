@@ -241,7 +241,7 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 		}
 	}
 	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut && agentV2On() {
-		return agentV2Private(ctx, s, in, q, lang, u, uid, consentUID, &thread, sess, certOpen, status)
+		return agentV2Private(ctx, s, in, q, lang, u, uid, consentUID, &thread, sess, certOpen, status, grant)
 	}
 	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut {
 		if limited := agentAIBudget(ctx, s, lang); len(limited) > 0 {
