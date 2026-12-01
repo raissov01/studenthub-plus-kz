@@ -167,3 +167,12 @@ python3 tools/reflow-books.py --out ~/my-new_project/backend/telegram-media-text
 2. `OUT/<id>.json` пен `OUT/<id>/`-ны көзбен қараңыз (суреттер, `quality.verdict`); қажет болса `tools/reflow-manual.json`.
 3. `--index frontend/src/features/reader/reflow-index.ts` → коммит; файлдарды серверге `/files/swr-text/` астына жүктеу
    (иесінің қадамы). Тәртібі маңызды емес: JSON жоқ болса ауыстырғыш жай жасырын тұрады.
+
+## Мәтін режимі: API-сыз жол (`tools/reflow-local.py`)
+
+Мәтін қабаты бар PDF үшін Gemini керек емес: `python3 tools/reflow-local.py [--out DIR] [--index frontend/src/features/reader/reflow-index.ts] "<id>_<атауы>.pdf"`
+(PyMuPDF; `-I`-сіз). Нәтиже — `reflow-books.py` схемасы (`tool: local-pymupdf`): колонтитул/бет нөмірін алып тастау, тақырып (қаріп өлшемі/жуан), тізім,
+абзацты біріктіру, тасымалды жою; сурет — `[сурет: PDF режимінде, N бет]` жазуы. `--index` бар жазбаларды сақтап, жаңаларын қосады.
+`python3 tools/validate-reflow.py OUT/*.json` — схеманы тексеру; `python3 tools/test_reflow_local.py` — тесттер; `tools/booktext-inventory.py` — түгендеу
+(`docs/research/BOOKTEXT_INVENTORY_2026-12-02.md`). Сканерленгендер: `docs/research/BOOKTEXT_QUEUE_2026-12-02.md` (қолмен оқу, `tool: claude-read-manual`).
+Ауыстырғыш `reflow-index.ts` бандлында `ok` болғанда ғана көрінеді, сондықтан жаңа JSON жүктелгеннен кейін индексті релизге шығару керек.
