@@ -140,17 +140,23 @@ func memSecret(text string) bool {
 	}
 	t := Normalize(text)
 	return disclosesSecret(t) || MentionsPassword(t) || groupContextCredential.MatchString(t) || memToken.MatchString(t) ||
-		outgoingPhone.MatchString(t) || memPhone(t) || memCard(t)
+		memPhone(t) || memCard(t)
 }
 
 var memToken = regexp.MustCompile(`\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}|\bAIza[0-9A-Za-z_-]{30,}|\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}` +
 	`|\bxox[abp]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|(?i:\b(?:token|secret|bearer)\s*[:=]\s*[A-Za-z0-9._-]{8,})`)
-var memPhoneRe = regexp.MustCompile(`(?:\+\d|\b[78])[\d\s().-]{8,}\d`)
-var memDigitRun = regexp.MustCompile(`\d(?:[ -]?\d){12,18}`)
 
-// memPhone: a number that starts like a phone («+…», «8…», «7…») with at least 10 digits.
+// A Kazakh number: +7 / 8 / 7, then 10 digits grouped like a phone («701 123 45 67», «(701) 123-45-67», «7011234567»);
+// separators are spaces, dashes and the brackets, never dots. Any «+» number of 10-15 digits is a phone too.
+// Dates («7.12.2026»), lists of times («8 30 9 20») and room numbers («8-210 9-101») do not group like this.
+var memPhoneKZ = regexp.MustCompile(`(?:\+7|\b[78])[ -]?(?:\(\d{3}\)|\d{3})[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}\b`)
+var memPhonePlus = regexp.MustCompile(`\+\d[\d ()-]{8,}\d`)
+
 func memPhone(t string) bool {
-	for _, m := range memPhoneRe.FindAllString(t, -1) {
+	if memPhoneKZ.MatchString(t) {
+		return true
+	}
+	for _, m := range memPhonePlus.FindAllString(t, -1) {
 		n := 0
 		for _, r := range m {
 			if r >= '0' && r <= '9' {
@@ -164,16 +170,25 @@ func memPhone(t string) bool {
 	return false
 }
 
-// memCard: 13-19 digits that pass the Luhn check (spaces and dashes allowed).
+// A card number is one whole group: 4-4-4-4 or 4-6-5 with spaces or dashes, or 13-19 digits without separators,
+// and it passes Luhn. A list of small numbers separated by spaces is never one; neither is a list of years.
+var memCardRe = regexp.MustCompile(`\b(?:\d{4}(?:[ -]\d{4}){3}|\d{4}[ -]\d{6}[ -]\d{5}|\d{13,19})\b`)
+
 func memCard(t string) bool {
-	for _, m := range memDigitRun.FindAllString(t, -1) {
+	for _, m := range memCardRe.FindAllString(t, -1) {
 		var d []int
+		years := true
 		for _, r := range m {
 			if r >= '0' && r <= '9' {
 				d = append(d, int(r-'0'))
 			}
 		}
-		if len(d) < 13 || len(d) > 19 {
+		for _, g := range strings.FieldsFunc(m, func(r rune) bool { return r == ' ' || r == '-' }) {
+			if len(g) != 4 || (g[:2] != "19" && g[:2] != "20") {
+				years = false
+			}
+		}
+		if years {
 			continue
 		}
 		sum := 0

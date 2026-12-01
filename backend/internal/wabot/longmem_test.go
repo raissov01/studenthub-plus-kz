@@ -868,3 +868,84 @@ func TestMemorySweepIsItsOwnTransaction(t *testing.T) {
 		t.Fatal("expired rows survived sweepAgentState")
 	}
 }
+
+// Dates, time lists, room numbers and small-number lists are ordinary study talk and must be stored.
+func TestMemoryKeepsDatesTimesRoomsAndNumberLists(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	p := PrivateChat(nextChat(false))
+	for _, s := range []string{
+		"емтихан 7.12.2026 15.12.2026", "Дедлайндар: 8.12 15.12 22.12", "аудитория 8-210 9-101 7-305", "сабақ 8 30 9 20 10 10 11 00",
+		"2024 2025 2026 2027", "1 2 3 4 5 6 7 8 9 10 11 12 13", "балл: 87 92 75 81 68 90 77", "кесте 8:30 9:20 10:10 11:00 12:50",
+		"груп 06-057-26-99 және 06-058-26-12", "№ 123 456 789 012", "бет 118-125, 131-140",
+	} {
+		if ok, err := m.AppendTurn(ctx, p, 0, s, "жақсы, жазып алдым"); !ok || err != nil {
+			t.Errorf("question %q dropped (%v %v)", s, ok, err)
+		}
+		if ok, err := m.AppendTurn(ctx, p, 0, "қашан?", s); !ok || err != nil {
+			t.Errorf("answer %q dropped (%v %v)", s, ok, err)
+		}
+	}
+	if memPhone("8 30 9 20 10 10 11 00") || memCard("8 30 9 20 10 10 11 00") {
+		t.Fatal("time list read as a phone or a card")
+	}
+}
+
+func TestMemoryStillRefusesRealPhonesAndCards(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	p := PrivateChat(nextChat(false))
+	for _, s := range []string{
+		"+7 701 123 45 67", "+77011234567", "8 701 123 45 67", "87011234567", "8 (701) 123-45-67", "7 701 123 4567", "+7(727)123-45-67", "тел 8-701-123-45-67 қоңырау шал",
+		"+380 50 123 45 67", "+44 20 7946 0958",
+		"4539 1488 0343 6467", "4539-1488-0343-6467", "4539148803436467", "карта: 5500 0000 0000 0004", "3782 822463 10005", "4111111111111111",
+	} {
+		if ok, err := m.AppendTurn(ctx, p, 0, s, "жақсы"); ok || err != nil {
+			t.Errorf("kept %q (%v %v)", s, ok, err)
+		}
+	}
+}
+
+// The claim trigger takes the same advisory lock as the application: a guest row that is not committed yet when
+// the chat is linked is deleted by the link, not left to attach to the new binding.
+func TestMemoryLinkWaitsForAnUncommittedGuestRow(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	uid, addr := newUser(t, "kk"), nextChat(false)
+	ref := PrivateChat(addr)
+	scope := mustScope(t, m, ref)
+	locked, linked := make(chan struct{}), make(chan error, 1)
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := memLock(ctx, tx, "wa-mem:"+scope); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `insert into wa_mem_messages(kind,chat_hash,role,rev,body_enc,tokens,expires_at)
+			values ('private',$1,'user',repeat('A',26),'v1:uncommitted',3,now()+interval '1 day')`, scope); err != nil {
+			return err
+		}
+		close(locked)
+		go func() {
+			code, _, err := IssueCode(ctx, m.S, uid)
+			if err == nil {
+				_, err = Redeem(ctx, m.S, code, addr)
+			}
+			linked <- err
+		}()
+		select {
+		case err := <-linked:
+			return fmt.Errorf("the link did not wait for the writer (%v)", err)
+		case <-time.After(500 * time.Millisecond):
+		}
+		return nil
+	})
+	<-locked
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-linked; err != nil {
+		t.Fatal(err)
+	}
+	if n := memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, scope); n != 0 {
+		t.Fatalf("%d guest rows attached to the new binding", n)
+	}
+}

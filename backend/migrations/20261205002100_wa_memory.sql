@@ -85,6 +85,9 @@ create trigger wa_mem_replaced_link before update of chat_hash on wa_links
 -- the number may have belonged to someone else, and their guest conversation must not open for the new owner.
 create function wa_mem_claim_link() returns trigger language plpgsql as $$
 begin
+  -- the same lock the application takes before it writes a chat's rows (memLock("wa-mem:"+scope), scope = the first 24
+  -- hex digits of wa_links.chat_hash): a guest row not yet committed finishes first and is then deleted
+  perform pg_advisory_xact_lock(hashtextextended('wa-mem:' || left(encode(new.chat_hash,'hex'),24), 0));
   delete from wa_mem_messages where user_id is null and chat_hash = left(encode(new.chat_hash,'hex'),24);
   delete from wa_mem_summaries where user_id is null and chat_hash = left(encode(new.chat_hash,'hex'),24);
   return new;
