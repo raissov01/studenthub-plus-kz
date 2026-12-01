@@ -8,7 +8,7 @@ import { useApp } from '@/components/app';
 import { Icon, SectionHead } from '@/components/ui';
 import { calItems, relLabel, todayYmd, UpcomingDeadlines } from '@/components/views/calendar';
 import { SignInSheet } from '@/components/views/account';
-import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
+import { PLATONUS_WHAT, PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
 import { hasAccount } from '@/components/views/common';
 import { kindLabel } from '@/components/views/group';
 import { OfficialSource, officialStamp } from '@/components/views/official-tt';
@@ -59,7 +59,7 @@ export function HomeBanner() {
       <section className="home-banner" id="homeBanner" aria-labelledby="homeBannerH">
         <div className="hb-txt">
           <h2 id="homeBannerH" className="hb-title">{tt('Бағаларың SIVA-да өзі көрінсін', 'Пусть оценки сами появляются в SIVA')}</h2>
-          <p className="hb-sub">{tt('Platonus-ты қос: транскрипт, GPA, журнал, анықтама', 'Подключи Platonus: транскрипт, GPA, журнал, справка')}</p>
+          <p className="hb-sub">{PLATONUS_WHAT(tt)}</p>
           <div className="hb-btns"><button type="button" className="hb-pill" onClick={() => openSheet(<SignInSheet />)}>{tt('Қосу', 'Подключить')}</button></div>
         </div>
         <span className="hb-ico" aria-hidden="true"><Icon n="link" s={26} /></span>

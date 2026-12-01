@@ -6250,4 +6250,7 @@ export const EN: Record<string, string> = {
   "Пән тек осы сессияда қалды: құрылғыға сақталмады": "The subject stays for this session only: it was not saved on the device",
   "Ресми кесте қазір қолжетімсіз": "The official timetable is unavailable right now",
   "Топты таңдасаң, университеттің ресми кестесі «Бүгін» мен күнтізбеде шығады. Таңдау үшін аккаунтқа кіру керек.": "Pick your group and the university's official timetable appears in Today and the calendar. Picking needs a signed-in account.",
+  "Platonus — университеттің оқу жүйесі, SIVA сол жерден кесте мен бағаңды алады; SIVA ресми емес.": "Platonus is the university's study system; SIVA takes your timetable and grades from there. SIVA is unofficial.",
+  "Алдымен топты таңда: сонда университеттің ресми кестесі «Бүгін» мен күнтізбеде шығады. Топты таңдау үшін аккаунтқа кіру керек.": "Pick your group first: then the university's official timetable appears in Today and the calendar. Picking a group needs a signed-in account.",
+  "Кесте тек осы құрылғыда сақталады. Ресми кесте (топты таңдасаңыз) бөлек көрсетіледі.": "The timetable is kept on this device only. The official timetable (once you pick a group) is shown separately.",
 };

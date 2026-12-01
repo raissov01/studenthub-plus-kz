@@ -64,6 +64,9 @@ function UniField({ id, unis, value, onChange }: { id: string; unis: ReturnType<
   );
 }
 
+/** one line: what Platonus is and that SIVA is unofficial */
+export const PLATONUS_WHAT = (tt: (kk: string, ru: string) => string) => tt('Platonus — университеттің оқу жүйесі, SIVA сол жерден кесте мен бағаңды алады; SIVA ресми емес.', 'Platonus — учебная система университета, SIVA берёт оттуда расписание и оценки; SIVA неофициальная.');
+
 function LoginField({ id, value, onChange, inputRef }: { id: string; value: string; onChange: (v: string) => void; inputRef?: React.Ref<HTMLInputElement> }) {
   const { tt } = useApp();
   return (
@@ -89,7 +92,7 @@ export function PlatonusSignInForm({ onBack, onDone }: { onBack: () => void; onD
   const [uni, setUni] = useState('');
   const [login, setLogin] = useState('');
   const [pass, setPass] = useState('');
-  const [keep, setKeep] = useState(true);
+  const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const loginRef = useRef<HTMLInputElement>(null);
@@ -116,6 +119,7 @@ export function PlatonusSignInForm({ onBack, onDone }: { onBack: () => void; onD
     <form onSubmit={submit} autoComplete="off" id="platonusSignInForm">
       <h2>{tt('Platonus арқылы кіру', 'Вход через Platonus')}</h2>
       <p className="small muted">{tt('Университет аккаунтыңызбен кіріңіз: бірінші кіру аккаунт ашады.', 'Войдите аккаунтом университета: первый вход создаёт аккаунт.')}</p>
+      <p className="small muted" id="plSiWhat">{PLATONUS_WHAT(tt)}</p>
       <UniField id="plSiUni" unis={unis} value={chosen} onChange={setUni} />
       <LoginField id="plSiLogin" value={login} onChange={setLogin} inputRef={loginRef} />
       <PassField id="plSiPass" value={pass} onChange={setPass} />

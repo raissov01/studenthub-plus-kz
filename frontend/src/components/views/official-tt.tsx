@@ -103,7 +103,7 @@ function OfficialGuest() {
     <section className="section" id="officialGuest" aria-labelledby="officialGuestH">
       <SectionHead title={<span id="officialGuestH">{tt('Ресми сабақ кестесі', 'Официальное расписание')}</span>} />
       <div className="card form">
-        <span className="row-sub">{tt('Топты таңдасаң, университеттің ресми кестесі «Бүгін» мен күнтізбеде шығады. Таңдау үшін аккаунтқа кіру керек.', 'Выберешь группу — официальное расписание университета появится в «Сегодня» и в календаре. Для выбора нужен вход в аккаунт.')}</span>
+        <span className="row-sub">{tt('Алдымен топты таңда: сонда университеттің ресми кестесі «Бүгін» мен күнтізбеде шығады. Топты таңдау үшін аккаунтқа кіру керек.', 'Сначала выбери группу: тогда официальное расписание университета появится в «Сегодня» и в календаре. Для выбора группы нужен вход в аккаунт.')}</span>
         <div className="btn-row">
           <button className="btn" type="button" id="officialGuestSignIn" onClick={() => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />)}><Icon n="send" s={18} /> {tt('Кіру', 'Войти')}</button>
         </div>
