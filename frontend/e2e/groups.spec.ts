@@ -7,8 +7,9 @@ import type { Lang } from '../src/lib/types';
    notification dedup, limits) is covered by backend/internal/groups tests. */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const todayWd = () => (new Date().getDay() + 6) % 7;
+const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' })); // the app's «today» is Almaty's (the browser runs in that zone), the runner's clock is UTC
+const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
+const todayWd = () => (almaty(new Date()).getDay() + 6) % 7;
 
 function mock(lang: Lang) {
   const STAROSTA = { id: 601, name: 'Дана Староста', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'Сейфуллин университеті', faculty: 'IT' };
