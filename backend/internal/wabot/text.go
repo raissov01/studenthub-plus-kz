@@ -126,8 +126,20 @@ func DetectLang(text, fallback string) string {
 	}
 	switch {
 	case cyr > 0 && cyr >= lat:
+		// Kazakh written without the special letters («берш», «аласын ба», «жасап», «боп тур»): the words that have no
+		// Russian reading decide, whatever the previous language of the chat was.
+		strong := 0
+		words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })
+		for _, w := range words {
+			if kazakhWord(w) {
+				strong++
+			}
+		}
+		if strong > 0 && (fallback == "kk" || strong*3 >= len(words)) {
+			return "kk"
+		}
 		if fallback == "kk" {
-			for _, w := range strings.Fields(strings.ToLower(text)) {
+			for _, w := range words {
 				if anyOf(w, "салем", "калай", "калайт", "сурак", "сурактар", "жаса", "жасашы", "берши", "берші", "керек", "кесте", "расписаниясы", "расписаниесі", "маган", "бугин", "ертен", "кос", "косшы", "бага", "багалар", "командалар", "командалары", "ал", "лекциядан", "практикадан", "аптада", "ше") {
 					return "kk"
 				}
@@ -593,3 +605,34 @@ func GroupChatter(text string) bool {
 
 var reGroupChatter = regexp.MustCompile(`(?i)^(рахмет|рақмет|спасибо|спс|thanks|thank you|м+ ок|м+ окей|м+|ок|окей|okay|ok|түсінікті|понятно|ясно|жақсы|ладно|аха[ха]*|[ах]{3,}|[ha]{3,}|lol|lmao)[.!?, ]*$`)
 var reGroupDismissal = regexp.MustCompile(`(?i)^(кое|длб|пашол|пош[её]л|базар\s+(жоқ|жок)|х[эеа]+[ахэе]+|.*(?:шы[ғг]ып\s+кет|шы[ғг]а\s+бер|пайда[ңн]\s+жо[қк]|көң[іи]л(?:ден|[іи]нен).*шы[қк]па|к[оө]ң[іи]л[іи]мд[іи].*т[үу]с[іи]р|с[оө]з\s+т[үу]с[іи]нб|отстань|не\s+пиши|сибал[а-я]*|съеб[а-я]*).*)[.!?, ]*$`)
+
+// kazakhWords are Kazakh words (also in their special-letter-free spelling) that no Russian word looks like.
+var kazakhWords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`салем сәлем калай қалай калайсын қалайсың кандай қандай канша қанша неше неге нега нени кайда қайда кашан қашан кимнин
+		жаса жасаш жасашы жасап жасаңыз берш берши берші бершi бер беріңіз айтшы айтып айтыныз көрсет корсет қарап карап караш
+		аласын аласыз алмайсын аласын бола болады болып боп болмайды болса болсын керек керегі кажет қажет
+		маган маған саган саған сенде сенен менде мен сен біз сіз сиз бұл бул осыны мынау
+		және жане немесе емес жок жоқ ба болды боласын тұр отыр
+		бугин бүгін ертен ертең кеше уйде үйде сабак сабақ сабактар сурак сұрақ суракты кесте кестеси кестесі
+		рахмет рақмет рахметсін жарайды жарайсын жаксы жақсы кандай жасама түсіндір тусиндир тусинбедим
+		сессияга сессияға дайындалсам дайындалам дайындалу тапсырма тапсырмасы реферат жоба
+		топка топқа койсам қосам косам кос косшы қосшы журмайды жұмыс істей істейсің істейсин
+		сенің сенин менин менің біздің нешеу канша ушін үшін учин деген дегенше дегені дегенім`) {
+		kazakhWords[w] = true
+	}
+}
+
+func kazakhWord(w string) bool {
+	if kazakhWords[w] {
+		return true
+	}
+	// a Russian word that also ends like this would not be in the list; these endings are Kazakh only
+	for _, suffix := range []string{"ныц", "ның", "дың", "тың", "ларым", "лерім", "ымыз", "іміз", "ымда", "імде", "ынан", "інен"} {
+		if len([]rune(w)) > len([]rune(suffix))+2 && strings.HasSuffix(w, suffix) {
+			return true
+		}
+	}
+	return false
+}

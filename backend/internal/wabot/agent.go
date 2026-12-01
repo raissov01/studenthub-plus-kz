@@ -21,7 +21,22 @@ import (
 
 var PlanAgent = chat.PlanWhatsAppTurn
 
+// handleAgentPrivate runs one private turn. If an earlier event of the chat was left pending (the process restarted or a
+// model call was cut), the first answer says so once and the stale marks are cleared.
 func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64, lang string) ([]Reply, bool) {
+	flag := &stalePending{}
+	replies, ok := handleAgentPrivateTurn(context.WithValue(ctx, stalePendingKey{}, flag), s, in, uid, lang)
+	if flag.cleared > 0 && ok && len(replies) > 0 && replies[0].Text != "" && replies[0].Audio == nil {
+		note := Reply{Text: tr(lang, "Алдыңғы хабарыңа жауап бере алмай қалдым (қате болды). Қажет болса, қайта жібер.", "На твоё предыдущее сообщение я не успел ответить (был сбой). Если нужно, отправь его ещё раз.", "I could not answer your previous message (something failed). Please send it again if you still need it.")}
+		replies = append([]Reply{note}, replies...)
+	}
+	return replies, ok
+}
+
+type stalePendingKey struct{}
+type stalePending struct{ cleared int }
+
+func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid int64, lang string) ([]Reply, bool) {
 	q := strings.TrimSpace(Normalize(in.Text))
 	if stripped, ok := Trigger(q); ok {
 		q = stripped
@@ -108,6 +123,11 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 	if replies, ok := thread.replay(in.ID); ok {
 		trainingChecked = true
 		return replies, true
+	}
+	if n := thread.clearStalePending(in.ID, 90*time.Second); n > 0 {
+		if flag, ok := ctx.Value(stalePendingKey{}).(*stalePending); ok {
+			flag.cleared += n
+		}
 	}
 	if thread.LastID != "" {
 		thread.record(thread.LastID, nil)
@@ -279,7 +299,9 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 		return text(tr(lang, "Жалпы неше сұрақ керек және оларды қалай бөлейін?", "Сколько всего вопросов нужно и как их разделить?", "How many questions do you want, and how should I split them?")), true
 	}
 	singleQuiz := len(plan.Actions) == 1 && plan.Actions[0].Kind == "quiz"
-	if in.ID != "" && !singleQuiz {
+	// Only an effect that a retried webhook could repeat needs the reservation; a plain answer, a lookup or a voice reply
+	// is simply asked again (a reservation held during a model call is what left messages pending after a restart).
+	if in.ID != "" && !singleQuiz && needsReservation(plan.Actions) {
 		// Reserve compound turns and personal service actions before their first
 		// effect. A single quiz persists its exact operation at the creation boundary.
 		thread.reserve(in.ID)
@@ -324,7 +346,7 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 			return text(contentUnavailable(lang)), true
 		}
 		if !allowed {
-			return text(contentRefusal(lang)), true
+			return text(answerRefusal(lang)), true
 		}
 		replies, answer = text(safe), safe
 		trainingResult = "answered"
@@ -1078,4 +1100,15 @@ func finishAgentQueueIntent(ctx context.Context, s Settings, address string, u *
 		return nil, "", err
 	}
 	return out, msg, nil
+}
+
+func needsReservation(actions []chat.WAAction) bool {
+	for _, a := range actions {
+		switch a.Kind {
+		case "chat", "voice", "exam_schedule", "exam_calc", "status":
+		default:
+			return true
+		}
+	}
+	return false
 }

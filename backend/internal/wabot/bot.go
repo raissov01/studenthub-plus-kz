@@ -327,7 +327,7 @@ func vetAnswer(ctx context.Context, lang, mode string, tone chat.Tone, raw strin
 		return "", []Reply{{Text: contentUnavailable(lang), Quote: quote}}
 	}
 	if !allowed {
-		return "", []Reply{{Text: contentRefusal(lang), Quote: quote}}
+		return "", []Reply{{Text: answerRefusal(lang), Quote: quote}}
 	}
 	return out, nil
 }
@@ -521,6 +521,9 @@ func menu(lang string) string {
 
 func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	chatHash := s.HashHex("chat", in.Chat)
+	// Messages of one chat are processed one at a time in arrival order: a reply never overtakes the answer to the
+	// message before it, and every turn sees the history the previous one wrote.
+	defer chatTurns.lock(ctx, chatHash)()
 	sndHash := s.HashHex("sender", in.Sender) // the same per-sender daily budget as in groups
 	msg := strings.TrimSpace(Normalize(in.Text))
 	if len([]rune(msg)) > 8000 {
