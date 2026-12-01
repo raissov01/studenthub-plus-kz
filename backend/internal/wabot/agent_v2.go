@@ -987,6 +987,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		if addressed && asksOwnData(q) {
 			return quote(privateHint(lang))
 		}
+		if addressed && !explicitVoice(q) && quizQuestion(q) {
+			return quote(tr(lang, "Квиз жасау үшін маған жекеге тақырыпты немесе Word/PDF/Excel файлын жіберіңіз.", "Для создания квиза напишите мне в личку тему или пришлите Word/PDF/Excel.", "To create a quiz, send me the topic or Word/PDF/Excel file in private."))
+		}
 		return nil
 	case res.Final:
 		if len(e.replies) == 0 {

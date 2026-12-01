@@ -1222,3 +1222,12 @@ func TestV2OffAndEmptyAllowListChangesNothing(t *testing.T) {
 		t.Fatalf("the memory was written: %+v %+v", pc.Recent, facts)
 	}
 }
+
+func TestV2GroupQuizRequestNeverMeetsSilence(t *testing.T) {
+	s := v2env(t, true)
+	useModel(t, callStep("no_reply", `{}`))
+	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, сделай квиз по физике на 10 вопросов"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "личк") {
+		t.Fatalf("a quiz request in a group met silence: %+v", out)
+	}
+}
