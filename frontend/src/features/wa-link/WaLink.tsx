@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Logo } from '@/components/Logo';
-import { ApiError, useAccount, waConsumeLink, waPeekLink, waSendLinkCode, type WaLinkInfo } from '@/lib/account';
+import { ApiError, loadMe, useAccount, waConsumeLink, waPeekLink, waSendLinkCode, type WaLinkInfo } from '@/lib/account';
 import { cleanCode, linkTokenFromHash, RESEND_SECONDS, RETURN_KEY, safeRedirect } from '@/lib/wa-signup';
 
 type Phase = 'loading' | 'ready' | 'code' | 'done' | 'bad' | 'missing';
@@ -26,6 +26,9 @@ export function WaLink() {
   const [wait, setWait] = useState(0);
   const [next, setNext] = useState('');
   const lang = S.lang;
+
+  // this page has no app shell, which is what loads the account: without it a session of another account would go unseen
+  useEffect(() => { void loadMe(); }, []);
 
   useEffect(() => {
     // StrictMode runs this effect twice in development and the second run no longer sees the fragment: keep the token

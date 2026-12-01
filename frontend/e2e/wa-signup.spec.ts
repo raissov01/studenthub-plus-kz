@@ -124,7 +124,7 @@ test('a wrong code keeps the form; a spent link, a missing token and an off-site
   await page.locator('#waLinkGo').click();
   await page.locator('#waLinkCode').fill('000000');
   await page.locator('#waLinkConfirm').click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('#waLinkCodeForm [role=alert]')).toBeVisible(); // not getByRole: Next's route announcer is an alert too
   await expect(page.locator('#waLinkCodeForm')).toBeVisible();
   await page.locator('#waLinkCode').fill('123456');
   await page.locator('#waLinkConfirm').click();
