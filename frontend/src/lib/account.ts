@@ -133,6 +133,9 @@ export function onSessionEnded(fn: () => void): () => void {
   return () => { endedListeners.delete(fn); };
 }
 
+/** a read (not a write) found the session over and the page needs the sign-in layer now, e.g. the certificate form's search */
+export function askSignIn() { if (state.user) endedListeners.forEach(l => l()); }
+
 /** a fetch that never got an answer: the caller's abort, our read timeout, or no route to the server */
 function noAnswer(e: unknown, lang?: Lang): ApiError {
   const name = e instanceof DOMException || e instanceof Error ? e.name : '';

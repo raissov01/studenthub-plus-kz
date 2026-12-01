@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Icon } from '@/components/ui';
 import { ErrorLine, errCode, errText } from '@/components/views/common';
-import { ApiError } from '@/lib/account';
+import { ApiError, askSignIn } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { createCertificate, downloadCertificate, getCertificates, getRegions, POLL_MAX_MS, POLL_MS, type CertList } from '@/lib/platonus-data';
 import { instituteName } from '@/lib/data/katu';
@@ -118,6 +118,9 @@ export function CertForm(props: {
   const [q, setQ] = useState(initial?.regionName || initial?.regionQuery || '');
   const [found, setFound] = useState<{ id: number; name: string; nameRu?: string; nameKz?: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
+  // the search itself failed (network, 5xx, session): not «nothing found»; «Қайталау» searches the same word again
+  const [searchErr, setSearchErr] = useState('');
+  const [searchTry, setSearchTry] = useState(0);
   const [step, setStep] = useState<'edit' | 'review' | 'important'>('edit');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -135,12 +138,20 @@ export function CertForm(props: {
     const ac = new AbortController();
     const t = setTimeout(() => {
       lastQ.current = term;
-      setSearching(true);
+      setSearching(true); setSearchErr('');
       getRegions(term, lang, ac.signal).then(r => { if (!ac.signal.aborted) { setFound(r.items); setSearching(false); } },
-        e => { if (!ac.signal.aborted) { setFound([]); setSearching(false); if (errCode(e) === 'platonus_expired') setExpired(true); } });
+        e => {
+          if (ac.signal.aborted) return;
+          // the word stays unsearched: «Қайталау» (or any edit) runs it again
+          lastQ.current = '';
+          setFound(null); setSearching(false);
+          if (errCode(e) === 'platonus_expired') setExpired(true);
+          if (e instanceof ApiError && e.kind === 'session') askSignIn();
+          setSearchErr(e instanceof ApiError ? e.message : errText(e, lang === 'ru' ? 'Поиск не удался' : lang === 'en' ? 'Search failed' : 'Іздеу болмады'));
+        });
     }, 350);
     return () => { clearTimeout(t); ac.abort(); };
-  }, [q, d.regionId, lang]);
+  }, [q, d.regionId, lang, searchTry]);
 
   const edit = () => { key.current = ''; };
   const toggle = (code: CertLang) => { edit(); setD(x => ({ ...x, languages: x.languages.includes(code) ? x.languages.filter(l => l !== code) : [...x.languages, code] })); };
@@ -229,10 +240,14 @@ export function CertForm(props: {
       <div className="field"><label htmlFor={`${uid}-reg`}>{tt('Аймақ (қала, ауыл)', 'Регион (город, село)')}</label>
         <input className="input" id={`${uid}-reg`} value={q} maxLength={60} autoComplete="off"
           placeholder={tt('Кемінде 2 әріп', 'Минимум 2 буквы')}
-          onChange={e => { edit(); setQ(e.target.value); setD(x => ({ ...x, regionId: 0, regionName: '', regionNameRu: undefined, regionNameKz: undefined })); }} />
+          onChange={e => { edit(); setQ(e.target.value); setSearchErr(''); setD(x => ({ ...x, regionId: 0, regionName: '', regionNameRu: undefined, regionNameKz: undefined })); }} />
         {d.regionId > 0 ? <p className="tiny" role="status"><span className="badge b-ok">{tt('Таңдалды', 'Выбрано')}</span> {d.regionName}</p> : null}
         {d.regionId === 0 && searching ? <p className="tiny muted" role="status">{tt('Іздеу…', 'Ищем…')}</p> : null}
-        {d.regionId === 0 && q.trim().length >= 2 && found ? (
+        {d.regionId === 0 && q.trim().length >= 2 && searchErr && !searching ? (
+          <div role="alert" id="certRegionErr"><p className="tiny urgent">{searchErr}</p>
+            <button className="link-btn" type="button" id="certRegionRetry" onClick={() => { lastQ.current = ''; setSearchErr(''); setSearchTry(n => n + 1); }}>{tt('Қайталау', 'Повторить')}</button></div>
+        ) : null}
+        {d.regionId === 0 && q.trim().length >= 2 && found && !searchErr ? (
           found.length ? (
             <ul className="plt-regions" aria-label={tt('Аймақ нәтижелері', 'Результаты поиска региона')}>
               {found.map(r => (
