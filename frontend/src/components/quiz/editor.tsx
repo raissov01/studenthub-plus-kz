@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/components/app';
 import { useDesktop } from '@/lib/desktop';
@@ -47,6 +47,15 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
     [types, setTypes] = useState<QuestionType[]>(['mcq']),
     [outputLang, setOutputLang] = useState<QuizLang>(lang);
   const textDraft = useDraft('quiz.text', text, setText);
+  // a new quiz written by hand survives a tab/Back navigation inside the app (beforeunload covers only a page unload);
+  // an existing quiz loads from the server, so it keeps no local copy
+  const docValue = useMemo(() => (id ? null : { doc, sid: savedId ?? 0 }), [id, doc, savedId]);
+  const docDraft = useDraft('quiz.doc', docValue, (v) => {
+    if (!v) return;
+    setDoc(v.doc);
+    if (v.sid) setSavedId(v.sid);
+    setDirty(true);
+  });
   useEffect(() => {
     if (!id) return;
     let active = true;
@@ -337,6 +346,8 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
           setNotice(tt(`Қосылды: ${questions.length} сұрақ. Сақтар алдында тексеріңіз.`, `Добавлено: ${questions.length} вопросов. Проверьте перед сохранением.`));
         }} />
       ) : (
+        <>
+        <DraftNote d={docDraft} onDiscard={() => { setDoc(blank()); setSavedId(undefined); setDirty(false); setSel(0); }} />
         <form
           id="quiz-editor-form"
           className="quiz-stack"
@@ -353,6 +364,7 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
               try {
                 const r = await quizApi.save({ ...doc, isDraft: false }, lang, savedId, importSource);
                 setDirty(false);
+                docDraft.clear();
                 router.push(`/quiz/${r.quiz.id}`);
               } catch (e) {
                 if (e instanceof ApiError) {
@@ -516,6 +528,7 @@ export function QuizEditor({ id, notes = false, importCode = '', ready = false }
           </fieldset>
           )}
         </form>
+        </>
       )}
       {task.busy && (
         <div className="card" role="status">
