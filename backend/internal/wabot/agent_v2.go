@@ -612,7 +612,7 @@ func userWithMaterial(q, material string, photo bool) string {
 func (e *v2Turn) run(ctx context.Context, mode, user string, actx AgentContext, state []string, tone chat.Tone) (chat.AgentLoopResult, error) {
 	return chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
 		System:       chat.WAAgentSystem(e.lang, mode),
-		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: state, Tone: tone}),
+		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: e.langState(state), Tone: tone}),
 		History:      trimHistory(actx.Recent, 8, 6000),
 		User:         user,
 		Tools:        e.toolSet(ctx),
@@ -700,7 +700,7 @@ func (e *v2Turn) answerWithRetry(ctx context.Context, mode, user string, actx Ag
 	// text only: the retry never calls a tool (a second certificate or quiz call must not happen because of a refused text)
 	res2, err := chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
 		System:       chat.WAAgentSystem(e.lang, mode),
-		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: again, Tone: tone}),
+		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: e.langState(again), Tone: tone}),
 		History:      trimHistory(actx.Recent, 8, 6000),
 		User:         user,
 		MaxRounds:    1,

@@ -1,0 +1,52 @@
+package wabot
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestV2LanguageLine(t *testing.T) {
+	for _, tc := range []struct{ name, q, thread, want string }{
+		{"english question stays english", "explain what a derivative is in two sentences", "ru", "English"},
+		{"english over a russian thread", "what time is it in Tokyo", "kk", "English"},
+		{"russian", "объясни что такое производная", "kk", "русский"},
+		{"kazakh letters", "туынды дегеніміз не, түсіндіріп берші", "ru", "қазақша"},
+		{"kazakh without special letters", "берш жасап, аласын ба", "ru", "қазақша"},
+		{"explicit russian wins over an english sentence", "explain derivatives на русском", "kk", "русский"},
+		{"explicit kazakh wins", "қазақша жаз: what is a derivative", "ru", "қазақша"},
+		{"latin terms inside kazakh text", "Python-да list пен tuple айырмасы неде?", "ru", "қазақша"},
+		{"latin terms inside russian text leave the model to decide", "объясни что такое derivative и gradient descent", "ru", "русский"},
+		{"mostly latin with a russian word uses the thread", "explain производная and gradient descent please", "kk", "қазақша"},
+		{"digits only use the thread", "2026", "ru", "русский"},
+		{"mostly latin without a thread gives none", "explain производная and gradient descent please", "", ""},
+		{"nothing known gives none", "123", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := v2LanguageLine(tc.q, tc.thread)
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("expected no instruction, got %q", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("%q (thread %q): %q lacks %q", tc.q, tc.thread, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestV2TurnPutsTheLanguageLineFirstOnce(t *testing.T) {
+	e := &v2Turn{q: "explain what a derivative is", lang: "ru"}
+	state := e.langState([]string{"linked account: yes"})
+	if len(state) != 2 || !strings.HasPrefix(state[0], v2LangPrefix) || state[1] != "linked account: yes" {
+		t.Fatalf("state %q", state)
+	}
+	if again := e.langState(state); len(again) != 2 {
+		t.Fatalf("the language line was added twice: %q", again)
+	}
+	none := (&v2Turn{q: "123"}).langState([]string{"x"})
+	if len(none) != 1 {
+		t.Fatalf("no instruction expected: %q", none)
+	}
+}
