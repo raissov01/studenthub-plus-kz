@@ -418,6 +418,6 @@ func sweepAgentState(ctx context.Context) error {
 				return err
 			}
 		}
-		return nil
+		return sweepMemory(ctx, tx)
 	})
 }
