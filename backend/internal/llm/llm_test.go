@@ -417,3 +417,17 @@ func TestAnthropicRefusalAndEmptyAnswerFallBackToTheBackup(t *testing.T) {
 		t.Fatalf("a refusal must go to the backup once: %+v %v", resp, err)
 	}
 }
+
+func TestEffortIsSentOnlyToModelsThatKnowIt(t *testing.T) {
+	for model, want := range map[string]bool{"claude-haiku-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5-1": true, "claude-haiku-4-5": false, "claude-3-5-haiku": false, "claude-sonnet-4": false} {
+		b := anthropicBody(model, Request{Messages: []Message{{Role: "user", Text: "x"}}, Effort: "xhigh"})
+		_, has := b["output_config"]
+		if has != want {
+			t.Errorf("%s: output_config=%v want %v", model, has, want)
+		}
+	}
+	b := anthropicBody("claude-haiku-5-5", Request{Messages: []Message{{Role: "user", Text: "x"}}, Effort: "xhigh"})
+	if oc, _ := b["output_config"].(map[string]any); oc["effort"] != "xhigh" {
+		t.Fatalf("xhigh must be passed as it is: %v", b["output_config"])
+	}
+}

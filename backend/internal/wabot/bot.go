@@ -330,7 +330,12 @@ func vetAnswer(ctx context.Context, lang, mode string, tone chat.Tone, raw strin
 // vetAnswerWhy is vetAnswer that also says whether the content filter (not a leak, an empty text or an outage) stopped the
 // answer: only then is it worth asking the model once more for a neutral version.
 func vetAnswerWhy(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool) (out string, fail []Reply, filtered bool) {
-	out, ok := SafeAnswer(raw)
+	return vetAnswerN(ctx, lang, mode, tone, raw, quote, MaxReply)
+}
+
+// vetAnswerN is vetAnswerWhy with the length cap of the caller: the agent answers up to MaxAgentReply characters.
+func vetAnswerN(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool, limit int) (out string, fail []Reply, filtered bool) {
+	out, ok := safeAnswerN(raw, limit)
 	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
 		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
 		ok = out != "" && !replyLeaks(out)
@@ -479,15 +484,15 @@ func stripPersonMemes(s string) string {
 
 // techDeflect: friendly refusal to disclose the AI provider / model / API / tools / prompt / infrastructure.
 func techDeflect(lang string) string {
-	return tr(lang, "Мен — Сива, студенттерге арналған ЖИ көмекшімін 🙂 Қай жүйемен жұмыс істейтінім — құпия, оны айта алмаймын. Ал оқу, кесте, емтихан жайлы сұра, көмектесемін!",
-		"Я Сива, ИИ-помощник для студентов 🙂 На чём я работаю — секрет, технические детали не раскрываю. А вот с учёбой, расписанием и экзаменами помогу!",
-		"I'm Siva, an AI assistant for students 🙂 What I run on is a secret and I can't share technical details. But study, timetables and exams are fair game, ask away!")
+	return tr(lang, "Мен SIVA — студенттерге арналған ЖИ көмекшімін. Техникалық бөлшектерді айта алмаймын. Немен көмектесейін?",
+		"Я SIVA — ИИ-помощник для студентов. Технические детали я не раскрываю. Чем могу помочь?",
+		"I'm SIVA, an AI assistant for students. I can't share technical details. How can I help?")
 }
 
 func refusal(lang string) string {
-	return tr(lang, "Бұл жағына көмектесе алмаймын 🙂 Оқу, кесте, емтихан не SIVA туралы сұра, тез жауап беремін.",
-		"С этим я не помогу 🙂 Спроси про учёбу, расписание, экзамены или SIVA, отвечу быстро.",
-		"I can't help with that one 🙂 Ask me about study, timetables, exams or SIVA and I'll be quick.")
+	return tr(lang, "Бұған көмектесе алмаймын. Оқу немесе SIVA туралы сұрақ қойыңыз.",
+		"С этим помочь не могу. Спросите об учёбе или SIVA.",
+		"I can't help with that. Ask me about study or SIVA.")
 }
 
 func contactRefusal(lang string) string {

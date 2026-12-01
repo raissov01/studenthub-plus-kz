@@ -75,10 +75,10 @@ export function WaSignInForm({ onBack, onDone }: { onBack: () => void; onDone: (
       <form onSubmit={verify} autoComplete="off" id="waCodeForm">
         <h2>{tt('WhatsApp арқылы кіру', 'Вход через WhatsApp')}</h2>
         <p className="small" id="waCodeNote">{tt(
-          'Егер бұл нөмірге SIVA аккаунты байланған болса, WhatsApp-қа 6 санды код келеді (5 минут жарамды). Кодты осында енгізіңіз.',
-          'Если к этому номеру привязан аккаунт SIVA, в WhatsApp придёт 6-значный код (действует 5 минут). Введите его здесь.')}</p>
+          'Егер бұл нөмірге SIVA аккаунты байланған болса, WhatsApp-қа 8 санды код келеді (5 минут жарамды). Кодты осында енгізіңіз.',
+          'Если к этому номеру привязан аккаунт SIVA, в WhatsApp придёт 8-значный код (действует 5 минут). Введите его здесь.')}</p>
         <div className="field"><label htmlFor="waCode">{tt('WhatsApp-тағы код', 'Код из WhatsApp')}</label>
-          <input className="input" id="waCode" ref={codeRef} value={code} onChange={e => setCode(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 9))}
+          <input className="input" id="waCode" ref={codeRef} value={code} onChange={e => setCode(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 11))}
             inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 -]*" maxLength={11} placeholder="12345678" required /></div>
         {err ? <p className="small urgent" role="alert">{err}</p> : null}
         <div className="btn-row">

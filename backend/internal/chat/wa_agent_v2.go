@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 )
 
 // WAAgentContextInput is the per-turn variable context of the agent.
@@ -50,6 +52,8 @@ func WAAgentContext(in WAAgentContextInput) string {
 			b.WriteString("\n- " + sanitize(s, 300))
 		}
 	}
+	site := strings.TrimRight(config.SiteURL(), "/")
+	b.WriteString("\nSIVA links (use ONLY these, never invent a link): site " + site + "; connect WhatsApp or sign up: " + site + "/settings?s=notify#wa-settings; timetable: " + site + "/timetable.")
 	b.WriteString(siteHelpBlock(in.Question))
 	b.WriteString(ToneBlock(in.Question, in.Tone))
 	return b.String()

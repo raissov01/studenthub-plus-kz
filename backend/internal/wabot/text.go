@@ -315,11 +315,16 @@ var (
 )
 
 // MaxReply caps one answer (characters).
-const MaxReply = 3500
+const MaxReply = 1500
+
+// MaxAgentReply caps an answer of the agent (a full explanation needs more room than the old command bot).
+const MaxAgentReply = 3500
 
 // Format turns the model's Markdown into WhatsApp text: **x** → *x*, headings → *x*, «- » → «• », [t](u) → t: u,
 // tables → «a — b» lines, no code fences; at most MaxReply characters.
-func Format(s string) string {
+func Format(s string) string { return formatN(s, MaxReply) }
+
+func formatN(s string, limit int) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = reCodeFace.ReplaceAllString(s, "")
 	s = reTableSep.ReplaceAllString(s, "")
@@ -342,7 +347,7 @@ func Format(s string) string {
 	s = reBullet.ReplaceAllString(s, "$1• ")
 	s = reMdLink.ReplaceAllString(s, "$1: $2")
 	s = reBlank.ReplaceAllString(strings.TrimSpace(s), "\n\n")
-	return clipRunes(s, MaxReply)
+	return clipRunes(s, limit)
 }
 
 func clipRunes(s string, n int) string {

@@ -214,7 +214,7 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 // deployment, never changed inside a conversation (that would invalidate the prompt cache).
 func agentEffort() string {
 	switch v := strings.ToLower(strings.TrimSpace(config.Str("LLM_PLANNER_EFFORT", "low"))); v {
-	case "low", "medium", "high", "max":
+	case "low", "medium", "high", "xhigh", "max":
 		return v
 	case "off", "none", "":
 		return ""

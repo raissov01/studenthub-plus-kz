@@ -227,11 +227,13 @@ func replyLeaks(s string) bool {
 
 // SafeAnswer formats model text and removes links and mentions. It refuses
 // prompt fragments, credentials and claims about SIVA's implementation.
-func SafeAnswer(s string) (string, bool) {
+func SafeAnswer(s string) (string, bool) { return safeAnswerN(s, MaxReply) }
+
+func safeAnswerN(s string, limit int) (string, bool) {
 	if replyLeaks(s) {
 		return "", false
 	}
-	s = StripMentions(FilterLinks(Format(s)))
+	s = StripMentions(FilterLinks(formatN(s, limit)))
 	s = strings.TrimSpace(reSpaces.ReplaceAllString(s, " "))
 	if s == "" || replyLeaks(s) {
 		return "", false

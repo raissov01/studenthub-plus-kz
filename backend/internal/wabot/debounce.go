@@ -10,7 +10,7 @@ import (
 )
 
 // Messages one person sends in a quick row («сәлем» · «ертең кесте» · «қанша?») are one request: they are merged into a
-// single turn when the person has been quiet for WA_DEBOUNCE_MS (default 2500 ms; 0 turns it off). Every new message
+// single turn when the person has been quiet for WA_DEBOUNCE_MS (default 0 = off; the transport worker feeds a chat one message at a time, so the API cannot see a quick row. The transport agent owns debouncing). Every new message
 // restarts the wait; only the last one proceeds, carrying the earlier texts. In a group only messages addressed to the bot
 // are held. Attachments, forwarded messages and exact menu commands are never delayed.
 
@@ -26,7 +26,7 @@ var debouncer = struct {
 }{items: map[string]*debounceEntry{}}
 
 func debounceWindow() time.Duration {
-	return time.Duration(max(0, config.Int("WA_DEBOUNCE_MS", 2500))) * time.Millisecond
+	return time.Duration(max(0, config.Int("WA_DEBOUNCE_MS", 0))) * time.Millisecond
 }
 
 // debounceMessages returns the message to process; ok false means this message was merged into a later one.

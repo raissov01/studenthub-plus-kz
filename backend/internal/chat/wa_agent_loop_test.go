@@ -269,3 +269,12 @@ func TestDaysToNewYearIsWholeDaysInAlmaty(t *testing.T) {
 		t.Fatal("the context lacks the days to the new year")
 	}
 }
+
+func TestAgentEffortKeepsXhighAndAllowsOff(t *testing.T) {
+	for in, want := range map[string]string{"": "low", "low": "low", "medium": "medium", "xhigh": "xhigh", "max": "max", "off": "", "garbage": "low"} {
+		t.Setenv("LLM_PLANNER_EFFORT", in)
+		if got := agentEffort(); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}
