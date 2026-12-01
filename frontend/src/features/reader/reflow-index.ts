@@ -2,7 +2,12 @@
    version under /files/swr-text/<fileId>.json and how good it is. Only «ok» books offer the toggle. Do not edit by
    hand: change tools/reflow-manual.json and re-run. */
 export const REFLOW: Record<string, 'ok' | 'poor' | 'none'> = {
+  '25': 'ok',
+  '57': 'ok',
+  '67': 'ok',
   '147': 'ok',
   '148': 'ok',
   '337': 'ok',
+  '2063': 'ok',
+  '3067': 'ok',
 };
