@@ -338,10 +338,12 @@ export async function deleteImage(id: string) {
 }
 
 /* ---------- subjects ---------- */
-export async function saveSubject(m: SubjectMeta): Promise<void> {
+/** true once the subject is committed to the device; false: it lives in memory for this session only (no IndexedDB), so
+    the caller must not say «added» as if it were kept */
+export async function saveSubject(m: SubjectMeta): Promise<boolean> {
   const list = snap.subjects.filter(x => x.id !== m.id).concat(m);
   set({ subjects: list });
-  try { await tx('subjects', 'readwrite', s => { s.put(m); }); } catch { /* memory only this session */ }
+  try { await tx('subjects', 'readwrite', s => { s.put(m); }); return true; } catch { return false; /* memory only this session */ }
 }
 
 /* ---------- spaced repetition ---------- */

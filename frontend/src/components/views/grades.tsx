@@ -16,7 +16,7 @@ import {
 } from '@/lib/scores';
 import { subjectId, type Subject } from '@/lib/subjects';
 import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
-import { hasAccount } from '@/components/views/common';
+import { ErrorState, errKind, hasAccount } from '@/components/views/common';
 import { useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { usePlatonusData } from '@/lib/platonus-data';
@@ -86,7 +86,7 @@ function useGradesPlatonus() {
   const book: Gradebook | null = pl.data?.data.gradebook?.data ?? null;
   const subjects: GradeSubject[] = book?.subjects ?? [];
   return {
-    loading: pl.loading, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events, names: pl.data?.data.names?.data, reload: pl.reload,
+    loading: pl.loading, error: pl.error, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events, names: pl.data?.data.names?.data, reload: pl.reload,
     signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
   };
 }
@@ -123,12 +123,15 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
     const dup = list.find(s => s.names.some(x => x.toLowerCase() === n.toLowerCase()));
     if (dup) { go('grades:' + dup.id); return; }
     const id = 'c' + Date.now().toString(36);
-    void saveSubject({ id, name: n, custom: true, exam: '' });
     setName('');
-    toast(tt('Пән қосылды', 'Предмет добавлен'));
+    void saveSubject({ id, name: n, custom: true, exam: '' }).then(ok => toast(ok ? tt('Пән қосылды', 'Предмет добавлен')
+      : tt('Пән тек осы сессияда қалды: құрылғыға сақталмады', 'Предмет остался только в этой сессии: на устройство не сохранён')));
   };
-  const emptyKind = gradesEmptyKind({ offered: gp.offered, signedIn: gp.signedIn, status: gp.status, gradebookSubjects: gp.subjects.length });
+  const emptyKind = gradesEmptyKind({ offered: gp.offered, signedIn: gp.signedIn, status: gp.status, gradebookSubjects: gp.subjects.length, failed: !!gp.error && !gp.book });
   const nudge = <PlatonusNudge surface="grades" />;
+  // the first load failed: say so with «retry»; the manual form is not offered as if nothing were wrong
+  const failure = emptyKind === 'error' && gp.error ? <div id="gradesLoadError"><ErrorState kind={errKind(gp.error)} err={gp.error.message} retry={gp.reload} /></div> : null;
+  if (failure && !list.length) return <>{failure}</>;
   // Platonus connected: «Жаңарту» at the top of the screen (refresh the marks now)
   const sync = gp.status === 'active' ? (
     <div className="grades-sync" id="gradesSyncBar"><span className="small muted">{tt('Бағалар Platonus-тан күн сайын келеді', 'Оценки приходят из Platonus каждый день')}</span><PlatonusSyncButton onUpdated={gp.reload} /></div>
@@ -148,7 +151,7 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
               end={e?.pl && (e.pl.rk1 != null || e.pl.rk2 != null || e.pl.exam != null) ? <span className="badge b-sky">Platonus</span> : undefined} />;
           })}
         </div>
-      ) : gp.loading ? <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p> : emptyKind === 'gradebook-empty' ? (
+      ) : gp.loading ? <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p> : emptyKind === 'error' ? null : emptyKind === 'gradebook-empty' ? (
         <Empty icon="grades"><span id="gradeEmptyPlt">{tt('Platonus журналында бұл семестрге баға әлі жоқ. Оқытушы баға қойғанда осында өзі шығады; жоғарыдағы «Жаңарту» батырмасымен қазір тексеруге болады.', 'В журнале Platonus за этот семестр оценок пока нет. Когда преподаватель поставит оценку, она появится здесь сама; проверить сейчас можно кнопкой «Обновить» выше.')}</span></Empty>
       ) : emptyKind === 'connect' ? (
         <Empty icon="grades" action={<button className="btn" type="button" id="gradeEmptyConnect" onClick={() => openSheet(<PlatonusConnectSheet />)}>{tt('Platonus-ты қосу', 'Подключить Platonus')}</button>}>
@@ -183,8 +186,8 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
     const main = <>{nudge}{sync}<SubjectNamesProvider names={gp.names}><GradebookTerms book={gp.book} events={gp.events} /></SubjectNamesProvider>{own}</>;
     return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
   }
-  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{nudge}{sync}{intro}{listEl}</>} rail={side} />;
-  return <>{nudge}{sync}{intro}{listEl}{side}</>;
+  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{failure}{nudge}{sync}{intro}{listEl}</>} rail={side} />;
+  return <>{failure}{nudge}{sync}{intro}{listEl}{side}</>;
 }
 
 function FormulaCard({ g }: { g: Grading }) {

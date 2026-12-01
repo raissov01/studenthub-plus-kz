@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPersonal, onToday, pinnedReminder, remindedDeadlines, type DatedItem } from './today';
+import { freshMarks, isPersonal, MARKS_KEY, onToday, pinnedReminder, readSeenMarks, remindedDeadlines, writeSeenMarks, type DatedItem } from './today';
 
 const it = (key: string, kind: DatedItem['kind'], date: string, extra: Partial<DatedItem> = {}): DatedItem => ({ key, kind, date, done: 0, ...extra });
 
@@ -34,4 +34,33 @@ test('remindedDeadlines: own items within 7 days, reminded ones until the deadli
   assert.deepEqual(remindedDeadlines(list, { today, reminded: () => false }).map(x => x.key), ['own:late', 'exam:1']);
   const many = Array.from({ length: 9 }, (_, i) => it('own:' + i, 'own', '2026-11-2' + (4 + (i % 5))));
   assert.equal(remindedDeadlines(many, { today }).length, 5);
+});
+
+function mem() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } };
+}
+
+test('new Platonus marks: nothing is new before a baseline, then only what differs from what was seen', () => {
+  const rows = [{ name: 'Экология', mark: 'A' }, { name: 'Физика', mark: '70' }];
+  const ls = mem();
+  assert.equal(readSeenMarks(ls, 7), null);
+  assert.deepEqual(freshMarks(rows, null), [], 'first look: no mark is called new');
+  writeSeenMarks(ls, 7, rows);
+  assert.deepEqual(freshMarks(rows, readSeenMarks(ls, 7)), []);
+  const later = [{ name: 'Экология', mark: 'A' }, { name: 'Физика', mark: '85' }, { name: 'Химия', mark: 'B' }];
+  assert.deepEqual(freshMarks(later, readSeenMarks(ls, 7)).map(r => r.name), ['Физика', 'Химия']);
+  assert.equal(readSeenMarks(ls, 8), null, 'another account has its own baseline');
+  writeSeenMarks(ls, 7, later);
+  assert.deepEqual(freshMarks(later, readSeenMarks(ls, 7)), [], 'seen marks are not new again');
+});
+
+test('seen marks: damaged or unavailable storage means nothing is new', () => {
+  const bad = { getItem: () => '{oops', setItem: () => { throw new Error('quota'); } };
+  assert.equal(readSeenMarks(bad, 1), null);
+  assert.doesNotThrow(() => writeSeenMarks(bad, 1, [{ name: 'a', mark: 'A' }]));
+  assert.equal(readSeenMarks(null, 1), null);
+  const ls = mem();
+  ls.setItem(MARKS_KEY, JSON.stringify({ uid: 1, marks: { a: 5, b: 'B' } }));
+  assert.deepEqual(readSeenMarks(ls, 1), { b: 'B' });
 });

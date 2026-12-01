@@ -73,4 +73,8 @@ test('gradesEmptyKind: connected-empty, connect offer, manual', () => {
   assert.equal(gradesEmptyKind({ ...base, status: null }), 'manual');
   assert.equal(gradesEmptyKind({ ...base, offered: false, status: 'none' }), 'manual');
   assert.equal(gradesEmptyKind({ ...base, signedIn: false, status: 'none' }), 'manual');
+  // the first load failed: a retry, never the manual calculator
+  assert.equal(gradesEmptyKind({ ...base, status: null, failed: true }), 'error');
+  assert.equal(gradesEmptyKind({ ...base, offered: false, status: null, failed: true }), 'error');
+  assert.equal(gradesEmptyKind({ ...base, status: 'active', failed: true }), 'gradebook-empty', 'an answer exists: the error flag is ignored');
 });

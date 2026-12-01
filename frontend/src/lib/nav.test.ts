@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG, type FeatureName } from './config';
 import { HUBS, HUB_IDS, LEARN_MAIN, LEGACY_DESTINATIONS, MODULES, MODULE_ALIASES, TAB_IDS, TABS, allSections, hubMenu, hubSections, learnLayout, menuModule, moduleById, moduleCount, moduleHoldingView, moduleOfView, moduleShown, moduleTab, searchModules, tabOfModule, tabOfView, tileLabel, type NavCtx } from './nav';
-import { PAGES, pageOfView, pickPageTab, pageTabView, visiblePageTabs } from './pages';
+import { PAGES, pageOfView, pickPageTab, pageTabView, signInGatedTab, visiblePageTabs } from './pages';
 import { PLAIN, ROOTS, pathOf, viewOfPath } from './routes';
 import { cleanIds } from './pins';
 import type { SectionData } from './sections';
@@ -323,4 +323,18 @@ test('menu cleanup 2026-11-27: every old module id, view and URL resolves to its
   assert.deepEqual(HUB_IDS.map(n), [12, 11, 11, 7]);
   // old pins and recents are cleaned to the new ids, once
   assert.deepEqual(cleanIds(['assignments', 'calendar', 'roadmap', 'nope', 'docs', 'certificates'], 8), ['calendar', 'journey', 'certificates']);
+});
+
+test('signed-out Platonus link: the account-only tab asks for sign-in, nothing else does', () => {
+  const grades = PAGES.find(p => p.id === 'grades')!;
+  const env = (o: { signedIn: boolean; platonus?: boolean }) => ({ features: ALL_ON.features, ...o });
+  assert.equal(signInGatedTab(grades, 'platonus', env({ signedIn: false, platonus: true })), 'platonus');
+  assert.equal(signInGatedTab(grades, 'platonus', env({ signedIn: true, platonus: true })), null, 'signed in: the tab is simply shown');
+  assert.equal(signInGatedTab(grades, 'platonus', env({ signedIn: false, platonus: false })), null, 'the server does not offer Platonus: nothing to sign in for');
+  assert.equal(signInGatedTab(grades, 'gpa', env({ signedIn: false, platonus: true })), null, 'a tab open to guests');
+  assert.equal(signInGatedTab(grades, 'nope', env({ signedIn: false, platonus: true })), null);
+  assert.equal(signInGatedTab(grades, null, env({ signedIn: false, platonus: true })), null);
+  // after signing in the same URL lands on the tab
+  assert.equal(pickPageTab(grades, 'grades', 'platonus', env({ signedIn: true, platonus: true })), 'platonus');
+  assert.equal(pickPageTab(grades, 'grades', 'platonus', env({ signedIn: false, platonus: true })), 'grades');
 });
