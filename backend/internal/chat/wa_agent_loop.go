@@ -51,6 +51,8 @@ type AgentLoopRequest struct {
 	// ModelTimeout bounds each model call (0 = none). Tools run under the caller's own context: a long executor
 	// (a quiz takes up to two minutes) is never cut by the model's budget.
 	ModelTimeout time.Duration
+	// ModelBudget bounds the total time spent in model calls of the turn (0 = none).
+	ModelBudget time.Duration
 }
 
 // AgentCall is the metadata of one executed tool call (never its result).
@@ -117,17 +119,31 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 	msgs = append(msgs, llm.Message{Role: "user", Text: r.User})
 
 	seen := map[string]bool{}
+	var spent time.Duration
 	for round := 0; round < rounds; round++ {
 		offered := specs
 		if round == rounds-1 {
 			offered = nil // the last call must be words
 		}
-		mctx, cancel := ctx, context.CancelFunc(func() {})
-		if r.ModelTimeout > 0 {
-			mctx, cancel = context.WithTimeout(ctx, r.ModelTimeout)
+		limit := r.ModelTimeout
+		if r.ModelBudget > 0 {
+			left := r.ModelBudget - spent
+			if left <= 0 {
+				res.Latency = time.Since(start)
+				return res, ErrUpstream
+			}
+			if limit <= 0 || left < limit {
+				limit = left
+			}
 		}
+		mctx, cancel := ctx, context.CancelFunc(func() {})
+		if limit > 0 {
+			mctx, cancel = context.WithTimeout(ctx, limit)
+		}
+		t0 := time.Now()
 		resp, err := AgentModel(mctx, llm.Request{Messages: msgs, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.3)}, offered)
 		cancel()
+		spent += time.Since(t0)
 		res.Rounds++
 		if err != nil {
 			res.Latency = time.Since(start)

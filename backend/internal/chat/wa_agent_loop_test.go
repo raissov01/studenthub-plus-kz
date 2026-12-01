@@ -262,3 +262,23 @@ func TestAgentLoopToolsAreNotCutByTheModelTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAgentLoopModelBudgetStopsTheTurn(t *testing.T) {
+	old := AgentModel
+	t.Cleanup(func() { AgentModel = old })
+	calls := 0
+	AgentModel = func(ctx context.Context, _ llm.Request, _ []llm.Tool) (llm.Response, error) {
+		calls++
+		d, ok := ctx.Deadline()
+		if !ok || time.Until(d) > 60*time.Millisecond {
+			t.Errorf("call %d: the deadline must be min(timeout, budget left)", calls)
+		}
+		time.Sleep(40 * time.Millisecond)
+		return toolCalls(llm.ToolCall{ID: "x", Name: "t", Args: `{"n":` + string(rune('0'+calls)) + `}`}), nil
+	}
+	runs := 0
+	_, err := RunAgentLoop(context.Background(), AgentLoopRequest{User: "?", Tools: []AgentTool{echoTool("t", AgentToolResult{Output: "r"}, &runs)}, ModelTimeout: 50 * time.Millisecond, ModelBudget: 90 * time.Millisecond})
+	if !errors.Is(err, ErrUpstream) || calls > 3 {
+		t.Fatalf("err=%v calls=%d: the total model time must be bounded", err, calls)
+	}
+}

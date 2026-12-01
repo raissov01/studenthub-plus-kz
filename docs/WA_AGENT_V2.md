@@ -179,3 +179,13 @@ SIVA_TEST_LIVE_WA_AGENT=1 LLM_PRIMARY=openai:gpt-5.4-mini LLM_FALLBACK=off \
 - `no_reply` next to a tool that already answered or changed something is ignored (the tool wins). A personal-data question in a group never meets silence (prompt rule plus a server safety net: the private-chat hint).
 - Shadow skips blocked groups, link codes and unlink words.
 - `remember_fact` is not offered when the turn has a document, stored material or pasted source, and refuses to save after a web search.
+
+### Second review round
+
+- «Forget me» is an anchored imperative only (whole message, <=40 characters, polite words allowed): negations («мені ұмытпа», «не забудь меня»), questions («ты забудешь меня?»), «please don't forget me» and longer sentences go to the model. Limit: 3 per minute per chat.
+- The group private-data hint fires only when the sender ASKS for their own data (a possessive marker plus a question/request, or the bare words «бағалар»/«справка»); thanks, chatter, digits and general questions never trigger it.
+- An open certificate dialog takes a message as the organisation/city answer only if it is short and name-like; questions, long text, voice requests, exam schedule/calculation, thanks and postponements go to the model (which is told the dialog is waiting; the dialog is kept).
+- Model calls: 35 s each and about 90 s in total per turn; tools run under the request context.
+- Pasted material is not sent twice; the label is `stored_material` (or `image_transcription` for a photo).
+- A non-admin's repeated yes/no for a pending timetable is answered once per 10 minutes, then ignored. Only `group_timetable` clears the duplicate mark; voice and exam schedule stay protected.
+- `remember_fact` is withheld only in a turn that carries a document or refers to stored material (or after a web search in that turn).

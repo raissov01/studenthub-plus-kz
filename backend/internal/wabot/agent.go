@@ -247,7 +247,7 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 		}
 	}
 	if agentV2On() && len(plan.Actions) == 0 && certOpen && (sess.Step == "org" || sess.Step == "region") && in.Document == nil && !in.Forwarded && in.Sender == in.Chat &&
-		!exactAgentCommand(q) && !quizQuestion(q) && !isGradeQuestion(q) {
+		certOrgAnswer(q) {
 		// The organisation / city answer of an open certificate dialog belongs to the dialog, not to the model.
 		plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "certificate", Lang: lang}}}
 	}

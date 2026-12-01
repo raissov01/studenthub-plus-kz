@@ -686,16 +686,16 @@ func TestV2ForgetVariantsComeBeforeGuardsAndLimits(t *testing.T) {
 	t.Setenv("WA_SENDER_DAILY", "1")
 	s := v2env(t, true)
 	m := useModel(t, sayStep("жауап"))
-	who := nextChat(false)
-	Handle(context.Background(), s, Incoming{ID: "f0", Chat: who, Text: "сәлем"}) // spends the daily limit
 	for i, q := range []string{"мені ұмытшы", "забудь меня пожалуйста", "забудь всё обо мне", "Forget me"} {
+		who := nextChat(false) // each variant in its own chat, whose daily limit is already spent
+		Handle(context.Background(), s, Incoming{ID: "f0" + itoa(i), Chat: who, Text: "сәлем"})
 		out := Handle(context.Background(), s, Incoming{ID: "f" + itoa(i+1), Chat: who, Text: q})
 		if len(out) != 1 || !strings.Contains(strings.ToLower(out[0].Text), "забыл") && !strings.Contains(out[0].Text, "ұмыттым") && !strings.Contains(out[0].Text, "forgot") {
 			t.Errorf("%q was not executed: %+v", q, out)
 		}
 	}
-	if m.calls() != 1 {
-		t.Fatalf("a forget request reached the model: %d", m.calls())
+	if m.calls() != 4 {
+		t.Fatalf("model calls %d, want 4 (the greetings only)", m.calls())
 	}
 }
 
@@ -800,8 +800,11 @@ func TestV2RememberFactIsNotOfferedAroundMaterialOrWebSearch(t *testing.T) {
 	if !has(mk(&agentThread{}, Incoming{}, "мен 2-курс студентпін")) {
 		t.Fatal("remember_fact must be offered in a clean private turn")
 	}
-	if has(mk(&agentThread{Source: "конспект мәтіні"}, Incoming{}, "сәлем")) {
-		t.Error("offered with stored material")
+	if !has(mk(&agentThread{Source: "конспект мәтіні"}, Incoming{}, "мен 2-курс студентпін")) {
+		t.Error("material stored in an EARLIER turn must not disable remember_fact for ever")
+	}
+	if has(mk(&agentThread{Source: "конспект мәтіні"}, Incoming{}, "осы суреттегі формуланы түсіндір")) {
+		t.Error("offered in a turn that refers to the stored material")
 	}
 	if has(mk(&agentThread{}, Incoming{Document: &Document{FileName: "a.pdf"}}, "сәлем")) {
 		t.Error("offered with a document")
@@ -817,5 +820,161 @@ func TestV2RememberFactIsNotOfferedAroundMaterialOrWebSearch(t *testing.T) {
 	r, _ := run(context.Background(), json.RawMessage(`{"fact":"сайттан алынған нәрсе"}`))
 	if len(mem.facts) != 0 || !strings.Contains(r.Output, "not saved") {
 		t.Fatalf("a fact was saved after a web search: %v %+v", mem.facts, r)
+	}
+}
+
+func TestLegacyForgetIsAnchoredImperativeOnly(t *testing.T) {
+	p := legacyContext{}
+	for _, q := range []string{"мені ұмыт", "мені ұмытшы", "Мені ұмыт!", "забудь меня", "забудь меня пожалуйста", "забудь всё обо мне", "forget me", "please forget me", "Forget everything about me", "ұмыт мені"} {
+		if !p.IsForget(q) {
+			t.Errorf("%q must be a forget request", q)
+		}
+	}
+	for _, q := range []string{"мені ұмытпа", "мені ұмытпашы", "сен мені ұмытып қалдың ба?", "кеше мені ұмытқан жоқсың ба", "не забудь меня", "не забудь меня разбудить завтра",
+		"ты забудешь меня?", "please don't forget me", "забудь меня разбудить в семь", "don't forget me tomorrow", "мені ұмыт, бірақ алдымен кестені көрсет", strings.Repeat("мені ұмыт ", 6)} {
+		if p.IsForget(q) {
+			t.Errorf("%q must NOT be a forget request", q)
+		}
+	}
+}
+
+func TestV2NegatedForgetNeverErasesAnything(t *testing.T) {
+	s := v2env(t, true)
+	who := nextChat(false)
+	key := s.HashHex("chat", who)
+	th := agentThread{Source: "маңызды конспект"}
+	th.add("бұрынғы сұрақ", "бұрынғы жауап")
+	if err := saveAgentThread(context.Background(), s, key, &th); err != nil {
+		t.Fatal(err)
+	}
+	m := useModel(t, sayStep("Ұмытпаймын!"))
+	Handle(context.Background(), s, Incoming{ID: "n1", Chat: who, Text: "мені ұмытпа"})
+	if m.calls() != 1 {
+		t.Fatal("a negated message must reach the model, not the forget handler")
+	}
+	got, err := loadAgentThread(context.Background(), s, key)
+	if err != nil || got.Source == "" || len(got.History) == 0 {
+		t.Fatalf("a negated forget erased the memory: %+v %v", got, err)
+	}
+}
+
+func TestV2ForgetIsRateLimited(t *testing.T) {
+	s := v2env(t, true)
+	useModel(t, sayStep("x"))
+	who := nextChat(false)
+	for i := 0; i < 3; i++ {
+		if out := Handle(context.Background(), s, Incoming{ID: "r" + itoa(i), Chat: who, Text: "мені ұмыт"}); len(out) != 1 {
+			t.Fatalf("forget %d: %+v", i, out)
+		}
+	}
+	if out := Handle(context.Background(), s, Incoming{ID: "r9", Chat: who, Text: "мені ұмыт"}); len(out) != 0 {
+		t.Fatalf("the 4th forget within a minute must be dropped: %+v", out)
+	}
+}
+
+func TestAsksOwnDataPositiveAndNegative(t *testing.T) {
+	for _, q := range []string{"менің бағаларым қандай", "менің бағаларым қандай?", "покажи мои оценки", "my grades?", "бағам қандай болды?", "бағалар", "оценки"} {
+		if !asksOwnData(q) {
+			t.Errorf("%q asks for own data", q)
+		}
+	}
+	for _, q := range []string{"жоқ", "нет", "да", "иә", "0", "2", "спасибо за справку", "бағалы кеңес болды, рақмет", "рахмет, бағам жақсы шықты",
+		"айфонның бағасы қанша", "бағалар қашан шығады", "справка қалай ресімделеді", "оценки обычно выходят в конце недели", "👍"} {
+		if asksOwnData(q) {
+			t.Errorf("%q must NOT trigger the private-data hint", q)
+		}
+	}
+}
+
+func TestV2GroupSilenceIsKeptWhenNoPersonalDataWasAsked(t *testing.T) {
+	s := v2env(t, true)
+	noCooldown(t)
+	useModel(t, callStep("no_reply", `{}`))
+	for _, q := range []string{"Сива, жоқ", "Сива, спасибо за справку", "Сива, рахмет, бағам жақсы шықты", "Сива, бағалар қашан шығады"} {
+		if out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), q)); len(out) != 0 {
+			t.Errorf("%q: the bot broke a deliberate silence: %+v", q, out)
+		}
+	}
+}
+
+func TestCertOrgAnswerOnlyForShortNameLikeText(t *testing.T) {
+	for _, q := range []string{"Kaspi Bank", "Астана", "ҚазАТУ", "Шымкент қаласы", "военкомат Алматы"} {
+		if !certOrgAnswer(q) {
+			t.Errorf("%q is an organisation or city answer", q)
+		}
+	}
+	for _, q := range []string{"Ертең Астанада ауа райы қандай?", "бұл анықтама не үшін керек, түсіндірші", "кейінірек жасаймын, рақмет", "интеграл дегеніміз не",
+		"гспен жауап бер", "сессия кестесі қашан", "потом сделаю, спасибо", "объясни, зачем она нужна", "how does this work", strings.Repeat("ұйым ", 8)} {
+		if certOrgAnswer(q) {
+			t.Errorf("%q must go to the model", q)
+		}
+	}
+}
+
+func TestV2CertificateDialogSurvivesAQuestion(t *testing.T) {
+	s := v2env(t, true)
+	useTools(t)
+	uid := newUser(t, "kk")
+	who := nextChat(false)
+	linkChat(t, s, uid, who)
+	if err := saveSession(context.Background(), s, who, uid, &Session{Flow: "cert", Step: "org", ServiceID: 0, Tier: 1, NeedRegion: true}); err != nil {
+		t.Fatal(err)
+	}
+	m := useModel(t, sayStep("Интеграл — қосынды шегі. Справка үшін ұйымды әлі күтіп тұрмын."))
+	out := Handle(context.Background(), s, Incoming{ID: "q1", Chat: who, Text: "интеграл дегеніміз не?"})
+	if m.calls() != 1 || len(out) != 1 {
+		t.Fatalf("the question must go to the model: calls=%d %+v", m.calls(), out)
+	}
+	if !strings.Contains(m.allText(0), "certificate dialog is open (step org)") {
+		t.Fatal("the model was not told about the open dialog")
+	}
+	sess, err := loadSession(context.Background(), s, who, uid)
+	if err != nil || sess == nil || sess.Step != "org" || sess.Org != "" {
+		t.Fatalf("the dialog was damaged: %+v %v", sess, err)
+	}
+}
+
+func TestUserWithMaterialNeverDuplicatesAndLabelsCorrectly(t *testing.T) {
+	text := "1. Кинематика\n2. Динамика\n3. Термодинамика"
+	if got := userWithMaterial(text, text, false); got != text {
+		t.Fatalf("pasted material sent twice: %q", got)
+	}
+	if got := userWithMaterial("сәлем", "", false); got != "сәлем" {
+		t.Fatal(got)
+	}
+	if got := userWithMaterial("түсіндір", "формула", false); !strings.Contains(got, "<stored_material>") || strings.Contains(got, "image_transcription") {
+		t.Fatalf("label for pasted text: %q", got)
+	}
+	if got := userWithMaterial("түсіндір", "формула", true); !strings.Contains(got, "<image_transcription>") {
+		t.Fatalf("label for a photo: %q", got)
+	}
+}
+
+func TestV2NonAdminPendingYesIsAnsweredOnceThenQuiet(t *testing.T) {
+	t.Setenv("WA_GROUP_DAILY", "50")
+	s := v2env(t, true)
+	noCooldown(t)
+	ttFixture(t)
+	m := useModel(t, sayStep("x"))
+	g, who := nextChat(true), nextChat(false)
+	var gid int64
+	_ = db.QueryRow(context.Background(), `select group_id from katu_tt_groups where code='06-057-25-02'`).Scan(&gid)
+	enc, _ := s.Seal(0, NormalizeChat(g))
+	hash := s.HashHex("chat", g)
+	if err := gtExec(context.Background(), `insert into wa_group_timetable (group_hash, chat_enc, tt_group_id, code, status, lang, enabled_by, last_version) values ($1,$2,$3,'06-057-25-02','pending','kk',$4,0)`, hash, enc, gid, s.HashHex("sender", who)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gtExec(context.Background(), `delete from wa_group_timetable where group_hash = $1`, hash) })
+	first := Handle(context.Background(), s, groupIn(g, who, "Сива, иә"))
+	if len(first) != 1 || !strings.Contains(first[0].Text, "әкімшісі") {
+		t.Fatalf("first: %+v", first)
+	}
+	for i := 0; i < 3; i++ {
+		if again := Handle(context.Background(), s, groupIn(g, who, "Сива, иә")); len(again) != 0 {
+			t.Fatalf("repeat %d answered: %+v", i, again)
+		}
+	}
+	if m.calls() != 0 {
+		t.Fatal("a pending confirmation reached the model")
 	}
 }
