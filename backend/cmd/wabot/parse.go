@@ -99,7 +99,11 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		return Incoming{}, false
 	}
 	text, ci := extractText(m)
-	if text == "" && m.GetDocumentMessage() == nil && m.GetImageMessage() == nil {
+	audio := m.GetAudioMessage() // voice notes: transcribed later by Enrich when addressed (voice.go)
+	if audio != nil && ci == nil {
+		ci = audio.GetContextInfo()
+	}
+	if text == "" && m.GetDocumentMessage() == nil && m.GetImageMessage() == nil && (audio == nil || !topts.VoiceIn) {
 		return Incoming{}, false
 	}
 	group := e.Info.IsGroup || chat.Server == types.GroupServer
@@ -162,7 +166,11 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 		in.imageMessage = image
 		in.Document = &Document{FileName: "photo.jpg", Mime: image.GetMimetype()}
 	}
-	if text == "" && in.Document == nil {
+	// a voice note has no text to carry the name, so in a group only a mention or a reply to the bot addresses it
+	if audio != nil && topts.VoiceIn && !in.FromMe && (!group || ((in.Mentioned || in.ReplyToBot) && !in.Forwarded)) {
+		in.audioMessage = audio
+	}
+	if text == "" && in.Document == nil && in.audioMessage == nil {
 		return Incoming{}, false
 	}
 	return in, true
