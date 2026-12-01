@@ -2820,3 +2820,6 @@ main > * { min-width: 0; max-width: 100%; }
 /* quiz keeps its own (Liquid Glass) radii; the flat 4/6/8 px scale applies to the rest of the site */
 .quiz .btn { border-radius: 12px; }
 .quiz .input, .quiz select.input, .quiz textarea.input { border-radius: 12px; }
+
+/* the in-app reader link of a file card: a real tap target (the row stays one line of text) */
+.read-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; font-weight: 600; }
