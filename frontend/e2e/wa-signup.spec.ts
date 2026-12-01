@@ -33,7 +33,7 @@ test('number, code, signed in: the same screen whatever the number', async ({ pa
   let tries = 0;
   await page.route('**/api/auth/whatsapp/verify', route => {
     const body = route.request().postDataJSON();
-    if (body.code !== '123456' || ++tries > 5) return route.fulfill({ status: 400, json: { error: { code: 'invalid_code', message: 'Код қате немесе мерзімі өткен.' } } });
+    if (body.code !== '12345678' || ++tries > 5) return route.fulfill({ status: 400, json: { error: { code: 'invalid_code', message: 'Код қате немесе мерзімі өткен.' } } });
     signedIn = true;
     return route.fulfill({ json: { user: user(lang), needsConsent: false } });
   });
@@ -105,7 +105,7 @@ test('the one-time link: whose account, a code from the chat, then the token is 
   await page.locator('#waLinkCode').fill('123 456');
   await page.locator('#waLinkConfirm').click();
   await expect(page.locator('#waLinkDone')).toContainText(label(lang, 'WhatsApp-қа оралыңыз', 'вернитесь в WhatsApp'));
-  expect(link).toEqual({ token: TOKEN, code: '123456', replace: false });
+  expect(link).toEqual({ token: TOKEN, code: '12345678', replace: false });
   expect(await page.locator('#waLinkNext').getAttribute('href')).toBe('/grades?t=platonus');
   expect(await page.evaluate(() => window.sessionStorage.getItem('siva.waReturn'))).toBe('1');
 });
@@ -126,7 +126,7 @@ test('a wrong code keeps the form; a spent link, a missing token and an off-site
   await page.locator('#waLinkConfirm').click();
   await expect(page.locator('#waLinkCodeForm [role=alert]')).toBeVisible(); // not getByRole: Next's route announcer is an alert too
   await expect(page.locator('#waLinkCodeForm')).toBeVisible();
-  await page.locator('#waLinkCode').fill('123456');
+  await page.locator('#waLinkCode').fill('12345678');
   await page.locator('#waLinkConfirm').click();
   expect(await page.locator('#waLinkNext').getAttribute('href')).toBe('/grades?t=platonus');
 
@@ -156,8 +156,8 @@ test('another account open in this browser: switching needs an explicit tick', a
   await tick.check();
   await expect(page.locator('#waLinkGo')).toBeEnabled();
   await page.locator('#waLinkGo').click();
-  await page.locator('#waLinkCode').fill('123456');
+  await page.locator('#waLinkCode').fill('12345678');
   await page.locator('#waLinkConfirm').click();
   await expect(page.locator('#waLinkDone')).toBeVisible();
-  expect(body).toEqual({ token: TOKEN, code: '123456', replace: true });
+  expect(body).toEqual({ token: TOKEN, code: '12345678', replace: true });
 });
