@@ -101,7 +101,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | Карточкаларды аралықпен қайталау: FSRS (`ts-fsrs`), «Қайталау қарқыны», SM-2-ден көшу, сақтау пішімі | [FLASHCARDS.md](./FLASHCARDS.md) |
 | «Пәндерге пікір»: пән туралы аноним бағалар мен модерацияланған кеңестер, Platonus арқылы рұқсат, 5 пікірден бастап (FEATURE_SUBJECT_REVIEWS) | [SUBJECT_REVIEWS.md](./SUBJECT_REVIEWS.md) |
 | Кампус картасы: 2GIS/OSM деректері, MapLibre, OpenFreeMap → өз PMTiles, маршрут сілтемелері, «Қате бар» модерациясы, иесі растауы керек тізім | [CAMPUS_MAP.md](./CAMPUS_MAP.md) |
-| «Фокус» таймері: пәнге байланған, 90 % ережесі, абсолют уақыт, құрылғыдағы журнал (FEATURE_FOCUS) | [FOCUS.md](./FOCUS.md) |
+| «Фокус» таймері және «Оқу белсенділігі» торы: құрылғыдағы журнал, 90 % ережесі, абсолют уақыт (FEATURE_FOCUS, FEATURE_STUDYLOG) | [FOCUS.md](./FOCUS.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
 | API модульдері | [api/](./api/) |
 | Промпттар / ТЗ, паритет | [prompts/](./prompts/), [PARITY.md](./PARITY.md) |

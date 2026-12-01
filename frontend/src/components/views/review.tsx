@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '@/components/app';
 import { Empty, Icon } from '@/components/ui';
+import { ActivityGrid } from '@/components/views/activity';
+import { useFeature } from '@/components/views/common';
 import { subjectDecks, todayYmd, useQueryId, useSubjects } from '@/components/views/subjects';
 import { plural } from '@/lib/format';
 import { dueQueue, GRADES, RETENTIONS, type Grade, type QueueCard } from '@/lib/srs';
@@ -11,6 +13,7 @@ import { dueQueue, GRADES, RETENTIONS, type Grade, type QueueCard } from '@/lib/
 type Engine = typeof import('@/lib/srs-engine');
 import { readRetention, writeRetention } from '@/lib/srs-prefs';
 import { saveReview, useStudy, type StudySnap } from '@/lib/studydb';
+import { bump } from '@/lib/studylog';
 
 export function ReviewScreen() {
   const id = useQueryId() ?? '';
@@ -40,6 +43,7 @@ function Session({ subject, study, engine }: { subject: string; study: StudySnap
   const { previewIntervals, review } = engine;
   const { S, tt, go, back } = useApp();
   const { list } = useSubjects();
+  const logOn = useFeature('studylog');
   const s = subject ? list.find(x => x.id === subject) : undefined;
   const decks = s ? subjectDecks(S, s) : S.decks;
   // the queue is fixed when the session starts; «Қайта» puts a card back at the end once more
@@ -62,6 +66,7 @@ function Session({ subject, study, engine }: { subject: string; study: StudySnap
         {done ? tt(`Бүгінге бітті: ${done} жауап. Келесі қайталау күні сақталды.`, `На сегодня всё: ответов ${done}. Дата следующего повтора сохранена.`)
           : tt('Бүгін қайталайтын карточка жоқ.', 'Сегодня повторять нечего.')}
       </Empty>
+      {done ? <ActivityGrid /> : null}
       {pace}
       </>
     );
@@ -72,6 +77,8 @@ function Session({ subject, study, engine }: { subject: string; study: StudySnap
   const answer = (g: Grade) => {
     const st = review(study.srs[c.key], g, todayYmd(), opts);
     void saveReview(c.key, st);
+    // «Оқу белсенділігі»: a graded card is one unit of today's activity (device-only, FEATURE_STUDYLOG)
+    if (logOn) bump(todayYmd(), { cards: 1 });
     setDone(n => n + 1);
     setFlipped(false);
     const rest = queue.slice(1);
