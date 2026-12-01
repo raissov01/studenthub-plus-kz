@@ -158,13 +158,13 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 	shortcut := in.Document == nil && (pref != "" || jobCommand != "" || exactAgentCommand(q) || word(q) == "5" || certOpen && agentCertChoice(sess, q, true))
 	if shortcut {
 		if ok, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute); !ok && pref != "disable" {
-			if agentV2On() && noticeOnce(ctx, "wa:floodnote:"+key, time.Minute) {
+			if agentV2For(ctx) && noticeOnce(ctx, "wa:floodnote:"+key, time.Minute) {
 				return text(msgFlood(lang)), true
 			}
 			return nil, true
 		}
 	} else if ok, _ := allow(ctx, "wa:sd:"+s.HashHex("sender", in.Sender), s.SenderDaily, 24*time.Hour); !ok {
-		if agentV2On() && !noticeOnce(ctx, "wa:sdnote:"+s.HashHex("sender", in.Sender), 24*time.Hour) {
+		if agentV2For(ctx) && !noticeOnce(ctx, "wa:sdnote:"+s.HashHex("sender", in.Sender), 24*time.Hour) {
 			return nil, true // the limit was already announced today
 		}
 		return text(tr(lang, "Бүгінгі сұрақ лимиті бітті.", "Лимит вопросов на сегодня исчерпан.", "Today's question limit is used up.")), true
@@ -252,12 +252,12 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 			return nil, false
 		}
 	}
-	if agentV2On() && len(plan.Actions) == 0 && certOpen && (sess.Step == "org" || sess.Step == "region") && in.Document == nil && !in.Forwarded && in.Sender == in.Chat &&
+	if agentV2For(ctx) && len(plan.Actions) == 0 && certOpen && (sess.Step == "org" || sess.Step == "region") && in.Document == nil && !in.Forwarded && in.Sender == in.Chat &&
 		certOrgAnswer(q) {
 		// The organisation / city answer of an open certificate dialog belongs to the dialog, not to the model.
 		plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "certificate", Lang: lang}}}
 	}
-	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut && agentV2On() {
+	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut && agentV2For(ctx) {
 		return agentV2Private(ctx, s, in, q, lang, u, uid, consentUID, &thread, sess, certOpen, status, grant)
 	}
 	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut {

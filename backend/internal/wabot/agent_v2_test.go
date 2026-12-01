@@ -1098,3 +1098,89 @@ func TestV2CompactionRunsInTheBackgroundWhenTheWindowFills(t *testing.T) {
 		t.Fatal("no summary was stored")
 	}
 }
+
+func TestV2AllowListSelectsChatsAndGroupSenders(t *testing.T) {
+	s := env(t, true)
+	t.Setenv("WA_AGENT_ENABLED", "true")
+	t.Setenv("WA_AGENT_V2", "false")
+	t.Setenv("WA_GROUP_KEYWORDS", "")
+	memLimits(t)
+	ai := useAI(t)
+	ai.answer = "Ескі жол."
+	oldPlan := PlanAgent
+	PlanAgent = func(context.Context, chat.WAAgentInput) (chat.WAAgentPlan, error) {
+		return chat.WAAgentPlan{Lang: "kk", Reply: "Ескі жоспар."}, nil
+	}
+	t.Cleanup(func() { PlanAgent = oldPlan })
+	m := useModel(t, sayStep("Жаңа агент."))
+	inChat, outChat := nextChat(false), nextChat(false)
+	inGroupSender, outGroupSender := nextChat(false), nextChat(false)
+	t.Setenv("WA_AGENT_V2_ALLOW", "+"+v2Digits(inChat)+" , "+strings.ToUpper(inGroupSender)+", 7 (000) 000-00-00")
+	s = Load()
+	ctx := context.Background()
+	if out := Handle(ctx, s, Incoming{ID: "a1", Chat: inChat, Text: "сәлем"}); len(out) != 1 || out[0].Text != "Жаңа агент." {
+		t.Fatalf("allow-listed private chat: %+v", out)
+	}
+	if out := Handle(ctx, s, Incoming{ID: "a2", Chat: outChat, Text: "сәлем"}); len(out) != 1 || out[0].Text != "Ескі жоспар." {
+		t.Fatalf("a chat outside the list must stay on the old path: %+v", out)
+	}
+	if out := Handle(ctx, s, groupIn(nextChat(true), inGroupSender, "Сива, грант дегеніміз не?")); len(out) != 1 || out[0].Text != "Жаңа агент." {
+		t.Fatalf("a group message of an allow-listed sender: %+v", out)
+	}
+	if out := Handle(ctx, s, groupIn(nextChat(true), outGroupSender, "Сива, грант дегеніміз не?")); len(out) != 1 || out[0].Text != "Ескі жол." {
+		t.Fatalf("a group sender outside the list must stay on the old path: %+v", out)
+	}
+	if m.calls() != 2 {
+		t.Fatalf("v2 model calls %d, want 2", m.calls())
+	}
+}
+
+func TestV2AllowListMatchingIsFormatTolerantAndKeyed(t *testing.T) {
+	s := env(t, true)
+	t.Setenv("WA_AGENT_V2_ALLOW", "+7 (701) 000-00-01, 77010000002@s.whatsapp.net, 123456789012345@lid")
+	in := func(who string) Incoming { return Incoming{Sender: who} }
+	for _, who := range []string{"77010000001@s.whatsapp.net", "77010000002:14@s.whatsapp.net", "123456789012345@lid"} {
+		if !v2Allowed(s, in(who)) {
+			t.Errorf("%s must be allowed", who)
+		}
+	}
+	for _, who := range []string{"77010000003@s.whatsapp.net", "", "x@g.us"} {
+		if v2Allowed(s, in(who)) {
+			t.Errorf("%q must not be allowed", who)
+		}
+	}
+	if v2Allowed(Settings{}, in("77010000001@s.whatsapp.net")) {
+		t.Error("without the data key nothing can be compared")
+	}
+	t.Setenv("WA_AGENT_V2_ALLOW", "")
+	if v2Allowed(s, in("77010000001@s.whatsapp.net")) {
+		t.Error("an empty list allows nobody")
+	}
+}
+
+func TestV2ShadowCoversMessagesOutsideTheAllowList(t *testing.T) {
+	s := env(t, true)
+	t.Setenv("WA_AGENT_V2", "false")
+	t.Setenv("WA_AGENT_V2_SHADOW", "true")
+	t.Setenv("WA_GROUP_KEYWORDS", "")
+	t.Setenv("OPENAI_API_KEY", "sk-test-not-used")
+	allowed := nextChat(false)
+	t.Setenv("WA_AGENT_V2_ALLOW", v2Digits(allowed))
+	memLimits(t)
+	ai := useAI(t)
+	ai.answer = "Ескі жол."
+	m := useModel(t, sayStep("жаңа"))
+	s = Load()
+	// outside the list: the old path answers and the shadow runs
+	Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, грант дегеніміз не?"))
+	waitShadow()
+	if m.calls() != 1 || ai.calls != 1 {
+		t.Fatalf("shadow/old: v2=%d old=%d", m.calls(), ai.calls)
+	}
+	// inside the list: V2 answers for real and there is no extra shadow run
+	Handle(context.Background(), s, groupIn(nextChat(true), allowed, "Сива, грант дегеніміз не?"))
+	waitShadow()
+	if m.calls() != 2 || ai.calls != 1 {
+		t.Fatalf("allow-listed: v2=%d old=%d", m.calls(), ai.calls)
+	}
+}

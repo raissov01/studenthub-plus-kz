@@ -113,7 +113,8 @@ func Handle(ctx context.Context, s Settings, in Incoming) []Reply {
 	case paused(ctx, s):
 		return nil
 	}
-	if agentV2Shadow() {
+	ctx = withV2(ctx, s, in)
+	if agentV2Shadow(ctx) {
 		startShadow(ctx, s, in)
 	}
 	if in.Group {
@@ -171,7 +172,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		_, _ = spend()
 		return quote(CrisisText(lang))
 	}
-	if agentV2On() && !keyword {
+	if agentV2For(ctx) && !keyword {
 		// V2 answers only what was addressed to the bot; an unprompted keyword hit stays on the cheap old path
 		return groupAgentV2(ctx, s, in, q, addressed, keyword, lang, g, snd)
 	}

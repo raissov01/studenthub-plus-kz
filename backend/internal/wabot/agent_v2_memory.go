@@ -69,7 +69,7 @@ func (p memoryContext) Remember(ctx context.Context, s Settings, r *ContextReque
 	if st != nil {
 		r.state = st
 	}
-	if !agentV2On() {
+	if !agentV2For(ctx) {
 		return
 	}
 	userID := r.UserID

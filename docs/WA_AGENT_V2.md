@@ -94,6 +94,7 @@ operator or hand-over.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `WA_AGENT_V2` | `false` | the agent answers (private and groups). Needs `WA_AGENT_ENABLED` (default true) for the private chat |
+| `WA_AGENT_V2_ALLOW` | empty | comma-separated WhatsApp numbers or JIDs (`+7 701 …`, `7701…@s.whatsapp.net`): with `WA_AGENT_V2` off, their private chats and the group messages THEY write are answered by the agent; everyone else stays on the old path (and in shadow, if on). Entries and senders are reduced to the digits of the user part and compared as keyed hashes (`HMAC` with `WA_DATA_KEY`); the list is never logged. Without `WA_DATA_KEY` nobody matches |
 | `WA_AGENT_V2_SHADOW` | `false` | with V2 off: the old path answers, the agent runs beside it in dry-run mode and logs metadata only |
 | `WA_AGENT_V2_SHADOW_DAILY` | `300` | shadow turns per day (its own counter; it never touches the real path's limits) |
 | `LLM_PLANNER` | `LLM_PRIMARY` | the model of the agent loop (`docs/LLM_LAYER.md`); it must support tool calling |

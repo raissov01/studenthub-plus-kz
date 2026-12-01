@@ -36,8 +36,64 @@ import (
 // agentV2On: WA_AGENT_V2 (default off).
 func agentV2On() bool { return config.Bool("WA_AGENT_V2", false) }
 
-// agentV2Shadow: WA_AGENT_V2_SHADOW with V2 itself off.
-func agentV2Shadow() bool { return !agentV2On() && config.Bool("WA_AGENT_V2_SHADOW", false) }
+// agentV2Shadow: WA_AGENT_V2_SHADOW, for the messages V2 does not answer.
+func agentV2Shadow(ctx context.Context) bool {
+	return !agentV2For(ctx) && config.Bool("WA_AGENT_V2_SHADOW", false)
+}
+
+type v2Key struct{}
+
+// v2Allowed: WA_AGENT_V2_ALLOW lists WhatsApp numbers or JIDs (comma separated) that get the agent even while
+// WA_AGENT_V2 is off: their private chats, and the group messages they write. Entries and senders are reduced to the
+// digits of the user part and compared as keyed hashes; the list is never logged or kept in clear text.
+func v2Allowed(s Settings, in Incoming) bool {
+	list := config.List("WA_AGENT_V2_ALLOW", "")
+	if len(list) == 0 || len(s.Key) != 32 {
+		return false
+	}
+	who := v2Digits(in.Sender)
+	if who == "" {
+		return false
+	}
+	want := s.HashHex("v2allow", who)
+	for _, e := range list {
+		if d := v2Digits(e); d != "" && s.HashHex("v2allow", d) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// v2Digits: the digits of the user part of a number or JID («+7 701 123 45 67», «77011234567:12@s.whatsapp.net»).
+func v2Digits(id string) string {
+	id = strings.TrimSpace(id)
+	if i := strings.IndexByte(id, '@'); i >= 0 {
+		id = id[:i]
+	}
+	if i := strings.IndexByte(id, ':'); i >= 0 {
+		id = id[:i]
+	}
+	var b strings.Builder
+	for _, r := range id {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// withV2 records, once per message, whether the agent answers it: the global flag or the allow-list.
+func withV2(ctx context.Context, s Settings, in Incoming) context.Context {
+	return context.WithValue(ctx, v2Key{}, agentV2On() || v2Allowed(s, in))
+}
+
+// agentV2For: does the agent answer the message this context belongs to? Without a mark it is the global flag.
+func agentV2For(ctx context.Context) bool {
+	if v, ok := ctx.Value(v2Key{}).(bool); ok {
+		return v
+	}
+	return agentV2On()
+}
 
 // ---------- context (the one place the memory package plugs in) ----------
 

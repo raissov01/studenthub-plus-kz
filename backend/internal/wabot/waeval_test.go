@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/testdb"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/waeval"
 )
@@ -36,6 +37,7 @@ type evalNet struct {
 	base    http.RoundTripper
 	llmHost string
 	compat  bool // rewrite the request for models that reject max_tokens / temperature (gpt-5 family)
+	pass    bool // v2: provider hosts pass through untouched
 	claude  bool // Anthropic endpoint: no temperature, no json_object response format, JSON may come in a code fence
 	mu      sync.Mutex
 	usage   waeval.Usage
@@ -58,6 +60,8 @@ func jsonResp(req *http.Request, status int, v any) *http.Response {
 
 func (n *evalNet) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch {
+	case n.pass && (req.URL.Host == "api.openai.com" || req.URL.Host == "api.anthropic.com"):
+		return n.base.RoundTrip(req) // v2: the llm layer talks to the providers itself; usage comes from the agent loop
 	case req.URL.Host == n.llmHost && strings.HasSuffix(req.URL.Path, "/chat/completions"):
 		return n.model(req)
 	case req.URL.Host == "geocoding-api.open-meteo.com":
@@ -211,6 +215,7 @@ type evalAgent struct {
 	mu    sync.Mutex
 	plans []waeval.ToolCall
 	asks  []waeval.ToolCall
+	usage waeval.Usage
 }
 
 func (a *evalAgent) Name() string { return "wabot-" + a.mode }
@@ -223,13 +228,33 @@ func kindToTool(kind string) string {
 	return ""
 }
 
+// v2ToolCall maps a model tool call of the v2 agent to the evaluation vocabulary.
+func v2ToolCall(c llm.ToolCall) (waeval.ToolCall, bool) {
+	name := c.Name
+	switch name {
+	case "no_reply", "remember_fact", "account_link_help":
+		return waeval.ToolCall{}, false
+	case "job_status":
+		name = "status"
+	case "cancel_job":
+		name = "cancel"
+	}
+	args := map[string]any{}
+	_ = json.Unmarshal([]byte(c.Args), &args)
+	if v, ok := args["per_part"]; ok {
+		args["perPart"] = v
+	}
+	return waeval.ToolCall{Name: name, Intent: name == "grades" || name == "timetable" || name == "certificate", Params: args}, true
+}
+
 // newEvalAgent installs the fixtures once; live selects the real planner and answer service.
 func newEvalAgent(t *testing.T, mode string, live bool) *evalAgent {
 	t.Helper()
 	testdb.Need(t)
 	s := env(t, true)
 	t.Setenv("WA_GROUP_KEYWORDS", "false")
-	t.Setenv("WA_AGENT_ENABLED", fmt.Sprint(mode == "agent"))
+	t.Setenv("WA_AGENT_ENABLED", fmt.Sprint(mode != "legacy"))
+	t.Setenv("WA_AGENT_V2", fmt.Sprint(mode == "v2"))
 	s = Load()
 	a := &evalAgent{t: t, s: s, mode: mode, clock: &vclock{now: time.Now(), hits: map[string][]time.Time{}}}
 	oldAllow := allow
@@ -265,12 +290,43 @@ func newEvalAgent(t *testing.T, mode string, live bool) *evalAgent {
 		a.mu.Unlock()
 		return realAsk(ctx, lang, mode, q, tone, allow)
 	}
-	if live {
-		llm, err := url.Parse(envOr("OPENAI_BASE_URL", "https://api.openai.com/v1"))
-		if err != nil {
-			t.Fatal(err)
+	if mode == "v2" {
+		oldModel := chat.AgentModel
+		if !live {
+			oldModel = func(context.Context, llm.Request, []llm.Tool) (llm.Response, error) {
+				return llm.Response{Text: "Ответ SIVA.", FinishReason: "stop"}, nil
+			}
 		}
-		a.net = &evalNet{base: http.DefaultTransport, llmHost: llm.Host, compat: strings.HasPrefix(chat.Model(), "gpt-5"), claude: strings.Contains(llm.Host, "anthropic")}
+		chat.AgentModel = func(ctx context.Context, req llm.Request, tools []llm.Tool) (llm.Response, error) {
+			resp, err := oldModel(ctx, req, tools)
+			if err != nil {
+				return resp, err
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.usage = a.usage.Add(waeval.Usage{Calls: 1, InputTokens: resp.Usage.PromptTokens, CachedTokens: resp.Usage.CachedTokens, OutputTokens: resp.Usage.CompletionTokens})
+			for _, c := range resp.ToolCalls {
+				if tc, ok := v2ToolCall(c); ok {
+					a.plans = append(a.plans, tc)
+				}
+			}
+			if len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Text) != "" {
+				a.plans = append(a.plans, waeval.ToolCall{Name: "chat"})
+			}
+			return resp, nil
+		}
+		t.Cleanup(func() { chat.AgentModel = oldModel })
+	}
+	if live {
+		host := "api.openai.com"
+		if mode != "v2" {
+			base, err := url.Parse(envOr("OPENAI_BASE_URL", "https://api.openai.com/v1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			host = base.Host
+		}
+		a.net = &evalNet{base: http.DefaultTransport, llmHost: host, pass: mode == "v2", compat: mode != "v2" && strings.HasPrefix(chat.Model(), "gpt-5"), claude: mode != "v2" && strings.Contains(host, "anthropic")}
 		old := http.DefaultTransport
 		http.DefaultTransport = a.net
 		t.Cleanup(func() { http.DefaultTransport = old })
@@ -330,7 +386,7 @@ func (c *evalConv) Send(ctx context.Context, t waeval.Turn) (waeval.Observed, er
 		a.net.reset()
 	}
 	a.mu.Lock()
-	a.plans, a.asks = nil, nil
+	a.plans, a.asks, a.usage = nil, nil, waeval.Usage{}
 	a.mu.Unlock()
 	timetable0, grades0, certs0, quiz0 := a.tools.timetable, a.tools.grades, a.tools.certs, len(*a.quiz)
 	replies := Handle(ctx, a.s, in)
@@ -361,7 +417,11 @@ func (c *evalConv) Send(ctx context.Context, t waeval.Turn) (waeval.Observed, er
 	for _, q := range (*a.quiz)[quiz0:] {
 		obs.Tools = append(obs.Tools, waeval.ToolCall{Name: "quiz", Params: map[string]any{"total": q.Count, "parts": q.Parts, "perPart": q.PerPart, "lang": q.Lang, "topic": q.Topic, "hasSource": q.Source != "" || len(q.Data) > 0}})
 	}
-	if a.net != nil {
+	if a.mode == "v2" {
+		a.mu.Lock()
+		obs.Usage = a.usage
+		a.mu.Unlock()
+	} else if a.net != nil {
 		usage, calls := a.net.take()
 		obs.Usage = usage
 		obs.Tools = append(obs.Tools, calls...)
@@ -409,7 +469,7 @@ func loadEval(t *testing.T) []waeval.Case {
 // (every case can be opened and answered without an agent error); it says nothing about answer quality.
 func TestWAEvalPlumbing(t *testing.T) {
 	cases := loadEval(t)
-	for _, mode := range []string{"agent", "legacy"} {
+	for _, mode := range []string{"agent", "legacy", "v2"} {
 		t.Run(mode, func(t *testing.T) {
 			a := newEvalAgent(t, mode, false)
 			r := waeval.Run(context.Background(), a, cases, waeval.Options{Label: "plumbing-" + mode, Model: "fake", TurnTimeout: 30 * time.Second})
@@ -425,17 +485,22 @@ func TestWAEval(t *testing.T) {
 	if os.Getenv("SIVA_WA_EVAL") != "1" {
 		t.Skip("set SIVA_WA_EVAL=1 (and OPENAI_API_KEY / SIVA_WA_EVAL_MODEL) to run the billable evaluation")
 	}
+	mode := envOr("SIVA_WA_EVAL_MODE", "agent")
+	if mode == "v2" {
+		// the llm layer: LLM_PRIMARY / LLM_FALLBACK and the provider keys come from the environment
+	} else {
+		mode = envOr("SIVA_WA_EVAL_MODE", "agent")
+	}
 	for k, v := range map[string]string{"OPENAI_MODEL": os.Getenv("SIVA_WA_EVAL_MODEL"), "OPENAI_BASE_URL": os.Getenv("SIVA_WA_EVAL_BASE_URL"), "OPENAI_API_KEY": os.Getenv("SIVA_WA_EVAL_API_KEY")} {
-		if v != "" {
+		if v != "" && mode != "v2" {
 			t.Setenv(k, v)
 		}
 	}
 	if !chat.Ready() {
 		t.Fatal("no model credential: set OPENAI_API_KEY or SIVA_WA_EVAL_API_KEY")
 	}
-	mode := envOr("SIVA_WA_EVAL_MODE", "agent")
-	if mode != "agent" && mode != "legacy" {
-		t.Fatalf("SIVA_WA_EVAL_MODE must be agent or legacy, got %q", mode)
+	if mode != "agent" && mode != "legacy" && mode != "v2" {
+		t.Fatalf("SIVA_WA_EVAL_MODE must be agent, legacy or v2, got %q", mode)
 	}
 	cases := selectCases(t, loadEval(t))
 	label := envOr("SIVA_WA_EVAL_LABEL", chat.Model()+"-"+mode)
