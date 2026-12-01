@@ -60,3 +60,18 @@ func Reset(ctx context.Context, key string) {
 		_, _ = p.Exec(ctx, `delete from rate_limits where key = $1`, key)
 	}
 }
+
+// Prune deletes counters whose window ended more than olderThan ago. Windows are at most a day long, so a
+// two-day margin never removes a live counter. Rows are never read again after their window, they only pile up
+// (every login, chat and upload throttle writes one per key and window). Returns the number of rows removed.
+func Prune(ctx context.Context, olderThan time.Duration) (int64, error) {
+	p, err := db.Pool(ctx)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := p.Exec(ctx, `delete from rate_limits where window_start < $1`, time.Now().Add(-olderThan))
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}

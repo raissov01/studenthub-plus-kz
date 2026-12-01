@@ -17,6 +17,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
 func init() {
@@ -214,6 +215,12 @@ func cron(w http.ResponseWriter, r *http.Request) {
 	}
 	line, _ := json.Marshal(res)
 	log.Printf("notify cron %s", line)
+	// hourly housekeeping: expired rate_limits windows (best effort, never fails the run)
+	if n, err := ratelimit.Prune(ctx, 48*time.Hour); err != nil {
+		log.Printf("notify cron: rate_limits prune: %v", err)
+	} else if n > 0 {
+		log.Printf("notify cron: pruned %d rate_limits rows", n)
+	}
 	if res.Failed == 0 && res.Uncertain == 0 {
 		recordCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
