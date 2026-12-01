@@ -75,6 +75,8 @@ test('a malformed number never leaves the browser', async ({ page, lang }) => {
 });
 
 test('the one-time link: nothing is spent on opening, the token leaves the address bar, the button spends it', async ({ page, lang }) => {
+  // the link page has no onboarding: the device language comes from the saved state
+  await page.addInitScript(l => { try { localStorage.setItem('studenthub.v1', JSON.stringify({ v: 1, lang: l })); } catch { /* ignore */ } }, lang);
   await enable(page);
   const bodies: unknown[] = [];
   await page.route('**/api/auth/whatsapp/link', route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, redirect: '/grades?t=platonus' } }); });
