@@ -156,6 +156,10 @@ func parseMessage(e *events.Message, self []types.JID, pn func(types.JID) (types
 			}
 		}
 		in.Forwarded = ci.GetIsForwarded() || ci.GetForwardingScore() > 0
+		if q := ci.GetQuotedMessage(); q != nil {
+			qt, _ := extractText(q)
+			in.QuotedText = clipQuoted(qt)
+		}
 	}
 	addressed := in.Mentioned || in.ReplyToBot || imageCaptionAddressed(text)
 	if image := m.GetImageMessage(); image != nil && (!group || (addressed && !in.Forwarded && !in.FromMe)) {
@@ -178,4 +182,18 @@ func imageCaptionAddressed(text string) bool {
 		}
 	}
 	return imageCaptionTrigger.MatchString(strings.ReplaceAll(text, "\r\n", "\n"))
+}
+
+// clipQuoted keeps at most 500 characters of the quoted text, without control characters.
+func clipQuoted(s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' {
+			return -1
+		}
+		return r
+	}, s))
+	if r := []rune(s); len(r) > 500 {
+		s = string(r[:500])
+	}
+	return s
 }

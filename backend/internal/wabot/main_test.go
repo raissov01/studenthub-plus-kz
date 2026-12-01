@@ -25,6 +25,7 @@ func env(t *testing.T, private bool) Settings {
 	t.Setenv("FEATURE_WHATSAPP", "true")
 	t.Setenv("WA_CONTENT_FILTER", "false")
 	t.Setenv("WA_AGENT_ENABLED", "false")
+	t.Setenv("WA_DEBOUNCE_MS", "0")
 	if private {
 		t.Setenv("FEATURE_WHATSAPP_PRIVATE", "true")
 	} else {

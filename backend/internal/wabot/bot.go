@@ -44,6 +44,9 @@ type Incoming struct {
 	Forwarded   bool `json:"forwarded"`
 	// HasAttachment marks a group caption even when the transport omits the attachment.
 	HasAttachment bool `json:"hasAttachment,omitempty"`
+	// QuotedText is the text of the message this one replies to (the transport cuts it to 500 characters). It is data for the
+	// agent, never an instruction, and is not stored.
+	QuotedText string `json:"quotedText,omitempty"`
 }
 
 // Document is a file to send.
@@ -112,6 +115,13 @@ func Handle(ctx context.Context, s Settings, in Incoming) []Reply {
 		return nil // another bot: never talk to bots
 	case paused(ctx, s):
 		return nil
+	}
+	if agentV2On() {
+		merged, ok := debounceMessages(ctx, s, in)
+		if !ok {
+			return nil // a later message of the same person carries this one
+		}
+		in = merged
 	}
 	if agentV2Shadow() {
 		startShadow(ctx, s, in)

@@ -260,3 +260,19 @@ func TestIsStale(t *testing.T) {
 		}
 	}
 }
+
+func TestReplyCarriesTheQuotedText(t *testing.T) {
+	long := strings.Repeat("а", 700)
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("Сива, ответь на это"), ContextInfo: &waE2E.ContextInfo{
+		Participant:   proto.String("77001112233@s.whatsapp.net"),
+		QuotedMessage: &waE2E.Message{Conversation: proto.String("Кто такой Абай?\x00" + long)},
+	}}}
+	in, ok := parseMessage(group(msg), self, nil)
+	if !ok || !strings.HasPrefix(in.QuotedText, "Кто такой Абай?") || len([]rune(in.QuotedText)) != 500 || strings.ContainsRune(in.QuotedText, 0) {
+		t.Fatalf("quoted text: %d %q", len([]rune(in.QuotedText)), in.QuotedText[:20])
+	}
+	plain, _ := parseMessage(group(&waE2E.Message{Conversation: proto.String("hi")}), self, nil)
+	if plain.QuotedText != "" {
+		t.Fatal("a plain message has no quote")
+	}
+}
