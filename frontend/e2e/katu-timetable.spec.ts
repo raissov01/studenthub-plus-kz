@@ -7,8 +7,10 @@ import type { Lang } from '../src/lib/types';
    importer, the parser, idempotency, change alerts, precedence and RLS are covered by backend/internal/katutt tests. */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const todayWd = () => (new Date().getDay() + 6) % 7;
+// the app's «today» is Asia/Almaty's; the runner's clock is UTC, a different day from 19:00 UTC
+const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' }));
+const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
+const todayWd = () => (almaty(new Date()).getDay() + 6) % 7;
 
 const G1 = { group_id: 901, code: '06-057-26-01', institute: 'Институт бизнеса и цифровых технологий', course: 1, programme: 'В057 "Бағдарламалық инженерия"', lang: 'kk', stale: false };
 const G2 = { group_id: 902, code: '06-057-26-02', institute: 'Институт бизнеса и цифровых технологий', course: 1, programme: 'В057 "Бағдарламалық инженерия"', lang: 'kk', stale: false };

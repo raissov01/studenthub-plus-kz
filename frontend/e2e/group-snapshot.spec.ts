@@ -6,7 +6,8 @@ import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' })); // the app's «today» is Almaty's, the runner's clock is UTC
+const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
 const UID = 701;
 const official = (code: string, gid: number) => ({
   group_id: gid, code, base_code: code, institute: 'Институт бизнеса и цифровых технологий', course: 1, programme: 'В057 "Бағдарламалық инженерия"', lang: 'kk',

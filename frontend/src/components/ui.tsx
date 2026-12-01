@@ -87,10 +87,11 @@ export function Seg({ items, cur, onPick, className, filter, label }: { items: [
     const focusTab = () => {
       const root = list.isConnected ? list : document.querySelectorAll<HTMLElement>('[role="tablist"]')[nth];
       const tab = root?.querySelectorAll<HTMLElement>('[role="tab"]')[n];
-      if (tab && document.activeElement !== tab) tab.focus();
+      const active = document.activeElement;
+      if (tab && active !== tab && (!active || active === document.body || !active.isConnected)) tab.focus(); // only when the focus was lost
     };
     requestAnimationFrame(focusTab);
-    setTimeout(focusTab, 120);
+    for (const ms of [60, 200, 500, 1000]) setTimeout(focusTab, ms);
   };
   return (
     <div className={cls} role="tablist" aria-label={label} onKeyDown={onKey}>

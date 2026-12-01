@@ -9,7 +9,8 @@ import type { Lang } from '../src/lib/types';
    internal/server/verify_starosta_test.go. */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' })); // the app's «today» is Almaty's, the runner's clock is UTC
+const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 
 function mock(lang: Lang) {

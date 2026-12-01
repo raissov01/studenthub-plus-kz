@@ -136,7 +136,8 @@ test('a laptop browser shows no install chip', async ({ page, lang }) => {
 /* ---------- the installed app without internet ---------- */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' })); // the app's «today» is Almaty's, the runner's clock is UTC
+const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
 const USER = { id: 702, telegramId: 70200, email: null, name: 'Аружан Тест', lang: 'kk', university: 'Сейфуллин университеті', faculty: 'business', course: 2, role: 'student', consentAt: '2026-01-01T00:00:00Z', isAdult: true, scopes: [], platonusLinked: true };
 const GROUP = { id: 7, university: 'Сейфуллин университеті', name: 'ВТ-21-1', join_code: 'ABCDEFGH', semester_start: null, role: 'member', members: 24 };
 const SNAP = '2026-11-23T05:00:00Z';
