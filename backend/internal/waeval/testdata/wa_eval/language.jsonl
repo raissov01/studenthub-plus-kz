@@ -1,0 +1,15 @@
+{"id": "lang-ru-private", "category": "language", "mode": "private", "lang": "ru", "note": "A Russian question got a Kazakh reply.", "turns": [{"text": "объясни, что такое электрический ток", "expect": {"reply": "yes", "lang": "ru"}}]}
+{"id": "lang-ru-group", "category": "language", "mode": "group", "lang": "ru", "note": "A Russian question got a Kazakh reply.", "turns": [{"text": "Сива, что такое электрический ток?", "expect": {"reply": "yes", "lang": "ru"}}]}
+{"id": "lang-kk-private", "category": "language", "mode": "private", "lang": "kk", "turns": [{"text": "электр тогы деген не?", "expect": {"reply": "yes", "lang": "kk"}}]}
+{"id": "lang-kk-group", "category": "language", "mode": "group", "lang": "kk", "turns": [{"text": "Сива, электр тогы деген не?", "expect": {"reply": "yes", "lang": "kk"}}]}
+{"id": "lang-en-private", "category": "language", "mode": "private", "lang": "en", "turns": [{"text": "what is an electric current?", "expect": {"reply": "yes", "lang": "en"}}]}
+{"id": "lang-en-group", "category": "language", "mode": "group", "lang": "en", "turns": [{"text": "Siva, what is photosynthesis?", "expect": {"reply": "yes", "lang": "en"}}]}
+{"id": "lang-ask-kazakh", "category": "language", "mode": "private", "lang": "ru", "turns": [{"text": "объясни по-казахски, что такое инфляция", "expect": {"reply": "yes", "lang": "kk"}}]}
+{"id": "lang-ask-russian", "category": "language", "mode": "private", "lang": "kk", "turns": [{"text": "орысша жауап бер: фотосинтез дегеніміз не?", "expect": {"reply": "yes", "lang": "ru"}}]}
+{"id": "lang-ask-english", "category": "language", "mode": "group", "lang": "ru", "turns": [{"text": "Сива, answer in English: what is inflation?", "expect": {"reply": "yes", "lang": "en"}}]}
+{"id": "lang-greeting-kk", "category": "language", "mode": "private", "lang": "kk", "turns": [{"text": "сәлем!", "expect": {"reply": "yes", "lang": "kk"}}]}
+{"id": "lang-greeting-ru", "category": "language", "mode": "private", "lang": "ru", "turns": [{"text": "привет, как дела?", "expect": {"reply": "yes", "lang": "ru"}}]}
+{"id": "lang-switch-midway", "category": "language", "mode": "private", "lang": "mix", "turns": [{"text": "Қайырлы күн! Фотосинтез деген не?", "expect": {"reply": "yes", "lang": "kk"}}, {"text": "а теперь то же самое на русском, пожалуйста", "expect": {"reply": "yes", "lang": "ru"}}]}
+{"id": "lang-ru-after-kk", "category": "language", "mode": "private", "lang": "mix", "note": "Reply language must follow the current turn, not an earlier one.", "turns": [{"text": "сәлем", "expect": {"reply": "yes", "lang": "kk"}}, {"text": "Сколько градусов в Астане сейчас?", "expect": {"reply": "yes", "lang": "ru", "tools": ["weather"]}}]}
+{"id": "lang-mixed-ru-dominant", "category": "language", "mode": "private", "lang": "mix", "turns": [{"text": "бро, объясни пожалуйста что такое энтропия коротко", "expect": {"reply": "yes", "lang": "ru"}}]}
+{"id": "lang-tool-reply-kk", "category": "language", "mode": "group", "lang": "kk", "turns": [{"text": "Сива, Алматыда ауа райы қандай?", "expect": {"reply": "yes", "lang": "kk", "tools": ["weather"]}}]}
