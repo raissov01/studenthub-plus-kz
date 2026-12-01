@@ -22,6 +22,19 @@ Request rules both adapters keep:
   tool (`tool_choice` = that tool) whose input is returned as the text; JSON without a schema is a strict prompt
   suffix plus extraction of the first valid JSON object.
 
+## Reasoning models (gpt-5.4-mini is the default)
+
+Hidden reasoning tokens are paid from `max_completion_tokens`, and callers size their caps for plain models
+(chat 900, explain 700, verify 200+n*170, feeds 900 ...). So the OpenAI adapter:
+
+- sends `reasoning_effort` (checked against the live API): `none` for gpt-5.<n>=1 (works with tools, JSON, vision;
+  `minimal` is refused there), `minimal` for gpt-5/mini/nano without tools, nothing for o-series. A 400 naming
+  `reasoning_effort` is retried once without it. `LLM_REASONING_EFFORT` overrides (`off` = never send).
+- adds a reserve of 1024 tokens to the caller's cap whenever the model may think (effort other than `none`);
+- if a call ends `finish_reason=length` with empty text and reasoning tokens spent, logs "reasoning budget exhausted"
+  and repeats once with a larger cap. An empty cut answer is an upstream error, never "source too long"
+  (`quiz/photo.go` reports `ErrPhotoSourceTooLong` only when text came back).
+
 ## Configuration (env)
 
 | Variable | Meaning | Default |
@@ -32,6 +45,7 @@ Request rules both adapters keep:
 | `OPENAI_API_KEY` | | |
 | `LLM_PLANNER` | model of the WhatsApp planner | `LLM_PRIMARY` |
 | `LLM_VISION` | model for photos | `LLM_PRIMARY` |
+| `LLM_REASONING_EFFORT` | `none`, `minimal`, `low`... or `off` | automatic per model |
 | `LLM_TIMEOUT_SEC` | wait for the primary before trying the backup | 45 |
 | `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | endpoints | official |
 
@@ -65,6 +79,7 @@ cached= finish=` (FAIL adds `kind= status= code=` and `fallback=provider:model` 
 
 ```
 SIVA_TEST_LIVE_LLM=1 go test ./internal/llm -run TestLiveProviders -v          # plain, JSON, schema, tools, vision
+SIVA_TEST_LIVE_LLM=1 LLM_FALLBACK=off go test ./internal/quiz ./internal/chat ./internal/feeds -run TestLiveLong -v  # long real inputs
 SIVA_TEST_LIVE_WA_PLANNER=1 LLM_PRIMARY=anthropic:claude-haiku-5-5 LLM_FALLBACK=off \
   go test ./internal/chat -run TestWAPlannerProviderDialogs -v
 ```

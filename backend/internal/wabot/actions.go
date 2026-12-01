@@ -39,6 +39,12 @@ func privateActions(ctx context.Context, s Settings, u *auth.User, in Incoming, 
 		state.done = true
 		req := strings.TrimSpace(a.Request)
 		if a.Action != "quiz" && a.Action != "voice" && a.Action != "menu" && a.Action != "exam" && u == nil {
+			if SignupOn() && s.Ready() {
+				if r, ok := handleSignup(c, s, in, s.HashHex("chat", in.Chat), req, lang, true); ok {
+					state.replies = r
+					return "A sign-up offer was prepared for this chat. Do not repeat it or invent other steps.", nil
+				}
+			}
 			state.replies = text(linkHelp(lang, s))
 			return "Account linking is required only for this personal-data task. A linking instruction was prepared.", nil
 		}

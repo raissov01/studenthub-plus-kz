@@ -409,6 +409,7 @@ func deliverable(ctx context.Context, s Settings) []OutMsg {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `delete from wa_outbox where id in (select id from wa_outbox o
 			where tries >= $1 or created_at <= now() - interval '24 hours' or
+				(delivery_kind in ('login_code','link_code') and created_at <= now() - interval '5 minutes') or
 				(delivery_kind = 'certificate' and not exists(select 1 from platonus_links p
 					where p.user_id=o.private_user_id and p.link_generation=o.certificate_link_generation))
 			order by created_at limit 256 for update skip locked)`, MaxTries); err != nil {
@@ -432,6 +433,7 @@ func deliverable(ctx context.Context, s Settings) []OutMsg {
 			         and not exists(select 1 from user_blocks b where b.user_id=u.id)))
 			   and (o.private_user_id is null or o.private_chat_hash=l.chat_hash)
 			   and (o.delivery_kind <> 'reminder' or l.remind_lessons)
+			   and (o.delivery_kind not in ('login_code','link_code') or o.created_at > clock_timestamp() - interval '5 minutes')
 			   and (o.delivery_kind <> 'certificate' or exists(select 1 from platonus_links p
 			        where p.user_id=o.private_user_id and p.link_generation=o.certificate_link_generation for share of p))
 			 order by o.created_at,o.delivery_seq limit 30 for update of o skip locked)
@@ -466,6 +468,11 @@ func deliverable(ctx context.Context, s Settings) []OutMsg {
 			} else if privateUID != 0 {
 				if !hmac.Equal(hash, s.Hash("chat", chat)) {
 					continue
+				}
+				if kind == "login_code" || kind == "link_code" { // the code text is sealed at rest
+					if body, err = s.Open(privateUID, body); err != nil {
+						continue
+					}
 				}
 			} else if kind == "legacy" && !strings.HasSuffix(chat, "@g.us") &&
 				(name != "" || mime != "" || len(data) > 0 || legacyPrivateNotice.MatchString(body)) {

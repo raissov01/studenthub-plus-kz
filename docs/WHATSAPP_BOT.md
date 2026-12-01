@@ -69,6 +69,8 @@ WhatsApp серверлері  <->  wabot (whatsmeow, studenthub-wabot)  --HTTP,
 | --- | --- |
 | `FEATURE_WHATSAPP` | Ботты қосады: топтағы сұрақ-жауап және жеке чаттағы жалпы сұрақтар (өшіргіш, төменде) |
 | `FEATURE_WHATSAPP_PRIVATE` | Жеке чаттың аккаунт мүмкіндіктері: байланыстыру коды, кесте, баға, справка, еске салу. Әдепкіде өшірулі: бірінші кезеңде тек топ іске қосылады |
+| `FEATURE_WA_SIGNUP` | WhatsApp-та тіркелу, Platonus-қа бір реттік сілтеме және сайтқа «WhatsApp арқылы кіру». Әдепкіде өшірулі; `FEATURE_WHATSAPP` пен `FEATURE_WHATSAPP_PRIVATE` те қосулы болуы керек. Толығырақ: [WA_SIGNUP.md](WA_SIGNUP.md) |
+| `WA_SIGNUP_DAILY` | Бүкіл бот үшін тәулігіне ең көбі қанша аккаунт WhatsApp арқылы ашылады (әдепкі 200) |
 | `WA_BOT_SECRET` | Ботпен ортақ құпия, >= 32 таңба |
 | `WA_DATA_KEY` | Деректерді шифрлау кілті, 64 hex таңба (`openssl rand -hex 32`) |
 | `WA_PAUSED` | `true`: бот үнсіз (жауап жоқ), API қосулы |

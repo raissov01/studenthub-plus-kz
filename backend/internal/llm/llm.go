@@ -99,11 +99,13 @@ type Usage struct {
 	TotalTokens      int `json:"total_tokens"`
 	// CachedTokens is the part of the prompt served from the provider's prompt cache.
 	CachedTokens int `json:"-"`
+	// ReasoningTokens is the hidden reasoning part of the completion (OpenAI GPT-5 / o-series).
+	ReasoningTokens int `json:"-"`
 }
 
 // Add sums two usages.
 func (u Usage) Add(o Usage) Usage {
-	return Usage{u.PromptTokens + o.PromptTokens, u.CompletionTokens + o.CompletionTokens, u.TotalTokens + o.TotalTokens, u.CachedTokens + o.CachedTokens}
+	return Usage{u.PromptTokens + o.PromptTokens, u.CompletionTokens + o.CompletionTokens, u.TotalTokens + o.TotalTokens, u.CachedTokens + o.CachedTokens, u.ReasoningTokens + o.ReasoningTokens}
 }
 
 // Response is the answer of one completion. FinishReason is normalised: stop, length, tool_calls, content_filter.

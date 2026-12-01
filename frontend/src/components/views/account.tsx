@@ -8,6 +8,7 @@ import { useApp } from '@/components/app';
 import { Icon, Row, Seg } from '@/components/ui';
 import { PlatonusCard } from '@/components/views/platonus';
 import { PlatonusReenterSheet, PlatonusSignInButton, PlatonusSignInForm, type PlatonusPending } from '@/components/views/platonus-signin';
+import { useWaSignIn, WaSignInButton, WaSignInForm } from '@/components/views/wa-signin';
 import { Addr, EmailSheet, EmailSignIn, PasswordSheet } from '@/components/views/account-email';
 import {
   ApiError, deleteAccount, downloadExport, getAccount, giveConsent, googleStartUrl, loadMe, signInWebApp, signInWidget,
@@ -202,7 +203,8 @@ export function SignInSheet() {
   // inside the Mini App Telegram stays the default; the Email tab exists only when the server can deliver codes
   const [tab, setTab] = useState<'tg' | 'email'>('tg');
   const [deep, setDeep] = useState(false);
-  const [view, setView] = useState<'main' | 'platonus'>('main');
+  const [view, setView] = useState<'main' | 'platonus' | 'wa'>('main');
+  const wa = useWaSignIn();
   const after = (needsConsent: boolean, note?: string, pltPending?: PlatonusPending) => {
     if (needsConsent) { openSheet(<ConsentSheet pltPending={pltPending} />); if (note) toast(note); }
     else { closeSheet(); toast(note || tt('Кірдіңіз', 'Вы вошли')); }
@@ -212,17 +214,19 @@ export function SignInSheet() {
   // a plain form: it works in the Mini App too, unlike Google
   const platonus = cfg.platonusLogin && cfg.platonusUniversities.length > 0;
   if (view === 'platonus' && platonus) return <PlatonusSignInForm onBack={() => setView('main')} onDone={after} />;
+  if (view === 'wa' && wa) return <WaSignInForm onBack={() => setView('main')} onDone={after} />;
   return (
     <>
-      <h2>{cfg.emailAuth || google || platonus ? tt('Аккаунтқа кіру', 'Вход в аккаунт') : tt('Telegram арқылы кіру', 'Вход через Telegram')}</h2>
+      <h2>{cfg.emailAuth || google || platonus || wa ? tt('Аккаунтқа кіру', 'Вход в аккаунт') : tt('Telegram арқылы кіру', 'Вход через Telegram')}</h2>
       {deep && email ? null : <p className="small muted">{tt(
         'Кіру міндетті емес: профиль, жоспарлар мен сақталғандар осы құрылғыда кірмей-ақ жұмыс істейді. Аккаунт тек ортақ деректер керек әрекеттерге қажет.',
         'Вход необязателен: профиль, планы и сохранённое работают на этом устройстве и без него. Аккаунт нужен только для действий с общими данными.')}</p>}
-      {(google || platonus) && !(deep && email)
+      {(google || platonus || wa) && !(deep && email)
         ? <>
           <div className="sign-alt">
             {google ? <GoogleButton /> : null}
             {platonus ? <PlatonusSignInButton onClick={() => setView('platonus')} /> : null}
+            {wa ? <WaSignInButton onClick={() => setView('wa')} /> : null}
           </div>
           <p className="or-line" aria-hidden="true"><span>{tt('немесе', 'или')}</span></p>
         </>
