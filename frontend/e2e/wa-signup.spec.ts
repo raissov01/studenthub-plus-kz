@@ -51,11 +51,11 @@ test('number, code, signed in: the same screen whatever the number', async ({ pa
   await expect(dialog.locator('#waResend')).toBeDisabled();
   const go = dialog.getByRole('button', { name: label(lang, 'Кіру', 'Войти'), exact: true });
   await expect(go).toBeDisabled();
-  await dialog.locator('#waCode').fill('000000');
+  await dialog.locator('#waCode').fill('00000000');
   await go.click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await expect(dialog.locator('#waCode')).toHaveValue('');
-  await dialog.locator('#waCode').fill('123 456');
+  await dialog.locator('#waCode').fill('1234 5678');
   await go.click();
   await expect(page.locator('.toast')).toHaveText(label(lang, 'Кірдіңіз', 'Вы вошли'));
   await expect(dialog).toHaveCount(0);
@@ -102,7 +102,7 @@ test('the one-time link: whose account, a code from the chat, then the token is 
   await expect(page.locator('#waLinkCodeForm')).toBeVisible();
   expect(calls).toEqual(['peek', 'code']);
   await expect(page.locator('#waLinkConfirm')).toBeDisabled();
-  await page.locator('#waLinkCode').fill('123 456');
+  await page.locator('#waLinkCode').fill('1234 5678');
   await page.locator('#waLinkConfirm').click();
   await expect(page.locator('#waLinkDone')).toContainText(label(lang, 'WhatsApp-қа оралыңыз', 'вернитесь в WhatsApp'));
   expect(link).toEqual({ token: TOKEN, code: '12345678', replace: false });
@@ -122,7 +122,7 @@ test('a wrong code keeps the form; a spent link, a missing token and an off-site
   });
   await page.goto('/wa-link?a=1#t=' + TOKEN);
   await page.locator('#waLinkGo').click();
-  await page.locator('#waLinkCode').fill('000000');
+  await page.locator('#waLinkCode').fill('00000000');
   await page.locator('#waLinkConfirm').click();
   await expect(page.locator('#waLinkCodeForm [role=alert]')).toBeVisible(); // not getByRole: Next's route announcer is an alert too
   await expect(page.locator('#waLinkCodeForm')).toBeVisible();
