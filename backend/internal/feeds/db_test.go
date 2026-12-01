@@ -88,13 +88,15 @@ func TestCollectorPipeline(t *testing.T) {
 			{ExternalID: "78", URL: "https://t.me/med/78", Text: "Erasmus+ обмен для бакалавров: семестр в Польше, стипендия покрывает проживание. Подробности на сайте вуза.", PostedAt: &recent},
 		},
 	}
+	// moderation.Review compares the deadline with the real clock, so it must stay in the future whenever this runs
+	erasmusDeadline := time.Now().In(time.FixedZone("Almaty", 5*3600)).AddDate(0, 0, 30).Format("2006-01-02")
 	hack := Result{IsRelevant: true, Category: "hackathon", TitleKK: "Astana Code хакатоны", TitleRU: "Хакатон Astana Code",
 		SummaryKK: "Студенттерге арналған хакатон.", SummaryRU: "Хакатон для студентов.", Organizer: "Example", City: "Astana",
 		Deadline: "2026-11-20", Funding: "none", ApplyURL: "https://hack.example.kz/apply/astana-code", Confidence: 0.92}
 	hackRepost := hack
 	hackRepost.Confidence = 0.8
 	erasmus := Result{IsRelevant: true, Category: "exchange", TitleKK: "Erasmus+ алмасу", TitleRU: "Обмен Erasmus+",
-		SummaryKK: "Польшада семестр.", SummaryRU: "Семестр в Польше.", Deadline: "2026-12-01", Funding: "partly", Confidence: 0.95}
+		SummaryKK: "Польшада семестр.", SummaryRU: "Семестр в Польше.", Deadline: erasmusDeadline, Funding: "partly", Confidence: 0.95}
 	ai, calls := aiServer(t, map[string]Result{
 		"https://t.me/high/10": hack,
 		"https://t.me/high/12": {IsRelevant: false, Category: "other", Reason: "report about a past contest"},
@@ -174,14 +176,14 @@ func TestCollectorPipeline(t *testing.T) {
 	if _, err := edit(map[string]any{"title_kk": "x"}, map[string]any{"deadline": "2020-01-01"}, AlmatyToday(now)); err == nil {
 		t.Error("a past deadline must not be accepted in the editor")
 	}
-	exec(t, `update submissions set payload = payload || '{"title_kk": "Erasmus+ семестр Польшада", "deadline": "2026-12-01"}'::jsonb where id = $1`, subID)
+	exec(t, `update submissions set payload = payload || jsonb_build_object('title_kk', 'Erasmus+ семестр Польшада', 'deadline', $2::text) where id = $1`, subID, erasmusDeadline)
 	if err := db.Tx(ctxb(), func(tx pgx.Tx) error {
 		_, err := moderation.Review(ctxb(), tx, subID, admin, true, "")
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if st := q1[string](t, `select status || ':' || (data->>'title_kk') || ':' || deadline::text from feed_items where id = $1`, erasmusID); st != "published:Erasmus+ семестр Польшада:2026-12-01" {
+	if st := q1[string](t, `select status || ':' || (data->>'title_kk') || ':' || deadline::text from feed_items where id = $1`, erasmusID); st != "published:Erasmus+ семестр Польшада:"+erasmusDeadline {
 		t.Errorf("approved %s", st)
 	}
 	recs, _ = Published(ctxb())

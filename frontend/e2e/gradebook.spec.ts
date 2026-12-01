@@ -238,7 +238,8 @@ test('«Сессия калькуляторы»: steps hint → risky first → 
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await mock(page, lang);
   const sent: string[] = [];
-  page.on('request', r => { if (r.method() !== 'GET' && r.url().includes('/api/')) sent.push(`${r.method()} ${r.url()}`); });
+  // Product analytics batches POST /api/events on a 1.5 s timer (features/analytics/track.ts); it is not mark data.
+  page.on('request', r => { if (r.method() !== 'GET' && r.url().includes('/api/') && new URL(r.url()).pathname !== '/api/events') sent.push(`${r.method()} ${r.url()}`); });
   await onboard(page, lang);
   await page.goto('/grades');
   await expect(page.locator('#scOpen')).toContainText(t('Емтиханға жіберілесіз бе', 'Допустят ли к экзамену'));

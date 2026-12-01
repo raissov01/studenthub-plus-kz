@@ -46,11 +46,36 @@ func TestEtaMinutes(t *testing.T) {
 	}
 }
 
+// outsideLastMinute moves a time inside 23:59 Asia/Almaty back one minute, where an all-day shop is still open.
+func outsideLastMinute(t time.Time) time.Time {
+	if l := t.In(shopkit.Almaty); l.Hour() == 23 && l.Minute() == 59 {
+		return t.Add(-time.Minute)
+	}
+	return t
+}
+
+func TestOutsideLastMinute(t *testing.T) {
+	at := func(h, m, s int) time.Time { return time.Date(2026, 12, 1, h, m, s, 0, shopkit.Almaty) }
+	if got := outsideLastMinute(at(23, 59, 28)); got.In(shopkit.Almaty).Minute() != 58 {
+		t.Errorf("23:59:28 -> %v", got)
+	}
+	if got := outsideLastMinute(at(12, 0, 0)); !got.Equal(at(12, 0, 0)) {
+		t.Errorf("noon changed: %v", got)
+	}
+	hours := shopkit.Hours{Active: true, OpenDays: []int{1, 2, 3, 4, 5, 6, 7}, OpenTime: "00:00", CloseTime: "23:59"}
+	if !hours.OpenAt(outsideLastMinute(at(23, 59, 28))) {
+		t.Error("an all-day shop must be open at the adjusted time")
+	}
+}
+
 func TestEstimateEndpointEtaReminderAndReport(t *testing.T) {
 	testdb.Need(t)
 	realClock(t)
 	f := newShop(t, "pickup")
-	exec(t, `update print_shops set open_time = '00:00', close_time = '23:59' where id = $1`, f.shop) // open whenever the test runs
+	// Open the whole day. shopkit.Clock has no 24:00 and OpenAt excludes the closing minute, so 23:59 is
+	// closed at 23:59:xx: keep the API clock out of that last minute instead of failing once a day.
+	exec(t, `update print_shops set open_time = '00:00', close_time = '23:59' where id = $1`, f.shop)
+	Now = func() time.Time { return outsideLastMinute(time.Now()) }
 	// the estimate: public, the shop's own prices, nothing stored
 	w := do(t, "POST", "/api/print/estimate", 0, map[string]any{"shopId": f.shop, "items": []map[string]any{{"serviceId": f.print, "size": "A4", "copies": 3, "pages": 12}}})
 	if q := decode[struct{ Quote Quoted }](t, w).Quote; w.Code != 200 || q.Total != 12*2000*3 {
