@@ -828,7 +828,12 @@ func executeAgentQuiz(ctx context.Context, s Settings, in Incoming, u *auth.User
 	if !readyImport {
 		// Only generation treats the requested total as the final size. Keep
 		// the original partition choice through an import's key confirmation.
-		if a.Total > 0 && a.Parts > 0 && a.PerPart == 0 && a.Total%a.Parts == 0 {
+		if a.Parts == 1 {
+			// One part is the whole quiz. A per-part size left over from an earlier
+			// partition would split the next, larger total again.
+			a.PerPart = 0
+		}
+		if a.Total > 0 && a.Parts > 1 && a.PerPart == 0 && a.Total%a.Parts == 0 {
 			a.PerPart = a.Total / a.Parts
 		}
 		if a.Total > 0 && a.PerPart > 0 && a.Parts == 0 {

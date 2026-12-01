@@ -118,7 +118,8 @@ func TestRecovererLogsOnlySafeDiagnostics(t *testing.T) {
 type panicOnRedirect struct{ http.ResponseWriter }
 
 func (w panicOnRedirect) WriteHeader(status int) {
-	if status == http.StatusTemporaryRedirect {
+	// ServeMux answers a CONNECT subtree redirect with 301 before Go 1.26 and 307 after.
+	if status == http.StatusMovedPermanently || status == http.StatusTemporaryRedirect {
 		panic("synthetic redirect write failure")
 	}
 	w.ResponseWriter.WriteHeader(status)

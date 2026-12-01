@@ -135,3 +135,48 @@ func TestRelativeQuizTotalChecksReferenceAndBounds(t *testing.T) {
 		}
 	}
 }
+
+// The planner reports an explicit single part as Parts:1. A later count change
+// must keep it one quiz instead of inheriting the old per-part size.
+func TestSingleQuizSurvivesLaterCountChanges(t *testing.T) {
+	testdb.Need(t)
+	s := agentEnv(t)
+	who := nextChat(false)
+	requests := dialogQuiz(t)
+	const request, single, double, exact = "Сделай по этим темам 12 вопросов по 4", "не дели, одним квизом", "вдвое больше", "давай 30"
+	PlanAgent = func(_ context.Context, in chat.WAAgentInput) (chat.WAAgentPlan, error) {
+		action := chat.WAAction{Kind: "quiz", Source: "previous", Lang: "ru"}
+		switch in.Text {
+		case Normalize(dialogSource):
+			return chat.WAAgentPlan{Lang: "ru", Reply: "Темы получил."}, nil
+		case request:
+			action.Total, action.Parts, action.PerPart, action.Split = 12, 3, 4, true
+		case single:
+			action.Total, action.Parts, action.Split = 12, 1, true
+		case double:
+			action.Total = 24
+		case exact:
+			action.Total = 30
+		default:
+			t.Fatalf("unexpected input %q", in.Text)
+		}
+		return chat.WAAgentPlan{Lang: "ru", Actions: []chat.WAAction{action}}, nil
+	}
+	dialogMessage(t, s, who, "topics", dialogSource)
+	dialogMessage(t, s, who, "request", request)
+	for i, tc := range []struct {
+		id, text string
+		total    int
+	}{{"single", single, 12}, {"double", double, 24}, {"exact", exact, 30}} {
+		before := len(*requests)
+		out := dialogMessage(t, s, who, tc.id, tc.text)
+		state := dialogThread(t, s, who)
+		if len(*requests) != before+1 {
+			t.Fatalf("step %d: expected one new quiz, got %d", i, len(*requests)-before)
+		}
+		req := (*requests)[before]
+		if req.Count != tc.total || req.Parts > 1 || req.PerPart != 0 || req.Playable || state.Task.PerPart != 0 || state.Task.Parts > 1 || strings.Count(out, "https://") != 1 {
+			t.Fatalf("step %d: want one %d-question quiz, got request %+v, task parts=%d perPart=%d, links=%d", i, tc.total, req, state.Task.Parts, state.Task.PerPart, strings.Count(out, "https://"))
+		}
+	}
+}
