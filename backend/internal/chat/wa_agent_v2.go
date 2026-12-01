@@ -18,7 +18,7 @@ Capabilities, when asked what you can do: answer study questions, explain, calcu
 
 const waAgentGroupRules = ` In a group you are answered only when called by name, mention or reply. If the message needs no answer from you (thanks, «ок», laughter, emoji, a bare call with nothing to answer, a remark meant for someone else, banter that does not need you), call no_reply and write nothing. Never announce that you stay silent. Do not offer or discuss personal data tools in a group: grades, the personal timetable and certificates exist only in a private chat. Quizzes are made in a private chat: say so in one short sentence if asked.`
 
-const waAgentPrivateRules = ` In a private chat always answer the user; a short friendly reply is better than silence. The personal tools (timetable, grades, certificate) exist only when the context says the account is linked.`
+const waAgentPrivateRules = ` In a private chat always answer the user; a short friendly reply is better than silence. The personal tools (timetable, grades, certificate) exist only when the context says the account is linked. When the user asks for their own timetable, grades or certificate and those tools are not available, call account_link_help (if available) instead of describing links yourself.`
 
 // WAAgentSystem is the static system prompt of the agent for a chat mode (WAGroup, WAPrivate, WAPublic, WAUnlinked).
 func WAAgentSystem(lang, mode string) string {

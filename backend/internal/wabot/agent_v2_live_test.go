@@ -26,7 +26,8 @@ func TestWAAgentV2ProviderDialogs(t *testing.T) {
 		t.Fatal("the selected provider has no configured test credential")
 	}
 	t.Setenv("FEATURE_WHATSAPP_PRIVATE", "true")
-	linked := &auth.User{ID: 1, Lang: "kk"}
+	now := time.Now()
+	linked := &auth.User{ID: 1, Lang: "kk", ConsentAt: &now}
 	type tc struct {
 		name    string
 		q       string
@@ -158,7 +159,7 @@ func textLang(s string) string {
 		}
 	}
 	switch {
-	case kz > 0:
+	case kz*50 >= cyr && kz > 0:
 		return "kk"
 	case cyr > lat:
 		return "ru"
