@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
 type upstream struct {
@@ -48,6 +51,9 @@ func newUpstream(t *testing.T) *upstream {
 	t.Setenv("ALLOWED_HOSTS", "")
 	t.Setenv("CHAT_LIMIT_PER_MIN", "")
 	t.Setenv("CHAT_LIMIT_PER_DAY", "")
+	t.Setenv("CHAT_ANON_PER_DAY", "")
+	t.Setenv("CHAT_ANON_HISTORY", "")
+	t.Setenv("CHAT_GLOBAL_PER_DAY", "")
 	return u
 }
 
@@ -215,6 +221,7 @@ func TestChat(t *testing.T) {
 	})
 
 	t.Run("history is cut to the last 16 messages", func(t *testing.T) {
+		t.Setenv("CHAT_ANON_HISTORY", "16") // anonymous visitors default to 6; TestChatAbuseCaps covers that
 		u := newUpstream(t)
 		var history []any
 		for i := 0; i < 20; i++ {
@@ -313,6 +320,80 @@ func TestChat(t *testing.T) {
 		u.reply = `not json`
 		if r := post(t, "10.0.0.10", map[string]any{"messages": []any{user("q")}}); r.code != 200 || r.body["text"] != "" {
 			t.Fatalf("%d %v", r.code, r.body)
+		}
+	})
+}
+
+func TestChatAbuseCaps(t *testing.T) {
+	ctx := context.Background()
+	t.Run("anonymous IP gets 20 a day by default, a signed-in cap is separate", func(t *testing.T) {
+		newUpstream(t)
+		t.Setenv("CHAT_LIMIT_PER_MIN", "1000")
+		body := map[string]any{"lang": "ru", "messages": []any{user("q")}}
+		for i := 0; i < 20; i++ {
+			if r := post(t, "10.9.0.1", body); r.code != 200 {
+				t.Fatalf("request %d: %d", i+1, r.code)
+			}
+		}
+		r := post(t, "10.9.0.1", body)
+		if code, msg := errMsg(r); r.code != 429 || code != "day" || !strings.Contains(msg, "20 вопросов") {
+			t.Fatalf("%d %v", r.code, r.body)
+		}
+		t.Setenv("CHAT_ANON_PER_DAY", "30") // the old CHAT_LIMIT_PER_DAY (100) still bounds it; 30 now lets the 21st through
+		if r := post(t, "10.9.0.1", body); r.code != 200 {
+			t.Fatalf("raised anon cap: %d", r.code)
+		}
+	})
+	t.Run("global daily budget", func(t *testing.T) {
+		newUpstream(t)
+		ratelimit.Reset(ctx, "chat:global:day")
+		t.Cleanup(func() { ratelimit.Reset(ctx, "chat:global:day") })
+		t.Setenv("CHAT_GLOBAL_PER_DAY", "2")
+		body := map[string]any{"lang": "kk", "messages": []any{user("q")}}
+		for i, ip := range []string{"10.9.1.1", "10.9.1.2"} {
+			if r := post(t, ip, body); r.code != 200 {
+				t.Fatalf("request %d: %d", i+1, r.code)
+			}
+		}
+		r := post(t, "10.9.1.3", body)
+		if code, _ := errMsg(r); r.code != 429 || code != "global" || r.header.Get("Retry-After") == "" {
+			t.Fatalf("%d %v", r.code, r.body)
+		}
+	})
+	t.Run("anonymous history is shortened", func(t *testing.T) {
+		u := newUpstream(t)
+		var hist []any
+		for i := 0; i < 5; i++ {
+			hist = append(hist, user("q"), map[string]any{"role": "assistant", "content": "a"})
+		}
+		hist = append(hist, user("last"))
+		if r := post(t, "10.9.2.1", map[string]any{"lang": "ru", "messages": hist}); r.code != 200 {
+			t.Fatalf("%d", r.code)
+		}
+		got := 0
+		for _, m := range u.last(t)["messages"].([]any) {
+			if m.(map[string]any)["role"] != "system" {
+				got++
+			}
+		}
+		if got > 6 {
+			t.Fatalf("anonymous history kept %d messages, want <= 6", got)
+		}
+	})
+	t.Run("signed-in user is counted by id, not by IP", func(t *testing.T) {
+		newUpstream(t)
+		cfg := load()
+		cfg.limitDay, cfg.limitMin = 2, 100
+		for _, ip := range []string{"10.9.3.1", "10.9.3.2"} { // a campus: two IPs, one account
+			if kind, _ := hit(ctx, ip, 4242, cfg); kind != "" {
+				t.Fatalf("early refusal %q", kind)
+			}
+		}
+		if kind, _ := hit(ctx, "10.9.3.3", 4242, cfg); kind != "day" {
+			t.Fatalf("third request of the account: %q", kind)
+		}
+		if kind, _ := hit(ctx, "10.9.3.3", 4243, cfg); kind != "" {
+			t.Fatalf("other account on the same IP: %q", kind)
 		}
 	})
 }

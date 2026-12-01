@@ -5,6 +5,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/clubs"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
@@ -23,5 +24,14 @@ func main() {
 	}
 	log.Printf("api listening on %s", addr)
 	server.StartBackground(context.Background())
-	log.Fatal(http.ListenAndServe(addr, server.Handler()))
+	// Slow-client limits (docs/SECURITY.md H2). The request-body deadline is per route (server.bodyDeadline);
+	// no WriteTimeout: AI answers and the WhatsApp NDJSON stream write late, live quiz is a WebSocket.
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: time.Duration(config.Int("API_READ_HEADER_TIMEOUT_MS", 10000)) * time.Millisecond,
+		IdleTimeout:       time.Duration(config.Int("API_IDLE_TIMEOUT_MS", 120000)) * time.Millisecond,
+		MaxHeaderBytes:    64 << 10,
+	}
+	log.Fatal(srv.ListenAndServe())
 }

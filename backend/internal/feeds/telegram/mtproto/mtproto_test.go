@@ -27,7 +27,7 @@ func TestEntityLinksUseUTF16Offsets(t *testing.T) {
 func TestPostsPermalinks(t *testing.T) {
 	msgs := []tg.MessageClass{
 		&tg.Message{ID: 5, Message: "Стажировка для студентов", Date: 1793800000,
-			ReplyMarkup: &tg.ReplyInlineMarkup{Rows: []tg.KeyboardButtonRow{{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButtonURL{Text: "Apply", URL: "https://jobs.example.kz/1"}}}}}},
+			ReplyMarkup: &tg.ReplyInlineMarkup{Rows: []tg.KeyboardInlineButtonRow{{Buttons: []tg.KeyboardInlineButton{{Text: "Apply", Type: &tg.InlineButtonTypeURL{URL: "https://jobs.example.kz/1"}}}}}}},
 		&tg.Message{ID: 6, Message: "   "},
 		&tg.MessageService{ID: 7},
 	}

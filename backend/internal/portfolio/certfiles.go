@@ -43,6 +43,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safemedia"
 )
 
 // Certificate file limits (the quota numbers are also enforced by the database trigger).
@@ -290,8 +291,6 @@ func validPDF(b []byte) bool {
 	return bytes.Contains(tail, []byte("%%EOF"))
 }
 
-var certDecodeSem = make(chan struct{}, 1)
-
 // ProcessCert validates an upload and returns what is stored: the PDF bytes as they are, or an
 // image re-encoded as JPEG (≤ CertMaxSide px, metadata dropped).
 func ProcessCert(ctx context.Context, data []byte) (out []byte, mimeType string, w, h int, err error) {
@@ -324,15 +323,14 @@ func ProcessCert(ctx context.Context, data []byte) (out []byte, mimeType string,
 	if err != nil {
 		return nil, "", 0, 0, errCertInvalid
 	}
-	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width*cfg.Height > certMaxPixels {
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width*cfg.Height > certMaxPixels || safemedia.CheckDecode(cfg) != nil {
 		return nil, "", 0, 0, errCertPixels
 	}
-	select {
-	case certDecodeSem <- struct{}{}:
-		defer func() { <-certDecodeSem }()
-	case <-ctx.Done():
-		return nil, "", 0, 0, ctx.Err()
+	release, err := safemedia.Acquire(ctx) // one decode at a time across quiz, market and portfolio
+	if err != nil {
+		return nil, "", 0, 0, err
 	}
+	defer release()
 	var src image.Image
 	switch kind {
 	case "jpeg":

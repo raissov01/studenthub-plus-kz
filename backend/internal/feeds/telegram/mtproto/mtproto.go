@@ -230,7 +230,7 @@ func Posts(msgs []tg.MessageClass, s feeds.Source, ch *tg.Channel) []feeds.Post 
 		if rm, ok := m.ReplyMarkup.(*tg.ReplyInlineMarkup); ok {
 			for _, row := range rm.Rows {
 				for _, b := range row.Buttons {
-					if u, ok := b.(*tg.KeyboardButtonURL); ok {
+					if u, ok := b.Type.(*tg.InlineButtonTypeURL); ok {
 						links = append(links, u.URL)
 					}
 				}
