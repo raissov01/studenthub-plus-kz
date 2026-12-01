@@ -1023,7 +1023,7 @@ body::before { height: calc(env(safe-area-inset-top, 0px) + var(--tg-top)); }
    with the search box under the header */
 .subtabs {
   display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 10px; padding: 2px 16px;
-  scroll-padding-inline: 16px; overscroll-behavior-x: contain;
+  scroll-padding-inline: 16px; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
 }
 .subtabs::-webkit-scrollbar { display: none; }
 .subtab {
