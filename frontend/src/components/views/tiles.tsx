@@ -26,7 +26,7 @@ export function usePinToggle(): (x: NavModule) => void {
   };
 }
 
-export function Tile({ x, editing = false, pinned = false, onPin }: { x: NavModule; editing?: boolean; pinned?: boolean; onPin?: (x: NavModule) => void }) {
+export function Tile({ x, editing = false, pinned = false, mark = false, onPin }: { x: NavModule; editing?: boolean; pinned?: boolean; mark?: boolean; onPin?: (x: NavModule) => void }) {
   const app = useApp();
   const { tt } = app;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -50,7 +50,8 @@ export function Tile({ x, editing = false, pinned = false, onPin }: { x: NavModu
       onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
       onContextMenu={e => { if (!onPin || editing) return; e.preventDefault(); stop(); fired.current = false; onPin(x); }}>
       <span className="svc-ico" aria-hidden="true"><Icon n={x.icon} s={22} />
-        {editing ? <span className={`svc-pin${pinned ? ' on' : ''}`}><Icon n={pinned ? 'check' : 'plus'} s={12} /></span> : null}
+        {editing ? <span className={`svc-pin${pinned ? ' on' : ''}`}><Icon n={pinned ? 'check' : 'plus'} s={12} /></span>
+          : mark ? <span className="svc-pin on" data-pinned><Icon n="check" s={12} /></span> : null}
       </span>
       <span className="svc-label">{tt(...tileLabel(x))}</span>
     </button>

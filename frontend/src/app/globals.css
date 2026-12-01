@@ -2557,9 +2557,9 @@ a.side-item { color: inherit; text-decoration: none; }
 .svc:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 /* one tile style (owner's Figma): a primary-soft square with the icon in the primary colour */
 .svc-ico { position: relative; width: 48px; height: 48px; border-radius: var(--r); display: grid; place-items: center; flex: none; background: var(--primary-soft); color: var(--primary); }
-/* a 1–2 word name, at most two lines, never broken inside a word («Кофех-ана») */
+/* a 1–2 word name, at most two lines; a word that is wider than the tile («Конфиденциальность») is hyphenated, never clipped */
 .svc-label {
-  font-size: var(--fs-micro); font-weight: 500; line-height: 1.25; max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual;
+  font-size: var(--fs-micro); font-weight: 500; line-height: 1.25; max-width: 100%; overflow-wrap: break-word; word-break: normal; hyphens: auto;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .svc-pin {
