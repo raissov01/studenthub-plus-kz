@@ -510,9 +510,18 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	if MentionsPassword(msg) {
 		interruptAgentTraining(ctx, s, chatHash, uid)
 		abuse("password", chatHash, chatHash, msg)
-		return text(tr(lang, "SIVA ешқашан WhatsApp арқылы құпиясөз сұрамайды және қабылдамайды. Құпиясөзді ешкімге жібермеңіз. Platonus-ты тек SIVA сайтындағы Баптаулар → Platonus арқылы қосыңыз.",
+		reply := tr(lang, "SIVA ешқашан WhatsApp арқылы құпиясөз сұрамайды және қабылдамайды. Құпиясөзді ешкімге жібермеңіз. Platonus-ты тек SIVA сайтындағы Баптаулар → Platonus арқылы қосыңыз.",
 			"SIVA никогда не спрашивает и не принимает пароль в WhatsApp. Никому не отправляйте пароль. Platonus подключается только на сайте SIVA: Настройки → Platonus.",
-			"SIVA never asks for or accepts a password over WhatsApp. Don't send your password to anyone. Platonus is connected only on the SIVA site: Settings → Platonus."))
+			"SIVA never asks for or accepts a password over WhatsApp. Don't send your password to anyone. Platonus is connected only on the SIVA site: Settings → Platonus.")
+		if SignupOn() && uid != 0 {
+			reply += "\n\n" + tr(lang, "Сайтқа бір реттік сілтеме алу үшін «Platonus қосу» деп жазыңыз.", "Чтобы получить одноразовую ссылку на сайт, напишите «подключить Platonus».", "To get a one-time link to the site, write «connect Platonus».")
+		}
+		return text(reply)
+	}
+	if SignupOn() && s.Ready() {
+		if replies, ok := handleSignupFlow(ctx, s, in, uid, chatHash, msg, lang); ok {
+			return replies
+		}
 	}
 	if replies, ok := handleAgentPrivate(ctx, s, in, uid, lang); ok {
 		return replies
@@ -547,6 +556,11 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 			}
 		}
 		if ParseCommand(accountQ) != CmdNone || isGradeQuestion(accountQ) || GroupPersonal(accountQ) || anyOf(accountQ, "мәзір", "мазир", "меню", "menu", "байланыстыру", "подключить", "link") {
+			if SignupOn() && s.Ready() {
+				if replies, ok := handleSignup(ctx, s, in, chatHash, accountQ, lang, true); ok {
+					return replies
+				}
+			}
 			if ok, _ := allow(ctx, "wa:help:"+chatHash, 10, time.Hour); !ok {
 				return nil
 			}
@@ -569,6 +583,11 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 	}
 	ctx = privateActions(ctx, s, u, in, lang)
 	if IsStop(msg) {
+		if sole, err := onlyLoginIsWhatsApp(ctx, uid); err == nil && sole {
+			return text(tr(lang, "WhatsApp қазір аккаунтқа кірудің жалғыз жолы: ажыратсаңыз, аккаунтқа кіре алмай қаласыз. Алдымен SIVA сайтында Telegram, email не Platonus қосыңыз.",
+				"Сейчас WhatsApp единственный способ входа в аккаунт: если отвязать, вы потеряете доступ. Сначала добавьте на сайте SIVA Telegram, email или Platonus.",
+				"WhatsApp is currently the only way to sign in to this account: unlinking would lock you out. First add Telegram, email or Platonus on the SIVA site."))
+		}
 		privateConversations.forget(chatHash)
 		forgetAttachment(chatHash)
 		forgetQuiz(chatHash)
@@ -745,6 +764,11 @@ func groupTTInPrivate(lang string) string {
 
 // publicHello: a 1:1 greeting while the account features are off.
 func publicHello(lang string) string {
+	if SignupOn() {
+		return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Жалпы сұрақ қоя беріңіз. Өз кестеңіз, квизіңіз не справка үшін аккаунт керек: «тіркелу» деп жазсаңыз, осында ашамын.",
+			"Привет! Я помощник SIVA. Задавайте общие вопросы. Для своего расписания, квизов или справки нужен аккаунт: напишите «регистрация», и я открою его прямо здесь.",
+			"Hi! I'm the SIVA assistant. Ask me general questions. For your own timetable, quizzes or certificates you need an account: write «sign up» and I will open one right here.")
+	}
 	if privateOn() {
 		return tr(lang, "Сәлем! Мен SIVA көмекшісімін. Жалпы сұрақ қоя беріңіз. Өз кестеңіз, бағаңыз не справка үшін сайттан WhatsApp-ты байланыстыру кодын алыңыз: "+config.SiteURL()+"/settings?s=notify#wa-settings",
 			"Привет! Я помощник SIVA. Задавайте общие вопросы. Для своего расписания, оценок или справки получите код подключения WhatsApp на сайте: "+config.SiteURL()+"/settings?s=notify#wa-settings",

@@ -57,11 +57,19 @@ func init() {
 	me.RegisterExport("whatsapp", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
 		return me.Rows(ctx, tx, `select linked_at, remind_lessons from wa_links where user_id = app_user_id()`)
 	})
+	// sign-up / sign-in by WhatsApp: the one-time links and codes issued to the student (times only, never the secrets)
+	me.RegisterExport("whatsapp_web_links", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select purpose, created_at, expires_at, used_at from wa_web_links where user_id = app_user_id() order by created_at`)
+	})
+	me.RegisterExport("whatsapp_login_codes", func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) {
+		return me.Rows(ctx, tx, `select attempts, created_at, expires_at, used_at from wa_login_codes where user_id = app_user_id() order by created_at`)
+	})
 }
 
 var (
 	msgNotConfigured = httpx.Msg{KK: "WhatsApp бот әзірге қосылмаған.", RU: "WhatsApp-бот пока не подключён."}
 	msgNotLinked     = httpx.Msg{KK: "Алдымен WhatsApp-ты қосыңыз.", RU: "Сначала подключите WhatsApp."}
+	msgLastLogin     = httpx.Msg{KK: "WhatsApp — аккаунтқа кірудің жалғыз жолы. Алдымен Telegram, email не Platonus қосыңыз, әйтпесе аккаунтқа кіре алмай қаласыз.", RU: "WhatsApp сейчас единственный способ входа. Сначала добавьте Telegram, email или Platonus, иначе вы потеряете доступ к аккаунту."}
 	msgBadBlock      = httpx.Msg{KK: "Топ id-і (…@g.us) не 24 таңбалы хэш керек.", RU: "Нужен id группы (…@g.us) или 24-значный хэш."}
 )
 
@@ -82,6 +90,7 @@ func Routes(mux httpx.Router) {
 	mux.Handle("POST /api/internal/wa/outbox", on(internal(postOutbox)))
 	mux.Handle("POST /api/internal/wa/gone", on(internal(postGone)))
 	mux.Handle("POST /api/internal/wa/outbox/ack", on(internal(postAck)))
+	signupRoutes(mux)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
@@ -255,6 +264,13 @@ func putMine(w http.ResponseWriter, r *http.Request, u *auth.User) {
 }
 
 func deleteMine(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	if sole, err := onlyLoginIsWhatsApp(r.Context(), u.ID); err != nil {
+		fail(w, r, "unlink check", err)
+		return
+	} else if sole {
+		httpx.Error(w, r, http.StatusConflict, "last_login_method", msgLastLogin)
+		return
+	}
 	if err := Unlink(r.Context(), u.ID); err != nil {
 		fail(w, r, "unlink", err)
 		return

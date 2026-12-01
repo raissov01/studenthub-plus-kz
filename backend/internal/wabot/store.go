@@ -100,13 +100,28 @@ func LinkedUser(ctx context.Context, s Settings, chat string) (int64, error) {
 func Unlink(ctx context.Context, userID int64) error {
 	return db.Tx(ctx, func(tx pgx.Tx) error {
 		for _, q := range []string{`delete from wa_links where user_id = $1`, `delete from wa_link_codes where user_id = $1`,
-			`delete from wa_sessions where user_id = $1`, `delete from wa_cert_pending where user_id = $1`} {
+			`delete from wa_sessions where user_id = $1`, `delete from wa_cert_pending where user_id = $1`,
+			`delete from wa_web_links where user_id = $1`, `delete from wa_login_codes where user_id = $1`} {
 			if _, err := tx.Exec(ctx, q, userID); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// onlyLoginIsWhatsApp: the account has no other way to sign in (no Telegram, email, Google or Platonus), so unlinking
+// WhatsApp would lock the student out of it.
+func onlyLoginIsWhatsApp(ctx context.Context, userID int64) (bool, error) {
+	var sole bool
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select telegram_id is null and email is null and google_sub is null and platonus_subject is null
+			from users where id = $1`, userID).Scan(&sole)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return sole, err
 }
 
 // Link is the student's binding as the settings screen shows it.

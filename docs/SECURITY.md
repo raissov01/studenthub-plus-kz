@@ -468,6 +468,9 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/auth/platonus` | anonymous (Platonus login + password checked at the university's Platonus; never logged; kept encrypted with the session after the consent, for the automatic re-login) | yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min) | yes (university: registry allow-list; login/password length) | platonus |
 | POST | `/api/auth/telegram/webapp` | anonymous | yes | yes | — |
 | POST | `/api/auth/telegram/widget` | anonymous | yes | yes | — |
+| POST | `/api/auth/whatsapp/link` | anonymous (FEATURE_WA_SIGNUP); holder of a one-time token bound to the account and its WhatsApp chat (HMAC stored, 10 minutes, single use, atomic) | yes (20/10 min per IP) | yes (43-character token) | whatsapp_private |
+| POST | `/api/auth/whatsapp/request` | anonymous (FEATURE_WA_SIGNUP; auth.Write: Origin + IP); the same answer whether the number has an account or not | yes (3/hour per number, 20/hour per IP; 300 ms minimum time) | yes (phone digits) | whatsapp_private |
+| POST | `/api/auth/whatsapp/verify` | anonymous (FEATURE_WA_SIGNUP); a 6-digit code sent to the WhatsApp number; one error for every failure; student and ambassador roles only | yes (8 tries/15 min per number, 30/15 min per IP; the code burns after 5 wrong tries) | yes (phone, 6 digits) | whatsapp_private |
 | POST | `/api/cafe/kaspi/webhook` | kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once) | no | yes | cafe or print |
 | POST | `/api/cafe/orders` | signed-in (consented; prices recomputed from the menu, client totals ignored; idempotency key; max 2 active orders, daily cap, pay-ahead after no-shows) | yes (+ per-user order limit) | yes | cafe |
 | POST | `/api/cafe/orders/{id}/cancel` | signed-in (own order, only before the café accepts it) | yes | yes | cafe |
