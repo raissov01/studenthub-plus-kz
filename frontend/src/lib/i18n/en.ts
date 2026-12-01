@@ -6222,4 +6222,11 @@ export const EN: Record<string, string> = {
   "Қайта жіберу: {0} с": "Resend in {0} s",
   "Құпиясөзді тек осы бетте енгізіңіз, WhatsApp-қа жазбаңыз. Біткен соң ботқа «бағаларым» деп жазыңыз.": "Enter your password only on this page, never in WhatsApp. When you are done, write «my grades» to the bot.",
   "Әлі аккаунтыңыз жоқ па? ": "No account yet? ",
+  "SIVA аккаунты": "SIVA account",
+  "WhatsApp-қа 6 санды код жіберілді. Оны осында енгізіңіз.": "A 6-digit code was sent to WhatsApp. Enter it here.",
+  "Бұл браузерде басқа аккаунт ашық ({0}). Одан шығып, жоғарыдағы аккаунтқа кіруді растаймын.": "Another account is open in this browser ({0}). I confirm: sign out of it and sign in to the account above.",
+  "Бұл сіздің аккаунтыңыз болса, жалғастырыңыз: бот WhatsApp-қа растау коды жібереді. Сілтемені басқа адам жіберсе, жалғастырмаңыз: оның аккаунтына Platonus қосып алмаңыз.": "If this is your account, continue: the bot will send a confirmation code to WhatsApp. If someone else sent you the link, do not continue: you would connect Platonus to their account.",
+  "Жалғастыру: код жіберу": "Continue: send the code",
+  "Сілтеме 10 минут жарамды және 5 қате кодтан кейін жабылады. WhatsApp-та SIVA ботына «Platonus қосу» деп жазып, жаңасын алыңыз.": "The link is valid for 10 minutes and closes after 5 wrong codes. Write «connect Platonus» to the SIVA bot in WhatsApp to get a new one.",
+  "Сілтеме мына аккаунтқа апарады:": "The link leads to this account:",
 };

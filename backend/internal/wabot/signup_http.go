@@ -6,7 +6,10 @@ package wabot
 //
 //	POST /api/auth/whatsapp/request {"phone":"+7 701 …"}              -> {"ok":true,"ttlSeconds":300}
 //	POST /api/auth/whatsapp/verify  {"phone":"…","code":"123456"}     -> {"user":{…},"needsConsent":false} + session cookie
-//	POST /api/auth/whatsapp/link    {"token":"…"}                      -> {"ok":true,"redirect":"/grades?t=platonus"} + session cookie
+//	POST /api/auth/whatsapp/link/peek {"token":"…"}                   -> {"name":"…","tail":"67","userId":1}  (spends nothing)
+//	POST /api/auth/whatsapp/link/code {"token":"…"}                   -> {"ok":true,"ttlSeconds":300}  (the bot sends a confirmation code to the chat)
+//	POST /api/auth/whatsapp/link    {"token":"…","code":"123456","replace":false} -> {"ok":true,"redirect":"/grades?t=platonus"} + session cookie
+//	                                  409 session_conflict: the browser is signed in as another account and replace is not set
 
 import (
 	"errors"
@@ -35,6 +38,8 @@ func signupRoutes(mux httpx.Router) {
 	}
 	mux.Handle("POST /api/auth/whatsapp/request", gate(postLoginRequest))
 	mux.Handle("POST /api/auth/whatsapp/verify", gate(postLoginVerify))
+	mux.Handle("POST /api/auth/whatsapp/link/peek", gate(postLinkPeek))
+	mux.Handle("POST /api/auth/whatsapp/link/code", gate(postLinkCode))
 	mux.Handle("POST /api/auth/whatsapp/link", gate(postWebLink))
 }
 
@@ -63,7 +68,7 @@ func postLoginRequest(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_phone", msgBadPhone)
 		return
 	}
-	if ok, retry := allow(r.Context(), "wa:login:ip:"+httpx.ClientIP(r), 20, time.Hour); !ok {
+	if ok, retry := allow(r.Context(), "wa:login:ip:"+httpx.ClientIP(r), 200, time.Hour); !ok {
 		tooMany(w, r, retry)
 		return
 	}
@@ -98,7 +103,7 @@ func postLoginVerify(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_phone", msgBadPhone)
 		return
 	}
-	if ok, retry := allow(r.Context(), "wa:login:verip:"+httpx.ClientIP(r), 30, 15*time.Minute); !ok {
+	if ok, retry := allow(r.Context(), "wa:login:verip:"+httpx.ClientIP(r), 300, 15*time.Minute); !ok {
 		tooMany(w, r, retry)
 		return
 	}
@@ -125,31 +130,95 @@ func postLoginVerify(w http.ResponseWriter, r *http.Request) {
 // PlatonusRedirect is where a consumed link leads (the Platonus tab of «Бағалар»).
 const PlatonusRedirect = "/grades?t=platonus"
 
-func postWebLink(w http.ResponseWriter, r *http.Request) {
+var (
+	msgSessionConflict = httpx.Msg{KK: "Бұл браузерде басқа SIVA аккаунты ашық. Оны ауыстыруды растаңыз.", RU: "В этом браузере открыт другой аккаунт SIVA. Подтвердите переключение."}
+	msgLinkWait        = httpx.Msg{KK: "Код жақында жіберілді. Бір минуттан кейін қайталаңыз.", RU: "Код только что отправлен. Повторите через минуту."}
+)
+
+// linkRequest reads {token} and applies the per-IP throttle shared by the three link routes.
+func linkRequest(w http.ResponseWriter, r *http.Request, v any) (Settings, bool) {
 	s := Load()
 	if !s.Ready() {
 		httpx.Error(w, r, http.StatusServiceUnavailable, "whatsapp_not_configured", msgNotConfigured)
-		return
+		return s, false
 	}
-	var b struct {
-		Token string `json:"token"`
-	}
-	if err := httpx.Decode(r, &b, 1<<10); err != nil {
+	if err := httpx.Decode(r, v, 1<<10); err != nil {
 		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
-		return
+		return s, false
 	}
-	if ok, retry := allow(r.Context(), "wa:weblink:ip:"+httpx.ClientIP(r), 20, 10*time.Minute); !ok {
+	if ok, retry := allow(r.Context(), "wa:weblink:ip:"+httpx.ClientIP(r), 200, 10*time.Minute); !ok {
 		tooMany(w, r, retry)
-		return
+		return s, false
 	}
-	u, err := ConsumeWebLink(r.Context(), s, b.Token)
+	return s, true
+}
+
+func linkFail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errLinkInvalid):
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_link", msgBadLink)
-		return
-	case err != nil:
+	case errors.Is(err, errLinkCodeWrong):
+		httpx.Error(w, r, http.StatusBadRequest, "invalid_code", msgBadWACode)
+	case errors.Is(err, errLinkWait):
+		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", msgLinkWait)
+	default:
 		log.Printf("wabot: web link: %v", err)
 		httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
+	}
+}
+
+func postLinkPeek(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Token string `json:"token"`
+	}
+	s, ok := linkRequest(w, r, &b)
+	if !ok {
+		return
+	}
+	info, err := PeekWebLink(r.Context(), s, b.Token)
+	if err != nil {
+		linkFail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, http.StatusOK, map[string]any{"name": info.Name, "tail": info.Tail, "userId": info.UserID})
+}
+
+func postLinkCode(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Token string `json:"token"`
+	}
+	s, ok := linkRequest(w, r, &b)
+	if !ok {
+		return
+	}
+	if err := SendLinkCode(r.Context(), s, b.Token); err != nil {
+		linkFail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "ttlSeconds": int(LinkCodeTTL.Seconds())})
+}
+
+func postWebLink(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Token   string `json:"token"`
+		Code    string `json:"code"`
+		Replace bool   `json:"replace"`
+	}
+	s, ok := linkRequest(w, r, &b)
+	if !ok {
+		return
+	}
+	// another account's session is never replaced silently
+	if cur := auth.Current(r); cur != nil && !b.Replace {
+		if info, err := PeekWebLink(r.Context(), s, b.Token); err == nil && info.UserID != cur.ID {
+			httpx.Error(w, r, http.StatusConflict, "session_conflict", msgSessionConflict)
+			return
+		}
+	}
+	u, err := ConsumeWebLink(r.Context(), s, b.Token, b.Code)
+	if err != nil {
+		linkFail(w, r, err)
 		return
 	}
 	if err := auth.OpenSession(w, r, u); err != nil {

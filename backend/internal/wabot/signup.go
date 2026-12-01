@@ -42,30 +42,44 @@ const privateSuffix = "@s.whatsapp.net"
 
 func loadSignup(ctx context.Context, s Settings, chat string) (*signupDialog, error) {
 	var d signupDialog
+	found := true
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select step, coalesce(name,''), coalesce(study_group,''), lang, attempts from wa_signups
-			where chat_hash = $1 and expires_at > $2`, s.Hash("chat", chat), Now()).Scan(&d.Step, &d.Name, &d.Group, &d.Lang, &d.Attempts)
+		// expired dialogs (a name, a group) are removed as soon as anyone looks, not only when the next one is saved
+		if _, err := tx.Exec(ctx, `delete from wa_signups where expires_at <= $1`, Now()); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `select step, coalesce(name,''), coalesce(study_group,''), lang, attempts from wa_signups
+			where chat_hash = $1`, s.Hash("chat", chat)).Scan(&d.Step, &d.Name, &d.Group, &d.Lang, &d.Attempts)
+		if errors.Is(err, pgx.ErrNoRows) {
+			found = false // the transaction must still commit the cleanup above
+			return nil
+		}
+		return err
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
+	if err != nil || !found {
 		return nil, err
 	}
 	return &d, nil
 }
 
-// saveSignup stores the dialog; the expiry is set when the dialog starts and kept afterwards.
-func saveSignup(ctx context.Context, s Settings, chat string, d *signupDialog) error {
+// startSignup opens a fresh dialog: the expiry is set here once and never moved by later steps.
+func startSignup(ctx context.Context, s Settings, chat string, d *signupDialog) error {
 	return db.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from wa_signups where expires_at < $1`, Now()); err != nil {
+		if _, err := tx.Exec(ctx, `delete from wa_signups where chat_hash = $1 or expires_at <= $2`, s.Hash("chat", chat), Now()); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `insert into wa_signups (chat_hash, step, name, study_group, lang, attempts, expires_at)
-			values ($1, $2, nullif($3,''), nullif($4,''), $5, $6, $7)
-			on conflict (chat_hash) do update set step = excluded.step, name = excluded.name, study_group = excluded.study_group,
-				lang = excluded.lang, attempts = excluded.attempts`,
+			values ($1, $2, nullif($3,''), nullif($4,''), $5, $6, $7)`,
 			s.Hash("chat", chat), d.Step, d.Name, d.Group, d.Lang, d.Attempts, Now().Add(SignupTTL))
+		return err
+	})
+}
+
+// saveSignup stores the next step of an open dialog; its expiry stays as it was.
+func saveSignup(ctx context.Context, s Settings, chat string, d *signupDialog) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update wa_signups set step = $2, name = nullif($3,''), study_group = nullif($4,''), lang = $5, attempts = $6
+			where chat_hash = $1 and expires_at > $7`, s.Hash("chat", chat), d.Step, d.Name, d.Group, d.Lang, d.Attempts, Now())
 		return err
 	})
 }
@@ -139,7 +153,7 @@ func handleSignup(ctx context.Context, s Settings, in Incoming, chatHash, msg, l
 			return text(tr(lang, "Тым көп әрекет. Бір сағаттан кейін қайталаңыз.", "Слишком много попыток. Повторите через час.", "Too many attempts. Try again in an hour.")), true
 		}
 		d = &signupDialog{Step: "ask_exists", Lang: lang}
-		if err := saveSignup(ctx, s, in.Chat, d); err != nil {
+		if err := startSignup(ctx, s, in.Chat, d); err != nil {
 			log.Printf("wabot: signup start: %v", err)
 			return nil, false
 		}
@@ -369,7 +383,7 @@ func platonusLinkReply(ctx context.Context, s Settings, in Incoming, uid int64, 
 		return text(tr(lang, "Қате шықты, кейінірек қайталаңыз.", "Ошибка, повторите позже.", "Something went wrong, try again later.")), true
 	}
 	url := config.SiteURL() + "/wa-link#t=" + tok
-	return text(tr(lang, "Platonus-ты қосу үшін бір реттік сілтеме (10 минут жарамды, бір рет ашылады, тек осы аккаунтқа):\n"+url+"\nСілтемені ешкімге жібермеңіз. Platonus логині мен құпиясөзін WhatsApp-қа жазбаңыз: оларды тек сайт бетінде енгізесіз.",
-		"Одноразовая ссылка для подключения Platonus (действует 10 минут, открывается один раз, только для этого аккаунта):\n"+url+"\nНе пересылайте её. Логин и пароль Platonus не пишите в WhatsApp: их вводят только на странице сайта.",
-		"One-time link to connect Platonus (valid for 10 minutes, opens once, only for this account):\n"+url+"\nDo not forward it. Never type your Platonus login or password in WhatsApp: you enter them only on the site page.")), true
+	return text(tr(lang, "Platonus-ты қосу үшін бір реттік сілтеме (10 минут жарамды, бір рет ашылады, тек осы аккаунтқа):\n"+url+"\nСілтемені ашқанда осы чатқа растау коды келеді: оны тек өзіңіз ашқан бетке енгізіңіз. Сілтемені ешкімге жібермеңіз. Platonus логині мен құпиясөзін WhatsApp-қа жазбаңыз: оларды тек сайт бетінде енгізесіз.",
+		"Одноразовая ссылка для подключения Platonus (действует 10 минут, открывается один раз, только для этого аккаунта):\n"+url+"\nПри открытии сюда придёт код подтверждения: вводите его только на странице, которую открыли сами. Не пересылайте ссылку. Логин и пароль Platonus не пишите в WhatsApp: их вводят только на странице сайта.",
+		"One-time link to connect Platonus (valid for 10 minutes, opens once, only for this account):\n"+url+"\nWhen you open it, a confirmation code arrives in this chat: enter it only on the page you opened yourself. Do not forward the link. Never type your Platonus login or password in WhatsApp: you enter them only on the site page.")), true
 }

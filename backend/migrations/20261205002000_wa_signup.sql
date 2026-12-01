@@ -7,7 +7,7 @@
 --     single use, bound to the account and to its WhatsApp chat);
 --   * wa_login_codes: the 6-digit code «WhatsApp арқылы кіру» sends to the number (HMAC only, 5 minutes, single use,
 --     5 wrong tries burn it);
---   * wa_outbox.delivery_kind 'login_code': the delivery of that code (its text is sealed with the chat key).
+--   * wa_outbox.delivery_kind 'login_code' / 'link_code': the delivery of the sign-in code / of the confirmation code of a Platonus link (its text is sealed with the chat key).
 --
 -- The three tables are server only (RLS on, no grants to app_user); the two with a user cascade with the account.
 -- Additive only.
@@ -36,7 +36,14 @@ create table wa_web_links (
   purpose    text not null default 'platonus' check (purpose in ('platonus')),
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
-  used_at    timestamptz
+  used_at    timestamptz,
+  -- the confirmation code the bot sends to the bound chat when the page asks to continue: the browser must type it
+  -- before the token is spent, so a link forwarded to someone else cannot sign them in to the sender's account
+  code_hash       bytea check (code_hash is null or length(code_hash) = 32),
+  code_expires_at timestamptz,
+  code_attempts   smallint not null default 0 check (code_attempts between 0 and 20),
+  code_sent_at    timestamptz,
+  code_sends      smallint not null default 0 check (code_sends between 0 and 20)
 );
 create index wa_web_links_user on wa_web_links (user_id);
 
@@ -76,8 +83,8 @@ begin
 end $$;
 alter table wa_outbox
   add constraint wa_outbox_delivery_kind_check
-    check (delivery_kind in ('legacy','general','certificate','reminder','login_code')),
+    check (delivery_kind in ('legacy','general','certificate','reminder','login_code','link_code')),
   add constraint wa_outbox_delivery_owner_check check (
-    (delivery_kind in ('certificate','reminder','login_code') and agent_job_id is null and private_user_id is not null)
+    (delivery_kind in ('certificate','reminder','login_code','link_code') and agent_job_id is null and private_user_id is not null)
     or (delivery_kind in ('legacy','general') and private_user_id is null and private_chat_hash is null)
   );

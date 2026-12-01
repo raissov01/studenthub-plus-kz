@@ -376,62 +376,156 @@ func issueLink(t *testing.T, s Settings, uid int64, chat string) string {
 	return tok
 }
 
-func TestWebLinkSingleUseExpiryBindingAndRace(t *testing.T) {
+// confirmCode asks the bot to send the confirmation code of the link and reads it the way the transport would.
+func confirmCode(t *testing.T, s Settings, tok string) (to, code string) {
+	t.Helper()
+	clearOutbox(t)
+	if err := SendLinkCode(context.Background(), s, tok); err != nil {
+		t.Fatalf("send code: %v", err)
+	}
+	return pendingCode(t, s)
+}
+
+func TestWebLinkNeedsTheChatCode(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	chat := nextChat(false)
+	uid := signUp(t, s, chat, "Ерлан")
+	tok := issueLink(t, s, uid, chat)
+
+	// peek spends nothing and says whose account it is
+	info, err := PeekWebLink(ctx, s, tok)
+	if err != nil || info.UserID != uid || info.Name != "Ерлан" || info.Tail != chat[len(chat)-len(privateSuffix)-2:len(chat)-len(privateSuffix)] {
+		t.Fatalf("peek: %+v %v", info, err)
+	}
+	if _, err := PeekWebLink(ctx, s, strings.Repeat("A", 43)); err != errLinkInvalid {
+		t.Fatalf("peek of an unknown token: %v", err)
+	}
+	// the token alone opens nothing, and a failed try before any code was asked does not burn it
+	if _, err := ConsumeWebLink(ctx, s, tok, "123456"); err != errLinkCodeWrong {
+		t.Fatalf("token without a code: %v", err)
+	}
+	to, code := confirmCode(t, s, tok)
+	if to != chat {
+		t.Fatalf("the code went to %q, not to the bound chat", to)
+	}
+	if count(t, `select count(*) from wa_web_links where code_hash = convert_to($1,'UTF8')`, code) != 0 || count(t, `select count(*) from wa_outbox where body like '%'||$1||'%'`, code) != 0 {
+		t.Fatal("the code is stored in the clear")
+	}
+	u, err := ConsumeWebLink(ctx, s, tok, code)
+	if err != nil || u == nil || u.ID != uid {
+		t.Fatalf("consume with the code: %v %v", u, err)
+	}
+	if _, err := ConsumeWebLink(ctx, s, tok, code); err != errLinkInvalid {
+		t.Fatalf("reuse: %v", err)
+	}
+	if count(t, `select count(*) from wa_outbox where delivery_kind='link_code' and private_user_id=$1`, uid) != 0 {
+		t.Fatal("the code delivery outlived the link")
+	}
+	if _, err := ConsumeWebLink(ctx, s, "short", "123456"); err != errLinkInvalid {
+		t.Fatalf("malformed: %v", err)
+	}
+}
+
+func TestWebLinkWrongCodesBurnItAndResendIsLimited(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	chat := nextChat(false)
+	uid := signUp(t, s, chat, "Дана")
+	tok := issueLink(t, s, uid, chat)
+	_, code := confirmCode(t, s, tok)
+	// a second send right away is refused, and does not replace the first code
+	if err := SendLinkCode(ctx, s, tok); err != errLinkWait {
+		t.Fatalf("resend: %v", err)
+	}
+	wrong := "111111"
+	if code == wrong {
+		wrong = "222222"
+	}
+	for i := 0; i < LinkCodeMaxAttempts; i++ {
+		if _, err := ConsumeWebLink(ctx, s, tok, wrong); err != errLinkCodeWrong {
+			t.Fatalf("wrong try %d: %v", i, err)
+		}
+	}
+	if _, err := ConsumeWebLink(ctx, s, tok, code); err != errLinkInvalid {
+		t.Fatalf("a burned link worked: %v", err)
+	}
+	// the limit of sends per link
+	tok = issueLink(t, s, uid, chat)
+	for i := 0; i < LinkMaxSends; i++ {
+		resetSendsTime(t)
+		if err := SendLinkCode(ctx, s, tok); err != nil {
+			t.Fatalf("send %d: %v", i, err)
+		}
+	}
+	resetSendsTime(t)
+	if err := SendLinkCode(ctx, s, tok); err != errLinkWait {
+		t.Fatalf("send over the limit: %v", err)
+	}
+}
+
+func resetSendsTime(t *testing.T) {
+	t.Helper()
+	_ = db.Tx(context.Background(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `update wa_web_links set code_sent_at = now() - interval '1 hour'`)
+		return err
+	})
+}
+
+func TestWebLinkCodeExpiryAndOtherLinkCode(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	chat := nextChat(false)
+	uid := signUp(t, s, chat, "Мадина")
+	tok := issueLink(t, s, uid, chat)
+	_, code := confirmCode(t, s, tok)
+	old := Now
+	Now = func() time.Time { return old().Add(LinkCodeTTL + time.Second) }
+	_, err := ConsumeWebLink(ctx, s, tok, code)
+	Now = old
+	if err != errLinkCodeWrong {
+		t.Fatalf("expired code: %v", err)
+	}
+	// the code of one link does not open another (a victim's link with the attacker's code, and the reverse)
+	other := nextChat(false)
+	otherUID := signUp(t, s, other, "Дос")
+	t1, t2 := issueLink(t, s, uid, chat), issueLink(t, s, otherUID, other)
+	_, c2 := confirmCode(t, s, t2)
+	if _, err := ConsumeWebLink(ctx, s, t1, c2); err != errLinkCodeWrong {
+		t.Fatalf("a code of another link worked: %v", err)
+	}
+	if u, err := ConsumeWebLink(ctx, s, t2, c2); err != nil || u.ID != otherUID {
+		t.Fatalf("own code: %v %v", u, err)
+	}
+}
+
+func TestWebLinkExpiryBindingRoleAndRace(t *testing.T) {
 	s := signupEnv(t)
 	ctx := context.Background()
 	chat := nextChat(false)
 	uid := signUp(t, s, chat, "Ерлан")
 
-	tok := issueLink(t, s, uid, chat)
-	u, err := ConsumeWebLink(ctx, s, tok)
-	if err != nil || u == nil || u.ID != uid {
-		t.Fatalf("consume: %v %v", u, err)
-	}
-	if _, err := ConsumeWebLink(ctx, s, tok); err != errLinkInvalid {
-		t.Fatalf("reuse: %v", err)
-	}
-	if _, err := ConsumeWebLink(ctx, s, "short"); err != errLinkInvalid {
-		t.Fatalf("malformed: %v", err)
-	}
-
 	// expired
-	tok = issueLink(t, s, uid, chat)
+	tok := issueLink(t, s, uid, chat)
+	_, code := confirmCode(t, s, tok)
 	old := Now
 	Now = func() time.Time { return old().Add(WebLinkTTL + time.Second) }
-	_, err = ConsumeWebLink(ctx, s, tok)
+	_, err := ConsumeWebLink(ctx, s, tok, code)
+	_, perr := PeekWebLink(ctx, s, tok)
 	Now = old
-	if err != errLinkInvalid {
-		t.Fatalf("expired: %v", err)
+	if err != errLinkInvalid || perr != errLinkInvalid {
+		t.Fatalf("expired: %v %v", err, perr)
 	}
 
-	// a token of another number (another account's) is of no use to this one, and a new one replaces the old
-	other := nextChat(false)
-	otherUID := signUp(t, s, other, "Дана")
-	t1, t2 := issueLink(t, s, uid, chat), issueLink(t, s, otherUID, other)
-	if _, err := ConsumeWebLink(ctx, s, t1); err != nil {
-		t.Fatal(err)
-	}
-	u2, err := ConsumeWebLink(ctx, s, t2)
-	if err != nil || u2.ID != otherUID {
-		t.Fatalf("each token opens only its own account: %v %v", u2, err)
-	}
-	first := issueLink(t, s, uid, chat)
-	second := issueLink(t, s, uid, chat)
-	if _, err := ConsumeWebLink(ctx, s, first); err != errLinkInvalid {
-		t.Fatalf("an older token survived a new one: %v", err)
-	}
-	if _, err := ConsumeWebLink(ctx, s, second); err != nil {
-		t.Fatal(err)
-	}
-
-	// the number was re-bound to another chat after the link was issued: spent, useless
+	// the number was re-bound to another chat after the link was issued: useless
 	tok = issueLink(t, s, uid, chat)
+	_, code = confirmCode(t, s, tok)
 	moved := nextChat(false)
-	code, _, _ := IssueCode(ctx, s, uid)
-	if got, err := Redeem(ctx, s, code, moved); err != nil || got != uid {
+	rc, _, _ := IssueCode(ctx, s, uid)
+	if got, err := Redeem(ctx, s, rc, moved); err != nil || got != uid {
 		t.Fatalf("rebind: %d %v", got, err)
 	}
-	if _, err := ConsumeWebLink(ctx, s, tok); err != errLinkInvalid {
+	if _, err := ConsumeWebLink(ctx, s, tok, code); err != errLinkInvalid {
 		t.Fatalf("a link of the old number worked: %v", err)
 	}
 	chat = moved
@@ -440,23 +534,25 @@ func TestWebLinkSingleUseExpiryBindingAndRace(t *testing.T) {
 	adminChat := nextChat(false)
 	adminUID := signUp(t, s, adminChat, "Админ")
 	tok = issueLink(t, s, adminUID, adminChat)
+	_, code = confirmCode(t, s, tok)
 	_ = db.Tx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `update users set role='admin' where id=$1`, adminUID)
 		return err
 	})
-	if _, err := ConsumeWebLink(ctx, s, tok); err != errLinkInvalid {
+	if _, err := ConsumeWebLink(ctx, s, tok, code); err != errLinkInvalid {
 		t.Fatalf("admin opened a session through WhatsApp: %v", err)
 	}
 
-	// race: eight parallel consumers, exactly one wins
+	// race: eight parallel consumers with the right code, exactly one wins
 	tok = issueLink(t, s, uid, chat)
+	_, code = confirmCode(t, s, tok)
 	var wins int32
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if u, err := ConsumeWebLink(ctx, s, tok); err == nil && u != nil {
+			if u, err := ConsumeWebLink(ctx, s, tok, code); err == nil && u != nil {
 				atomic.AddInt32(&wins, 1)
 			}
 		}()
@@ -467,48 +563,160 @@ func TestWebLinkSingleUseExpiryBindingAndRace(t *testing.T) {
 	}
 }
 
-func post(mux http.Handler, path, body string) *httptest.ResponseRecorder {
+func TestParallelIssueLeavesOneValidLink(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	chat := nextChat(false)
+	uid := signUp(t, s, chat, "Айдар")
+	for round := 0; round < 5; round++ {
+		toks := make([]string, 6)
+		var wg sync.WaitGroup
+		for i := range toks {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				toks[i], _, _ = IssueWebLink(ctx, s, uid, chat)
+			}()
+		}
+		wg.Wait()
+		valid := 0
+		for _, tk := range toks {
+			if tk != "" {
+				if _, err := PeekWebLink(ctx, s, tk); err == nil {
+					valid++
+				}
+			}
+		}
+		if valid != 1 || count(t, `select count(*) from wa_web_links where user_id=$1`, uid) != 1 {
+			t.Fatalf("round %d: %d valid links", round, valid)
+		}
+	}
+}
+
+func TestSignupExpiryDoesNotSlideAndExpiredRowsAreRemoved(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	chat := nextChat(false)
+	say(t, s, chat, "тіркелу")
+	var first time.Time
+	_ = db.QueryRow(ctx, `select expires_at from wa_signups where chat_hash=$1`, s.Hash("chat", chat)).Scan(&first)
+	say(t, s, chat, "2")
+	say(t, s, chat, "Данияр")
+	var later time.Time
+	_ = db.QueryRow(ctx, `select expires_at from wa_signups where chat_hash=$1`, s.Hash("chat", chat)).Scan(&later)
+	if first.IsZero() || !first.Equal(later) {
+		t.Fatalf("the expiry moved: %v -> %v", first, later)
+	}
+	// somebody else looks after it expired: the name is gone from the table without a new save of this chat
+	old := Now
+	Now = func() time.Time { return old().Add(SignupTTL + time.Minute) }
+	t.Cleanup(func() { Now = old })
+	if d, _ := loadSignup(ctx, s, nextChat(false)); d != nil {
+		t.Fatal("unexpected dialog")
+	}
+	if n := count(t, `select count(*) from wa_signups where chat_hash=$1`, s.Hash("chat", chat)); n != 0 {
+		t.Fatal("an expired dialog (a name) stayed in the table")
+	}
+	// a restart after expiry gets a fresh dialog
+	Now = old
+	say(t, s, chat, "тіркелу")
+	if d, _ := loadSignup(ctx, s, chat); d == nil || d.Step != "ask_exists" {
+		t.Fatalf("restart: %+v", d)
+	}
+}
+
+func post(mux http.Handler, path, body string, cookie ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	r.Header.Set("Origin", "http://localhost")
 	r.Header.Set("Content-Type", "application/json")
+	for _, c := range cookie {
+		r.AddCookie(&http.Cookie{Name: "sh_session", Value: c})
+	}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	return w
 }
 
-func TestWebLinkHTTPOpensSession(t *testing.T) {
+func sessionOf(w *httptest.ResponseRecorder) string {
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "sh_session" && c.Value != "" {
+			return c.Value
+		}
+	}
+	return ""
+}
+
+func TestWebLinkHTTPFlow(t *testing.T) {
 	s := signupEnv(t)
 	chat := nextChat(false)
 	uid := signUp(t, s, chat, "Айдос")
 	mux := http.NewServeMux()
 	Routes(mux)
 	tok := issueLink(t, s, uid, chat)
-	w := post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`"}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"redirect":"/grades?t=platonus"`) {
+
+	w := post(mux, "/api/auth/whatsapp/link/peek", `{"token":"`+tok+`"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"Айдос"`) || sessionOf(w) != "" {
+		t.Fatalf("peek: %d %s", w.Code, w.Body)
+	}
+	// without a code the token opens nothing and no session is set
+	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"123456"}`)
+	if w.Code != 400 || sessionOf(w) != "" {
+		t.Fatalf("no code asked: %d %s", w.Code, w.Body)
+	}
+	clearOutbox(t)
+	if w := post(mux, "/api/auth/whatsapp/link/code", `{"token":"`+tok+`"}`); w.Code != 200 {
+		t.Fatalf("code: %d %s", w.Code, w.Body)
+	}
+	if w := post(mux, "/api/auth/whatsapp/link/code", `{"token":"`+tok+`"}`); w.Code != 429 {
+		t.Fatalf("immediate resend: %d", w.Code)
+	}
+	_, code := pendingCode(t, s)
+	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"`+code+`"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"redirect":"/grades?t=platonus"`) || sessionOf(w) == "" {
 		t.Fatalf("link: %d %s", w.Code, w.Body)
 	}
-	var cookie string
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "sh_session" && c.Value != "" && c.HttpOnly {
-			cookie = c.Value
-		}
-	}
-	if cookie == "" {
-		t.Fatal("no session cookie")
-	}
-	if w := post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`"}`); w.Code != 400 || !strings.Contains(w.Body.String(), "invalid_link") {
+	if w := post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"`+code+`"}`); w.Code != 400 || !strings.Contains(w.Body.String(), "invalid_link") {
 		t.Fatalf("reuse: %d %s", w.Code, w.Body)
 	}
-	if w := post(mux, "/api/auth/whatsapp/link", `{"token":"`+strings.Repeat("A", 43)+`"}`); w.Code != 400 {
+	if w := post(mux, "/api/auth/whatsapp/link/peek", `{"token":"`+strings.Repeat("A", 43)+`"}`); w.Code != 400 {
 		t.Fatalf("unknown token: %d", w.Code)
 	}
-	// a foreign origin is refused before anything is looked at
 	r := httptest.NewRequest(http.MethodPost, "/api/auth/whatsapp/link", strings.NewReader(`{"token":"x"}`))
 	r.Header.Set("Origin", "https://evil.example")
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, r)
 	if rec.Code != 403 {
 		t.Fatalf("origin: %d", rec.Code)
+	}
+}
+
+func TestWebLinkDoesNotReplaceAnotherSessionSilently(t *testing.T) {
+	s := signupEnv(t)
+	victimChat, attackerChat := nextChat(false), nextChat(false)
+	victim := signUp(t, s, victimChat, "Жәбірленуші")
+	attacker := signUp(t, s, attackerChat, "Шабуылдаушы")
+	_ = victim
+	mux := http.NewServeMux()
+	Routes(mux)
+	// the victim is signed in (WhatsApp code), then opens the attacker's link
+	clearOutbox(t)
+	_ = RequestLoginCode(context.Background(), s, strings.TrimSuffix(victimChat, privateSuffix))
+	_, lc := pendingCode(t, s)
+	w := post(mux, "/api/auth/whatsapp/verify", `{"phone":"`+strings.TrimSuffix(victimChat, privateSuffix)+`","code":"`+lc+`"}`)
+	cookie := sessionOf(w)
+	if cookie == "" {
+		t.Fatalf("victim sign-in: %d %s", w.Code, w.Body)
+	}
+	tok := issueLink(t, s, attacker, attackerChat)
+	_, code := confirmCode(t, s, tok)
+	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"`+code+`"}`, cookie)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "session_conflict") || sessionOf(w) != "" {
+		t.Fatalf("a foreign session was replaced silently: %d %s", w.Code, w.Body)
+	}
+	// nothing was spent: with an explicit confirmation it goes through
+	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"`+code+`","replace":true}`, cookie)
+	if w.Code != 200 || sessionOf(w) == "" {
+		t.Fatalf("explicit replace: %d %s", w.Code, w.Body)
 	}
 }
 
