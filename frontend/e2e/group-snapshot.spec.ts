@@ -88,7 +88,7 @@ test('guest: the timetable says how to get the official one, and the button open
   await setup(page, lang, { groups: 'ok', user: false });
   await onboard(page, lang);
   await page.goto('/timetable');
-  await expect(page.locator('#officialGuest')).toContainText(t('Топты таңдасаң', 'Выберешь группу'));
+  await expect(page.locator('#officialGuest')).toContainText(t('Алдымен топты таңда', 'Сначала выбери группу'));
   await page.locator('#officialGuestSignIn').click();
   await expect(page.getByRole('dialog')).toBeVisible();
 });
