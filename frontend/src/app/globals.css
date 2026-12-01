@@ -2823,3 +2823,15 @@ main > * { min-width: 0; max-width: 100%; }
 
 /* the in-app reader link of a file card: a real tap target (the row stays one line of text) */
 .read-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; font-weight: 600; }
+
+/* ---------- target size (WCAG 2.2 AA 2.5.8: at least 24 px; touch screens 44 px) ----------
+   Links inside a sentence keep their line; the rules below are for the stand-alone controls. The look stays: it is padding. */
+summary { padding-block: 4px; }
+.link-btn, .foryou-bar .link-btn, .adm-users-table td .link-btn { min-height: 24px; }
+@media (pointer: coarse) {
+  summary { padding-block: 12px; }
+  .link-btn, .foryou-bar .link-btn, .active-filters .link-btn, .section-head .link-btn { min-height: 44px; }
+  .foryou-bar .link-btn { padding-block: 10px; }
+  .subtab, .chip { min-height: 44px; }
+  .lp-langs button { min-height: 44px; }
+}
