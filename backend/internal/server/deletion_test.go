@@ -326,6 +326,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into subject_reviews(user_id,ru_code,term,difficulty,usefulness,workload,tip,tip_status) values ($1,'PHIL 1101','2025-1',3,4,2,'Fixture tip','published')`, uid)
 		exec(`insert into reports(target_kind,target_id,reporter_id,reason) select 'subject_review_tip',tip_key::text,$2,'fixture' from subject_reviews where user_id=$1`, uid, other)
 		exec(`insert into doc_checklists(user_id,list_key,title,title_ru,done,total,changed_at) values ($1,'prog-sch-chevening','Chevening','Chevening','{passport}',3,now())`, uid)
+		exec(`insert into doc_checklist_sync(user_id,pruned_through) values ($1,now())`, uid)
 		exec(`insert into subject_review_changes(ru_code,user_id) values ('PHIL 1101',$1)`, uid)
 		// official KATU timetable: the student's choice and an import run they (as an admin) started
 		kg := id(`insert into study_groups(university,name,join_code,source) values ('Сейфуллин университеті','06-057-26-99','KATUDEL2','katu_official') returning id`)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  canStart, checkPuts, checkSig, cleanDocChecks, clearList, daysLeft, doneOf, MAX_LISTS, mergeChecks, oppItems, platonusShortcut,
+  canStart, checkPuts, checkSig, cleanDocChecks, clearList, daysLeft, doneOf, legacyOppChecks, MAX_LISTS, mergeChecks, oppItems, platonusShortcut,
   progressOf, pruneSynced, serialRunner, setDeadline, startedLists, textKey, toggleItem, viewOfList, type DocCheck,
 } from './logic';
 
@@ -120,6 +120,19 @@ test('a new list over the cap is refused, not made by dropping an old one', () =
   assert.deepEqual(toggleItem(full, 'opp-o0', base, 'b', true, 999)[0].done, ['a', 'b']);
 });
 
+test('100 offline clears leave room for the 101st list and survive a reload together', () => {
+  let device: DocCheck[] = [];
+  for (let i = 0; i < 100; i++) {
+    const key = 'opp-list-' + i;
+    device = toggleItem(device, key, base, 'passport', true, i * 2 + 1);
+    device = clearList(device, key, i * 2 + 2);
+  }
+  device = toggleItem(device, 'opp-list-101', base, 'passport', true, 201);
+  const restored = cleanDocChecks(JSON.parse(JSON.stringify(device)));
+  assert.deepEqual(startedLists(restored, '2026-12-01').map(row => row.key), ['opp-list-101']);
+  assert.equal(checkPuts(restored, {}).length, 101, 'no offline clears were discarded on reload');
+});
+
 test('a sync asked for while one runs runs once more afterwards (no change is lost)', async () => {
   let runs = 0;
   let release: () => void = () => {};
@@ -162,4 +175,16 @@ test('Platonus shortcuts: the certificate of study and the transcript only', () 
   assert.equal(platonusShortcut(undefined, { kk: 'Оқу орнынан анықтама', ru: 'Справка с места учёбы' }), 'study_cert');
   assert.equal(platonusShortcut(undefined, { kk: 'Түйіндеме', ru: 'Резюме' }), null);
   assert.equal(platonusShortcut(undefined, { kk: 'Медициналық анықтама', ru: 'Медицинская справка' }), null);
+});
+
+test('old opportunity index marks become a copyable list; unmarked, unknown and empty ones do not', () => {
+  const docs = [{ kk: 'Түйіндеме', ru: 'Резюме' }, { kk: '', ru: '' }, { kk: 'Транскрипт', ru: 'Транскрипт' }];
+  const opps = [
+    { id: 'a', title: { kk: 'А', ru: '' }, docs },
+    { id: 'b', title: { kk: 'Б', ru: 'Б' }, docs },
+    { id: 'c', title: { kk: 'В', ru: 'В' }, docs },
+  ];
+  const l = legacyOppChecks({ a: { 2: true, 0: false }, b: { 1: true }, gone: { 0: true } }, opps, 7);
+  assert.equal(l.length, 1); // b marks only the empty line, c has no marks, "gone" is no longer an opportunity
+  assert.deepEqual(l[0], { key: 'opp-a', title: { kk: 'А', ru: 'А' }, done: [oppItems(docs)[1].key], total: 2, deadline: '', at: 7 });
 });
