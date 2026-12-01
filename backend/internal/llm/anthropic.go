@@ -44,6 +44,9 @@ func anthropicBody(model string, req Request) map[string]any {
 		}
 		msgs = append(msgs, map[string]any{"role": role, "content": blocks})
 	}
+	// tool_use / tool_result blocks are only accepted next to tool definitions; the final "answer now" round of the
+	// tool loop has none, so the earlier tool turns go in as plain text.
+	flat := len(req.Tools) == 0
 	for _, m := range req.Messages {
 		switch m.Role {
 		case "system":
@@ -56,6 +59,10 @@ func anthropicBody(model string, req Request) map[string]any {
 				blocks = append(blocks, map[string]any{"type": "text", "text": m.Text})
 			}
 			for _, tc := range m.ToolCalls {
+				if flat {
+					blocks = append(blocks, map[string]any{"type": "text", "text": "[called tool " + tc.Name + " with " + tc.Args + "]"})
+					continue
+				}
 				var input json.RawMessage = json.RawMessage(tc.Args)
 				if !json.Valid(input) || len(strings.TrimSpace(tc.Args)) == 0 {
 					input = json.RawMessage("{}")
@@ -64,6 +71,10 @@ func anthropicBody(model string, req Request) map[string]any {
 			}
 			push("assistant", blocks)
 		case "tool":
+			if flat {
+				push("user", []map[string]any{{"type": "text", "text": "[tool result: " + m.Text + "]"}})
+				break
+			}
 			push("user", []map[string]any{{"type": "tool_result", "tool_use_id": m.ToolCallID, "content": m.Text}})
 		default:
 			push("user", anthropicUserBlocks(m))
