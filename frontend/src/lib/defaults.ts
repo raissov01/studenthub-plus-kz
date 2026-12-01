@@ -79,6 +79,8 @@ export interface UiState {
   calClasses: 'auto' | 'on' | 'off';
   /** FEATURE_ALERTS: «Сізге сәйкес» order of the jobs / internships lists, and «Көрілгенді жасыру» */
   forYou: boolean; hideSeen: boolean;
+  /** «Тағылымдама» / «Гранттар» filters: in Kazakhstan, master's level, at least a week left */
+  oppKz: boolean; oppMa: boolean; oppSoon: boolean;
   study: null | { id: string; mode: string; queue: { q: string; a: string }[]; total: number; firstOk: number; wrong: string[]; flipped: boolean };
 }
 export const UI_INIT: UiState = {
@@ -86,5 +88,5 @@ export const UI_INIT: UiState = {
   dealCat: 'all', mapQ: '', admTab: 'bach', resumeLang: null, iv: 0, chatBusy: false, chatErr: '', chatDraft: '',
   mapSel: null, mapNear: false, geoAuto: false, nearCat: 'all', sq: '', sk: 'all', nk: 'all', sqFocus: false,
   matchId: '', oppCheck: {}, target: 3.5, nextCr: 60, study: null,
-  calSel: '', calMonth: '', calView: 'auto', calSaved: false, calClasses: 'auto', forYou: false, hideSeen: false,
+  calSel: '', calMonth: '', calView: 'auto', calSaved: false, calClasses: 'auto', forYou: false, hideSeen: false, oppKz: false, oppMa: false, oppSoon: false,
 };

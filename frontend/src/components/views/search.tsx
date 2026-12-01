@@ -7,7 +7,8 @@
    Old /search?k=<category> links land on the section that now holds the category. */
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ModuleResults } from '@/components/views/hub';
+import { ModuleResults, useNavCtx } from '@/components/views/hub';
+import { searchModules } from '@/lib/nav';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Heart, Icon, Row } from '@/components/ui';
 import { PinButton } from '@/components/views/calendar';
@@ -24,7 +25,8 @@ import { useAccount } from '@/lib/account';
 import { useDesktop } from '@/lib/desktop';
 import { DeskPage } from '@/components/desk';
 import { CITIES, COURSES, DEAL_CATS, EVENT_CATS, JOB_TAGS } from '@/lib/data/static';
-import { hourly, oppLeft, searchItems, type SearchItem } from '@/lib/domain';
+import { hourly, searchItems, type SearchItem } from '@/lib/domain';
+import { MIN_DAYS, oppOrder, oppPasses, PAGE_SIZE } from '@/lib/opp-filter';
 import { ALL_EVENT_CATS, canCreateEvents, evTitle, evDesc } from '@/lib/events';
 import { plural } from '@/lib/format';
 import { pathOf } from '@/lib/routes';
@@ -49,6 +51,9 @@ function filterLabel(key: string, app: App): string {
   if (key === 'city') return L(CITIES[ui.city] ?? { kk: ui.city, ru: ui.city });
   if (key === 'sortPay') return tt('Төлем бойынша', 'По оплате');
   if (key === 'evCat') return L(ALL_EVENT_CATS[ui.evCat] ?? { kk: ui.evCat, ru: ui.evCat });
+  if (key === 'oppKz') return tt('Қазақстан', 'Казахстан');
+  if (key === 'oppMa') return tt('Магистратура', 'Магистратура');
+  if (key === 'oppSoon') return tt(`Мерзімі ≥ ${MIN_DAYS} күн`, `Срок ≥ ${MIN_DAYS} дн.`);
   if (key === 'courseMine') return tt('Мамандығыма', 'Для моей профессии');
   if (key === 'dealCat') return L(DEAL_CATS[ui.dealCat] ?? { kk: ui.dealCat, ru: ui.dealCat });
   return key;
@@ -126,8 +131,19 @@ function FilterSheet({ cat, panel }: { cat: FilterCat; panel?: boolean }) {
         <div className="chips wrap">{cats.map(([k, l]) => <Chip key={k} pressed={ui.dealCat === k} onClick={() => set({ dealCat: k })}>{l}</Chip>)}</div>
       </div>
     );
+  } else if (cat === 'grants' || cat === 'intern') {
+    body = (
+      <div className="field"><span className="lbl">{tt('Көрсету', 'Показать')}</span>
+        <div className="chips wrap">
+          <Chip pressed={ui.oppKz} onClick={() => set({ oppKz: !ui.oppKz })}>{tt('Қазақстан', 'Казахстан')}</Chip>
+          <Chip pressed={ui.oppMa} onClick={() => set({ oppMa: !ui.oppMa })}>{tt('Магистратура', 'Магистратура')}</Chip>
+          <Chip pressed={ui.oppSoon} onClick={() => set({ oppSoon: !ui.oppSoon })}>{tt(`Мерзімі ≥ ${MIN_DAYS} күн`, `Срок ≥ ${MIN_DAYS} дн.`)}</Chip>
+        </div>
+        <p className="tiny muted">{tt('Түрін (грант, айырбас, мобильдік) жоғарыдағы қойындылардан таңдаңыз.', 'Тип (грант, обмен, мобильность) выберите во вкладках вверху.')}</p>
+      </div>
+    );
   } else {
-    body = <p className="small muted">{tt('Бұл бөлімде қосымша сүзгі жоқ. Түрін жоғарыдағы қойындылардан таңдаңыз.', 'В этом разделе дополнительных фильтров нет. Тип выберите во вкладках вверху.')}</p>;
+    body = null;
   }
   const title = cat === 'all' ? tt('Іздеу', 'Поиск') : cat === 'market' ? tt('Тегін беремін', 'Отдам даром') : tt(...SECTIONS[cat].label);
   return (
@@ -146,16 +162,41 @@ function FilterSheet({ cat, panel }: { cat: FilterCat; panel?: boolean }) {
 
 /* ---------- result lists ---------- */
 function NoResults({ icon, msg, cat }: { icon: 'search' | 'globe' | 'calendar' | 'ticket' | 'book' | 'course' | 'tag'; msg: string; cat: FilterCat }) {
-  const { ui, tt, setUi } = useApp();
+  const { ui, tt, setUi, go } = useApp();
   const q = ui.sq.trim();
   const filtered = activeFilters(cat, ui).length > 0;
+  // a query that finds nothing here may still find something in another section: say what was looked for and offer the wider search
+  const text = q ? tt(`«${q}» бойынша бұл тізімде ештеңе табылмады.`, `По запросу «${q}» в этом списке ничего не нашлось.`) : msg;
   return (
     <Empty icon={icon} action={q || filtered ? (
       <div className="btn-row" style={{ justifyContent: 'center' }}>
         {q ? <button className="btn ghost" type="button" onClick={() => setUi({ sq: '' })}>{tt('Іздеуді тазалау', 'Очистить поиск')}</button> : null}
         {filtered ? <button className="btn ghost" type="button" onClick={() => setUi(clearAll(cat))}>{tt('Сүзгілерді тазалау', 'Сбросить фильтры')}</button> : null}
+        {q && cat !== 'all' ? <button className="btn ghost" type="button" onClick={() => go('search')}>{tt('Барлық бөлімнен іздеу', 'Искать во всех разделах')}</button> : null}
       </div>
-    ) : null}>{msg}</Empty>
+    ) : null}>{text}</Empty>
+  );
+}
+
+/** a long list shows the first PAGE_SIZE and opens the rest step by step; it starts over when the query, the filters or the
+    tab change (the caller keys it). The button keeps the focus; when the last page opens, the focus moves to the list. */
+function Paged<T>({ items, render, className }: { items: T[]; render: (x: T) => ReactNode; className: string }) {
+  const { tt } = useApp();
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const box = useRef<HTMLDivElement>(null);
+  const rest = items.length - shown;
+  return (
+    <>
+      <div className={className} ref={box} tabIndex={-1}>{items.slice(0, shown).map(render)}</div>
+      {rest > 0 ? (
+        <button className="btn ghost block" type="button" id="showMore" onClick={() => {
+          setShown(n => n + PAGE_SIZE);
+          if (rest <= PAGE_SIZE) box.current?.focus({ preventScroll: true });
+        }}>
+          {tt(`Көбірек көрсету (${Math.min(rest, PAGE_SIZE)} / ${rest})`, `Показать ещё (${Math.min(rest, PAGE_SIZE)} из ${rest})`)}
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -205,7 +246,7 @@ function JobsResults({ tab }: { tab: string }) {
     <>
       <ForYouBar />
       <Count n={ranked.length} />
-      {ranked.length ? <div className="group">{ranked.map(r => <JobRow key={r.item.id} j={r.item} heart why={r.reason} />)}</div>
+      {ranked.length ? <Paged key={`${tab}|${ui.sq}|${JSON.stringify(f)}|${ui.city}|${ui.sortPay}|${ui.forYou}|${ui.hideSeen}`} className="group" items={ranked} render={r => <JobRow key={r.item.id} j={r.item} heart why={r.reason} />} />
         : <NoResults icon="search" cat="jobs" msg={msg} />}
       <SuggestLink quiet={!ranked.length} />
     </>
@@ -213,17 +254,25 @@ function JobsResults({ tab }: { tab: string }) {
 }
 
 /** the opportunities of one section sub-tab (lib/sections.ts oppPlace) */
-function useOpps(section: 'intern' | 'grants' | 'events', tab: string) {
+function useOpps(section: 'intern' | 'grants' | 'events', tab: string, narrow = true) {
   const { ui, L, content } = useApp();
+  const f = { kz: ui.oppKz, ma: ui.oppMa, soon: ui.oppSoon };
   return content.opportunities
-    .filter(o => { const p = oppPlace(o); return p.section === section && (tab === 'all' || p.tab === tab) && matches(ui.sq, L(o.title), L(o.org), L(o.desc)); })
-    .sort((a, b) => oppLeft(a) - oppLeft(b));
+    .filter(o => {
+      const p = oppPlace(o);
+      if (p.section !== section || (tab !== 'all' && p.tab !== tab)) return false;
+      if (!narrow) return true;
+      const text = `${L(o.title)} ${L(o.desc)}`;
+      return matches(ui.sq, L(o.title), L(o.org), L(o.desc)) && (section === 'events' || oppPasses(o, f, text));
+    })
+    .sort(oppOrder);
 }
 
 function OppResults({ section, tab }: { section: 'intern' | 'grants'; tab: string }) {
   const { S, ui, tt } = useApp();
   const list = useOpps(section, tab);
-  const any = useOpps(section, 'all').length > 0;
+  // «nothing published at all» is about the section, not about this query or these filters
+  const any = useOpps(section, 'all', false).length > 0;
   const ranked = useForYou(hideSeen(list, S.seen, ui.hideSeen).map(item => ({ kind: 'opportunities' as const, item })));
   if (!any) {
     return (
@@ -239,8 +288,8 @@ function OppResults({ section, tab }: { section: 'intern' | 'grants'; tab: strin
     <>
       <ForYouBar />
       <Count n={ranked.length} />
-      {ranked.length ? <div className="list">{ranked.map(r => <OppCard key={r.item.id} o={r.item} why={r.reason} />)}</div>
-        : <NoResults icon="globe" cat={section} msg={tt('Бұл бөлімде бағдарлама әзірге жоқ.', 'В этом разделе программ пока нет.')} />}
+      {ranked.length ? <Paged key={`${section}|${tab}|${ui.sq}|${ui.oppKz}|${ui.oppMa}|${ui.oppSoon}|${ui.forYou}|${ui.hideSeen}`} className="list" items={ranked} render={r => <OppCard key={r.item.id} o={r.item} why={r.reason} />} />
+        : <NoResults icon="globe" cat={section} msg={tt('Сүзгіге сәйкес бағдарлама жоқ.', 'Под фильтры ничего не подошло.')} />}
       <SuggestLink quiet={!ranked.length} />
     </>
   );
@@ -277,7 +326,7 @@ function EventsResults({ tab }: { tab: string }) {
           </div>
         ))}</div> : null}
       {contests.length ? <div className="list">{contests.map(o => <OppCard key={o.id} o={o} />)}</div> : null}
-      {n ? null : tab === 'all'
+      {n ? null : tab === 'all' && !ui.sq.trim() && ui.evCat === 'all'
         ? <NothingYet icon="ticket" msg={tt('Әзірге іс-шара жоқ — жаңалары жарияланғанда хабарлаймыз.', 'Мероприятий пока нет — сообщим, когда появятся новые.')}
           notify={['digest', ['Апталық жаңа мүмкіндіктер топтамасы', 'Подборка новых возможностей раз в неделю']]} />
         : <NoResults icon="ticket" cat="events" msg={tt('Іс-шара табылмады.', 'Событий не найдено.')} />}
@@ -361,6 +410,9 @@ function AllResults() {
   const marketOn = useFeature('market');
   const evs = useEventItems('all');
   const scope: Scope = isScope(ui.sk) ? ui.sk : 'all';
+  const navCtx = useNavCtx();
+  // the sections found by name (ModuleResults above the list) count too: «Табылды: 0» over a found section is a lie
+  const mods = scope === 'all' ? Math.min(8, searchModules(ui.sq, navCtx).length) : 0;
   const base = searchItems(S, I, content);
   const evItems: SearchItem[] = evs.map(e => {
     const d = new Date(new Date(e.starts_at).getTime() + 5 * 3600_000);
@@ -380,9 +432,9 @@ function AllResults() {
     <>
       {scope === 'all' ? <ModuleResults q={ui.sq} /> : null}
       {marketOn && (scope === 'all' || scope === 'deals') ? <MarketSearchResults q={ui.sq} /> : null}
-      <Count n={list.length} />
+      <Count n={list.length + mods} />
       {list.length ? <div className="group">{list.map(it => <SearchRow key={it.k + it.id} it={it} />)}</div>
-        : <NoResults icon="search" cat="all" msg={tt('Ештеңе табылмады. Басқа сөзбен іздеп көріңіз.', 'Ничего не нашлось. Попробуйте другое слово.')} />}
+        : mods ? null : <NoResults icon="search" cat="all" msg={tt('Ештеңе табылмады. Басқа сөзбен іздеп көріңіз.', 'Ничего не нашлось. Попробуйте другое слово.')} />}
     </>
   );
 }
@@ -425,7 +477,7 @@ function SearchBox({ cat, top, panel, scope }: { cat: FilterCat; top?: ReactNode
             <input ref={inp} className="input" id="sq" type="search" enterKeyHint="search" autoComplete="off" placeholder={tt(...PLACEHOLDER[cat])} value={ui.sq}
               onChange={e => setUi({ sq: e.target.value })} aria-label={tt('Іздеу', 'Поиск')} />
           </div>
-          {panel ? null : <button className="icon-btn filter-btn" type="button" onClick={() => openSheet(<FilterSheet cat={cat} />)}
+          {panel || cat === 'market' ? null : <button className="icon-btn filter-btn" type="button" onClick={() => openSheet(<FilterSheet cat={cat} />)}
             aria-label={active.length ? tt(`Сүзгілер: ${active.length} қосулы`, `Фильтры: включено ${active.length}`) : tt('Сүзгілер', 'Фильтры')}>
             <Icon n="filter" s={22} />
             {active.length ? <span className="count">{active.length}</span> : null}
@@ -502,8 +554,8 @@ function SubTabs({ section, tabs, cur, onPick }: { section: SectionId; tabs: Sec
   const box = useRef<HTMLDivElement>(null);
   // the selected tab scrolls into view (a deep link to the last tab at 360 px)
   useEffect(() => {
-    const el = box.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const raf = requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'auto' }));
+    return () => cancelAnimationFrame(raf);
   }, [cur]);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     // count from the focused tab, not from `cur`: a second key press can arrive before the re-render

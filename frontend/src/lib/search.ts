@@ -31,6 +31,10 @@ export function activeFilters(cat: FilterCat, ui: UiState): ActiveFilter[] {
     for (const k of JOB_FLAGS) if (ui.jf[k]) out.push({ key: 'jf:' + k, clear: { jf: { ...ui.jf, [k]: false } } });
     if (ui.city !== 'all') out.push({ key: 'city', clear: { city: 'all' } });
     if (ui.sortPay) out.push({ key: 'sortPay', clear: { sortPay: false } });
+  } else if (cat === 'intern' || cat === 'grants') {
+    if (ui.oppKz) out.push({ key: 'oppKz', clear: { oppKz: false } });
+    if (ui.oppMa) out.push({ key: 'oppMa', clear: { oppMa: false } });
+    if (ui.oppSoon) out.push({ key: 'oppSoon', clear: { oppSoon: false } });
   } else if (cat === 'events') {
     if (ui.evCat !== 'all') out.push({ key: 'evCat', clear: { evCat: 'all' } });
   } else if (cat === 'courses') {
@@ -46,6 +50,7 @@ export function clearAll(cat: FilterCat): Partial<UiState> {
   switch (cat) {
     case 'all': return { sk: 'all' };
     case 'jobs': return { jf: {}, city: 'all', sortPay: false };
+    case 'intern': case 'grants': return { oppKz: false, oppMa: false, oppSoon: false };
     case 'events': return { evCat: 'all' };
     case 'courses': return { courseMine: false };
     case 'deals': return { dealCat: 'all' };
