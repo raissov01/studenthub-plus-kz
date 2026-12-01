@@ -6242,8 +6242,12 @@ export const EN: Record<string, string> = {
   "Сілтеме 10 минут жарамды және 5 қате кодтан кейін жабылады. WhatsApp-та SIVA ботына «Platonus қосу» деп жазып, жаңасын алыңыз.": "The link is valid for 10 minutes and closes after 5 wrong codes. Write «connect Platonus» to the SIVA bot in WhatsApp to get a new one.",
   "Сілтеме мына аккаунтқа апарады:": "The link leads to this account:",
   "Бүгінгі сабақтар белгісіз": "Today's classes are unknown",
+  "Жаңартылмады: құрылғыдағы көшірме көрсетіліп тұр": "Not refreshed: showing the copy saved on this device",
+  "Кестені жүктей алмадық. Бұл кестенің жоғалғанын білдірмейді: қайта жүктеп көріңіз.": "We could not load the timetable. It has not gone missing: try loading it again.",
   "Кестені қос, Platonus-ты қос немесе дедлайнды еске сал": "Add your timetable, connect Platonus or turn on a deadline reminder",
   "Курсты көрсет — сонда өз кезеңің мен қадамдарың шығады": "Set your year and your stage and steps will appear",
   "Курсың белгісіз": "Your year is not set",
   "Пән тек осы сессияда қалды: құрылғыға сақталмады": "The subject stays for this session only: it was not saved on the device",
+  "Ресми кесте қазір қолжетімсіз": "The official timetable is unavailable right now",
+  "Топты таңдасаң, университеттің ресми кестесі «Бүгін» мен күнтізбеде шығады. Таңдау үшін аккаунтқа кіру керек.": "Pick your group and the university's official timetable appears in Today and the calendar. Picking needs a signed-in account.",
 };
