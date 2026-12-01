@@ -13,6 +13,7 @@ import {
   toLocalInput, useFeature, useLoad, useNeedAccount,
 } from '@/components/views/common';
 import { api, apiDownload, useAccount } from '@/lib/account';
+import { useDialog } from '@/lib/use-dialog';
 import { keepPagesOffline, useOnline } from '@/lib/pwa';
 import { rememberEvent, rememberMine, savedTicket, savedTickets, withMy } from '@/lib/tickets';
 import { BUILDINGS } from '@/lib/data/campus';
@@ -692,13 +693,9 @@ function LiveOverlay({ id, onClose }: { id: number; onClose: () => void }) {
     const c = setInterval(() => setLeft(x => Math.max(0, x - 1)), 1000);
     return () => { live = false; clearInterval(t); clearInterval(c); };
   }, [id, lang]);
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
-  }, [onClose]);
+  const { ref: dlgRef, onKeyDown: dlgKey } = useDialog<HTMLDivElement>(onClose);
   return (
-    <div className="live" role="dialog" aria-modal="true" aria-label={tt('Тірі QR', 'Живой QR')}>
+    <div className="live" role="dialog" aria-modal="true" aria-label={tt('Тірі QR', 'Живой QR')} ref={dlgRef} tabIndex={-1} onKeyDown={dlgKey}>
       <div className="live-in">
         <div className="live-counts num"><span><b>{v?.checked_in ?? '–'}</b> {tt('келді', 'пришли')}</span><span><b>{v?.registered ?? '–'}</b> {tt('тіркелген', 'записались')}</span></div>
         {v ? <Qr big text={v.deep_link || v.web_link} /> : <div className="qr qr-big" />}
@@ -718,6 +715,7 @@ declare global { interface Window { BarcodeDetector?: new (o: { formats: string[
 function ScanOverlay({ onTicket, onClose }: { onTicket: (t: string) => Promise<CheckinResult>; onClose: () => void }) {
   const { tt } = useApp();
   const video = useRef<HTMLVideoElement>(null);
+  const { ref: dlgRef, onKeyDown: dlgKey } = useDialog<HTMLDivElement>(onClose);
   const [camErr, setCamErr] = useState(() => (typeof window !== 'undefined' && !window.BarcodeDetector ? 'unsupported' : ''));
   const [code, setCode] = useState('');
   const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -764,7 +762,7 @@ function ScanOverlay({ onTicket, onClose }: { onTicket: (t: string) => Promise<C
     return () => { stop = true; stream?.getTracks().forEach(t => t.stop()); };
   }, []);
   return (
-    <div className="live" role="dialog" aria-modal="true" aria-label={tt('Билет сканері', 'Сканер билетов')}>
+    <div className="live" role="dialog" aria-modal="true" aria-label={tt('Билет сканері', 'Сканер билетов')} ref={dlgRef} tabIndex={-1} onKeyDown={dlgKey}>
       <div className="live-in">
         <h2>{tt('Студент билетін сканерлеу', 'Сканирование билета студента')}</h2>
         {camErr ? <p className="note">{camErr === 'unsupported'

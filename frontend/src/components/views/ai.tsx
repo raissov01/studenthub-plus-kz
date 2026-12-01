@@ -141,7 +141,7 @@ export function Chat() {
         {ui.chatErr ? <div className="msg err">{ui.chatErr}</div> : null}
       </div>
       <form className="composer" id="composer" onSubmit={e => { e.preventDefault(); void sendChat(ta.current?.value || '', S.lang); }}>
-        <textarea ref={ta} className="input" id="chatIn" rows={1} maxLength={2000} placeholder={tt('Сұрағыңызды жазыңыз…', 'Напишите вопрос…')} value={ui.chatDraft} onChange={e => setUi({ chatDraft: e.target.value })} />
+        <textarea ref={ta} className="input" id="chatIn" rows={1} maxLength={2000} aria-label={tt('Сұрақ', 'Вопрос')} placeholder={tt('Сұрағыңызды жазыңыз…', 'Напишите вопрос…')} value={ui.chatDraft} onChange={e => setUi({ chatDraft: e.target.value })} />
         <button className="btn" type="submit" aria-label={tt('Жіберу', 'Отправить')} disabled={ui.chatBusy}><Icon n="send" s={20} /></button>
       </form>
       {msgs.length ? <button className="link-btn" type="button" onClick={() => { upd(s => { s.chat = []; }); setUi({ chatErr: '' }); toast(tt('Чат тазаланды', 'Чат очищен')); }}>{tt('Чатты тазалау', 'Очистить чат')}</button> : null}
@@ -160,7 +160,7 @@ export function Resume() {
   return (
     <>
       <p className="small muted">{tt('Түйіндеме профиліңіз бен портфолиоңыздан жиналады. Деректерді өзгерту үшін профильді түзетіңіз.', 'Резюме собирается из профиля и портфолио. Чтобы изменить данные, отредактируйте профиль.')}</p>
-      <Seg items={[['kk', 'Қазақша'], ['ru', 'Русский'], ['en', 'English']]} cur={lang} onPick={v => setUi({ resumeLang: v })} />
+      <Seg filter items={[['kk', 'Қазақша'], ['ru', 'Русский'], ['en', 'English']]} cur={lang} onPick={v => setUi({ resumeLang: v })} />
       <ResumePortfolioCheck checked={withPf} onChange={setWithPf} />
       <div className="pre" id="resumeText">{text}</div>
       <div className="btn-row">

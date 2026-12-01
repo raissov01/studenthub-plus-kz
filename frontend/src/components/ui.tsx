@@ -1,6 +1,6 @@
 'use client';
 /* Small building blocks with the exact legacy markup (row, chip, seg, section head, notes, share row, QR). */
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import qrcode from 'qrcode-generator';
 import { IC, type IconName } from '@/lib/icons';
 import { useApp, copyText } from '@/components/app';
@@ -56,12 +56,39 @@ export function Chip({ pressed, onClick, children }: { pressed?: boolean; onClic
   return <button className="chip" type="button" aria-pressed={!!pressed} onClick={onClick}>{children}</button>;
 }
 
-export function Seg({ items, cur, onPick, className }: { items: [string, ReactNode][]; cur: string; onPick: (k: string) => void; className?: string }) {
+/** Segmented control. By default a tab strip (role=tablist: one tab stop, ←/→/Home/End move and select, aria-selected);
+    `filter` makes it a plain group of toggle buttons (aria-pressed) for controls that only filter or choose a value. */
+export function Seg({ items, cur, onPick, className, filter, label }: { items: [string, ReactNode][]; cur: string; onPick: (k: string) => void; className?: string; filter?: boolean; label?: string }) {
+  const cls = className ? `seg ${className}` : 'seg';
+  if (filter) {
+    return (
+      <div className={cls} role="group" aria-label={label}>
+        {items.map(([k, l]) => <button key={k} type="button" aria-pressed={k === cur} onClick={() => onPick(k)}>{l}</button>)}
+      </div>
+    );
+  }
+  const has = items.some(([k]) => k === cur);
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const keys = items.map(([k]) => k);
+    const i = Math.max(0, keys.indexOf(cur));
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    let n = -1;
+    if (e.key === 'ArrowRight') n = i + (rtl ? -1 : 1);
+    else if (e.key === 'ArrowLeft') n = i + (rtl ? 1 : -1);
+    else if (e.key === 'Home') n = 0;
+    else if (e.key === 'End') n = keys.length - 1;
+    else return;
+    e.preventDefault();
+    n = (n + keys.length) % keys.length;
+    onPick(keys[n]);
+    requestAnimationFrame(() => e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[n]?.focus());
+  };
   return (
-    <div className={className ? `seg ${className}` : 'seg'} role="tablist">
-      {/* legacy markup: the stylesheet keys the selected segment on aria-pressed */}
-      {/* eslint-disable-next-line jsx-a11y/role-supports-aria-props */}
-      {items.map(([k, l]) => <button key={k} type="button" role="tab" aria-pressed={k === cur} onClick={() => onPick(k)}>{l}</button>)}
+    <div className={cls} role="tablist" aria-label={label} onKeyDown={onKey}>
+      {items.map(([k, l], i) => {
+        const on = k === cur;
+        return <button key={k} type="button" role="tab" aria-selected={on} tabIndex={on || (!has && i === 0) ? 0 : -1} onClick={() => onPick(k)}>{l}</button>;
+      })}
     </div>
   );
 }

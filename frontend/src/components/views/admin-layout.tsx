@@ -110,10 +110,11 @@ export function AdminLayout({ view, children }: { view: string; children: ReactN
   useEffect(() => {
     if (!signed) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && window.matchMedia('(min-width: 1024px)').matches) { e.preventDefault(); open.current(p => !p); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && window.matchMedia('(min-width: 1024px)').matches) { e.preventDefault(); e.stopPropagation(); open.current(p => !p); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // capture phase: on the console this palette owns Ctrl/⌘K, the app-wide «Іздеу» shortcut (Shell) never sees it
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [signed]);
   const base = view.replace(/\?.*$/, '');
   const showNav = signed && items.length > 1;
