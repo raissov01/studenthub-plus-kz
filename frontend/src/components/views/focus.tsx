@@ -75,7 +75,7 @@ function Focus() {
   const [note, setNote] = useState('');
   /** what is typed in the own-length box; null follows the saved length */
   const [draft, setDraft] = useState<string | null>(null);
-  const [perm, setPerm] = useState<NotificationPermission | 'none'>('none');
+  const [perm, setPerm] = useState<NotificationPermission | 'none'>(() => (canNotify() ? Notification.permission : 'none'));
   const prev = useRef<Phase>(st.phase);
 
   // a subject chosen on its page: /focus?id=<subject>
@@ -85,8 +85,6 @@ function Focus() {
     queryDone.current = true;
     if (st.phase === 'idle' && list.some(s => s.id === queryId)) setPlan({ subject: queryId });
   }, [study.ready, queryId, list, st.phase]);
-
-  useEffect(() => { setPerm(canNotify() ? Notification.permission : 'none'); }, []);
 
   const left = remainingMs(st, now);
   const shown = st.phase === 'running' || st.phase === 'break' ? clock(left) : st.phase === 'done' ? '00:00' : clock(st.work * 60_000);

@@ -46,9 +46,10 @@ export function ActivityGrid() {
   const { tt, I } = useApp();
   const log = useStudyLog();
   const quizzes = useQuizDays(on);
+  const [todayRef] = useState(() => almatyYmd(Date.now()));
   if (!on) return null;
 
-  const today = almatyYmd(Date.now());
+  const today = todayRef;
   const weeks = gridWeeks(log, today);
   const wk = weekTotals(log, today);
   const quizzesWeek = quizzes ? quizzesThisWeek(quizzes, today) : 0;
