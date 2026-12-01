@@ -35,7 +35,7 @@ test('the landing is readable without JavaScript: title, description, canonical,
   expect(meta(html, /<meta property="og:image" content="([^"]*)"/)).toMatch(/og\.png$/);
   expect(html).toContain('twitter:card');
   expect((html.match(/<h1[\s>]/g) || []).length).toBe(1);
-  expect(html).toMatch(/<h1[^>]*>.*SIVA \(Сива\)/s);
+  expect(html).toMatch(/<h1[^>]*>[\s\S]*SIVA \(Сива\)/);
   expect(html).toContain('Сива дегеніміз не?');
   expect(html).toContain('WhatsApp-тағы Сива');
   expect(html).toContain('Бұл университеттің ресми қосымшасы ма?');
@@ -44,7 +44,7 @@ test('the landing is readable without JavaScript: title, description, canonical,
 
 test('the landing carries valid JSON-LD: Organization, WebSite, WebApplication, FAQPage', async ({ request }) => {
   const html = await (await request.get('/welcome')).text();
-  const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
   const types = blocks.flatMap(b => (b['@graph'] ? b['@graph'] : [b]).map((n: { '@type': string }) => n['@type']));
   for (const t of ['Organization', 'WebSite', 'WebApplication', 'FAQPage']) expect(types).toContain(t);
   const org = blocks.flatMap(b => b['@graph'] ?? []).find((n: { '@type': string }) => n['@type'] === 'Organization');
