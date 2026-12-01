@@ -220,6 +220,7 @@ func (o *OpenAI) Call(ctx context.Context, model string, req Request) (Response,
 	hdr := map[string]string{"Authorization": "Bearer " + o.Key}
 	effort := reasoningEffort(model, len(req.Tools) > 0, o.effortSetting())
 	extra := 0
+	var spent Usage // usage of the calls already made (a retried call still cost tokens)
 	for attempt := 0; ; attempt++ {
 		b, err := post(ctx, o.HTTP, "openai", model, url, hdr, openAIBody(model, req, effort, extra))
 		if err != nil {
@@ -235,9 +236,11 @@ func (o *OpenAI) Call(ctx context.Context, model string, req Request) (Response,
 		if err != nil {
 			return r, err
 		}
+		r.Usage = spent.Add(r.Usage)
 		// the hidden reasoning ate the whole cap and left no answer: say so and ask once more with a larger cap
-		if r.FinishReason == "length" && strings.TrimSpace(r.Text) == "" && len(r.ToolCalls) == 0 && r.Usage.ReasoningTokens > 0 && extra == 0 {
+		if r.FinishReason == "length" && strings.TrimSpace(r.Text) == "" && len(r.ToolCalls) == 0 && reasoningFamily(model) && r.Usage.CompletionTokens > 0 && extra == 0 {
 			log.Printf("llm: provider=openai model=%s reasoning budget exhausted (reasoning_tokens=%d of %d), retrying with a larger cap", model, r.Usage.ReasoningTokens, r.Usage.CompletionTokens)
+			spent = r.Usage
 			extra = 2048 + defaultMax(req.MaxTokens)
 			continue
 		}

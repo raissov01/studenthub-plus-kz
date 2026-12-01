@@ -377,16 +377,48 @@ func TestOpenAIRetriesAfterExhaustedReasoningBudget(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		caps = append(caps, b["max_completion_tokens"].(float64))
 		if len(caps) == 1 {
-			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":""}}],"usage":{"completion_tokens":100,"completion_tokens_details":{"reasoning_tokens":100}}}`)
+			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":""}}],"usage":{"prompt_tokens":50,"completion_tokens":100,"total_tokens":150,"completion_tokens_details":{"reasoning_tokens":100}}}`)
 			return
 		}
-		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`)
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}],"usage":{"prompt_tokens":50,"completion_tokens":30,"total_tokens":80,"completion_tokens_details":{"reasoning_tokens":5}}}`)
 	}))
 	defer srv.Close()
 	o := &OpenAI{Key: "k", BaseURL: srv.URL, HTTP: http.DefaultClient, Effort: "low"}
 	r, err := o.Call(context.Background(), "gpt-5.4-mini", Request{Messages: msgs(), MaxTokens: 100})
 	if err != nil || r.Text != "ok" || len(caps) != 2 || caps[1] <= caps[0] {
 		t.Errorf("%+v %v %v", r, err, caps)
+	}
+	// both calls were paid for: the first one's tokens are not dropped
+	if u := r.Usage; u.PromptTokens != 100 || u.CompletionTokens != 130 || u.TotalTokens != 230 || u.ReasoningTokens != 105 {
+		t.Errorf("usage not summed: %+v", u)
+	}
+	// a provider that omits completion_tokens_details still gets the retry
+	caps = nil
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		caps = append(caps, b["max_completion_tokens"].(float64))
+		if len(caps) == 1 {
+			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":""}}],"usage":{"completion_tokens":100}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`)
+	}))
+	defer srv2.Close()
+	o2 := &OpenAI{Key: "k", BaseURL: srv2.URL, HTTP: http.DefaultClient, Effort: "low"}
+	if r, err := o2.Call(context.Background(), "gpt-5.4-mini", Request{Messages: msgs(), MaxTokens: 100}); err != nil || r.Text != "ok" || len(caps) != 2 {
+		t.Errorf("no details: %+v %v %v", r, err, caps)
+	}
+	// a plain model that ends empty at the cap is not a reasoning case: no retry
+	caps = nil
+	srv3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		caps = append(caps, 1)
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":""}}],"usage":{"completion_tokens":100}}`)
+	}))
+	defer srv3.Close()
+	o3 := &OpenAI{Key: "k", BaseURL: srv3.URL, HTTP: http.DefaultClient}
+	if _, err := o3.Call(context.Background(), "gpt-4.1-mini", Request{Messages: msgs(), MaxTokens: 100}); err != nil || len(caps) != 1 {
+		t.Errorf("gpt-4.1 retried: %v %v", err, caps)
 	}
 }
 
