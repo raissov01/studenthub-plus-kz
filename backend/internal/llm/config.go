@@ -48,6 +48,10 @@ func Specs(env Env, role Role, override string) (primary, fallback string) {
 		if v := trim(env, "LLM_PLANNER"); v != "" {
 			primary = v
 		}
+	case RoleSummary:
+		if v := trim(env, "LLM_SUMMARY"); v != "" {
+			primary = v
+		}
 	case RoleVision:
 		if v := trim(env, "LLM_VISION"); v != "" {
 			primary = v

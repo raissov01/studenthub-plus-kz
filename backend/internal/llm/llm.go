@@ -36,6 +36,8 @@ const (
 	RoleDefault Role = "default"
 	RolePlanner Role = "planner"
 	RoleVision  Role = "vision"
+	// RoleSummary is the cheap, short job of folding a conversation (LLM_SUMMARY).
+	RoleSummary Role = "summary"
 )
 
 // Message is one turn. Parts (text and images) replace Text for multimodal user turns; ToolCalls belong to an
