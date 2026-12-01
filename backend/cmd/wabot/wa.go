@@ -26,16 +26,19 @@ const sendGap = 700 * time.Millisecond
 
 // WA is the whatsmeow Transport.
 type WA struct {
-	cli      *whatsmeow.Client
-	dataDir  string
-	botName  string
-	logQR    bool
-	log      *slog.Logger
-	onMsg    func(Incoming)
-	onGone   func(chat string)
-	onJoined func(chat string)
-	groups   *groupCache
-	fatal    func(code int) // called on LoggedOut
+	cli        *whatsmeow.Client
+	dataDir    string
+	botName    string
+	logQR      bool
+	log        *slog.Logger
+	onMsg      func(Incoming)
+	onGone     func(chat string)
+	onJoined   func(chat string)
+	groups     *groupCache
+	stt        *STT
+	voiceQuota *voiceQuota
+	dl         func(context.Context, whatsmeow.DownloadableMessage) ([]byte, error) // test hook for media download
+	fatal      func(code int)                                                       // called on LoggedOut
 
 	mu   sync.Mutex
 	last map[string]time.Time // per-chat last send, for the throttle
@@ -75,6 +78,9 @@ func NewWA(ctx context.Context, dataDir, botName string, logQR bool, log *slog.L
 	return w, nil
 }
 
+// SetVoice enables incoming voice notes (see voice.go).
+func (w *WA) SetVoice(stt *STT, q *voiceQuota) { w.stt, w.voiceQuota = stt, q }
+
 func (w *WA) OnMessage(f func(Incoming)) { w.onMsg = f }
 
 // Enrich computes senderAdmin (may call GetGroupInfo, so only from worker goroutines).
@@ -86,6 +92,9 @@ func (w *WA) Enrich(in Incoming) Incoming {
 	}
 	if !in.Group && !in.FromMe && in.documentMessage != nil {
 		in = w.enrichDocument(in)
+	}
+	if in.audioMessage != nil && !in.FromMe {
+		in = w.enrichVoice(in)
 	}
 	return in
 }
@@ -173,6 +182,8 @@ func (w *WA) handle(evt any) {
 		in, ok := parseMessage(e, w.selfJIDs(), w.pnForLID)
 		if ok {
 			in.senderIDs = []types.JID{e.Info.Sender, e.Info.SenderAlt}
+			in.rawChat, in.rawSender = e.Info.Chat, e.Info.Sender
+			in.quoted = e.Message.GetExtendedTextMessage().GetContextInfo().GetStanzaID() != ""
 		}
 		if ok && w.onMsg != nil {
 			w.onMsg(in)
@@ -319,4 +330,52 @@ func (w *WA) applyName(ctx context.Context) {
 // A delivery keeps its WhatsApp message ID if the acknowledgement is lost and the outbox offers it again.
 func outboxMessageID(id string) types.MessageID {
 	return types.MessageID(strings.ToUpper(strings.ReplaceAll(id, "-", "")))
+}
+
+// presenceJID is the chat as WhatsApp addressed it (a LID chat stays a LID chat); falls back to the normalized id.
+func presenceJID(in Incoming) (types.JID, error) {
+	if !in.rawChat.IsEmpty() {
+		return in.rawChat.ToNonAD(), nil
+	}
+	return types.ParseJID(in.Chat)
+}
+
+// Typing shows or clears «typing…» in the chat. Only called for messages that are really being processed.
+func (w *WA) Typing(ctx context.Context, in Incoming, on bool) error {
+	jid, err := presenceJID(in)
+	if err != nil {
+		return err
+	}
+	state := types.ChatPresencePaused
+	if on {
+		state = types.ChatPresenceComposing
+	}
+	return w.cli.SendChatPresence(ctx, jid, state, types.ChatPresenceMediaText)
+}
+
+// MarkRead sends the read receipt for one incoming message.
+func (w *WA) MarkRead(ctx context.Context, in Incoming) error {
+	jid, err := presenceJID(in)
+	if err != nil {
+		return err
+	}
+	sender := in.rawSender
+	if sender.IsEmpty() {
+		sender = jid
+	}
+	return w.cli.MarkRead(ctx, []types.MessageID{types.MessageID(in.ID)}, time.Now(), jid, sender.ToNonAD())
+}
+
+// React puts an emoji reaction on the incoming message ("" removes the bot's reaction).
+func (w *WA) React(ctx context.Context, in Incoming, emoji string) error {
+	jid, err := presenceJID(in)
+	if err != nil {
+		return err
+	}
+	sender := in.rawSender
+	if sender.IsEmpty() {
+		sender = jid
+	}
+	_, err = w.cli.SendMessage(ctx, jid, w.cli.BuildReaction(jid, sender.ToNonAD(), types.MessageID(in.ID), emoji))
+	return err
 }

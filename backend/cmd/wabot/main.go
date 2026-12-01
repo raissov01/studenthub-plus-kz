@@ -97,6 +97,16 @@ func main() {
 		os.Exit(1)
 	}
 	tr = wa
+	topts = loadTransportOpts()
+	if os.Getenv("WA_VOICE_IN") != "" && envBool("WA_VOICE_IN", true) && !topts.VoiceIn {
+		log.Warn("WA_VOICE_IN is on but OPENAI_API_KEY is missing: voice notes stay ignored")
+	}
+	if topts.VoiceIn {
+		stt := NewSTT(topts.OpenAIBase, topts.OpenAIKey, topts.VoiceModel)
+		stt.Prompt = envOr("WA_VOICE_PROMPT", defaultVoicePrompt)
+		wa.SetVoice(stt, newVoiceQuota(topts.VoiceDailyPerUser, topts.VoiceDailyGlobal))
+	}
+	log.Info("transport options", "debounce_ms", topts.Debounce.Milliseconds(), "typing", topts.Typing, "read", topts.Read, "split", topts.Split, "ack", topts.AckMode, "voice", topts.VoiceIn)
 	api := NewAPI(cfg.APIURL, cfg.Secret)
 
 	var goneInFlight sync.Map
@@ -112,25 +122,41 @@ func main() {
 	tr.OnGone(reportGone)
 	tr.OnJoined(func(chat string) { go handleJoined(ctx, log, api, chat) })
 
-	// per-chat ordering: a chat always hashes to the same worker
-	queues := make([]chan Incoming, cfg.Workers)
+	// per-chat ordering: a chat always hashes to the same worker. Handlers get their own context so a graceful
+	// shutdown can still finish (and flush) what is in flight; hcancel cuts them after the grace period.
+	hctx, hcancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer hcancel()
+	var inflight sync.WaitGroup
+	type job struct {
+		in Incoming
+		wk *work
+	}
+	queues := make([]chan job, cfg.Workers)
 	for i := range queues {
-		queues[i] = make(chan Incoming, 64)
-		go func(q chan Incoming) {
-			for in := range q {
-				handle(ctx, log, api, tr, tr.Enrich(in))
+		queues[i] = make(chan job, 64)
+		go func(q chan job) {
+			for j := range q {
+				handleQueued(hctx, log, api, tr, j.in, j.wk)
+				inflight.Done()
 			}
 		}(queues[i])
 	}
-	tr.OnMessage(func(in Incoming) {
+	enqueue := func(in Incoming, wk *work) {
 		h := fnv.New32a()
 		h.Write([]byte(in.Chat))
+		inflight.Add(1)
 		select {
-		case queues[int(h.Sum32())%len(queues)] <- in:
+		case queues[int(h.Sum32())%len(queues)] <- job{in, wk}:
 		default:
+			inflight.Done()
+			wk.Finish()
 			log.Warn("queue full, message dropped", "chat", shortHash(in.Chat))
 		}
-	})
+	}
+	deb := newDebouncer(topts.Debounce, enqueue,
+		func(in Incoming) *work { return startWork(hctx, log, tr, in) },
+		func(wk *work, in Incoming) { go wk.Extra(hctx, in) })
+	tr.OnMessage(deb.Add)
 
 	if err := tr.Start(ctx); err != nil && ctx.Err() == nil {
 		log.Error("start failed", "err", err)
@@ -143,14 +169,47 @@ func main() {
 	select {
 	case <-ctx.Done():
 		log.Info("shutting down")
+		deb.FlushAll() // messages waiting in a debounce window were already acknowledged to WhatsApp: do not lose them
+		done := make(chan struct{})
+		go func() { inflight.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(7 * time.Second):
+			log.Warn("shutdown grace expired with work in flight")
+		}
 	case code = <-exit:
 	}
+	hcancel()
 	tr.Close()
 	os.Exit(code)
 }
 
+// handleQueued is the worker entry: presence starts before Enrich so a slow voice transcription already shows
+// «typing…», then the enriched message goes through handleWith.
+func handleQueued(ctx context.Context, log *slog.Logger, api *API, tr Transport, in Incoming, wk *work) {
+	if wk == nil {
+		wk = startWork(ctx, log, tr, in)
+	}
+	defer wk.Finish()
+	handleWith(ctx, log, api, tr, tr.Enrich(in), wk)
+}
+
 func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in Incoming) {
+	wk := startWork(ctx, log, tr, in)
+	defer wk.Finish()
+	handleWith(ctx, log, api, tr, in, wk)
+}
+
+func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, in Incoming, wk *work) {
+	if in.voiceErr != "" {
+		// a voice note that could not be used gets one fixed line instead of silence
+		if err := tr.Send(ctx, in.Chat, Outgoing{Text: voiceErrorText(in.voiceErr), QuoteID: quoteIf(in.Group, in.ID), QuoteSender: quoteIf(in.Group, in.Sender), QuoteText: quoteIf(in.Group, "🎤")}); err != nil {
+			log.Warn("voice notice failed", "chat", shortHash(in.Chat), "err", err)
+		}
+		return
+	}
 	replies, err := api.Message(ctx, in, func(reply Reply) {
+		wk.Slow() // progress means long work: ack reaction right away
 		if reply.Text == "" {
 			return
 		}
@@ -165,17 +224,43 @@ func handle(ctx context.Context, log *slog.Logger, api *API, tr Transport, in In
 		return
 	}
 	for _, r := range replies {
-		out := Outgoing{Text: r.Text, Document: r.Document, Audio: r.Audio}
-		if r.Quote {
-			out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
+		quote := func(out *Outgoing) {
+			if r.Quote {
+				out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
+			}
 		}
-		if out.Text == "" && out.Document == nil && out.Audio == nil {
+		if r.Text == "" && r.Document == nil && r.Audio == nil {
 			continue
 		}
-		if err := tr.Send(ctx, in.Chat, out); err != nil {
-			log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+		parts := []string{r.Text}
+		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil {
+			parts = splitBubbles(r.Text)
+		}
+		for i, part := range parts {
+			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio}
+			if i == 0 {
+				quote(&out) // only the first bubble quotes the question
+			} else {
+				wk.Pulse(ctx)
+				select {
+				case <-time.After(bubbleGap()):
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err := tr.Send(ctx, in.Chat, out); err != nil {
+				log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+				break
+			}
 		}
 	}
+}
+
+func quoteIf(group bool, v string) string {
+	if group {
+		return v
+	}
+	return ""
 }
 
 func outboxLoop(ctx context.Context, log *slog.Logger, api *API, tr Transport, every time.Duration) {

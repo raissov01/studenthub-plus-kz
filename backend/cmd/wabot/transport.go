@@ -12,17 +12,22 @@ type Incoming struct {
 	Document        *Document              `json:"document,omitempty"`
 	documentMessage *waE2E.DocumentMessage `json:"-"`
 	imageMessage    *waE2E.ImageMessage    `json:"-"`
-	Joined          bool                   `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
-	ID              string                 `json:"id"`
-	Chat            string                 `json:"chat"`
-	Sender          string                 `json:"sender"`
-	Group           bool                   `json:"group"`
-	Text            string                 `json:"text"`
-	Mentioned       bool                   `json:"mentioned"`
-	ReplyToBot      bool                   `json:"replyToBot"`
-	FromMe          bool                   `json:"fromMe"`
-	Forwarded       bool                   `json:"forwarded"`
-	HasAttachment   bool                   `json:"hasAttachment,omitempty"`
+	audioMessage    *waE2E.AudioMessage    `json:"-"` // a voice note awaiting transcription (Enrich)
+	quoted          bool                   `json:"-"` // the message quotes another one (never merged by the debounce)
+	voiceErr        string                 `json:"-"` // set by Enrich when the voice note could not be used
+	// rawChat/rawSender are the unresolved event JIDs (may be LIDs): receipts, presence and reactions need them.
+	rawChat, rawSender types.JID `json:"-"`
+	Joined             bool      `json:"joined,omitempty"` // transport-only: the bot itself was added to this group
+	ID                 string    `json:"id"`
+	Chat               string    `json:"chat"`
+	Sender             string    `json:"sender"`
+	Group              bool      `json:"group"`
+	Text               string    `json:"text"`
+	Mentioned          bool      `json:"mentioned"`
+	ReplyToBot         bool      `json:"replyToBot"`
+	FromMe             bool      `json:"fromMe"`
+	Forwarded          bool      `json:"forwarded"`
+	HasAttachment      bool      `json:"hasAttachment,omitempty"`
 	// QuotedText is the text of the message this one replies to (at most 500 characters); the API treats it as data.
 	QuotedText string `json:"quotedText,omitempty"`
 	// senderIDs are the sender JIDs (phone/LID) used by Enrich; never serialized.
