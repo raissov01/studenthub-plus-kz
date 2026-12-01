@@ -46,6 +46,7 @@ var msgs = map[string]map[string]string{
 		"origin":   "Бұл сұраныс тек SIVA сайтынан қабылданады.",
 		"minute":   "Сұраныс тым жиі жіберілді. Бір минуттан кейін қайталаңыз.",
 		"day":      "Бүгінгі AI-чат лимиті таусылды (тәулігіне %d сұрақ). Ертең қайта келіңіз.",
+		"global":   "AI-чат бүгін өте көп сұрақ алды. Кейінірек не ертең қайталаңыз.",
 		"long":     "Хабарлама тым ұзын: ең көбі %d таңба.",
 		"bad":      "Сұраныс дұрыс емес.",
 		"off":      "AI-чат уақытша қолжетімсіз.",
@@ -55,6 +56,7 @@ var msgs = map[string]map[string]string{
 		"origin":   "Запрос принимается только с сайта SIVA.",
 		"minute":   "Слишком частые запросы. Повторите через минуту.",
 		"day":      "Дневной лимит AI-чата исчерпан (%d вопросов в сутки). Приходите завтра.",
+		"global":   "AI-чат сегодня получил слишком много вопросов. Повторите позже или завтра.",
 		"long":     "Сообщение слишком длинное: максимум %d символов.",
 		"bad":      "Некорректный запрос.",
 		"off":      "AI-чат временно недоступен.",
@@ -65,6 +67,7 @@ var msgs = map[string]map[string]string{
 // Settings are read from env on every request (Vercel env vars, see README).
 type settings struct {
 	limitMin, limitDay, maxMsgs, maxLen, maxTokens int
+	anonDay, anonMsgs, globalDay                   int // anonymous per-IP daily cap and history; site-wide daily cap (M2)
 	hosts                                          []string
 	apiKey, baseURL                                string // OpenAI key and base: embeddings only (chat goes through internal/llm)
 }
@@ -97,6 +100,9 @@ func load() settings {
 		maxMsgs:   num("CHAT_MAX_HISTORY", 16),
 		maxLen:    num("CHAT_MAX_MSG_LEN", 2000),
 		maxTokens: min(num("OPENAI_MAX_TOKENS", 900), 1500),
+		anonDay:   num("CHAT_ANON_PER_DAY", 20),
+		anonMsgs:  num("CHAT_ANON_HISTORY", 6),
+		globalDay: num("CHAT_GLOBAL_PER_DAY", 3000),
 		apiKey:    config.Str("OPENAI_API_KEY", ""),
 		baseURL:   config.Str("OPENAI_BASE_URL", "https://api.openai.com/v1"),
 	}
@@ -145,7 +151,17 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messages := pickMessages(body["messages"], cfg.maxMsgs)
+	// signed-in students are counted by account (a campus Wi-Fi shares one IP); anonymous visitors get a smaller
+	// daily cap and a shorter history, both per IP
+	var uid int64
+	if u := auth.Current(r); u != nil {
+		uid = u.ID
+	}
+	maxMsgs := cfg.maxMsgs
+	if uid == 0 && cfg.anonMsgs > 0 {
+		maxMsgs = min(maxMsgs, cfg.anonMsgs)
+	}
+	messages := pickMessages(body["messages"], maxMsgs)
 	if len(messages) == 0 || messages[len(messages)-1].Role != "user" {
 		fail(http.StatusBadRequest, "bad", 0)
 		return
@@ -163,9 +179,13 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 	if ip == "" {
 		ip = "unknown"
 	}
-	if kind, retry := hit(r.Context(), ip, cfg); kind != "" {
+	if kind, retry := hit(r.Context(), ip, uid, cfg); kind != "" {
 		w.Header().Set("Retry-After", strconv.Itoa(retry))
-		fail(http.StatusTooManyRequests, kind, cfg.limitDay)
+		n := cfg.limitDay
+		if kind == "day" && uid == 0 {
+			n = cfg.dayCapAnon()
+		}
+		fail(http.StatusTooManyRequests, kind, n)
 		return
 	}
 
@@ -277,16 +297,35 @@ func originAllowed(r *http.Request, hosts []string) bool {
 	return slices.Contains(hosts, strings.ToLower(u.Hostname()))
 }
 
-// hit counts one request for ip in both windows; the day limit is checked first.
-func hit(ctx context.Context, ip string, cfg settings) (kind string, retrySec int) {
-	okMin, retryMin := ratelimit.Allow(ctx, "chat:m:"+ip, cfg.limitMin, time.Minute)
-	okDay, retryDay := ratelimit.Allow(ctx, "chat:d:"+ip, cfg.limitDay, 24*time.Hour)
+// dayCapAnon is the daily cap of an anonymous IP: the smaller of CHAT_ANON_PER_DAY and CHAT_LIMIT_PER_DAY.
+func (c settings) dayCapAnon() int {
+	if c.anonDay > 0 {
+		return min(c.limitDay, c.anonDay)
+	}
+	return c.limitDay
+}
+
+// hit counts one request in the minute and day windows, then in the site-wide daily budget. The caller is the
+// signed-in user (uid) or, anonymous, the IP. The day limit is checked first; the global budget last, so a
+// refused request does not eat from it. A negative CHAT_GLOBAL_PER_DAY turns the global cap off (0 means the default).
+func hit(ctx context.Context, ip string, uid int64, cfg settings) (kind string, retrySec int) {
+	who, day := ip, cfg.dayCapAnon()
+	if uid != 0 {
+		who, day = "u"+strconv.FormatInt(uid, 10), cfg.limitDay
+	}
+	okMin, retryMin := ratelimit.Allow(ctx, "chat:m:"+who, cfg.limitMin, time.Minute)
+	okDay, retryDay := ratelimit.Allow(ctx, "chat:d:"+who, day, 24*time.Hour)
 	secs := func(d time.Duration) int { return max(1, int(math.Ceil(d.Seconds()))) }
 	if !okDay {
 		return "day", secs(retryDay)
 	}
 	if !okMin {
 		return "minute", secs(retryMin)
+	}
+	if cfg.globalDay > 0 {
+		if ok, retry := ratelimit.Allow(ctx, "chat:global:day", cfg.globalDay, 24*time.Hour); !ok {
+			return "global", secs(retry)
+		}
 	}
 	return "", 0
 }
