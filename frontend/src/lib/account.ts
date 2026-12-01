@@ -404,6 +404,26 @@ export async function signInWidget(user: Record<string, unknown>, lang: Lang): P
   return state;
 }
 
+/* ---------- WhatsApp (docs/WA_SIGNUP.md) ----------
+   «WhatsApp арқылы кіру»: the number gets a 6-digit code from the bot; the answer to the request never says whether the
+   number has an account. The one-time Platonus link (/wa-link) is consumed with a button, never by opening the page. */
+/** ask the bot to send a sign-in code to the number; ttl = seconds the code works */
+export async function waRequestCode(phone: string, lang: Lang): Promise<{ ttlSeconds: number }> {
+  const r = await api<{ ttlSeconds?: number }>('/api/auth/whatsapp/request', { method: 'POST', body: { phone }, lang });
+  return { ttlSeconds: typeof r?.ttlSeconds === 'number' ? r.ttlSeconds : 300 };
+}
+
+/** the code from WhatsApp: signs in (cookie) and returns the new account state */
+export async function waVerifyCode(phone: string, code: string, lang: Lang): Promise<AccountState> {
+  return session('/api/auth/whatsapp/verify', { phone, code }, lang, true);
+}
+
+/** use the one-time link's token up; the session cookie is set, the answer names the page to open (Platonus) */
+export async function waConsumeLink(token: string, lang: Lang): Promise<string> {
+  const r = await api<{ redirect?: string }>('/api/auth/whatsapp/link', { method: 'POST', body: { token }, lang });
+  return typeof r?.redirect === 'string' ? r.redirect : '';
+}
+
 /* ---------- email + password (docs/api/email-auth.md) ----------
    Passwords, codes and the address live only in component state for the screen that needs them; nothing here is
    stored. Email sign-in answers with the cookie only (no bearer token). */

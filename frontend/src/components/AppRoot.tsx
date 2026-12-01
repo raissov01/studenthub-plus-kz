@@ -13,7 +13,7 @@ export function AppRoot({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   // Public portfolios and the exam runner have their own page frames.
   const bareExam = /^\/sim\/a\/\d+\/?$/.test(pathname ?? '');
-  const bare = bareExam || pathname?.startsWith('/p/');
+  const bare = bareExam || pathname?.startsWith('/p/') || pathname === '/wa-link' || pathname === '/wa-link/';
   return (
     <AppProvider>
       <PwaRegister />
