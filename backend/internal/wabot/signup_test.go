@@ -972,3 +972,33 @@ func TestLoginCodeNotDeliveredAfterUnlink(t *testing.T) {
 		t.Fatal("code rows outlived the binding")
 	}
 }
+
+// Unlink and the sending of a link's confirmation code used to take their locks in opposite orders (deadlock, 40P01).
+func TestUnlinkParallelWithSendLinkCodeDoesNotDeadlock(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	for round := 0; round < 20; round++ {
+		chat := nextChat(false)
+		uid := signUp(t, s, chat, "Бақыт")
+		_ = db.Tx(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `update users set email='b'||id||'@example.test' where id=$1`, uid)
+			return err
+		})
+		tok := issueLink(t, s, uid, chat)
+		var wg sync.WaitGroup
+		var sendErr, unlinkErr error
+		wg.Add(2)
+		go func() { defer wg.Done(); sendErr = SendLinkCode(ctx, s, tok) }()
+		go func() { defer wg.Done(); unlinkErr = Unlink(ctx, uid) }()
+		wg.Wait()
+		if unlinkErr != nil {
+			t.Fatalf("round %d: unlink: %v", round, unlinkErr)
+		}
+		if sendErr != nil && sendErr != errLinkInvalid {
+			t.Fatalf("round %d: send: %v", round, sendErr)
+		}
+		if registered(t, s, chat) != 0 || count(t, `select count(*) from wa_web_links where user_id=$1`, uid) != 0 {
+			t.Fatalf("round %d: the binding or the link survived", round)
+		}
+	}
+}

@@ -96,12 +96,19 @@ func LinkedUser(ctx context.Context, s Settings, chat string) (int64, error) {
 	return uid, err
 }
 
-// Unlink removes the student's binding, open codes, dialog and pending deliveries.
+// Unlink removes the student's binding, open codes, dialog and pending deliveries. Lock order, the same as IssueWebLink
+// and the link code sender: the users row first, then the rows that hang on the binding, wa_links last. The opposite
+// order (wa_links first) deadlocked with a confirmation code being sent for a Platonus link.
 func Unlink(ctx context.Context, userID int64) error {
 	return db.Tx(ctx, func(tx pgx.Tx) error {
-		for _, q := range []string{`delete from wa_links where user_id = $1`, `delete from wa_link_codes where user_id = $1`,
-			`delete from wa_sessions where user_id = $1`, `delete from wa_cert_pending where user_id = $1`,
-			`delete from wa_web_links where user_id = $1`, `delete from wa_login_codes where user_id = $1`} {
+		var locked int64
+		if err := tx.QueryRow(ctx, `select id from users where id = $1 for no key update`, userID).Scan(&locked); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		for _, q := range []string{`delete from wa_web_links where user_id = $1`, `delete from wa_login_codes where user_id = $1`,
+			`delete from wa_outbox where private_user_id = $1 and delivery_kind in ('login_code','link_code')`,
+			`delete from wa_link_codes where user_id = $1`, `delete from wa_sessions where user_id = $1`, `delete from wa_cert_pending where user_id = $1`,
+			`delete from wa_links where user_id = $1`} {
 			if _, err := tx.Exec(ctx, q, userID); err != nil {
 				return err
 			}
