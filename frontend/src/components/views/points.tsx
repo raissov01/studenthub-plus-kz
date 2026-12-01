@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText, useApp } from '@/components/app';
 import { Icon, Row, SectionHead, Seg } from '@/components/ui';
 import { StreakExtras, useMilestoneSheet } from '@/components/views/streak';
+import { ActivityGrid } from '@/components/views/activity';
 import { AdminOnly, ErrorLine, Feature, Loading, ReasonSheet, SignInCard, errCode, errText, hasAccount, useFeature, useLoad } from '@/components/views/common';
 import { api, useAccount } from '@/lib/account';
 import {
@@ -280,6 +281,7 @@ function StreakCard({ s, onChange }: { s: PointsSummary; onChange: (v: PointsSum
         <ErrorLine err={err} />
       </div>
       <StreakExtras s={s} onChange={onChange} />
+      <ActivityGrid />
     </section>
   );
 }

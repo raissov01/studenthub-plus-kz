@@ -108,6 +108,10 @@ export interface Config {
     whatsapp_private?: boolean;
     /** sign-up in the WhatsApp chat, the one-time Platonus link and «WhatsApp арқылы кіру» (FEATURE_WA_SIGNUP; needs both switches above; docs/WA_SIGNUP.md) */
     wa_signup?: boolean;
+    /** «Фокус»: a 25 / 50 minute or own work + rest timer tied to a subject, minutes kept on the device (FEATURE_FOCUS, off by default; docs/FOCUS.md) */
+    focus?: boolean;
+    /** «Оқу белсенділігі»: 12-week grid of days and the week line from the device's study log (FEATURE_STUDYLOG, off by default; docs/FOCUS.md) */
+    studylog?: boolean;
   };
 }
 
@@ -124,7 +128,7 @@ export const CONFIG: Config = {
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
   mapSatellite: null,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false, focus: false, studylog: false },
 };
 
 export type FeatureName = keyof Config['features'];

@@ -16,7 +16,7 @@ export const PLAIN = [
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
   'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'grades', 'applications', 'group',
-  'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships', 'all', 'sim',
+  'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships', 'all', 'sim', 'focus',
 ] as const;
 /** screens that need an id */
 export const WITH_ID = ['quiz', 'sim', 'journey', 'prep', 'docguide', 'job', 'opp', 'event', 'plan', 'deck', 'read', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
@@ -39,7 +39,7 @@ export const MULTI_SEGMENT = ['employer', 'admin', 'quiz', 'sim'] as const;
 export const ROOTS = ['home', 'learn', 'ai', 'all'];
 /** device-local study screens whose item id rides in the query ('notes:n1' <-> /notes?id=n1), so the one saved
     page (/notes, /subjects, /review) opens every note, subject and review session offline */
-export const QUERY_ID = ['subjects', 'notes', 'review', 'surveys', 'lostfound', 'qa', 'campus', 'roommates', 'club', 'grades', 'group', 'alerts'] as const;
+export const QUERY_ID = ['subjects', 'notes', 'review', 'surveys', 'lostfound', 'qa', 'campus', 'roommates', 'club', 'grades', 'group', 'alerts', 'focus'] as const;
 
 const FIXED: Record<string, string> = {
   home: '/',

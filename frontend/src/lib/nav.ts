@@ -131,6 +131,7 @@ export const MODULES: NavModule[] = [
   m({ id: 'gpa', view: 'gpa', icon: 'calc', hub: 'learn', slot: 'sub', in: 'grades', label: ['GPA калькулятор', 'Калькулятор GPA'], desc: ['Сессиядан кейінгі GPA', 'GPA после сессии'], keys: 'gpa калькулятор симулятор what-if что если пересдача цель gpa calculator simulator retake target' }),
   m({ id: 'notes', view: 'notes', icon: 'edit', hub: 'learn', slot: 'sub', in: 'tools', label: ['Конспектілер', 'Конспекты'], desc: ['Дәріс жазбалары', 'Записи лекций'], keys: 'note конспект жазба' }),
   m({ id: 'cards', view: 'cards', icon: 'cards', hub: 'learn', slot: 'sub', in: 'tools', label: ['Карточкалар', 'Карточки'], desc: ['Аралық қайталау', 'Интервальное повторение'], keys: 'flashcard карточка' }),
+  m({ id: 'focus', view: 'focus', icon: 'clock', hub: 'learn', slot: 'more', flags: ['focus'], label: ['Фокус', 'Фокус'], desc: ['Таймер: 25 + 5, 50 + 10 немесе өз уақытың', 'Таймер: 25 + 5, 50 + 10 или своё время'], keys: 'focus фокус pomodoro помодоро таймер timer концентрация зейін оқу уақыты время учёбы study time' }),
   m({ id: 'review', view: 'review', icon: 'sync', hub: 'learn', slot: 'sub', in: 'tools', label: ['Қайталау', 'Повторение'], desc: ['Бүгінгі карточкалар', 'Карточки на сегодня'], keys: 'review повтор' }),
   m({ id: 'studyfiles', view: 'notes?files=1', icon: 'file', hub: 'learn', slot: 'sub', in: 'tools', flags: ['studyai', 'quiz'], label: ['Файлдан оқу', 'Учёба по файлам'], short: ['Файлдан оқу', 'По файлам'], desc: ['Карточка, конспект, квиз файлдан', 'Карточки, конспект, квиз из файла'], keys: 'pdf файл file конспект summary карточка' }),
   m({ id: 'mybooks', view: 'tools?t=books', icon: 'book', hub: 'learn', slot: 'sub', in: 'tools', flags: ['reader'], label: ['Менің кітаптарым', 'Мои книги'], desc: ['Ашылған кітаптар, соңғы бет', 'Открытые книги, последняя страница'], keys: 'book книга кітап pdf reader читалка оқу read' }),
@@ -314,7 +315,7 @@ export function allSections(c: NavCtx): { hub: Hub; items: NavModule[] }[] {
 /** the «Оқу» tab: the academic core as tiles, the study tools as a row of shortcuts, the rest as a short list.
     «ЖИ көмекші» is a tab of its own, so it is not repeated here. */
 export const LEARN_MAIN = ['timetable', 'grades', 'tools', 'subjects', 'calendar', 'group', 'journey'];
-export const LEARN_TOOLS = ['notes', 'cards', 'review', 'studyfiles', 'quiz'];
+export const LEARN_TOOLS = ['notes', 'cards', 'review', 'focus', 'studyfiles', 'quiz'];
 export function learnLayout(c: NavCtx): { main: NavModule[]; tools: NavModule[]; more: NavModule[] } {
   const pick = (ids: string[]) => ids.map(id => moduleById(id)).filter((x): x is NavModule => !!x && moduleShown(x, c));
   const taken = new Set([...LEARN_MAIN, ...LEARN_TOOLS, 'ai']);

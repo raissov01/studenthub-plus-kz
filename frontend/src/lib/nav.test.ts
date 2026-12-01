@@ -90,7 +90,7 @@ test('the category lists: academic first, rarely used ones in «Тағы»; «О
   // the «Оқу» tab: the academic core as tiles, the study tools as shortcuts, «ЖИ» not repeated (it is a tab)
   const l = learnLayout(ALL_ON);
   assert.deepEqual(l.main.map(x => x.id), LEARN_MAIN);
-  assert.deepEqual(l.tools.map(x => x.id), ['notes', 'cards', 'review', 'studyfiles', 'quiz']);
+  assert.deepEqual(l.tools.map(x => x.id), ['notes', 'cards', 'review', 'focus', 'studyfiles', 'quiz']);
   assert.deepEqual(l.more.map(x => x.id), ['sim', 'qa', 'useful']);
   assert.ok(![...l.main, ...l.tools, ...l.more].some(x => x.id === 'ai'));
   // every learn module is somewhere on the «Оқу» tab (or is the «ЖИ» tab, or lives inside one of the tiles' pages)
@@ -320,7 +320,7 @@ test('menu cleanup 2026-11-27: every old module id, view and URL resolves to its
   }
   // visible entries per hub (every switch on, signed in, a full feed)
   const n = (h: Parameters<typeof hubMenu>[0]) => { const m = hubMenu(h, ALL_ON); return m.primary.length + m.more.length; };
-  assert.deepEqual(HUB_IDS.map(n), [12, 11, 11, 7]);
+  assert.deepEqual(HUB_IDS.map(n), [13, 11, 11, 7]);
   // old pins and recents are cleaned to the new ids, once
   assert.deepEqual(cleanIds(['assignments', 'calendar', 'roadmap', 'nope', 'docs', 'certificates'], 8), ['calendar', 'journey', 'certificates']);
 });

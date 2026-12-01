@@ -36,6 +36,7 @@ import { AdminCafe } from '@/components/views/cafe-admin';
 import { PrintScreen } from '@/components/views/print';
 import { AdminPrint } from '@/components/views/print-admin';
 import { SubjectsScreen } from '@/components/views/subjects';
+import { FocusScreen } from '@/components/views/focus';
 import { TimetableScreen } from '@/components/views/timetable';
 import { VoiceStaff, WellbeingScreen } from '@/components/views/voice';
 import { LostFoundScreen } from '@/components/views/lostfound';
@@ -149,6 +150,7 @@ export function Screen({ v }: { v: string }) {
     case 'cafe': return <CafeScreen prm={prm} />;
     case 'print': return <PrintScreen prm={prm} />;
     case 'subjects': return <SubjectsScreen />;
+    case 'focus': return <FocusScreen />;
     case 'timetable': return <TimetableScreen />;
     case 'wellbeing': return <WellbeingScreen />;
     case 'voice': return <VoiceStaff />;
