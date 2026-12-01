@@ -92,3 +92,15 @@ Transport алдымен жаңартылды. API мен ішкі worker-лер
 - **Smoke.** API мен web `healthy`, API логында `status 400|upstream failed|panic` жоқ, `schema_migrations`=87, `wa_signups`, `wa_web_links`, `wa_login_codes` кестелері бар, басты бет пен `/api/health` 200, `/api/auth/whatsapp/request` флаг өшік кезде 404. Wabot қайта қосылғанда `WhatsApp connected`, QR сұралмады. Нақты WhatsApp хабарламасы жіберілмеді.
 - **Қайтару.** `.env`: `API_TAG`=`WEB_TAG`=`0a83c0264522`, `WABOT_TAG`=`a8ff0aceda23`, содан кейін `docker compose up -d --no-deps api web wabot`. Жаңа кестелер қалады, олар флагсыз қолданылмайды.
 - **Ашық.** Флагты қосып, нақты WhatsApp арқылы тіркелу мен кіру ағынын тексеру әлі жасалмады.
+
+## Алтыншы релиз
+
+1 желтоқсан, шамамен 23:40 Қазақстан уақыты. API **`c874e8c13700`** (`agent-wa-agent2` + прод платформа), web және WhatsApp transport өзгеріссіз `1530c5c65ad9` (`cmd/wabot` пен web-ке өзгеріс жоқ, сондықтан қайта жиналмады, WhatsApp сессиясына тиген жоқ). Миграция жоқ. Құрамы: `llm` қабаты (gpt-5.4-mini негізгі, claude-haiku-5-5 резерв) және V2 агенті (бір агент, tool calling). Durable memory кірмеді.
+
+- **Env.** `/opt/studenthub/.env` (API `env_file`-ы; `docker/.env` тек тегтер үшін): `WA_AGENT_V2=true`, `LLM_PRIMARY=openai:gpt-5.4-mini`, `LLM_FALLBACK=anthropic:claude-haiku-5-5`, `ANTHROPIC_API_KEY`. Файл құқығы 600. Env тек API-ге жетеді, wabot LLM env-ін оқымайды. `WA_AGENT_ENABLED` берілмеген, әдепкі қосулы.
+- **CI.** Run [46714567865](https://github.com/raissov01/studenthub-plus-kz/actions/runs/46714567865): барлық job өтті. Жергілікті `go1.25.0`: llm, chat, wabot, quiz, feeds, notebook, platonus тесттері өтті, секрет-скан таза.
+- **Нағыз провайдер (деплойдан бұрын).** `TestLiveProviders`: OpenAI gpt-5.4-mini 7/7 және Anthropic claude-haiku-5-5 7/7 (plain, json, schema, tools, tools roundtrip, tools-сіз соңғы шақыру, vision), бос `tools` 400 бермеді. V2 live `TestWAAgentV2ProviderDialogs`: 23/23.
+- **Бэкап.** `/root/studenthub-before-release6-20261201T182718Z.dump`, 5 917 507 байт, 217 `TABLE DATA`; `.env.bak-release6` (екі `.env` үшін, құқық 600).
+- **Бақылау (15 мин).** API `healthy`, API мен wabot логында `status 400|upstream failed|panic|fallback` жоқ, `llm: role=planner provider=openai model=gpt-5.4-mini ok`, кешігу 1,2–2,3 с, басты бет пен `/api/health` 200. WhatsApp-қа хабарлама жіберілмеді.
+- **Қайтару.** `.env`-те `WA_AGENT_V2=false` және API-ді қайта қосу; жеткіліксіз болса `API_TAG=1530c5c65ad9`.
+- **Ашық.** Нақты қолданушы сынағы пайдаланушыда. Hotfix 7 (Haiku-ға ауысу, дыбыстау тыйымы, стиль түзетулері) бөлек шығады.
