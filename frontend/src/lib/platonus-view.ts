@@ -103,6 +103,13 @@ export interface PlatonusData {
   manualEvery: number;
 }
 
+/** the newest fetch time among the snapshots. The sync's own dates (dailyAt, semesterAt) are not data ages: a partial
+    run moves them while a failed kind keeps its old snapshot, so each section shows its own snapshot's age. */
+export function newestFetch(d: Pick<PlatonusData, 'data'>): string | null {
+  const times = Object.values(d.data).map(s => s?.fetchedAt).filter((x): x is string => !!x);
+  return times.length ? times.reduce((a, b) => (a > b ? a : b)) : null;
+}
+
 /* ---------- transcript ---------- */
 
 export interface ShapedTerm {

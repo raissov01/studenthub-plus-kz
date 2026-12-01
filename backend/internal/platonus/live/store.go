@@ -211,7 +211,8 @@ func claim(ctx context.Context, userID int64) (syncLink, error) {
 	return l, err
 }
 
-// finish releases the claim and records the outcome (status + short codes) and which cadences ran.
+// finish releases the claim and records the outcome (status + short codes) and which cadences ran. A first partial run
+// (some kinds failed) back-dates daily_at so the student is due again after PartialRetryEvery instead of DailyEvery; a second partial run in a row keeps the normal cadence (one early retry, no loop).
 func (l syncLink) finish(ctx context.Context, status string, codes []string, daily bool, semesterKey string) error {
 	ctx = context.WithoutCancel(ctx)
 	var errText any
@@ -230,10 +231,12 @@ func (l syncLink) finish(ctx context.Context, status string, codes []string, dai
 			}
 		}
 		_, err := tx.Exec(ctx, `update platonus_sync set running_since = null, last_status = $2, last_error = $3, updated_at = now(),
-			daily_at = case when $4 then now() else daily_at end,
+			daily_at = case when not $4 then daily_at
+				when $2 = 'partial' and last_status is distinct from 'partial' then now() - make_interval(secs => $6)
+				else now() end,
 			semester_at = case when $5::text is not null then now() else semester_at end,
 			semester_key = coalesce($5, semester_key)
-			where user_id = $1`, l.userID, status, errText, daily, sk)
+			where user_id = $1`, l.userID, status, errText, daily, sk, (DailyEvery - PartialRetryEvery).Seconds())
 		return err
 	})
 }
