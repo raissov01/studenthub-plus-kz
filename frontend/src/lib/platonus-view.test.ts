@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/platonus-view.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { certAcceptedId, certBody, certErrorText, cleanSubjectName, groupServices, serviceState, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
+import { newestFetch, certAcceptedId, certBody, certErrorText, cleanSubjectName, groupServices, serviceState, nameKey, subjectTitle, termChoices, certDraftReady, emptyCertDraft, gpaTiles, isExtraPeriod, parseCertAction, shapeTranscript, transcriptForGpa, upcomingEvents, type CalendarEvent, type Transcript, type TranscriptSubject } from './platonus-view';
 import { fromTranscript } from './gpa-sim';
 
 const sub = (name: string, credits: number, percentage: number | null, letter = 'B'): TranscriptSubject =>
@@ -208,4 +208,10 @@ test('ЦОО services: state per item, schema-driven readiness and body', () => 
   assert.equal(certDraftReady(d), true); // no region block: languages are enough
   assert.deepEqual(certBody({ ...d, reason: '  для визы ', confirmImportant: true }), { languages: ['ru'], serviceId: 36, reason: 'для визы', confirmImportant: true, confirm: true });
   assert.equal(certDraftReady({ ...d, noRegion: false }), false);
+});
+
+test('newestFetch: the newest snapshot only; a sync date does not stand in for a failed kind', () => {
+  const snap = (fetchedAt: string) => ({ data: {} as never, fetchedAt });
+  assert.equal(newestFetch({ data: {} }), null);
+  assert.equal(newestFetch({ data: { gradebook: snap('2026-09-01T10:00:00Z'), transcript: snap('2026-12-01T10:00:00Z') } }), '2026-12-01T10:00:00Z');
 });

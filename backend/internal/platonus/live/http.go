@@ -231,6 +231,8 @@ var (
 	UserPause = 2 * time.Second
 	// DailyEvery: a student is due when the last daily run is older than this.
 	DailyEvery = 20 * time.Hour
+	// PartialRetryEvery: after a first partial run (a kind failed) the student is due again this soon.
+	PartialRetryEvery = 3 * time.Hour
 )
 
 // CronBreaker: a run stops after this many students in a row found Platonus down.

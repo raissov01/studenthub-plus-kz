@@ -183,7 +183,8 @@ test('cafe: the counter board accepts, marks ready and switches an item off', as
   await page.locator('.cafe-ticket').getByRole('button', { name: t('Дайын', 'Готово'), exact: true }).click();
   await page.getByRole('tab', { name: new RegExp(t('Дайын', 'Готовы') + ' ') }).click();
   await page.locator('.cafe-ticket').getByRole('button', { name: t('Берілді', 'Выдан') }).click();
-  expect(actions).toEqual(['accept', 'ready', 'picked-up']);
+  // the last click only starts the request: wait for it to reach the route instead of reading the list at once
+  await expect.poll(() => actions).toEqual(['accept', 'ready', 'picked-up']);
   // availability at the counter
   await page.getByRole('tab', { name: t('Мәзір', 'Меню') }).click();
   const sw = page.locator('.cafe-switch input').first();

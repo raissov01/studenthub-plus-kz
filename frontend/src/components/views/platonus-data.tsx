@@ -17,7 +17,7 @@ import { ApiError, refreshMe, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
 import { getPlatonusData, syncPlatonus, usePlatonusData } from '@/lib/platonus-data';
 import { termText } from '@/components/views/grades-help';
-import { gpaTiles, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
+import { gpaTiles, newestFetch, shapeTranscript, upcomingEvents, type CalendarEvent, type Exam, type PlatonusData, type ShapedTerm } from '@/lib/platonus-view';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** an API instant as Almaty wall time, «23.11.2026 14:05» */
@@ -26,18 +26,12 @@ const day = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice
 const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(2));
 const todayAlmaty = () => { const d = almatyWall(new Date().toISOString()); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
-/** the newest fetch time among the snapshots, else the last sync */
-function lastUpdate(d: PlatonusData): string | null {
-  const times = Object.values(d.data).map(s => s?.fetchedAt).filter((x): x is string => !!x);
-  if (d.sync.dailyAt) times.push(d.sync.dailyAt);
-  if (d.sync.semesterAt) times.push(d.sync.semesterAt);
-  return times.length ? times.reduce((a, b) => (a > b ? a : b)) : null;
-}
-
-function Sec({ id, title, hint, children }: { id: string; title: string; hint?: string; children: ReactNode }) {
+/** the age of one section's own snapshot: a kind that failed to refresh keeps its old date here */
+function Sec({ id, title, hint, at, children }: { id: string; title: string; hint?: string; at?: string; children: ReactNode }) {
+  const { tt } = useApp();
   return (
     <section className="section" id={id} aria-labelledby={`${id}H`}>
-      <div className="section-head"><h2 id={`${id}H`}>{title}</h2></div>
+      <div className="section-head"><h2 id={`${id}H`}>{title}</h2>{at ? <span className="tiny muted num" id={`${id}At`}>{tt('Жаңартылған', 'Обновлено')}: {stamp(at)}</span> : null}</div>
       {hint ? <p className="small muted plt-hint">{hint}</p> : null}
       {children}
     </section>
@@ -114,7 +108,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
   const gradebook = data.data.gradebook?.data;
   const iup = (data.data.iup?.data.periods ?? []).filter(p => p.subjects.length > 0);
   const events = upcomingEvents(data.data.calendar?.data.events, todayAlmaty());
-  const last = lastUpdate(data);
+  const last = newestFetch(data);
 
   return (
     <SubjectNamesProvider names={data.data.names?.data}>
@@ -146,7 +140,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
       </section>
 
       {card || tr ? (
-        <Sec id="pltGpa" title="GPA" hint={`${termText('gpa', tt).text} ${tt('Негізгісі — академиялық GPA: ол оқу бағаларыңыздан есептеледі.', 'Главный — академический GPA: он считается по вашим учебным оценкам.')}`}>
+        <Sec id="pltGpa" title="GPA" at={data.data.transcript?.fetchedAt} hint={`${termText('gpa', tt).text} ${tt('Негізгісі — академиялық GPA: ол оқу бағаларыңыздан есептеледі.', 'Главный — академический GPA: он считается по вашим учебным оценкам.')}`}>
           <div className="plt-tiles">
             {gpaTiles(card).map(t => (
               <div key={t.key} className="plt-tile" data-tile={t.key}>
@@ -167,24 +161,24 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
       ) : null}
 
       {tr && tr.terms.length ? (
-        <Sec id="pltTranscript" title={tt('Транскрипт', 'Транскрипт')} hint={termText('transcript', tt).text}>
+        <Sec id="pltTranscript" at={data.data.transcript?.fetchedAt} title={tt('Транскрипт', 'Транскрипт')} hint={termText('transcript', tt).text}>
           <div className="plt-terms">{tr.terms.map((t, i) => <Term key={`${t.course}-${t.sequence}-${i}`} t={t} open={t.state === 'current'} />)}</div>
         </Sec>
       ) : null}
 
-      <Sec id="pltExams" title={tt('Емтихан кестесі', 'Расписание экзаменов')}>
+      <Sec id="pltExams" at={data.data.exams?.fetchedAt} title={tt('Емтихан кестесі', 'Расписание экзаменов')}>
         {exams.length ? <ul className="plt-list">{exams.map((e, i) => <ExamRow key={i} e={e} />)}</ul>
           : <p className="muted small" id="pltExamsEmpty">{tt('Емтихандар әлі қойылмаған', 'Экзамены ещё не назначены')}</p>}
       </Sec>
 
       {gradebook && gradebook.subjects.length ? (
-        <Sec id="pltBook" title={tt('Журнал', 'Журнал')}>
+        <Sec id="pltBook" at={data.data.gradebook?.fetchedAt} title={tt('Журнал', 'Журнал')}>
           <GradebookTerms book={gradebook} events={data.data.calendar?.data.events} />
         </Sec>
       ) : null}
 
       {iup.length ? (
-        <Sec id="pltIup" title={tt('Жеке оқу жоспары (ЖОЖ)', 'Индивидуальный учебный план')}>
+        <Sec id="pltIup" at={data.data.iup?.fetchedAt} title={tt('Жеке оқу жоспары (ЖОЖ)', 'Индивидуальный учебный план')}>
           <div className="plt-terms">{iup.map((p, i) => (
             <details key={i} className="plt-term">
               <summary><b>{tt(`${p.course}-курс · ${p.period}-кезең`, `${p.course} курс · период ${p.period}`)}</b>{p.additional ? ` · ${tt('қосымша', 'дополнительный')}` : ''} <span className="tiny muted num">{num(p.totalCredits)} {tt('кредит', 'кр.')}</span></summary>
@@ -197,7 +191,7 @@ function Connected({ data, reload }: { data: PlatonusData; reload: () => void })
         </Sec>
       ) : null}
 
-      <Sec id="pltCal" title={tt('Академиялық күнтізбе', 'Академический календарь')}>
+      <Sec id="pltCal" at={data.data.calendar?.fetchedAt} title={tt('Академиялық күнтізбе', 'Академический календарь')}>
         {events.length ? <ul className="plt-list">{events.map((e, i) => <EventRow key={i} e={e} />)}</ul>
           : <p className="muted small" id="pltCalEmpty">{tt('Алдағы оқиғалар жоқ.', 'Предстоящих событий нет.')}</p>}
       </Sec>

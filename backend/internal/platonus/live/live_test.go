@@ -59,6 +59,7 @@ type mini struct {
 	providerStudentID               atomic.Int64
 	pdfDetailStatus                 atomic.Int32
 	createDelay                     atomic.Int64 // ms
+	onCreate                        atomic.Value // func(): called when a create request reaches the provider, before its delay
 	lastSubmit                      atomic.Value // the last submitted application object (map)
 	submitFail, personDown          atomic.Bool
 	appGets                         atomic.Int32
@@ -272,6 +273,9 @@ func newMini(t *testing.T) *mini {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&form)
 			m.createdService.Store(form.ServiceID)
+			if f, _ := m.onCreate.Load().(func()); f != nil {
+				f()
+			}
 			if m.dropCreateReply.Load() {
 				conn, _, err := w.(http.Hijacker).Hijack()
 				if err != nil {
@@ -1268,17 +1272,25 @@ func TestCreateSurvivesClientDisconnect(t *testing.T) {
 	m := newMini(t)
 	m.statusAfterSubmit.Store(5)
 	uid := readyStudent(t, m, "business")
+	// The client leaves while the provider is busy creating the draft. The disconnect is tied to that event, not to
+	// a clock: a fixed delay raced the handler's own auth/session steps on a slow runner (the request was cancelled
+	// before the create started, so nothing was created and the test saw 0 creates).
 	m.createDelay.Store(150)
 	b, _ := json.Marshal(certBodyOK())
 	rctx, cancel := context.WithCancel(ctx())
+	defer cancel()
+	var once sync.Once
+	m.onCreate.Store(func() { once.Do(cancel) })
 	r := httptest.NewRequest("POST", "/api/me/platonus/certificates", bytes.NewReader(b)).WithContext(rctx)
 	r.Header.Set("Origin", "https://studenthub-plus-kz.vercel.app")
 	tok, _ := auth.Sign(auth.Claims{UserID: uid, Version: 1, Exp: time.Now().Add(time.Hour).Unix()})
 	r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: tok})
-	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
 	mux := http.NewServeMux()
 	Routes(mux)
 	mux.ServeHTTP(httptest.NewRecorder(), r)
+	if rctx.Err() == nil {
+		t.Fatal("the create never reached the provider, so the disconnect was not exercised")
+	}
 	if m.creates.Load() != 1 || m.submits.Load() != 1 {
 		t.Fatalf("half-made draft: creates %d submits %d", m.creates.Load(), m.submits.Load())
 	}

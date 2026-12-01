@@ -110,7 +110,7 @@ jobs:
         run: |
           node -e '
             const m = require("./.next/prerender-manifest.json").routes;
-            const bad = ["/", "/search", "/calendar", "/profile"].filter(r => !m[r] || m[r].initialRevalidateSeconds !== false);
+            const bad = ["/", "/learn", "/ai", "/all"].filter(r => !m[r] || m[r].initialRevalidateSeconds !== false);
             if (bad.length) { console.error("not prerendered:", bad.join(" ")); process.exit(1); }
             console.log("static:", Object.keys(m).length, "routes");'
 
