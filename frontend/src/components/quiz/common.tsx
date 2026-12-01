@@ -1,10 +1,8 @@
 'use client';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app';
-import { Empty } from '@/components/ui';
 import { useAccount } from '@/lib/account';
-import { Feature } from '@/components/views/common';
-import { SignInSheet, ConsentSheet } from '@/components/views/account';
+import { Feature, SignInCard } from '@/components/views/common';
 import { quizApi, type QuestionType } from '@/lib/quiz-api';
 export const TYPE_NAMES: Record<QuestionType, [string, string]> = {
   mcq: ['Бір жауап', 'Один ответ'],
@@ -32,22 +30,22 @@ export function QuizGate({ children, account = false }: { children: ReactNode; a
 }
 export function AccountGate({ children }: { children: ReactNode }) {
   const acc = useAccount();
-  const { tt, openSheet } = useApp();
+  const { tt } = useApp();
   if (!acc.loaded) return <Loading />;
   if (!acc.user || acc.needsConsent)
     return (
-      <Empty
-        action={
-          <button className="btn" onClick={() => openSheet(acc.user ? <ConsentSheet /> : <SignInSheet />)}>
-            {acc.user ? tt('Келісім беру', 'Дать согласие') : tt('Кіру', 'Войти')}
-          </button>
-        }
-      >
-        {tt(
-          'Квиз жасау және тарихты сақтау үшін аккаунт керек.',
-          'Для создания квизов и сохранения истории нужен аккаунт.',
-        )}
-      </Empty>
+      <SignInCard
+        wall={{
+          title: tt('Квиз жасау үшін аккаунт керек', 'Чтобы создавать квизы, нужен аккаунт'),
+          perks: [
+            tt('Сұрақтарды өзің жазасың: бір жауапты, бірнеше жауапты, дұрыс/бұрыс, қысқа жауап және т.б.', 'Вопросы пишете сами: один ответ, несколько ответов, верно/неверно, короткий ответ и другие типы.'),
+            tt('Квизді тобыңмен бірге ойнайсың немесе үй тапсырмасы етіп бересің.', 'Квиз можно играть всей группой или задать как домашнее задание.'),
+            tt('Квиздерің мен нәтиже тарихы аккаунтта сақталады.', 'Ваши квизы и история результатов сохраняются в аккаунте.'),
+          ],
+          example: tt('Мысалы: «Философия, 3-апта» — 10 сұрақ жазасың, топқа квизді ашасың.', 'Например: «Философия, неделя 3» — пишете 10 вопросов и открываете квиз для группы.'),
+          label: tt('Кіру немесе аккаунт ашу', 'Войти или создать аккаунт'),
+        }}
+      />
     );
   return children;
 }

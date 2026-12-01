@@ -81,7 +81,7 @@ export function AllServices() {
                     {tt('Тізім', 'Списком')}
                   </button>) : null} />
                 <TileGrid label={tt(...hub.label)}>
-                  {items.map(x => <Tile key={x.id} x={x} editing={editing} pinned={pins.includes(x.id)} onPin={editing ? editTile : onPin} />)}
+                  {items.map(x => <Tile key={x.id} x={x} editing={editing} pinned={pins.includes(x.id)} mark={pins.includes(x.id)} onPin={editing ? editTile : onPin} />)}
                 </TileGrid>
               </section>
             );

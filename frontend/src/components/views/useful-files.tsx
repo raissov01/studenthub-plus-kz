@@ -20,6 +20,9 @@ const MyUploads = dynamic(() => import('@/features/notebook/Uploads').then(m => 
 const SHOWN = 5;
 const PAGE = 40;
 
+/** a card with at least one PDF the in-app reader opens */
+const readable = (f: FileItem) => f.files.some(e => !!bookIdOf(e));
+
 function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
   const { tt, L } = useApp();
   const [all, setAll] = useState(false);
@@ -103,8 +106,11 @@ export function FilesLibrary() {
   const reader = useConfig().features.reader !== false;
   const [group, setGroup] = useState<FileGroup | 'all'>('all');
   const [q, setQ] = useState('');
+  const [onlyRead, setOnlyRead] = useState(false);
   const [limit, setLimit] = useState(PAGE);
-  const list = FILES.filter(f => (group === 'all' || f.group === group) && matches(q, f.title, f.files.map(e => e.name).join(' '), f.period, L(FILE_GROUPS[f.group])));
+  // books the reader opens come first; «Оқуға болатын PDF» leaves only them
+  const list = FILES.filter(f => (group === 'all' || f.group === group) && (!onlyRead || readable(f)) && matches(q, f.title, f.files.map(e => e.name).join(' '), f.period, L(FILE_GROUPS[f.group])))
+    .map((f, i) => ({ f, i, r: reader && readable(f) ? 0 : 1 })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.f);
   const groups = (Object.keys(FILE_GROUPS) as FileGroup[]).filter(k => FILES.some(f => f.group === k));
   return (
     <>
@@ -119,6 +125,7 @@ export function FilesLibrary() {
       <div className="chips wrap" role="group" aria-label={tt('Топ', 'Раздел')}>
         <Chip pressed={group === 'all'} onClick={() => { setGroup('all'); setLimit(PAGE); }}>{tt('Барлығы', 'Все')}</Chip>
         {groups.map(k => <Chip key={k} pressed={group === k} onClick={() => { setGroup(k); setLimit(PAGE); }}>{L(FILE_GROUPS[k])}</Chip>)}
+        {reader ? <Chip pressed={onlyRead} onClick={() => { setOnlyRead(v => !v); setLimit(PAGE); }}><Icon n="book" s={15} /> {tt('Оқуға болатын PDF', 'PDF для чтения')}</Chip> : null}
       </div>
       <SectionHead title={tt(`${list.length} карточка`, `Карточек: ${list.length}`)} />
       {list.length ? (

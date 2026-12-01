@@ -116,19 +116,31 @@ export function useNeedAccount(): () => boolean {
 
 export const hasAccount = (acc: AccountState) => !!acc.user && !acc.needsConsent;
 
-/** inline «sign in to continue» card for screens that need an account */
-export function SignInCard({ text }: { text: string }) {
+/** inline «sign in to continue» card for screens that need an account. A screen that is only reachable with an account
+    (certificates, quiz maker) passes `wall`: what the student gets, an example, and a plain button, so the page is not an
+    empty door (it shows the value before the sign-in). */
+export interface WallInfo { title: string; perks: string[]; example?: string; label?: string }
+export function SignInCard({ text, wall }: { text?: string; wall?: WallInfo }) {
   const { tt } = useApp();
   const need = useNeedAccount();
   const acc = useAccount();
   const online = useOnline();
+  const consent = !!acc.user && acc.needsConsent;
   return (
-    <div className="card">
-      <p className="small">{text}</p>
+    <div className={`card${wall ? ' wall' : ''}`}>
+      {wall ? <h2 className="wall-title">{wall.title}</h2> : null}
+      {text ? <p className="small">{text}</p> : null}
+      {wall ? (
+        <>
+          <ul className="wall-perks small">{wall.perks.map(x => <li key={x}>{x}</li>)}</ul>
+          {wall.example ? <p className="wall-ex small">{wall.example}</p> : null}
+        </>
+      ) : null}
       {online ? null : <p className="tiny muted">{tt('Кіру үшін интернет керек.', 'Для входа нужен интернет.')}</p>}
       <button className="btn block" type="button" onClick={need} disabled={!online}>
-        <Icon n="send" s={18} /> {acc.user && acc.needsConsent ? tt('Келісім беру', 'Дать согласие') : tt('Telegram арқылы кір', 'Войти через Telegram')}
+        <Icon n="send" s={18} /> {consent ? tt('Келісім беру', 'Дать согласие') : wall?.label ?? tt('Telegram арқылы кір', 'Войти через Telegram')}
       </button>
+      {wall && !consent ? <p className="tiny muted">{tt('Кіру тегін: Google, Telegram немесе email арқылы.', 'Вход бесплатный: через Google, Telegram или email.')}</p> : null}
     </div>
   );
 }

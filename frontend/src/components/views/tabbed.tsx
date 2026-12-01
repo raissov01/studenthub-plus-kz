@@ -113,7 +113,13 @@ function Body({ page, name }: { page: TabPage; name: string }) {
     // on the page's own address the tab is written into the URL; from an old address (/gpa) the page opens at its own
     if (name === page.view) { try { window.history.replaceState(null, '', pathOf(target)); } catch { /* ignore */ } } else go(target, { replace: true });
   };
-  useEffect(() => { box.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [cur]);
+  // the active tab sits in the middle of the scrolling row, so a row that does not fit never hides it (a cut-off neighbour hints at more)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      box.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'auto' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [cur]);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const focused = (e.target as HTMLElement).id.replace(`pt-${page.id}-`, '');
     const i = Math.max(0, tabs.findIndex(t => t.id === (tabs.some(x => x.id === focused) ? focused : cur)));
