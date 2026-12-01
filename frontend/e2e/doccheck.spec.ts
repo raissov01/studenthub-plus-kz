@@ -188,8 +188,9 @@ test('a rejected new list stays on this device and can be retried', async ({ pag
   accepts = true;
   await retry.focus();
   await retry.press('Enter');
+  // the button is renamed while the sync runs, so its absence does not yet mean the PUT has landed
+  await expect.poll(() => items).toEqual([attempts[0]]);
   await expect(retry).toHaveCount(0);
-  expect(items).toEqual([attempts[0]]);
   expect(attempts).toHaveLength(2);
 });
 
