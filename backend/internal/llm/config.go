@@ -59,6 +59,11 @@ func Specs(env Env, role Role, override string) (primary, fallback string) {
 		primary = override
 	}
 	fallback = trim(env, "LLM_FALLBACK")
+	// a role may have its own backup: LLM_PLANNER_FALLBACK, LLM_SUMMARY_FALLBACK, LLM_VISION_FALLBACK (a planner on the
+	// provider the global backup uses would otherwise lose its backup)
+	if v := trim(env, "LLM_"+strings.ToUpper(string(role))+"_FALLBACK"); v != "" && role != RoleDefault {
+		fallback = v
+	}
 	switch strings.ToLower(fallback) {
 	case "":
 		fallback = DefaultFallback
