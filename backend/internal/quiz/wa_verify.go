@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
 type waReviewQuestion struct {
@@ -89,7 +91,7 @@ func verifyWAQuestions(ctx context.Context, source string, o GenOptions, questio
 	if err != nil {
 		return nil, err
 	}
-	reply, err := complete(ctx, aiModel(), []chatMsg{
+	reply, err := complete(ctx, llm.RoleDefault, []chatMsg{
 		{"system", waReviewInstructions + " Write the explanation in " + lang + "."},
 		{"user", string(raw)},
 	}, 200+len(questions)*170, true)

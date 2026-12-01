@@ -178,6 +178,12 @@ func gtExec(ctx context.Context, q string, args ...any) error {
 // groupTimetableCmd handles the commands; ok false = not a timetable command (the normal answer path continues).
 func groupTimetableCmd(ctx context.Context, s Settings, in Incoming, q, lang string) (string, bool) {
 	cmd, code := ParseGroupCmd(q)
+	return groupTimetableRun(ctx, s, in, q, lang, cmd, code)
+}
+
+// groupTimetableRun executes an already parsed group timetable command (the agent's group_timetable tool passes the
+// command itself). cmd gtNone with a bare yes/no in q confirms or declines the pending group.
+func groupTimetableRun(ctx context.Context, s Settings, in Incoming, q, lang string, cmd int, code string) (string, bool) {
 	hash := s.HashHex("chat", in.Chat)
 	if cmd == gtNone {
 		if !IsYes(q) && !IsNo(q) {

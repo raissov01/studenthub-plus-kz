@@ -10,10 +10,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
 // Routes wires the admin side (/api/admin/feeds*), behind FEATURE_FEEDS and role admin. Pending
@@ -121,7 +121,7 @@ func overview(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 	var c Collector
 	c.Settings()
 	usage.Limit, usage.AutoMin, usage.Channel = c.DailyTokens, c.AutoMin, c.Channel != ""
-	usage.AIOn = config.Str("OPENAI_API_KEY", "") != ""
+	usage.AIOn = llm.New(llm.OSEnv, llm.RoleDefault, "", nil).Configured()
 	httpx.JSON(w, http.StatusOK, map[string]any{"sources": sources, "counts": counts, "usage": usage})
 }
 

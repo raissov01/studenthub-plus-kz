@@ -9,11 +9,9 @@ package live
 // sync past its timeout, and its failures are not cached: the next sync tries again.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"regexp"
@@ -22,8 +20,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 )
 
 const (
@@ -206,7 +204,7 @@ func applyShortNamesForLink(ctx context.Context, n *Names, link *syncLink) {
 			miss = append(miss, need)
 		}
 	}
-	if len(miss) > 0 && config.Str("OPENAI_API_KEY", "") != "" {
+	if len(miss) > 0 && llm.New(llm.OSEnv, llm.RoleDefault, "", nil).Configured() {
 		var save [][4]string
 		for i := 0; i < len(miss); i += shortChunk {
 			if link != nil && link.check(ctx) != nil {
@@ -291,44 +289,22 @@ func shortenWithLLM(ctx context.Context, items []shortReq) (map[string]map[strin
 			"properties": map[string]any{"code": str, "kk": str, "ru": str, "en": str},
 		}}},
 	}
-	req := map[string]any{
-		"model": config.Str("OPENAI_MODEL", "gpt-4.1-mini"), "temperature": 0, "max_tokens": 4000,
-		"messages":        []map[string]string{{"role": "system", "content": shortPrompt}, {"role": "user", "content": string(user)}},
-		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "short_names", "strict": true, "schema": schema}},
-	}
-	payload, _ := json.Marshal(req)
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, config.Str("OPENAI_BASE_URL", "https://api.openai.com/v1")+"/chat/completions", bytes.NewReader(payload))
+	resp, err := llm.New(llm.OSEnv, llm.RoleDefault, "", shortHTTP).CompleteJSON(ctx, llm.Request{
+		Messages:    []llm.Message{{Role: "system", Text: shortPrompt}, {Role: "user", Text: string(user)}},
+		MaxTokens:   4000,
+		Temperature: llm.Temp(0),
+	}, &llm.Schema{Name: "short_names", Schema: schema, Strict: true})
 	if err != nil {
+		var le *llm.Error
+		if errors.As(err, &le) && le.Status != 0 {
+			return nil, &shortStatusErr{le.Status}
+		}
 		return nil, err
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+config.Str("OPENAI_API_KEY", ""))
-	res, err := shortHTTP.Do(hreq)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return nil, &shortStatusErr{res.StatusCode}
-	}
-	var data struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(b, &data); err != nil || len(data.Choices) == 0 {
-		return nil, &shortStatusErr{0}
 	}
 	var out struct {
 		Items []outItem `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(data.Choices[0].Message.Content), &out); err != nil {
+	if err := json.Unmarshal([]byte(resp.Text), &out); err != nil {
 		return nil, err
 	}
 	got := map[string]map[string]string{}

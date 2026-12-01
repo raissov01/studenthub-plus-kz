@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/http"
@@ -21,11 +20,12 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
-// AI generation uses the same OpenAI-compatible env as the chat (OPENAI_API_KEY,
-// OPENAI_BASE_URL, OPENAI_MODEL; OPENAI_VISION_MODEL for photos, default OPENAI_MODEL). The
+// AI generation goes through the shared model layer (internal/llm: LLM_PRIMARY / LLM_FALLBACK, the legacy
+// OPENAI_* settings; LLM_VISION / OPENAI_VISION_MODEL for photos). The
 // prompts live here; the browser only sends the text/files and a few whitelisted options.
 // Nothing about the student (name, university, id) is ever sent upstream.
 
@@ -39,15 +39,14 @@ const (
 	minQuoteRunes  = 12
 )
 
-func aiKey() string { return config.Str("OPENAI_API_KEY", "") }
-func aiBase() string {
-	return strings.TrimRight(config.Str("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/")
-}
-func aiModel() string     { return config.Str("OPENAI_MODEL", "gpt-4.1-mini") }
-func visionModel() string { return config.Str("OPENAI_VISION_MODEL", aiModel()) }
-func dailyUnits() int     { return config.Int("QUIZ_AI_DAILY_UNITS", 12) }
-func perMinute() int      { return config.Int("QUIZ_AI_PER_MIN", 3) }
-func visionCost() int     { return config.Int("QUIZ_AI_VISION_UNITS", 2) } // per photo, on top of 1 per generation
+// aiRouter is the model router of a role, built from the current settings.
+func aiRouter(role llm.Role) *llm.Router { return llm.New(llm.OSEnv, role, "", Client) }
+
+// aiOn: some provider has a key.
+func aiOn() bool      { return aiRouter(llm.RoleDefault).Configured() }
+func dailyUnits() int { return config.Int("QUIZ_AI_DAILY_UNITS", 12) }
+func perMinute() int  { return config.Int("QUIZ_AI_PER_MIN", 3) }
+func visionCost() int { return config.Int("QUIZ_AI_VISION_UNITS", 2) } // per photo, on top of 1 per generation
 
 var (
 	errUpstream = errors.New("ai_upstream")
@@ -165,7 +164,7 @@ func dailyUsage(ctx context.Context, uid int64) (int, error) {
 // aiUsage: GET /api/quiz/generate/usage → {used, limit, textCost, photoCost, enabled}.
 func aiUsage(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"used": usedToday(r.Context(), u.ID), "limit": dailyUnits(),
-		"textCost": 1, "photoCost": visionCost(), "enabled": aiKey() != ""})
+		"textCost": 1, "photoCost": visionCost(), "enabled": aiOn()})
 }
 
 // gate checks the switch, consent and the per-minute limit; the daily budget is charged later
@@ -174,7 +173,7 @@ func gate(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
 	if !needConsent(w, r, u) {
 		return false
 	}
-	if aiKey() == "" {
+	if !aiOn() {
 		fail(w, r, "ai_off", http.StatusServiceUnavailable)
 		return false
 	}
@@ -209,51 +208,64 @@ type chatMsg struct {
 	Content any    `json:"content"`
 }
 
-// complete calls /chat/completions and returns the first choice's text.
-func complete(ctx context.Context, model string, messages []chatMsg, maxTokens int, jsonMode bool) (string, error) {
-	text, _, err := completeWithFinishReason(ctx, model, messages, maxTokens, jsonMode)
+// complete runs one completion on the model of a role and returns the first choice's text.
+func complete(ctx context.Context, role llm.Role, messages []chatMsg, maxTokens int, jsonMode bool) (string, error) {
+	text, _, err := completeWithFinishReason(ctx, role, messages, maxTokens, jsonMode)
 	return text, err
 }
 
-func completeWithFinishReason(ctx context.Context, model string, messages []chatMsg, maxTokens int, jsonMode bool) (string, string, error) {
-	body := map[string]any{"model": model, "messages": messages, "max_tokens": maxTokens, "temperature": 0.3}
+// quizPartsOf converts a message's content (a string, or the text / image_url parts of a photo) for the model layer.
+func quizMessage(m chatMsg) llm.Message {
+	out := llm.Message{Role: m.Role}
+	switch c := m.Content.(type) {
+	case string:
+		out.Text = c
+	case []map[string]any:
+		for _, p := range c {
+			if t, _ := p["type"].(string); t == "image_url" {
+				part := llm.Part{}
+				switch u := p["image_url"].(type) {
+				case map[string]string:
+					part.ImageURL, part.Detail = u["url"], u["detail"]
+				case map[string]any:
+					part.ImageURL, _ = u["url"].(string)
+					part.Detail, _ = u["detail"].(string)
+				}
+				out.Parts = append(out.Parts, part)
+			} else {
+				text, _ := p["text"].(string)
+				out.Parts = append(out.Parts, llm.Part{Text: text})
+			}
+		}
+	}
+	return out
+}
+
+func completeWithFinishReason(ctx context.Context, role llm.Role, messages []chatMsg, maxTokens int, jsonMode bool) (string, string, error) {
+	r := aiRouter(role)
+	if !r.Configured() {
+		return "", "", errUpstream
+	}
+	msgs := make([]llm.Message, 0, len(messages))
+	for _, m := range messages {
+		msgs = append(msgs, quizMessage(m))
+	}
+	// generation can run long: the primary gets most of the client timeout before the backup is tried
+	req := llm.Request{Messages: msgs, MaxTokens: maxTokens, Temperature: llm.Temp(0.3), Timeout: 90 * time.Second}
+	var resp llm.Response
+	var err error
 	if jsonMode {
-		body["response_format"] = map[string]string{"type": "json_object"}
+		resp, err = r.CompleteJSON(ctx, req, nil)
+	} else {
+		resp, err = r.Complete(ctx, req)
 	}
-	payload, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, aiBase()+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
 		return "", "", errUpstream
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+aiKey())
-	res, err := Client.Do(req)
-	if err != nil {
-		log.Printf("quiz: ai upstream: %v", err)
-		return "", "", errUpstream
+	if strings.TrimSpace(resp.Text) == "" {
+		return "", resp.FinishReason, errUpstream
 	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-	if err != nil || res.StatusCode < 200 || res.StatusCode > 299 {
-		log.Printf("quiz: ai upstream status %d", res.StatusCode)
-		return "", "", errUpstream
-	}
-	var data struct {
-		Choices []struct {
-			FinishReason string `json:"finish_reason"`
-			Message      struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 {
-		return "", "", errUpstream
-	}
-	choice := data.Choices[0]
-	if strings.TrimSpace(choice.Message.Content) == "" {
-		return "", choice.FinishReason, errUpstream
-	}
-	return choice.Message.Content, choice.FinishReason, nil
+	return resp.Text, resp.FinishReason, nil
 }
 
 // --- quote check ------------------------------------------------------------------------
@@ -408,7 +420,7 @@ func generateQuestionsFocus(ctx context.Context, source string, o GenOptions, fo
 			sys += "\nThe previous answer had quotes that do not occur in the notes. Copy quotes exactly. Do not repeat these questions: " +
 				strings.Join(have, " | ")
 		}
-		content, err := complete(ctx, aiModel(), []chatMsg{{"system", sys}, {"user", "<notes>\n" + source + "\n</notes>"}},
+		content, err := complete(ctx, llm.RoleDefault, []chatMsg{{"system", sys}, {"user", "<notes>\n" + source + "\n</notes>"}},
 			min(400*need+500, 8000), true)
 		if err != nil {
 			if round == 1 && len(qs) > 0 {

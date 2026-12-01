@@ -54,7 +54,7 @@ func main() {
 		log.Fatal("give one or more library file ids")
 	}
 	if !chat.Ready() {
-		log.Fatal("OPENAI_API_KEY is not set")
+		log.Fatal("no AI provider key is set (OPENAI_API_KEY)")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

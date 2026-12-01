@@ -27,6 +27,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/pdf"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
@@ -383,7 +384,7 @@ func ocrPage(ctx context.Context, path string, page int) (string, chat.Usage, er
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	text, usage, err := chat.Complete(cctx, chat.Completion{Model: chat.VisionModel(), MaxTokens: 3000,
+	text, usage, err := chat.Complete(cctx, chat.Completion{Role: llm.RoleVision, MaxTokens: 3000,
 		Messages: []chat.Msg{{Role: "system", Content: ocrPrompt}, {Role: "user", Content: content}}})
 	if err != nil {
 		return "", usage, err

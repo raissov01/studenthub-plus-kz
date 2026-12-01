@@ -88,7 +88,7 @@ func WhatsAppAnswer(ctx context.Context, lang, mode, question string, tone Tone,
 		return calculated, nil
 	}
 	cfg := load()
-	if cfg.apiKey == "" {
+	if !Ready() {
 		return "", ErrOff
 	}
 	limit := cfg.maxLen

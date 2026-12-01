@@ -49,6 +49,12 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 	if !privateOn() {
 		uid = 0
 	}
+	if agentV2On() {
+		// «Forget me» comes before the guards and limits: an injection filter or a spent daily limit must not stop it.
+		if replies, ok := agentV2Forget(ctx, s, in, q, lang, uid); ok {
+			return replies, true
+		}
+	}
 	// Unlinking and account binding remain in the account state machine.
 	if _, ok := NormalizeCode(q); ok || IsStop(q) {
 		return nil, false
@@ -146,9 +152,15 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 	shortcut := in.Document == nil && (pref != "" || jobCommand != "" || exactAgentCommand(q) || word(q) == "5" || certOpen && agentCertChoice(sess, q, true))
 	if shortcut {
 		if ok, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute); !ok && pref != "disable" {
+			if agentV2On() && noticeOnce(ctx, "wa:floodnote:"+key, time.Minute) {
+				return text(msgFlood(lang)), true
+			}
 			return nil, true
 		}
 	} else if ok, _ := allow(ctx, "wa:sd:"+s.HashHex("sender", in.Sender), s.SenderDaily, 24*time.Hour); !ok {
+		if agentV2On() && !noticeOnce(ctx, "wa:sdnote:"+s.HashHex("sender", in.Sender), 24*time.Hour) {
+			return nil, true // the limit was already announced today
+		}
 		return text(tr(lang, "Бүгінгі сұрақ лимиті бітті.", "Лимит вопросов на сегодня исчерпан.", "Today's question limit is used up.")), true
 	}
 	if freshMaterial {
@@ -233,6 +245,14 @@ func handleAgentPrivate(ctx context.Context, s Settings, in Incoming, uid int64,
 			// Keep a stray confirmation away from the model and from new applications.
 			return nil, false
 		}
+	}
+	if agentV2On() && len(plan.Actions) == 0 && certOpen && (sess.Step == "org" || sess.Step == "region") && in.Document == nil && !in.Forwarded && in.Sender == in.Chat &&
+		certOrgAnswer(q) {
+		// The organisation / city answer of an open certificate dialog belongs to the dialog, not to the model.
+		plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "certificate", Lang: lang}}}
+	}
+	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut && agentV2On() {
+		return agentV2Private(ctx, s, in, q, lang, u, uid, consentUID, &thread, sess, certOpen, status, grant)
 	}
 	if len(plan.Actions) == 0 && len(simple) == 0 && !voiceShortcut {
 		if limited := agentAIBudget(ctx, s, lang); len(limited) > 0 {

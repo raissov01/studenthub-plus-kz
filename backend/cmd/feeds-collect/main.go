@@ -6,7 +6,7 @@
 //	go run ./cmd/feeds-collect --no-ai           # fetch and store, posts wait for an AI run
 //	go run ./cmd/feeds-collect                   # full pass
 //
-// Env: DATABASE_URL, FEATURE_FEEDS, OPENAI_API_KEY (+ OPENAI_BASE_URL, OPENAI_MODEL / FEEDS_AI_MODEL),
+// Env: DATABASE_URL, FEATURE_FEEDS, OPENAI_API_KEY / ANTHROPIC_API_KEY, LLM_PRIMARY / LLM_FALLBACK (+ the legacy OPENAI_BASE_URL, OPENAI_MODEL; FEEDS_AI_MODEL),
 // FEEDS_AI_DAILY_LIMIT, FEEDS_AUTOPUBLISH_MIN_CONFIDENCE, FEEDS_PUBLISH_CHANNEL + BOT_TOKEN,
 // FEEDS_SOURCES, and for tg_mtproto sources FEEDS_TG_SESSION + TELEGRAM_APP_ID + TELEGRAM_APP_HASH.
 // Nothing secret is printed: no session bytes, keys, hashes or tokens.
@@ -107,8 +107,8 @@ func main() {
 	}
 	if !*noAI {
 		ai := feeds.NewAI(os.Getenv)
-		if ai.Key == "" {
-			log.Print("OPENAI_API_KEY is not set: collecting only")
+		if !ai.On() {
+			log.Print("no AI provider key (OPENAI_API_KEY / ANTHROPIC_API_KEY) is set: collecting only")
 		} else {
 			c.AI = ai
 		}

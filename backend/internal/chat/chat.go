@@ -4,9 +4,9 @@
 package chat
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
 	"net/http"
@@ -21,6 +21,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/jsx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
@@ -65,7 +66,7 @@ var msgs = map[string]map[string]string{
 type settings struct {
 	limitMin, limitDay, maxMsgs, maxLen, maxTokens int
 	hosts                                          []string
-	apiKey, baseURL, model                         string
+	apiKey, baseURL                                string // OpenAI key and base: embeddings only (chat goes through internal/llm)
 }
 
 // num is `Number(process.env.X) || def`.
@@ -98,7 +99,6 @@ func load() settings {
 		maxTokens: min(num("OPENAI_MAX_TOKENS", 900), 1500),
 		apiKey:    config.Str("OPENAI_API_KEY", ""),
 		baseURL:   config.Str("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-		model:     config.Str("OPENAI_MODEL", "gpt-4.1-mini"),
 	}
 	for _, h := range config.List("ALLOWED_HOSTS", defaultHosts) {
 		s.hosts = append(s.hosts, strings.ToLower(h))
@@ -140,7 +140,7 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, "origin", 0)
 		return
 	}
-	if cfg.apiKey == "" {
+	if !Ready() {
 		fail(http.StatusServiceUnavailable, "off", 0)
 		return
 	}
@@ -299,49 +299,30 @@ type toolCall struct {
 	} `json:"function"`
 }
 
-// callUpstream sends the conversation; tools (OpenAI function definitions) are sent only when given, so the
+// callUpstream sends the conversation; tools (OpenAI function definitions) are offered only when given, so the
 // request is unchanged for every chat without them.
 func callUpstream(ctx context.Context, cfg settings, messages []message, tools []any) (any, []toolCall, bool) {
-	req := map[string]any{"model": cfg.model, "max_tokens": cfg.maxTokens, "messages": messages}
-	if len(tools) > 0 {
-		req["tools"] = tools
-		req["tool_choice"] = "auto"
+	msgs := make([]llm.Message, 0, len(messages))
+	for _, m := range messages {
+		msgs = append(msgs, llm.Message{Role: m.Role, Text: m.Content})
 	}
-	payload, _ := json.Marshal(req)
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.baseURL+"/chat/completions", bytes.NewReader(payload))
+	resp, err := router(llm.RoleDefault).CompleteTools(ctx, llm.Request{Messages: msgs, MaxTokens: cfg.maxTokens}, toolsFromSpecs(tools))
 	if err != nil {
+		// a 2xx answer that is not a completion counts as an empty one (as before); anything else is a failure
+		var le *llm.Error
+		if errors.As(err, &le) && le.Kind == "parse" {
+			return "", nil, true
+		}
 		return nil, nil, false
 	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+cfg.apiKey)
-	res, err := Client.Do(hreq)
-	if err != nil {
-		return nil, nil, false
+	observeCache(resp.Usage.PromptTokens, resp.Usage.CachedTokens)
+	var calls []toolCall
+	for _, c := range resp.ToolCalls {
+		var tc toolCall
+		tc.Function.Name, tc.Function.Arguments = c.Name, c.Args
+		calls = append(calls, tc)
 	}
-	defer res.Body.Close()
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return nil, nil, false
-	}
-	var data struct {
-		Choices []struct {
-			Message struct {
-				Content   any        `json:"content"`
-				ToolCalls []toolCall `json:"tool_calls"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	b, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, nil, false
-	}
-	if json.Unmarshal(b, &data) != nil || len(data.Choices) == 0 {
-		return "", nil, true
-	}
-	m := data.Choices[0].Message
-	if !truthy(m.Content) {
-		return "", m.ToolCalls, true
-	}
-	return m.Content, m.ToolCalls, true
+	return resp.Text, calls, true
 }
 
 func truthy(v any) bool {

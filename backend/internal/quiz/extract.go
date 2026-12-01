@@ -17,6 +17,7 @@ import (
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/pdf"
 )
 
@@ -337,7 +338,7 @@ func (n *notes) transcribe(ctx context.Context) error {
 			{"type": "text", "text": "Transcribe this page."},
 			{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg), "detail": "high"}},
 		}
-		text, err := complete(ctx, visionModel(), []chatMsg{{"system", transcribePrompt}, {"user", content}}, 3000, false)
+		text, err := complete(ctx, llm.RoleVision, []chatMsg{{"system", transcribePrompt}, {"user", content}}, 3000, false)
 		if err != nil {
 			return err
 		}
@@ -478,7 +479,7 @@ func cardsFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if !ok {
 		return
 	}
-	content, err := complete(r.Context(), aiModel(), []chatMsg{{"system", cardsSystemPrompt(o)}, {"user", "<notes>\n" + src + "\n</notes>"}},
+	content, err := complete(r.Context(), llm.RoleDefault, []chatMsg{{"system", cardsSystemPrompt(o)}, {"user", "<notes>\n" + src + "\n</notes>"}},
 		min(200*o.Count+400, 8000), true)
 	var cards []Card
 	dropped := 0
