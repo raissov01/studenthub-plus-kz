@@ -1,7 +1,11 @@
 package server
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,4 +105,68 @@ func TestLimitQueuesThenAnswersBusy(t *testing.T) {
 
 func limitWait(h http.Handler, w http.ResponseWriter) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/fast", nil))
+}
+
+// A client that sends the body one byte at a time must lose its slot when the deadline passes, so that
+// the next request is served (H2). Runs against a real listener: deadlines live on the connection.
+func TestBodyDeadlineFreesSlowSlot(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			http.Error(w, "slow", http.StatusRequestTimeout)
+			return
+		}
+		w.WriteHeader(200)
+	})
+	h := limit(bodyDeadline(inner, 300*time.Millisecond, 2*time.Second), 1, 150*time.Millisecond)
+	srv := httptest.NewUnstartedServer(h)
+	srv.Config.ReadHeaderTimeout = time.Second
+	srv.Start()
+	defer srv.Close()
+
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "POST /api/x HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\nContent-Type: application/json\r\n\r\n{")
+	// the only slot is held by the slow body: a second request is told «busy»
+	time.Sleep(50 * time.Millisecond)
+	if res, err := http.Post(srv.URL+"/api/y", "application/json", strings.NewReader("{}")); err != nil || res.StatusCode != 503 {
+		t.Fatalf("while the slow body holds the slot: %v %v", res, err)
+	}
+	// after the deadline the slot is free again and the slow connection got an answer / was closed
+	time.Sleep(450 * time.Millisecond)
+	res, err := http.Post(srv.URL+"/api/y", "application/json", strings.NewReader("{}"))
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("after the deadline: %v %v", res, err)
+	}
+	conn.SetReadDeadline(time.Now().Add(time.Second))
+	line, _ := bufio.NewReader(conn).ReadString('\n')
+	if !strings.Contains(line, "408") && line != "" {
+		t.Fatalf("slow client answer = %q, want 408 or a closed connection", line)
+	}
+}
+
+// Without a body (GET) or with a finished body the deadline must not cut a long handler short.
+func TestBodyDeadlineDoesNotCutLongHandlers(t *testing.T) {
+	h := bodyDeadline(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			io.ReadAll(r.Body)
+		}
+		time.Sleep(400 * time.Millisecond)
+		if r.Context().Err() != nil {
+			http.Error(w, "cancelled", 499)
+			return
+		}
+		w.WriteHeader(200)
+	}), 150*time.Millisecond, 150*time.Millisecond)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, m := range []string{"GET", "POST"} {
+		req, _ := http.NewRequest(m, srv.URL+"/api/z", strings.NewReader(map[string]string{"GET": "", "POST": "{}"}[m]))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatalf("%s: %v %v", m, res, err)
+		}
+	}
 }

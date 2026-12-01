@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -49,5 +50,87 @@ func limit(next http.Handler, n int, wait time.Duration) http.Handler {
 }
 
 func limitFromEnv(next http.Handler) http.Handler {
-	return limit(next, config.Int("API_MAX_INFLIGHT", 64), time.Duration(config.Int("API_QUEUE_WAIT_MS", 8000))*time.Millisecond)
+	body := bodyDeadline(next,
+		time.Duration(config.Int("API_BODY_TIMEOUT_MS", 15000))*time.Millisecond,
+		time.Duration(config.Int("API_UPLOAD_TIMEOUT_MS", 120000))*time.Millisecond)
+	return limit(body, config.Int("API_MAX_INFLIGHT", 64), time.Duration(config.Int("API_QUEUE_WAIT_MS", 8000))*time.Millisecond)
+}
+
+// bodyDeadline bounds how long a client may take to send a request body. Without it a slow POST (one byte a second
+// against a declared Content-Length) holds one of the limit() slots for ever and a handful of connections from one
+// IP starve the whole API. The deadline is set on the connection with http.ResponseController, so it covers the
+// body reads of every handler (httpx.ReadAll, MultipartReader, ...) and a read that runs out gets a timeout error.
+// Multipart bodies and the file/AI-upload routes get the longer upload budget (a 50 MB quiz upload on a phone link).
+// Not applied: WebSocket upgrades (live quiz), /api/internal/wa/ (the bot on the private network), /api/health, and
+// requests without a body (their background connection read must not time out and cancel the request context).
+// No WriteTimeout is set on the server: AI answers and the wabot NDJSON stream write late and for minutes.
+// Once the body has been read (EOF) the deadline is cleared, so long-running handlers are not cut short.
+func bodyDeadline(next http.Handler, def, upload time.Duration) http.Handler {
+	if def <= 0 {
+		return next
+	}
+	if upload < def {
+		upload = def
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 ||
+			r.URL.Path == "/api/health" || strings.HasPrefix(r.URL.Path, "/api/internal/wa/") ||
+			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		d := def
+		if isUpload(r) {
+			d = upload
+		}
+		rc := http.NewResponseController(w)
+		if err := rc.SetReadDeadline(time.Now().Add(d)); err != nil {
+			next.ServeHTTP(w, r) // writer without deadlines (tests): nothing to enforce
+			return
+		}
+		r.Body = &deadlineBody{ReadCloser: r.Body, rc: rc}
+		next.ServeHTTP(w, r)
+	})
+}
+
+var uploadPrefixes = []string{"/api/quiz/generate/", "/api/print/uploads", "/api/portfolio/certificates", "/api/notebook/"}
+
+func isUpload(r *http.Request) bool {
+	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
+		return true
+	}
+	for _, p := range uploadPrefixes {
+		if strings.HasPrefix(r.URL.Path, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// deadlineBody clears the connection read deadline once the body is fully read (or failed / closed).
+type deadlineBody struct {
+	io.ReadCloser
+	rc   *http.ResponseController
+	done bool
+}
+
+func (b *deadlineBody) clear() {
+	if !b.done {
+		b.done = true
+		_ = b.rc.SetReadDeadline(time.Time{})
+	}
+}
+
+func (b *deadlineBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.clear()
+	}
+	return n, err
+}
+
+func (b *deadlineBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.clear()
+	return err
 }
