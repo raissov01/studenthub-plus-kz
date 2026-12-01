@@ -65,7 +65,12 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: { "*": ["node_modules/@img/**", "node_modules/sharp/**"] },
   env: { NEXT_PUBLIC_BUILD_ID: buildId, NEXT_PUBLIC_BUILD_TIME: buildTime },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${apiOrigin}/api/:path*` },
+      // search-engine verification files, answered at run time from the environment (app/seo-verify)
+      { source: "/:name(google[a-zA-Z0-9]+\\.html)", destination: "/seo-verify/:name" },
+      { source: "/:name(yandex_[a-zA-Z0-9]+\\.html)", destination: "/seo-verify/:name" },
+    ];
   },
   // «Тағылымдама» and «Гранттар мен стипендиялар» are two sections now: the old tabs of /internships live in /grants
   // (lib/sections.ts MOVED_TABS). A tab-less /internships stays «Тағылымдама».

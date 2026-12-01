@@ -10,7 +10,9 @@ import { PROG_TYPES } from '@/features/doccheck/guide';
 import { i18n } from '@/lib/format';
 import { staticSlugs, viewOfPath } from '@/lib/routes';
 import { screenMeta } from '@/lib/screens';
-import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, pageMeta } from '@/lib/seo';
+import { JsonLd } from '@/components/JsonLd';
+import { siteGraph } from '@/lib/jsonld';
+import { DEFAULT_DESCRIPTION, HOME_TITLE, PAGE_DESCRIPTIONS, pageMeta, robotsFor, SEO_TEXT } from '@/lib/seo';
 import { defaults, UI_INIT } from '@/lib/defaults';
 
 export function generateStaticParams() {
@@ -27,16 +29,17 @@ export async function generateMetadata({ params }: PageProps<'/[[...slug]]'>): P
   const v = viewOf(slug);
   if (!v) return {};
   const path = '/' + (slug || []).join('/');
-  if (v === 'home') return { ...pageMeta({ title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, path: '/' }), title: { absolute: 'SIVA' } };
+  if (v === 'home') return { ...pageMeta({ title: HOME_TITLE, description: SEO_TEXT.kk.description, path: '/' }), title: { absolute: HOME_TITLE } };
   const kk = i18n('kk');
   const { title } = screenMeta(v, { I: kk, S: defaults('kk'), ui: UI_INIT });
-  const robots = /^(admin|organize|checkin|v$|ambassador|mentors:me|mentors:become|employer|university|cafe:staff|cafe:orders|print:staff|print:jobs|voice)/.test(v) ? { robots: { index: false, follow: false } } : {};
-  return { ...pageMeta({ title: `${title} — SIVA`, description: DEFAULT_DESCRIPTION, path }), title, ...robots };
+  // allowlist: only the public pages (lib/seo.ts PUBLIC_PAGES) are indexed; every other screen (profile, account, admin,
+  // device-local tools, share links ...) is noindex, so a new screen is private by default
+  return { ...pageMeta({ title: `${title} — SIVA`, description: PAGE_DESCRIPTIONS[path] ?? DEFAULT_DESCRIPTION, path }), title, ...robotsFor(path) };
 }
 
 export default async function Page({ params }: PageProps<'/[[...slug]]'>) {
   const { slug } = await params;
   const v = viewOf(slug);
   if (!v) notFound();
-  return <Screen v={v} />;
+  return <>{v === 'home' ? <JsonLd data={siteGraph()} /> : null}<Screen v={v} /></>;
 }

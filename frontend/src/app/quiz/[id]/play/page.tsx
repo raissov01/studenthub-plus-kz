@@ -1,4 +1,5 @@
 import { QuizPlayScreen } from '@/components/quiz/play';
+export const metadata = { robots: { index: false, follow: false } };
 export default async function Page({
   params,
   searchParams,

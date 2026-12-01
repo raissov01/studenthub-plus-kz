@@ -14,6 +14,8 @@ import type { Lang } from '@/lib/types';
 import { AUTO_KEY, dismissLanding } from './gate';
 import { HeroStack, MockCard } from './mock';
 import { loadMotion, reducedMotion } from './motion';
+import { ABOUT } from './about';
+import { FAQ } from './faq';
 import type { LandingStats } from './stats';
 import './landing.css';
 
@@ -263,18 +265,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
     [stats.discounts, tt('студенттік жеңілдік', 'студенческих скидок')],
   ];
 
-  const faq: [string, string][] = [
-    [tt('Бұл университеттің ресми қосымшасы ма?', 'Это официальное приложение университета?'),
-      tt('Жоқ. SIVA — студенттер жасаған ресми емес қосымша. Маңызды мәліметті (мерзім, өтінім талабы) ресми көзден де тексеріп отыр.', 'Нет. SIVA — неофициальное приложение, его делают студенты. Важные сведения (сроки, условия заявок) проверяйте ещё и в официальном источнике.')],
-    [tt('Тегін бе?', 'Это бесплатно?'), tt('Иә, қолдану тегін.', 'Да, пользоваться бесплатно.')],
-    [tt('Қай университеттер үшін?', 'Для каких университетов?'),
-      tt('Қазір пилот кезеңі: қосымша С. Сейфуллин атындағы ҚАТУ-да сыналып жатыр. Жоспар — Қазақстанның барлық университеттері.', 'Сейчас пилот: приложение тестируется в КАТУ имени С. Сейфуллина. План — все университеты Казахстана.')],
-    [tt('Тіркелу керек пе?', 'Нужно ли регистрироваться?'),
-      tt('Міндетті емес. Кесте, мерзімдер, GPA және профиль тіркелусіз жұмыс істейді. Тіркелгі (Telegram, email немесе Google арқылы) тіркелу, жариялау, өтінім беру сияқты ортақ әрекеттерге ғана керек.', 'Необязательно. Расписание, дедлайны, GPA и профиль работают без регистрации. Аккаунт (через Telegram, email или Google) нужен только для общих действий: регистрации, публикации, подачи заявок.')],
-    [tt('Қай тілдерде?', 'На каких языках?'), tt('Қазақша, орысша және ағылшынша. Тілді жоғарыдағы батырмамен ауыстыра аласың.', 'На казахском, русском и английском. Язык переключается кнопкой вверху.')],
-    [tt('Деректерім қайда сақталады?', 'Где хранятся мои данные?'),
-      tt('Тіркелгі деректері Қазақстандағы серверде сақталады. Профиль мен баптаулар негізінен өз құрылғыңда қалады.', 'Данные аккаунта хранятся на сервере в Казахстане. Профиль и настройки в основном остаются на вашем устройстве.')],
-  ];
+  const faq = FAQ.map(([qk, qr, ak, ar]) => [tt(qk, qr), tt(ak, ar)] as [string, string]);
 
   return (
     <div className="lp" ref={root}>
@@ -295,7 +286,7 @@ export function Landing({ stats }: { stats: LandingStats }) {
             <div className="lp-hero-copy">
               <p className="lp-pill">{tt('Студенттер жасаған · Ресми емес · Тегін', 'Сделано студентами · Неофициально · Бесплатно')}</p>
               <h1 id="lp-h1" className="lp-h1">
-                <span className="sr-only">{`${words.join(', ')} — ${rest}`}</span>
+                <span className="sr-only">{`SIVA (Сива): ${words.join(', ')} — ${rest}`}</span>
                 <Cycler words={words} />
                 <span className="lp-h1-rest" aria-hidden="true">— {rest}</span>
               </h1>
@@ -313,6 +304,22 @@ export function Landing({ stats }: { stats: LandingStats }) {
               </div>
               <HeroStack />
               <p className="lp-ex">{example}</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-about" aria-labelledby="lp-about-h">
+          <div className="lp-wrap lp-about-grid">
+            <div>
+              <h2 id="lp-about-h" className="lp-h2">{ABOUT[S.lang].h2}</h2>
+              <p className="lp-lead">{ABOUT[S.lang].p}</p>
+            </div>
+            <div>
+              <h3 className="lp-h3">{ABOUT[S.lang].waH}</h3>
+              <p className="lp-lead">{ABOUT[S.lang].waP}</p>
+            </div>
+            <div className="lp-about-alt">
+              {(['kk', 'ru', 'en'] as const).filter(l => l !== S.lang).map(l => <p key={l} lang={l}>{ABOUT[l].p}</p>)}
             </div>
           </div>
         </section>

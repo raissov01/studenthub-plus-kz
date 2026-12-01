@@ -169,3 +169,9 @@ body:has(.lp) { padding-left: 0 !important; }
 
 /* the global `main` rule (app/globals.css, desktop.css) is a narrow column with padding: the landing is full width */
 .lp > main { display: block; max-width: none; width: 100%; margin: 0; padding: 0; gap: 0; }
+
+/* «Сива дегеніміз не»: plain text, three languages, flat */
+.lp-about { padding-block: 48px; border-top: 1px solid var(--line); }
+.lp-about-grid { display: grid; gap: 24px; }
+.lp-about-alt { display: grid; gap: 8px; color: var(--muted); font-size: 0.9rem; max-width: 80ch; }
+@media (min-width: 900px) { .lp-about-grid { grid-template-columns: 1fr 1fr; gap: 48px; } .lp-about-alt { grid-column: 1 / -1; } }

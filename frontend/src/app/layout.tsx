@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { AppRoot } from '@/components/AppRoot';
 import { landingGateScript } from '@/features/landing/gate';
-import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, SITE_NAME, SITE_URL } from '@/lib/seo';
+import { BRAND_ALTERNATE_NAMES, DEFAULT_DESCRIPTION, DEFAULT_TITLE, SITE_NAME, SITE_URL, verificationMeta } from '@/lib/seo';
 import './globals.css';
 import './desktop.css';
 
@@ -12,8 +12,12 @@ import './desktop.css';
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_NAME, template: '%s — SIVA' },
-  description: 'SIVA — студенттің бір цифрлық кеңістігі: жұмыс, тағылымдама, іс-шаралар, жеңілдіктер, құжаттар, AI-көмекші.',
+  description: DEFAULT_DESCRIPTION,
   applicationName: SITE_NAME,
+  // the brand as people type it into a search box; the verification tags appear only when GSC_VERIFY / YANDEX_VERIFY
+  // were set when the site was built (the HTML-file method needs no rebuild: app/seo-verify)
+  keywords: ['SIVA', ...BRAND_ALTERNATE_NAMES, 'студент көмекшісі', 'ҚАТУ', 'Сейфуллин университеті'],
+  verification: verificationMeta(),
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
@@ -24,8 +28,8 @@ export const metadata: Metadata = {
     apple: [{ url: '/icons/icon-180.png', sizes: '180x180' }],
   },
   openGraph: {
-    type: 'website', siteName: SITE_NAME, url: '/', title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, locale: 'kk_KZ',
-    images: [{ url: '/og.png', width: 1200, height: 630 }],
+    type: 'website', siteName: SITE_NAME, url: '/', title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, locale: 'kk_KZ', alternateLocale: ['ru_RU', 'en_US'],
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'SIVA (Сива) — студент көмекшісі' }],
   },
   twitter: { card: 'summary_large_image', title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, images: ['/og.png'] },
 };
