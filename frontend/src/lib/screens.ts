@@ -133,6 +133,7 @@ const META: Record<string, Meta> = {
   tools: { title: (_, x) => t('Оқу құралдары', 'Учебные инструменты')(x), tab: 'home' },
   notes: { title: (_, x) => t('Конспектілер', 'Конспекты')(x), tab: 'home' },
   review: { title: (_, x) => t('Қайталау', 'Повторение')(x), tab: 'home' },
+  focus: { title: (_, x) => t('Фокус', 'Фокус')(x), tab: 'learn' },
   surveys: { title: (_, x) => t('Сауалнамалар', 'Опросы')(x), tab: 'home' },
   feedback: { title: (_, x) => t('Ұсыныс және шағым', 'Предложения и жалобы')(x), tab: 'home' },
   wellbeing: { title: (_, x) => t('Психологиялық қолдау', 'Психологическая поддержка')(x), tab: 'home' },

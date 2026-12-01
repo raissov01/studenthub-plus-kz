@@ -123,6 +123,7 @@ function SubjectPage({ id }: { id: string }) {
   const { S, I, tt, L, go, setUi, update, openSheet, toast } = app;
   const { list, study } = useSubjects();
   const qaOn = useFeature('courseqa');
+  const focusOn = useFeature('focus');
   const pl = usePlatonusData(S.lang);
   const s = list.find(x => x.id === id);
   if (!study.ready) return <p className="small muted" role="status">{tt('Жүктелуде…', 'Загрузка…')}</p>;
@@ -181,6 +182,10 @@ function SubjectPage({ id }: { id: string }) {
           <span className="row-title">{tt(`Бүгін қайталау: ${cardsTxt(due, tt)}`, `Повторить сегодня: ${cardsTxt(due, tt)}`)}</span>
           <button className="btn" type="button" onClick={() => go('review:' + s.id)}><Icon n="cards" s={18} /> {tt('Қайталауды бастау', 'Начать повторение')}</button>
         </section>
+      ) : null}
+
+      {focusOn ? (
+        <button className="btn ghost" type="button" id="subjFocus" onClick={() => go('focus:' + s.id)}><Icon n="clock" s={18} /> {tt('Фокус', 'Фокус')}</button>
       ) : null}
 
       <section className="section" aria-labelledby="subjTasks" id="subjTaskList">

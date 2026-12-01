@@ -90,7 +90,7 @@ test('the category lists: academic first, rarely used ones in «Тағы»; «О
   // the «Оқу» tab: the academic core as tiles, the study tools as shortcuts, «ЖИ» not repeated (it is a tab)
   const l = learnLayout(ALL_ON);
   assert.deepEqual(l.main.map(x => x.id), LEARN_MAIN);
-  assert.deepEqual(l.tools.map(x => x.id), ['notes', 'cards', 'review', 'studyfiles', 'quiz']);
+  assert.deepEqual(l.tools.map(x => x.id), ['notes', 'cards', 'review', 'focus', 'studyfiles', 'quiz']);
   assert.deepEqual(l.more.map(x => x.id), ['sim', 'qa', 'useful']);
   assert.ok(![...l.main, ...l.tools, ...l.more].some(x => x.id === 'ai'));
   // every learn module is somewhere on the «Оқу» tab (or is the «ЖИ» tab, or lives inside one of the tiles' pages)
