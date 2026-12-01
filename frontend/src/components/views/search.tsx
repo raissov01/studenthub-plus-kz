@@ -165,8 +165,7 @@ function NoResults({ icon, msg, cat }: { icon: 'search' | 'globe' | 'calendar' |
   const { ui, tt, setUi, go } = useApp();
   const q = ui.sq.trim();
   const filtered = activeFilters(cat, ui).length > 0;
-  // a query that finds nothing here may still find something in another section: say what was looked for and offer the wider search
-  const text = q ? tt(`«${q}» бойынша бұл тізімде ештеңе табылмады.`, `По запросу «${q}» в этом списке ничего не нашлось.`) : msg;
+  // a query that finds nothing here may still find something in another section: offer the wider search
   return (
     <Empty icon={icon} action={q || filtered ? (
       <div className="btn-row" style={{ justifyContent: 'center' }}>
@@ -174,7 +173,7 @@ function NoResults({ icon, msg, cat }: { icon: 'search' | 'globe' | 'calendar' |
         {filtered ? <button className="btn ghost" type="button" onClick={() => setUi(clearAll(cat))}>{tt('Сүзгілерді тазалау', 'Сбросить фильтры')}</button> : null}
         {q && cat !== 'all' ? <button className="btn ghost" type="button" onClick={() => go('search')}>{tt('Барлық бөлімнен іздеу', 'Искать во всех разделах')}</button> : null}
       </div>
-    ) : null}>{text}</Empty>
+    ) : null}>{msg}</Empty>
   );
 }
 
@@ -289,7 +288,7 @@ function OppResults({ section, tab }: { section: 'intern' | 'grants'; tab: strin
       <ForYouBar />
       <Count n={ranked.length} />
       {ranked.length ? <Paged key={`${section}|${tab}|${ui.sq}|${ui.oppKz}|${ui.oppMa}|${ui.oppSoon}|${ui.forYou}|${ui.hideSeen}`} className="list" items={ranked} render={r => <OppCard key={r.item.id} o={r.item} why={r.reason} />} />
-        : <NoResults icon="globe" cat={section} msg={tt('Сүзгіге сәйкес бағдарлама жоқ.', 'Под фильтры ничего не подошло.')} />}
+        : <NoResults icon="globe" cat={section} msg={ui.sq.trim() ? tt(`«${ui.sq.trim()}» бойынша бағдарлама табылмады.`, `По запросу «${ui.sq.trim()}» программ не найдено.`) : tt('Сүзгіге сәйкес бағдарлама жоқ.', 'Под фильтры ничего не подошло.')} />}
       <SuggestLink quiet={!ranked.length} />
     </>
   );

@@ -6242,7 +6242,7 @@ export const EN: Record<string, string> = {
   "Сілтеме 10 минут жарамды және 5 қате кодтан кейін жабылады. WhatsApp-та SIVA ботына «Platonus қосу» деп жазып, жаңасын алыңыз.": "The link is valid for 10 minutes and closes after 5 wrong codes. Write «connect Platonus» to the SIVA bot in WhatsApp to get a new one.",
   "Сілтеме мына аккаунтқа апарады:": "The link leads to this account:",
   "Platonus: университеттің оқу порталы. Алдымен SIVA аккаунтына кіресің, содан кейін өз Platonus-ыңды қосасың.": "Platonus is the university's study portal. First you sign in to your SIVA account, then you connect your own Platonus.",
-  "«{0}» бойынша бұл тізімде ештеңе табылмады.": "Nothing in this list matches \"{0}\".",
+  "«{0}» бойынша бағдарлама табылмады.": "No programs found for \"{0}\".",
   "«По месту требования» анықтамасы Platonus арқылы алынады, ҚАТУ оны бірнеше минутта береді.": "The \"place of requirement\" certificate is ordered through Platonus; KATU issues it in a few minutes.",
   "Автоматты жиналды": "Collected automatically",
   "Анықтама алу үшін аккаунт керек": "You need an account to get a certificate",
