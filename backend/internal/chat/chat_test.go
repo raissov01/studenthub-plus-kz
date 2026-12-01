@@ -221,6 +221,7 @@ func TestChat(t *testing.T) {
 	})
 
 	t.Run("history is cut to the last 16 messages", func(t *testing.T) {
+		t.Setenv("CHAT_ANON_HISTORY", "16") // anonymous visitors default to 6; TestChatAbuseCaps covers that
 		u := newUpstream(t)
 		var history []any
 		for i := 0; i < 20; i++ {

@@ -200,6 +200,14 @@ go run . count -dsn … -secret …     # бір сұранысқа келеті
 - `API_MAX_INFLIGHT` (әдепкі 64; 0 = өшірулі) бір уақытта орындалатын сұраныстар; қалғаны `API_QUEUE_WAIT_MS`
   (8000) күтеді, сосын 503 `busy` + `Retry-After: 2` (клиентте «Сервер уақытша…» және сақталған көшірме). WebSocket
   және `/api/health` кезексіз.
+- Баяу клиенттен қорғаныс (аудит 2026-12-02, H2): `ReadHeaderTimeout` 10 с, `IdleTimeout` 120 с, `MaxHeaderBytes` 64 КБ;
+  сұраныс денесі `API_BODY_TIMEOUT_MS` (15000) ішінде келуі тиіс, multipart және жүктеу жолдары үшін
+  `API_UPLOAD_TIMEOUT_MS` (120000). Дене оқылған соң мерзім алынады; WebSocket, `/api/health`, `/api/internal/wa/` тыс.
+  `WriteTimeout` жоқ (ЖИ жауабы мен wabot NDJSON ағыны кеш жазады).
+- Сайт чаты: аноним IP-ге `CHAT_ANON_PER_DAY` (20) және тарих `CHAT_ANON_HISTORY` (6); кірген пайдаланушы user id бойынша
+  `CHAT_LIMIT_PER_DAY`; бүкіл сайтқа `CHAT_GLOBAL_PER_DAY` (3000, теріс = өшірулі), асқанда 429 `global`.
+- Сурет декоды: `IMAGE_DECODE_MAX_MB` (48) және бір ортақ слот (`internal/safemedia`); ZIP каталогы `zip.NewReader`-ге дейін
+  тексеріледі. Сағаттық notify cron `rate_limits` ескі жолдарын (48 сағаттан ескі) өшіреді.
 
 Нәтиже (2026-11-14, ноутбук, басқа агенттер жүктеп тұрған, API `GOMAXPROCS=2 GOMEMLIMIT=120MiB DB_MAX_CONNS=4`,
 2000 студент, FEATURE_CAMPUS/EVENTS/FEEDS/B2B/AMBASSADOR қосулы, қателер екі жақта да 0):

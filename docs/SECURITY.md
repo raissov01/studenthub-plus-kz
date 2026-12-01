@@ -23,16 +23,6 @@ signature over the raw body) replaces browser origin/rate checks. All GET cron e
 but accept only a nonempty CRON_SECRET bearer token and record successful completion.
 Tests reject missing/wrong secrets and ensure failed attempts do not advance cron state.
 
-Audit 2026-12-02 (H2, M2, M8, M10). Slow clients: the server sets ReadHeaderTimeout 10 s, IdleTimeout 120 s and
-MaxHeaderBytes 64 KB; a request body must arrive within API_BODY_TIMEOUT_MS (15 s), multipart and AI/file upload routes
-within API_UPLOAD_TIMEOUT_MS (120 s). The deadline is lifted once the body is read, WebSocket upgrades, /api/health and
-/api/internal/wa/ are exempt, and there is no WriteTimeout (AI answers and the WhatsApp NDJSON stream write late).
-Site chat (POST /api/chat) is capped per account when signed in (CHAT_LIMIT_PER_DAY, 100) and per IP when anonymous
-(CHAT_ANON_PER_DAY, 20, history CHAT_ANON_HISTORY, 6), plus a site-wide CHAT_GLOBAL_PER_DAY (3000; negative = off) that
-answers 429 `global`. Image decodes are limited by estimated decoded bytes (IMAGE_DECODE_MAX_MB, 48) and run one at a
-time across quiz, market and portfolio (internal/safemedia); ZIP uploads (docx/xlsx/pptx) have their central directory
-checked before zip.NewReader reads it. The hourly notify cron prunes rate_limits rows older than 48 hours.
-
 Findings fixed: analytics ingestion lacked the shared origin guard; chat used a separate
 write policy. Both now pass through auth.Write. Account deletion used to swallow disk
 removal errors; it now refuses to report success while a photo cannot be deleted.
