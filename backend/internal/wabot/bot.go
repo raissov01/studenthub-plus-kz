@@ -72,6 +72,9 @@ var ReadImage func(context.Context, []byte) (string, error)
 // allow is ratelimit.Allow (tests may replace it).
 var allow = ratelimit.Allow
 
+// resetLimit forgets a rate-limit counter (tests may replace it).
+var resetLimit = ratelimit.Reset
+
 func abuse(kind, chat, sender, msg string) {
 	log.Printf("wabot: refused %s chat=%s sender=%s msg=%s/%d", kind, chat, sender, excerptHash(msg), len([]rune(msg)))
 }
@@ -109,6 +112,9 @@ func Handle(ctx context.Context, s Settings, in Incoming) []Reply {
 		return nil // another bot: never talk to bots
 	case paused(ctx, s):
 		return nil
+	}
+	if agentV2Shadow() {
+		startShadow(ctx, s, in)
 	}
 	if in.Group {
 		return handleGroup(ctx, s, in)
@@ -150,17 +156,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	lang := DetectLang(q, "kk")
 	quote := func(t string) []Reply { return []Reply{{Text: t, Quote: true}} }
 	// every reply (deterministic ones too) spends the group's daily budget; over it the bot says so once a day
-	spend := func() (ok bool, note []Reply) {
-		if ok, _ := allow(ctx, "wa:gd:"+g, s.GroupDaily, 24*time.Hour); ok {
-			return true, nil
-		}
-		if first, _ := allow(ctx, "wa:gdnote:"+g, 1, 24*time.Hour); first {
-			return false, quote(tr(lang, "Бұл топтың бүгінгі сұрақ лимиті бітті. Ертең жалғастырамыз.",
-				"Лимит вопросов этой группы на сегодня исчерпан. Продолжим завтра.",
-				"This group's question limit for today is used up. More tomorrow."))
-		}
-		return false, nil
-	}
+	spend := func() (ok bool, note []Reply) { return groupSpend(ctx, s, g, lang) }
 	reply := func(t string) []Reply {
 		if ok, note := spend(); !ok {
 			return note
@@ -174,6 +170,9 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 		_, _ = spend()
 		return quote(CrisisText(lang))
+	}
+	if agentV2On() {
+		return groupAgentV2(ctx, s, in, q, addressed, keyword, lang, g, snd)
 	}
 	// Commands must remain retryable after a refusal or a failed lookup. They run before AI dedup/cooldown,
 	// but cannot bypass privacy and injection guards with extra text appended to a command.
@@ -264,28 +263,17 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	groupContext := groupContexts.load(ctx, s, in.Chat)
 	cctx := chat.WithWhatsAppHistory(ctx, groupContext.turns)
 	if hasImage {
-		if ReadImage == nil || in.Document.Error != "" || len(in.Document.Data) == 0 || len(in.Document.Data) > 4<<20 {
-			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
-		}
-		if limited := agentAIBudget(cctx, s, lang); len(limited) != 0 {
-			return quote(limited[0].Text)
-		}
-		image, err := ReadImage(cctx, in.Document.Data)
-		if err != nil || strings.TrimSpace(image) == "" {
-			return quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
-		}
-		if AsksContact(image) || OthersData(image) || MentionsPassword(image) {
-			return quote(privateHint(lang))
-		}
-		lang = DetectLang(q, DetectLang(image, lang))
-		if q == "" {
-			q = tr(lang, "Фотодағы тақырыпты қысқаша түсіндір. Қиылған немесе оқылмаған бөлігін ескерт.", "Кратко объясни тему на фото. Укажи обрезанные или нечитаемые части.", "Briefly explain the topic in the photo. Note any cropped or unreadable parts.")
+		var image string
+		var fail []Reply
+		image, lang, q, fail = groupImageText(cctx, s, in, lang, q)
+		if fail != nil {
+			return fail
 		}
 		cctx = chat.WithWhatsAppImageText(cctx, image)
 	}
 	replies, success := answerAIResult(cctx, s, lang, chat.WAGroup, q, snd, true)
 	if !success {
-		ratelimit.Reset(ctx, dupKey)
+		resetLimit(ctx, dupKey)
 	} else if addressed && len(replies) > 0 && !in.HasAttachment && in.Document == nil {
 		answer := replies[0].Text
 		if answer == "" {
@@ -296,6 +284,64 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 		}
 	}
 	return replies
+}
+
+// groupImageText reads the photo of an addressed group message. A non-nil fail is the quoted reply to send instead.
+func groupImageText(ctx context.Context, s Settings, in Incoming, lang, q string) (image, newLang, newQ string, fail []Reply) {
+	quote := func(t string) []Reply { return []Reply{{Text: t, Quote: true}} }
+	if ReadImage == nil || in.Document.Error != "" || len(in.Document.Data) == 0 || len(in.Document.Data) > 4<<20 {
+		return "", lang, q, quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
+	}
+	if limited := agentAIBudget(ctx, s, lang); len(limited) != 0 {
+		return "", lang, q, quote(limited[0].Text)
+	}
+	image, err := ReadImage(ctx, in.Document.Data)
+	if err != nil || strings.TrimSpace(image) == "" {
+		return "", lang, q, quote(tr(lang, "Фото оқылмады. Анығырақ фотоны қайта жіберіңіз.", "Не удалось прочитать фото. Пришлите более чёткое изображение.", "I could not read the photo. Please send a clearer image."))
+	}
+	if AsksContact(image) || OthersData(image) || MentionsPassword(image) {
+		return "", lang, q, quote(privateHint(lang))
+	}
+	lang = DetectLang(q, DetectLang(image, lang))
+	if q == "" {
+		q = tr(lang, "Фотодағы тақырыпты қысқаша түсіндір. Қиылған немесе оқылмаған бөлігін ескерт.", "Кратко объясни тему на фото. Укажи обрезанные или нечитаемые части.", "Briefly explain the topic in the photo. Note any cropped or unreadable parts.")
+	}
+	return image, lang, q, nil
+}
+
+// vetAnswer is the output filter every model answer passes: the safe-answer cleaning (links, mentions, length),
+// the person-meme and leak checks and the content filter. A non-nil fail is the reply to send instead.
+func vetAnswer(ctx context.Context, lang, mode string, tone chat.Tone, raw string, quote bool) (out string, fail []Reply) {
+	out, ok := SafeAnswer(raw)
+	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
+		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
+		ok = out != "" && !replyLeaks(out)
+	}
+	if !ok {
+		log.Printf("wabot: answer withheld (leak or empty)")
+		return "", []Reply{{Text: techDeflect(lang), Quote: quote}}
+	}
+	allowed, checkErr := outgoingAllowed(ctx, out, false)
+	if checkErr != nil {
+		return "", []Reply{{Text: contentUnavailable(lang), Quote: quote}}
+	}
+	if !allowed {
+		return "", []Reply{{Text: contentRefusal(lang), Quote: quote}}
+	}
+	return out, nil
+}
+
+// groupSpend spends one answer of the group's daily budget; over it the bot says so once a day.
+func groupSpend(ctx context.Context, s Settings, g, lang string) (ok bool, note []Reply) {
+	if ok, _ := allow(ctx, "wa:gd:"+g, s.GroupDaily, 24*time.Hour); ok {
+		return true, nil
+	}
+	if first, _ := allow(ctx, "wa:gdnote:"+g, 1, 24*time.Hour); first {
+		return false, []Reply{{Quote: true, Text: tr(lang, "Бұл топтың бүгінгі сұрақ лимиті бітті. Ертең жалғастырамыз.",
+			"Лимит вопросов этой группы на сегодня исчерпан. Продолжим завтра.",
+			"This group's question limit for today is used up. More tomorrow.")}}
+	}
+	return false, nil
 }
 
 // answerAI calls the model once within the whole bot's daily budget and sends a safe answer.
@@ -372,21 +418,9 @@ func answerAIResult(ctx context.Context, s Settings, lang, mode, q, senderKey st
 		}
 		return []Reply{{Text: tr(lang, "AI қазір жауап бере алмады. Кейінірек қайталаңыз.", "AI сейчас не ответил. Повторите позже.", "The AI could not answer right now. Try again later."), Quote: quote}}, false
 	}
-	out, ok := SafeAnswer(raw)
-	if ok && (mode != chat.WAGroup || !tone.Fun || tone.AboutPerson) {
-		out = stripPersonMemes(out) // a phrase marked never_about_person never reaches an answer about someone
-		ok = out != "" && !replyLeaks(out)
-	}
-	if !ok {
-		log.Printf("wabot: answer withheld (leak or empty)")
-		return []Reply{{Text: techDeflect(lang), Quote: quote}}, false
-	}
-	allowed, checkErr := outgoingAllowed(cctx, out, false)
-	if checkErr != nil {
-		return []Reply{{Text: contentUnavailable(lang), Quote: quote}}, false
-	}
-	if !allowed {
-		return []Reply{{Text: contentRefusal(lang), Quote: quote}}, false
+	out, fail := vetAnswer(cctx, lang, mode, tone, raw, quote)
+	if fail != nil {
+		return fail, false
 	}
 	if wantsVoice {
 		return spokenReplies(cctx, lang, out, quote)

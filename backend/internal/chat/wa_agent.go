@@ -96,33 +96,7 @@ func PlanWhatsAppTurn(ctx context.Context, in WAAgentInput) (WAAgentPlan, error)
 	}
 	for i := range plan.Actions {
 		a := &plan.Actions[i]
-		a.LanguageExplicit = false
-		if a.Kind == "quiz" && (in.Source != "" || in.HasFile) && a.Source == "topic" && plannerMaterialReference(in.Text) {
-			a.Source = "previous"
-		}
-		if a.Parts > 0 || a.PerPart > 0 {
-			a.Split = true
-		}
-		if a.Kind != "quiz" && a.Request == "" {
-			a.Request = in.Text
-		}
-		if a.Kind == "quiz" {
-			explicit := ""
-			if strings.TrimSpace(in.Text) != strings.TrimSpace(in.Source) {
-				explicit = materiallang.Explicit(in.Text)
-			}
-			if explicit != "" {
-				a.Lang = explicit
-				a.LanguageExplicit = true
-			} else if (in.Source != "" || in.HasFile) && a.Source != "topic" {
-				if in.Task.Kind == "quiz" && in.Task.Lang != "" && in.Task.LanguageExplicit {
-					a.Lang = in.Task.Lang
-					a.LanguageExplicit = true
-				} else if in.Source != "" {
-					a.Lang = materiallang.Detect(in.Source, in.Lang)
-				}
-			}
-		}
+		NormalizeWAAction(a, in)
 		switch a.Kind {
 		case "chat", "quiz", "grades", "timetable", "certificate", "exam_schedule", "exam_calc", "voice", "cancel", "status", "training_consent":
 		default:
@@ -147,6 +121,39 @@ func PlanWhatsAppTurn(ctx context.Context, in WAAgentInput) (WAAgentPlan, error)
 		return WAAgentPlan{}, ErrUpstream
 	}
 	return plan, nil
+}
+
+// NormalizeWAAction applies the server-side corrections every model-proposed action gets before it is executed:
+// material references stay with the supplied material, a partition implies split, the explicit-language flag comes
+// from the user's own words (never from the model), and the quiz language follows the material.
+func NormalizeWAAction(a *WAAction, in WAAgentInput) {
+	a.LanguageExplicit = false
+	if a.Kind == "quiz" && (in.Source != "" || in.HasFile) && a.Source == "topic" && plannerMaterialReference(in.Text) {
+		a.Source = "previous"
+	}
+	if a.Parts > 0 || a.PerPart > 0 {
+		a.Split = true
+	}
+	if a.Kind != "quiz" && a.Request == "" {
+		a.Request = in.Text
+	}
+	if a.Kind == "quiz" {
+		explicit := ""
+		if strings.TrimSpace(in.Text) != strings.TrimSpace(in.Source) {
+			explicit = materiallang.Explicit(in.Text)
+		}
+		if explicit != "" {
+			a.Lang = explicit
+			a.LanguageExplicit = true
+		} else if (in.Source != "" || in.HasFile) && a.Source != "topic" {
+			if in.Task.Kind == "quiz" && in.Task.Lang != "" && in.Task.LanguageExplicit {
+				a.Lang = in.Task.Lang
+				a.LanguageExplicit = true
+			} else if in.Source != "" {
+				a.Lang = materiallang.Detect(in.Source, in.Lang)
+			}
+		}
+	}
 }
 
 // A literal reference to the supplied operand cannot become a new free-form topic.
