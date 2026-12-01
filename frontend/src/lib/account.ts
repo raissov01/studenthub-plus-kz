@@ -404,6 +404,39 @@ export async function signInWidget(user: Record<string, unknown>, lang: Lang): P
   return state;
 }
 
+/* ---------- WhatsApp (docs/WA_SIGNUP.md) ----------
+   «WhatsApp арқылы кіру»: the number gets a 6-digit code from the bot; the answer to the request never says whether the
+   number has an account. The one-time Platonus link (/wa-link) is consumed with a button, never by opening the page. */
+/** ask the bot to send a sign-in code to the number; ttl = seconds the code works */
+export async function waRequestCode(phone: string, lang: Lang): Promise<{ ttlSeconds: number }> {
+  const r = await api<{ ttlSeconds?: number }>('/api/auth/whatsapp/request', { method: 'POST', body: { phone }, lang });
+  return { ttlSeconds: typeof r?.ttlSeconds === 'number' ? r.ttlSeconds : 300 };
+}
+
+/** the code from WhatsApp: signs in (cookie) and returns the new account state */
+export async function waVerifyCode(phone: string, code: string, lang: Lang): Promise<AccountState> {
+  return session('/api/auth/whatsapp/verify', { phone, code }, lang, true);
+}
+
+/** what a one-time link opens, without spending it: the account's name, the last two digits of its number and its id */
+export interface WaLinkInfo { name: string; tail: string; userId: number }
+export async function waPeekLink(token: string, lang: Lang): Promise<WaLinkInfo> {
+  const r = await api<Partial<WaLinkInfo>>('/api/auth/whatsapp/link/peek', { method: 'POST', body: { token }, lang });
+  return { name: typeof r?.name === 'string' ? r.name : '', tail: typeof r?.tail === 'string' ? r.tail : '', userId: typeof r?.userId === 'number' ? r.userId : 0 };
+}
+
+/** the bot sends a 6-digit confirmation code to the account's own WhatsApp chat (nothing is spent) */
+export async function waSendLinkCode(token: string, lang: Lang): Promise<void> {
+  await api('/api/auth/whatsapp/link/code', { method: 'POST', body: { token }, lang });
+}
+
+/** spend the link with the code from WhatsApp: the session cookie is set, the answer names the page to open.
+    replace: the browser is signed in as another account and the student confirmed switching */
+export async function waConsumeLink(token: string, code: string, replace: boolean, lang: Lang): Promise<string> {
+  const r = await api<{ redirect?: string }>('/api/auth/whatsapp/link', { method: 'POST', body: { token, code, replace }, lang });
+  return typeof r?.redirect === 'string' ? r.redirect : '';
+}
+
 /* ---------- email + password (docs/api/email-auth.md) ----------
    Passwords, codes and the address live only in component state for the screen that needs them; nothing here is
    stored. Email sign-in answers with the cookie only (no bearer token). */
