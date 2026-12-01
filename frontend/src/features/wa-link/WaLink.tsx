@@ -26,6 +26,8 @@ export function WaLink() {
   const [wait, setWait] = useState(0);
   const [next, setNext] = useState('');
   const lang = S.lang;
+  const langRef = useRef(lang); // the device language settles after hydration: it must not repeat the peek
+  useEffect(() => { langRef.current = lang; }, [lang]);
 
   // this page has no app shell, which is what loads the account: without it a session of another account would go unseen
   useEffect(() => { void loadMe(); }, []);
@@ -38,10 +40,10 @@ export function WaLink() {
     try { window.history.replaceState(null, '', window.location.pathname); } catch { /* ignore */ }
     if (!token.current) { setPhase('missing'); return; }
     let live = true;
-    waPeekLink(token.current, lang).then(i => { if (live) { setInfo(i); setPhase(p => (p === 'loading' ? 'ready' : p)); } })
+    waPeekLink(token.current, langRef.current).then(i => { if (live) { setInfo(i); setPhase(p => (p === 'loading' ? 'ready' : p)); } })
       .catch(e => { if (live) { setErr(e instanceof ApiError || e instanceof Error ? e.message : ''); setPhase('bad'); } });
     return () => { live = false; };
-  }, [lang]);
+  }, []);
 
   useEffect(() => {
     if (wait <= 0) return;
