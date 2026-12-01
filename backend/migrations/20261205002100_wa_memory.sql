@@ -80,3 +80,15 @@ $$;
 create trigger wa_mem_replaced_link before update of chat_hash on wa_links
   for each row when (old.chat_hash is distinct from new.chat_hash)
   execute function wa_mem_clear_replaced_link();
+
+-- A chat that talked to the bot before it was linked left rows with no account. The binding must not inherit them:
+-- the number may have belonged to someone else, and their guest conversation must not open for the new owner.
+create function wa_mem_claim_link() returns trigger language plpgsql as $$
+begin
+  delete from wa_mem_messages where user_id is null and chat_hash = left(encode(new.chat_hash,'hex'),24);
+  delete from wa_mem_summaries where user_id is null and chat_hash = left(encode(new.chat_hash,'hex'),24);
+  return new;
+end
+$$;
+create trigger wa_mem_claimed_link before insert or update of chat_hash on wa_links
+  for each row execute function wa_mem_claim_link();

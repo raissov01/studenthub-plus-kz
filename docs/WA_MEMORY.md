@@ -23,16 +23,16 @@ It does not replace `memory.go` (in-process cache), `wa_group_context` (the grou
 ## Behaviour
 
 * **History.** `AppendTurn` / `AppendMessage`; at most 200 rows per private chat and 100 per group (oldest dropped),
-  4000 characters per message. Text with a password, API key or token is never stored.
+  4000 characters per message. Text with a password, API key, token (also the bot's own configured keys), phone number or card number (Luhn) is never stored.
 * **Window.** `BuildContext(ctx, chat, userID, Budget{Total})` returns `{Summary, Recent[], Facts[], Tokens}`.
-  Tokens are estimated (`MemTokens`: about 3 characters per token + 4 per item). Facts take at most a quarter of the
+  Tokens are estimated pessimistically (`MemTokens`: 2 characters per token, as Kazakh Cyrillic runs, + 4 per item). Facts take at most a quarter of the
   budget, the summary a third, the rest holds the newest messages that fit whole; the window starts with a user turn.
   `Tokens` never exceeds the budget (default 2000). `PromptContext.Render()` gives facts and summary as text.
 * **Summary.** `Compact(ctx, chat, Summarizer)` folds everything older than the verbatim window
-  (`RecentTokens`, 1200) once at least 6 old messages exist. `Summarizer` is `func(ctx, []chat.Msg) (string, error)`;
+  (`RecentTokens`, 1200) once at least 6 old messages exist; the newest exchange always stays verbatim. `Summarizer` is `func(ctx, []chat.Msg) (string, error)`;
   the previous summary arrives as a first `system` message. This package imports no model. The write is guarded
   by the summary's `rev`: a concurrent compaction gets `ErrMemConflict` and changes nothing; messages appended meanwhile
-  stay. A failed summarizer deletes nothing. An unsafe summary (secret; for a group, personal data) is dropped.
+  stay. If the folded rows disappear while the summarizer runs (a forget, an expiry), nothing is written (`ErrMemConflict`). A failed summarizer deletes nothing. An unsafe summary (secret; for a group, personal data) is dropped.
 * **Retention.** `WA_MEMORY_PRIVATE_DAYS` (30) and `WA_MEMORY_GROUP_DAYS` (7) set `expires_at` of every message and of
   a summary (from its last update). Expired rows are invisible at once and removed by `sweepAgentState`
   (bounded passes, the existing periodic worker). Facts have no expiry: they live until forgotten or the account goes.
@@ -44,12 +44,23 @@ It does not replace `memory.go` (in-process cache), `wa_group_context` (the grou
 * **Forgetting.** `IsForgetRequest(text)` recognises a whole message such as «Мені ұмыт», «жадыңды өшір»,
   «забудь меня», «forget me». `ForgetMe(chat, userID)` deletes all facts of the account and all messages and summaries of
   the chat and of the account. The turn that asked for it must not be appended afterwards. `ForgetChat` clears one chat
-  (a group reset).
+  (a group reset). `ForgetMe` with a `userID` that is not linked to that chat returns `ErrMemScope` and erases nothing.
+* **Guest rows.** Rows written before a chat was linked have no account; linking the chat (trigger `wa_mem_claimed_link`) deletes them, so a number that changed hands never opens its previous owner's guest conversation.
 * **Binding.** Unlinking deletes the history of that chat (FK cascade); moving the account to another number deletes
   the old chat's history (trigger `wa_mem_replaced_link`). Facts stay with the account.
 * **Account deletion and export.** All three tables cascade from `users`; the deletion fixture in
   `internal/server/deletion_test.go` covers them. `GET /api/me/export` has a `whatsappMemory` section with facts,
   messages and summaries of the account, decrypted for its owner (only counts and timestamps if the key is missing).
+
+## What «forget me» does NOT cover
+
+`ForgetMe` erases only the three tables above. It does not touch, and stage 2 or ops must handle separately:
+
+* `wa_agent_threads` (24-hour checkpoint) and the in-process cache `privateConversations`: the stage-2 agent clears them;
+* `wa_agent_jobs` (24 hours), `wa_outbox` deliveries already queued, `wa_training_*` consents and examples (revoke
+  through their own flow);
+* group rows and `wa_group_context`: groups hold no personal rows of the user, and a group is reset by `ForgetChat`;
+* database backups (daily dump) until they rotate.
 
 ## Privacy rules
 

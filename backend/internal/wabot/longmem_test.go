@@ -639,3 +639,232 @@ func TestMemoryExportDecryptsOwnRowsOnly(t *testing.T) {
 		t.Fatalf("export: %s", dump)
 	}
 }
+
+func fold12(t *testing.T, m *Memory, ref ChatRef, uid int64, tag string) {
+	t.Helper()
+	for i := range 12 {
+		turn(t, m, ref, uid, fmt.Sprintf("%s сұрақ %d мәтін", tag, i), fmt.Sprintf("%s жауап %d мәтін", tag, i))
+	}
+}
+
+// F1: a forget that lands while the summarizer runs must not be undone by the summary.
+func TestMemoryForgetDuringCompactLeavesNoSummary(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	uid, addr := newUser(t, "kk"), nextChat(false)
+	linkChat(t, m.S, uid, addr)
+	ref := PrivateChat(addr)
+	m.Cfg.RecentTokens = 40
+	fold12(t, m, ref, uid, "ұмытылатын")
+	_, err := m.Compact(ctx, ref, func(context.Context, []chat.Msg) (string, error) {
+		if err := m.ForgetMe(ctx, ref, uid); err != nil {
+			t.Error(err)
+		}
+		return "ұмытылған мәтіннің конспектісі", nil
+	})
+	if !errors.Is(err, ErrMemConflict) {
+		t.Fatalf("compaction after a forget: %v", err)
+	}
+	scope := mustScope(t, m, ref)
+	if memCount(t, `select count(*) from wa_mem_summaries where chat_hash=$1`, scope) != 0 || memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, scope) != 0 {
+		t.Fatal("forgotten text came back")
+	}
+	// the same for a group reset
+	g := GroupChat(nextChat(true))
+	fold12(t, m, g, 0, "топ")
+	if _, err := m.Compact(ctx, g, func(context.Context, []chat.Msg) (string, error) {
+		_ = m.ForgetChat(ctx, g)
+		return "топ конспектісі", nil
+	}); !errors.Is(err, ErrMemConflict) {
+		t.Fatalf("group: %v", err)
+	}
+	if memCount(t, `select count(*) from wa_mem_summaries where chat_hash=$1`, mustScope(t, m, g)) != 0 {
+		t.Fatal("group summary came back")
+	}
+}
+
+// F2: a guest's rows never become the account's, and a summary always gets the owner of the folded rows.
+func TestMemoryGuestRowsDoNotAttachToANewBinding(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	addr := nextChat(false)
+	ref := PrivateChat(addr)
+	m.Cfg.RecentTokens = 40
+	fold12(t, m, ref, 0, "қонақ")
+	if n, err := m.Compact(ctx, ref, func(context.Context, []chat.Msg) (string, error) { return "қонақ конспектісі", nil }); err != nil || n == 0 {
+		t.Fatalf("guest compact: %d %v", n, err)
+	}
+	scope := mustScope(t, m, ref)
+	if memCount(t, `select count(*) from wa_mem_summaries where chat_hash=$1 and user_id is null`, scope) != 1 {
+		t.Fatal("guest summary missing")
+	}
+	uid := newUser(t, "kk")
+	linkChat(t, m.S, uid, addr) // the number now belongs to an account
+	if memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, scope)+memCount(t, `select count(*) from wa_mem_summaries where chat_hash=$1`, scope) != 0 {
+		t.Fatal("guest rows survived the binding")
+	}
+	pc, _ := m.BuildContext(ctx, ref, uid, Budget{})
+	if len(pc.Recent) != 0 || pc.Summary != "" {
+		t.Fatalf("the new owner sees the guest conversation: %+v", pc)
+	}
+	// a summary written over an older guest summary takes the new owner and stays readable
+	fold12(t, m, ref, 0, "қонақ-2")
+	if _, err := m.Compact(ctx, ref, func(context.Context, []chat.Msg) (string, error) { return "қонақ-2 конспектісі", nil }); err != nil {
+		t.Fatal(err)
+	}
+	fold12(t, m, ref, uid, "иесі")
+	// the guest rows are gone from the fold by the window: fold only owner rows
+	memExec(t, `delete from wa_mem_messages where chat_hash=$1 and user_id is null`, scope)
+	if _, err := m.Compact(ctx, ref, func(context.Context, []chat.Msg) (string, error) { return "иесі конспектісі", nil }); err != nil {
+		t.Fatal(err)
+	}
+	if memCount(t, `select count(*) from wa_mem_summaries where chat_hash=$1 and user_id=$2 and kind='private'`, scope, uid) != 1 {
+		t.Fatal("summary kept the old owner")
+	}
+	if pc, _ := m.BuildContext(ctx, ref, uid, Budget{}); pc.Summary != "иесі конспектісі" {
+		t.Fatalf("summary unreadable after the owner changed: %q", pc.Summary)
+	}
+}
+
+// F3
+func TestMemoryRefusesSecretsPhonesAndCards(t *testing.T) {
+	m := memEnv(t)
+	t.Setenv("OPENAI_API_KEY", "sk-configured-key-0123456789abcdef")
+	ctx := context.Background()
+	p := PrivateChat(nextChat(false))
+	bad := []string{
+		"менің нөмірім +7 701 123 45 67", "звони 87011234567", "8 (701) 123-45-67", "+380501234567", "whatsapp 7 701 123 4567",
+		"карта 4539 1488 0343 6467", "4111111111111111", "5500-0000-0000-0004",
+		"ghp_abcdefghijklmnopqrstuvwxyz0123456789", "AIzaSyA-abcdefghijklmnopqrstuvwxyz012345", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdEFGH1234",
+		"token=abcd1234efgh5678", "Bearer: abcdefgh12345678", "пароль: abc12345", "ключ sk-configured-key-0123456789abcdef", "api key = zzzzzzzzzz",
+	}
+	for _, s := range bad {
+		if ok, err := m.AppendTurn(ctx, p, 0, s, "жақсы"); ok || err != nil {
+			t.Errorf("kept %q (%v %v)", s, ok, err)
+		}
+		if ok, err := m.AppendTurn(ctx, p, 0, "сұрақ", s); ok || err != nil {
+			t.Errorf("kept as an answer %q (%v %v)", s, ok, err)
+		}
+	}
+	if err := m.UpsertFact(ctx, newUser(t, "kk"), FactNote, "телефоным +7 701 123 45 67", FactFromUser); !errors.Is(err, ErrFactInvalid) {
+		t.Fatalf("phone as a fact: %v", err)
+	}
+	good := []string{"дедлайн 2025-10-12 14:30", "4111111111111112 емес карта", "1-тапсырма: 12 34 56", "ауд. 305, 14:00, 2024 жыл", "менің атым Айгерім", "GPA 3.45, 120 кредит"}
+	for _, s := range good {
+		if ok, err := m.AppendTurn(ctx, p, 0, s, "жақсы"); !ok || err != nil {
+			t.Errorf("refused %q (%v %v)", s, ok, err)
+		}
+	}
+}
+
+// F4
+func TestIsForgetRequestMoreForms(t *testing.T) {
+	for _, s := range []string{"забудь все", "забудь всё", "Забудь всё обо мне", "забудь все обо мне!", "ұмыт мені", "Мені ұмытшы", "мені ұмыт", "forget me please", "Please forget me", "жадыңды өшіршы"} {
+		if !IsForgetRequest(s) {
+			t.Errorf("%q not recognised", s)
+		}
+	}
+	for _, s := range []string{"забудь все формулы, которые я просил вчера", "забудь все эти числа и посчитай заново пожалуйста", "мені ұмытпа", "ұмытпа мені", "please do not forget me", "forget me not", "всё забудь не надо"} {
+		if IsForgetRequest(s) {
+			t.Errorf("%q wrongly recognised", s)
+		}
+	}
+}
+
+func TestMemoryForgetMeNeedsTheOwnChat(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	a, b := newUser(t, "kk"), newUser(t, "kk")
+	ca, cb := nextChat(false), nextChat(false)
+	linkChat(t, m.S, a, ca)
+	linkChat(t, m.S, b, cb)
+	turn(t, m, PrivateChat(cb), b, "Б-ның сұрағы", "жауап")
+	_ = m.UpsertFact(ctx, b, FactName, "Б", FactFromUser)
+	// A's id through B's chat, and the reverse, erase nothing
+	for _, c := range []struct {
+		chat string
+		uid  int64
+	}{{cb, a}, {ca, b}, {nextChat(false), a}} {
+		if err := m.ForgetMe(ctx, PrivateChat(c.chat), c.uid); !errors.Is(err, ErrMemScope) {
+			t.Fatalf("forget with a foreign chat: %v", err)
+		}
+	}
+	if f, _ := m.Facts(ctx, b); len(f) != 1 {
+		t.Fatal("B's facts erased through A")
+	}
+	if memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, mustScope(t, m, PrivateChat(cb))) != 2 {
+		t.Fatal("B's history erased through A")
+	}
+	// a guest forgets its own chat
+	g := PrivateChat(nextChat(false))
+	turn(t, m, g, 0, "қонақ сұрағы", "жауап")
+	if err := m.ForgetMe(ctx, g, 0); err != nil || memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, mustScope(t, m, g)) != 0 {
+		t.Fatalf("guest forget: %v", err)
+	}
+}
+
+// F5
+func TestMemoryTokenEstimateAndLastTurn(t *testing.T) {
+	kk := strings.Repeat("Ықтималдық ", 30)
+	if got, runes := MemTokens(kk), len([]rune(kk)); got < runes/2 {
+		t.Fatalf("estimate %d for %d Kazakh characters undercounts at 2 per token", got, runes)
+	}
+	m := memEnv(t)
+	ctx := context.Background()
+	uid, addr := newUser(t, "kk"), nextChat(false)
+	linkChat(t, m.S, uid, addr)
+	ref := PrivateChat(addr)
+	for i := range 20 {
+		turn(t, m, ref, uid, fmt.Sprintf("%d: %s", i, kk), fmt.Sprintf("%d: жауап %s", i, kk))
+	}
+	for _, total := range []int{200, 700, 2500} {
+		pc, _ := m.BuildContext(ctx, ref, uid, Budget{Total: total})
+		real := 0
+		for _, r := range pc.Recent {
+			real += len([]rune(r.Content.(string)))/2 + 1
+		}
+		if pc.Tokens > total || real > total {
+			t.Errorf("budget %d: reported %d, at 2 chars per token %d", total, pc.Tokens, real)
+		}
+	}
+	// even a tiny window keeps the newest exchange when everything else is folded
+	m.Cfg.RecentTokens = 1
+	var folded []chat.Msg
+	if n, err := m.Compact(ctx, ref, func(_ context.Context, msgs []chat.Msg) (string, error) {
+		folded = msgs
+		return "қорытынды", nil
+	}); err != nil || n == 0 {
+		t.Fatalf("compact: %d %v", n, err)
+	}
+	pc, _ := m.BuildContext(ctx, ref, uid, Budget{Total: 5000})
+	if len(pc.Recent) != 2 || !strings.HasPrefix(pc.Recent[0].Content.(string), "19:") || !strings.HasPrefix(pc.Recent[1].Content.(string), "19:") {
+		t.Fatalf("the newest turn was folded: %+v (folded %d)", pc.Recent, len(folded))
+	}
+}
+
+// F6
+func TestMemorySweepIsItsOwnTransaction(t *testing.T) {
+	m := memEnv(t)
+	ctx := context.Background()
+	ref := PrivateChat(nextChat(false))
+	turn(t, m, ref, 0, "ескі сұрақ", "ескі жауап")
+	memExec(t, `update wa_mem_messages set expires_at=now()-interval '1 second', created_at=now()-interval '1 day' where chat_hash=$1`, mustScope(t, m, ref))
+	if err := sweepMemory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, mustScope(t, m, ref)) != 0 {
+		t.Fatal("expired rows not swept")
+	}
+	// a failure of the agent sweep does not stop the memory sweep
+	turn(t, m, ref, 0, "тағы сұрақ", "тағы жауап")
+	memExec(t, `update wa_mem_messages set expires_at=now()-interval '1 second', created_at=now()-interval '1 day' where chat_hash=$1`, mustScope(t, m, ref))
+	failing, cancel := context.WithCancel(ctx)
+	cancel()
+	_ = sweepAgentState(failing)
+	if err := sweepAgentState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if memCount(t, `select count(*) from wa_mem_messages where chat_hash=$1`, mustScope(t, m, ref)) != 0 {
+		t.Fatal("expired rows survived sweepAgentState")
+	}
+}

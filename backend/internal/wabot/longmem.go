@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -85,8 +86,9 @@ type Memory struct {
 
 func NewMemory(s Settings) *Memory { return &Memory{S: s, Cfg: LoadMemoryConfig(), Now: time.Now} }
 
-// MemTokens is the cheap token estimate used for every budget (Cyrillic text runs about 3 characters per token).
-func MemTokens(s string) int { return (utf8.RuneCountInString(s)+2)/3 + 4 }
+// MemTokens is the cheap token estimate used for every budget. It is deliberately pessimistic: Kazakh Cyrillic runs
+// about 2 characters per token, so the estimate never undercounts it.
+func MemTokens(s string) int { return (utf8.RuneCountInString(s)+1)/2 + 4 }
 
 func (m *Memory) scope(ref ChatRef) (string, error) {
 	if len(m.S.Key) != 32 {
@@ -130,10 +132,65 @@ func clip(s string, runes int) string {
 	return string([]rune(s)[:runes])
 }
 
-// memSecret: text that must never be kept, whatever the chat.
+// memSecret: text that must never be kept, whatever the chat: passwords, keys and tokens (also the bot's own configured
+// ones), phone numbers and card numbers.
 func memSecret(text string) bool {
+	if !utf8.ValidString(text) || HasControl(text) {
+		return true
+	}
 	t := Normalize(text)
-	return !utf8.ValidString(text) || HasControl(text) || MentionsPassword(t) || outgoingSecret.MatchString(t) || groupContextCredential.MatchString(t)
+	return disclosesSecret(t) || MentionsPassword(t) || groupContextCredential.MatchString(t) || memToken.MatchString(t) ||
+		outgoingPhone.MatchString(t) || memPhone(t) || memCard(t)
+}
+
+var memToken = regexp.MustCompile(`\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}|\bAIza[0-9A-Za-z_-]{30,}|\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}` +
+	`|\bxox[abp]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|(?i:\b(?:token|secret|bearer)\s*[:=]\s*[A-Za-z0-9._-]{8,})`)
+var memPhoneRe = regexp.MustCompile(`(?:\+\d|\b[78])[\d\s().-]{8,}\d`)
+var memDigitRun = regexp.MustCompile(`\d(?:[ -]?\d){12,18}`)
+
+// memPhone: a number that starts like a phone («+…», «8…», «7…») with at least 10 digits.
+func memPhone(t string) bool {
+	for _, m := range memPhoneRe.FindAllString(t, -1) {
+		n := 0
+		for _, r := range m {
+			if r >= '0' && r <= '9' {
+				n++
+			}
+		}
+		if n >= 10 && n <= 15 {
+			return true
+		}
+	}
+	return false
+}
+
+// memCard: 13-19 digits that pass the Luhn check (spaces and dashes allowed).
+func memCard(t string) bool {
+	for _, m := range memDigitRun.FindAllString(t, -1) {
+		var d []int
+		for _, r := range m {
+			if r >= '0' && r <= '9' {
+				d = append(d, int(r-'0'))
+			}
+		}
+		if len(d) < 13 || len(d) > 19 {
+			continue
+		}
+		sum := 0
+		for i := range d {
+			v := d[len(d)-1-i]
+			if i%2 == 1 {
+				if v *= 2; v > 9 {
+					v -= 9
+				}
+			}
+			sum += v
+		}
+		if sum%10 == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 type memRow struct {
@@ -289,7 +346,16 @@ func (m *Memory) Compact(ctx context.Context, ref ChatRef, sum Summarizer) (int,
 	for keep < len(rows) && rows[keep].role != "user" { // the window starts with a question
 		keep++
 	}
-	if keep < m.Cfg.MinFold || keep == 0 {
+	// the newest exchange always stays verbatim
+	lastUser := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].role == "user" {
+			lastUser = i
+			break
+		}
+	}
+	keep = min(keep, lastUser)
+	if keep < m.Cfg.MinFold || keep <= 0 {
 		return 0, nil
 	}
 	fold := rows[:keep]
@@ -309,6 +375,10 @@ func (m *Memory) Compact(ctx context.Context, ref ChatRef, sum Summarizer) (int,
 		out = "" // an unsafe summary is dropped; the folded rows still go
 	}
 	lastID, userID := fold[len(fold)-1].id, fold[0].userID
+	foldIDs := make([]int64, len(fold))
+	for i, r := range fold {
+		foldIDs[i] = r.id
+	}
 	if ref.Kind == MemGroup {
 		userID = 0
 	}
@@ -324,6 +394,15 @@ func (m *Memory) Compact(ctx context.Context, ref ChatRef, sum Summarizer) (int,
 		if rev != prev.rev {
 			return ErrMemConflict
 		}
+		// A forget, an expiry or another compaction removed rows while the summarizer ran: the summary would
+		// preserve text that no longer exists. Write nothing.
+		var alive int
+		if err := tx.QueryRow(ctx, `select count(*) from wa_mem_messages where chat_hash=$1 and id = any($2::bigint[])`, scope, foldIDs).Scan(&alive); err != nil {
+			return err
+		}
+		if alive != len(foldIDs) {
+			return ErrMemConflict
+		}
 		if out == "" {
 			if _, err := tx.Exec(ctx, `delete from wa_mem_summaries where chat_hash=$1`, scope); err != nil {
 				return err
@@ -337,7 +416,7 @@ func (m *Memory) Compact(ctx context.Context, ref ChatRef, sum Summarizer) (int,
 			now := m.Now()
 			if _, err := tx.Exec(ctx, `insert into wa_mem_summaries(chat_hash,kind,user_id,rev,summary_enc,covered_through,folded,updated_at,expires_at)
 				values ($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8,$9)
-				on conflict (chat_hash) do update set rev=excluded.rev, summary_enc=excluded.summary_enc,
+				on conflict (chat_hash) do update set kind=excluded.kind, user_id=excluded.user_id, rev=excluded.rev, summary_enc=excluded.summary_enc,
 				covered_through=excluded.covered_through, folded=wa_mem_summaries.folded+excluded.folded,
 				updated_at=excluded.updated_at, expires_at=excluded.expires_at`,
 				scope, string(ref.Kind), userID, nrev, sealed, lastID, len(fold), now, now.Add(m.retention(ref.Kind))); err != nil {
@@ -408,7 +487,7 @@ func (m *Memory) BuildContext(ctx context.Context, ref ChatRef, userID int64, b 
 		if room > 8 {
 			text := s.text
 			if MemTokens(text) > room {
-				text = clip(text, max(0, (room-4)*3))
+				text = clip(text, max(0, (room-4)*2))
 			}
 			pc.Summary = text
 			pc.Tokens += MemTokens(text)
@@ -489,6 +568,13 @@ func (m *Memory) ForgetMe(ctx context.Context, ref ChatRef, userID int64) error 
 			return err
 		}
 		if userID > 0 {
+			var linked bool
+			if err := tx.QueryRow(ctx, `select exists(select 1 from wa_links where user_id=$1 and agent_chat_hash=$2)`, userID, scope).Scan(&linked); err != nil {
+				return err
+			}
+			if !linked {
+				return ErrMemScope // an account may only erase through its own chat
+			}
 			if err := memLock(ctx, tx, fmt.Sprintf("wa-mem-facts:%d", userID)); err != nil {
 				return err
 			}
@@ -501,7 +587,13 @@ func (m *Memory) ForgetMe(ctx context.Context, ref ChatRef, userID int64) error 
 }
 
 // sweepMemory removes expired rows in bounded passes (called from sweepAgentState).
-func sweepMemory(ctx context.Context, tx pgx.Tx) error {
+func sweepMemory(ctx context.Context) error {
+	return db.Tx(ctx, func(tx pgx.Tx) error {
+		return sweepMemoryTx(ctx, tx)
+	})
+}
+
+func sweepMemoryTx(ctx context.Context, tx pgx.Tx) error {
 	for _, q := range []string{
 		`delete from wa_mem_messages where id in (select id from wa_mem_messages where expires_at <= now() order by expires_at limit 1000 for update skip locked)`,
 		`delete from wa_mem_summaries where chat_hash in (select chat_hash from wa_mem_summaries where expires_at <= now() order by expires_at limit 256 for update skip locked)`,
