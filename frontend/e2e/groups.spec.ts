@@ -120,12 +120,15 @@ test('groups: starosta creates a group, enters the timetable fast, changes today
 
   // paste from a spreadsheet: one bad line is reported, two classes are read
   await page.locator('#groupPaste summary').click();
-  await page.locator('#gpText').fill('Сейсенбі\t08:00-09:20\tФизика\t214\tАхметов\tЗертханалық\tалым\nСәрсенбі;10:00;Тарих;101\nFunday\t10:00\tX');
+  // the pasted classes sit on the next two weekdays, so they are never today's earlier «next class» (the form class is at 23:00 today)
+  const dayNames = ['Дүйсенбі', 'Сейсенбі', 'Сәрсенбі', 'Бейсенбі', 'Жұма', 'Сенбі', 'Жексенбі'];
+  const physicsWd = (todayWd() + 1) % 7, historyWd = (todayWd() + 2) % 7;
+  await page.locator('#gpText').fill(`${dayNames[physicsWd]}\t08:00-09:20\tФизика\t214\tАхметов\tЗертханалық\tалым\n${dayNames[historyWd]};10:00;Тарих;101\nFunday\t10:00\tX`);
   await expect(page.locator('#gpPreview')).toContainText('2');
   await expect(page.locator('#gpPreview')).toContainText('3');
   await page.locator('#groupPaste').getByRole('button', { name: t('Кестеге қосу', 'Добавить в расписание') }).click();
   await expect(page.locator('#groupWeek .tt-row')).toHaveCount(3);
-  expect(m.s.entries.find(e => e.subject === 'Физика')).toMatchObject({ kind: 'lab', parity: 'num', wd: 1, t: '08:00', end: '09:20' });
+  expect(m.s.entries.find(e => e.subject === 'Физика')).toMatchObject({ kind: 'lab', parity: 'num', wd: physicsWd, t: '08:00', end: '09:20' });
   await fits(page);
 
   // today's room change for one day
