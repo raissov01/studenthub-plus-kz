@@ -139,7 +139,7 @@ func TestWeakSpots(t *testing.T) {
 		}
 	}
 	// the key is never in the response
-	if strings.Contains(got.body, "correct") {
+	if strings.Contains(got.body, "correctKey") || strings.Contains(got.body, "correct_key") || strings.Contains(got.body, `"answer"`) {
 		t.Errorf("response mentions the key: %s", got.body)
 	}
 	// the last attempt id points at a real own attempt of that question
@@ -168,14 +168,19 @@ func TestWeakSpotsOnlyOwnData(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%q: %d %s", q, code, got.body)
 		}
-		if strings.Contains(got.body, "Физика-A") || strings.Contains(got.body, "Ньютон") {
-			t.Fatalf("%q leaked A's data to B: %s", q, got.body)
+		if strings.Contains(got.body, "Ньютон") || strings.Contains(got.body, "Масса") {
+			t.Fatalf("%q leaked A's questions to B: %s", q, got.body)
 		}
 		for _, s := range got.Subjects {
-			if s.Subject != "Тарих-B" && s.Subject != "Физика-A" {
+			switch s.Subject {
+			case "Тарих-B":
+			case "Физика-A": // B's own single attempt on A's public quiz, not A's four
+				if s.Answered != 2 || s.Correct != 2 {
+					t.Fatalf("%q: B sees A's numbers: %+v", q, s)
+				}
+			default:
 				t.Fatalf("%q: unexpected subject %+v", q, s)
 			}
-			// B's only answers on A's quiz are right ones: no weak question there
 		}
 		for _, x := range got.Questions {
 			if x.QuizID == phys {

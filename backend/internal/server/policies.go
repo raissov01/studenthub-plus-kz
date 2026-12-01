@@ -229,6 +229,7 @@ var routePolicies = map[string]RoutePolicy{
 	"GET /api/quiz/attempts":                               {"signed-in (own attempts, RLS)", "no", "yes", "quiz"},
 	"GET /api/quiz/attempts/{id}":                          {"signed-in (own attempt, RLS)", "no", "yes", "quiz"},
 	"GET /api/quiz/attempts/{id}/retry":                    {"signed-in (own attempt, RLS)", "no", "yes", "quiz"},
+	"GET /api/quiz/me/weak":                                {"signed-in (own attempts only, RLS; feature weakspots)", "no", "yes", "quiz"},
 	"POST /api/quiz/media":                                 {"signed-in (consented)", "yes", "yes", "quiz"},
 	"GET /api/quiz/media/{name}":                           {"anonymous (media of published public/unlisted quizzes or open live games; 128-bit random names); owner or admin otherwise", "no", "yes", "quiz"},
 	"POST /api/quiz/import/xlsx":                           {"signed-in", "yes", "yes", "quiz"},
