@@ -27,10 +27,10 @@ test('phone numbers as typed', () => {
 });
 
 test('the code is exactly six digits', () => {
-  assert.equal(cleanCode('123456'), '123456');
-  assert.equal(cleanCode(' 123 456 '), '123456');
-  assert.equal(cleanCode('123-456'), '123456');
-  for (const bad of ['', '12345', '1234567', 'abcdef', '12 34 5a']) assert.equal(cleanCode(bad), '', bad);
+  assert.equal(cleanCode('12345678'), '12345678');
+  assert.equal(cleanCode(' 1234 5678 '), '12345678');
+  assert.equal(cleanCode('1234-5678'), '12345678');
+  for (const bad of ['', '12345', '123456', '1234567', '123456789', 'abcdefgh', '12 34 56 7a']) assert.equal(cleanCode(bad), '', bad);
 });
 
 test('the bot chat link needs a plausible number', () => {

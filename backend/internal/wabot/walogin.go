@@ -1,6 +1,6 @@
 package wabot
 
-// «WhatsApp арқылы кіру»: the site sends a 6-digit one-time code to the WhatsApp number of an account (docs/WA_SIGNUP.md).
+// «WhatsApp арқылы кіру»: the site sends an 8-digit one-time code to the WhatsApp number of an account (docs/WA_SIGNUP.md).
 // 5 minutes, single use, stored only as an HMAC, burned after 5 wrong tries, throttled per number and per IP. Whether a
 // number has an account is never visible from outside: the same answers, the same throttles, the same time.
 
@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 )
 
@@ -66,12 +67,15 @@ func (s Settings) loginCodeHash(userID int64, chatHash []byte, code string) []by
 	return s.Hash("login", fmt.Sprintf("%d\x00%x\x00%s", userID, chatHash, code))
 }
 
+// LoginCodeLen is the length of a one-time code (8 digits: a guess over many numbers at once stays hopeless).
+const LoginCodeLen = 8
+
 func newLoginCode() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	n, err := rand.Int(rand.Reader, big.NewInt(100000000))
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%06d", n.Int64()), nil
+	return fmt.Sprintf("%08d", n.Int64()), nil
 }
 
 // RequestLoginCode sends a code to the number when it belongs to an account that may sign in this way. It returns nil
@@ -146,8 +150,16 @@ func VerifyLoginCode(ctx context.Context, s Settings, digits, code string) (*aut
 	if ok, _ := allow(ctx, "wa:login:ver:"+s.HashHex("loginphone", chat), 8, 15*time.Minute); !ok {
 		return nil, errThrottled
 	}
-	if len(code) != 6 {
-		code = "000000" // still takes the same path
+	// a number can be tried only so often per day, and the whole service only so often per hour: guessing one code over
+	// hundreds of numbers at once is stopped by the global cap, not just by the per-number one
+	if ok, _ := allow(ctx, "wa:login:verday:"+s.HashHex("loginphone", chat), 24, 24*time.Hour); !ok {
+		return nil, errThrottled
+	}
+	if ok, _ := allow(ctx, "wa:login:verall", max(100, config.Int("WA_LOGIN_VERIFY_HOURLY", 1500)), time.Hour); !ok {
+		return nil, errThrottled
+	}
+	if len(code) != LoginCodeLen {
+		code = strings.Repeat("0", LoginCodeLen) // still takes the same path
 	}
 	var u *auth.User
 	var wrong bool

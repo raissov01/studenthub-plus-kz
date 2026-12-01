@@ -402,7 +402,7 @@ func TestWebLinkNeedsTheChatCode(t *testing.T) {
 		t.Fatalf("peek of an unknown token: %v", err)
 	}
 	// the token alone opens nothing, and a failed try before any code was asked does not burn it
-	if _, err := ConsumeWebLink(ctx, s, tok, "123456"); err != errLinkCodeWrong {
+	if _, err := ConsumeWebLink(ctx, s, tok, "12345678"); err != errLinkCodeWrong {
 		t.Fatalf("token without a code: %v", err)
 	}
 	to, code := confirmCode(t, s, tok)
@@ -422,7 +422,7 @@ func TestWebLinkNeedsTheChatCode(t *testing.T) {
 	if count(t, `select count(*) from wa_outbox where delivery_kind='link_code' and private_user_id=$1`, uid) != 0 {
 		t.Fatal("the code delivery outlived the link")
 	}
-	if _, err := ConsumeWebLink(ctx, s, "short", "123456"); err != errLinkInvalid {
+	if _, err := ConsumeWebLink(ctx, s, "short", "12345678"); err != errLinkInvalid {
 		t.Fatalf("malformed: %v", err)
 	}
 }
@@ -659,7 +659,7 @@ func TestWebLinkHTTPFlow(t *testing.T) {
 		t.Fatalf("peek: %d %s", w.Code, w.Body)
 	}
 	// without a code the token opens nothing and no session is set
-	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"123456"}`)
+	w = post(mux, "/api/auth/whatsapp/link", `{"token":"`+tok+`","code":"12345678"}`)
 	if w.Code != 400 || sessionOf(w) != "" {
 		t.Fatalf("no code asked: %d %s", w.Code, w.Body)
 	}
@@ -741,8 +741,8 @@ func pendingCode(t *testing.T, s Settings) (chat, code string) {
 	for _, m := range deliverable(context.Background(), s) {
 		if i := strings.Index(m.Text, "*"); i >= 0 {
 			rest := m.Text[i+1:]
-			if j := strings.Index(rest, "*"); j == 6 {
-				return m.Chat, rest[:6]
+			if j := strings.Index(rest, "*"); j == LoginCodeLen {
+				return m.Chat, rest[:LoginCodeLen]
 			}
 		}
 	}
@@ -775,7 +775,7 @@ func TestLoginCodeFlow(t *testing.T) {
 		count(t, `select count(*) from wa_outbox where body like '%'||$1||'%'`, code) != 0 {
 		t.Fatal("the code is stored in the clear")
 	}
-	if _, err := VerifyLoginCode(ctx, s, digits, "000000"); err != errCodeWrong && code != "000000" {
+	if _, err := VerifyLoginCode(ctx, s, digits, "00000000"); err != errCodeWrong && code != "00000000" {
 		t.Fatalf("wrong code: %v", err)
 	}
 	u, err := VerifyLoginCode(ctx, s, digits, code)
@@ -879,12 +879,12 @@ func TestLoginThrottles(t *testing.T) {
 	}
 	// verification: 8 per window, a correct code does not help once throttled
 	for i := 0; i < 8; i++ {
-		_, _ = VerifyLoginCode(ctx, s, digits, "123456")
+		_, _ = VerifyLoginCode(ctx, s, digits, "12345678")
 	}
-	if _, err := VerifyLoginCode(ctx, s, digits, "123456"); err != errThrottled {
+	if _, err := VerifyLoginCode(ctx, s, digits, "12345678"); err != errThrottled {
 		t.Fatalf("verify not throttled: %v", err)
 	}
-	if _, err := VerifyLoginCode(ctx, s, ghost, "123456"); err != errCodeWrong {
+	if _, err := VerifyLoginCode(ctx, s, ghost, "12345678"); err != errCodeWrong {
 		t.Fatalf("an untried unregistered number: %v", err)
 	}
 }
@@ -999,6 +999,68 @@ func TestUnlinkParallelWithSendLinkCodeDoesNotDeadlock(t *testing.T) {
 		}
 		if registered(t, s, chat) != 0 || count(t, `select count(*) from wa_web_links where user_id=$1`, uid) != 0 {
 			t.Fatalf("round %d: the binding or the link survived", round)
+		}
+	}
+}
+
+func TestLoginCodeIsEightDigits(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		c, err := newLoginCode()
+		if err != nil || len(c) != 8 || strings.Trim(c, "0123456789") != "" {
+			t.Fatalf("code %q: %v", c, err)
+		}
+	}
+	s := signupEnv(t)
+	ctx := context.Background()
+	clearOutbox(t)
+	chat := nextChat(false)
+	signUp(t, s, chat, "Айбек")
+	digits := strings.TrimSuffix(chat, privateSuffix)
+	if err := RequestLoginCode(ctx, s, digits); err != nil {
+		t.Fatal(err)
+	}
+	_, code := pendingCode(t, s)
+	if len(code) != 8 {
+		t.Fatalf("the delivered code has %d digits", len(code))
+	}
+	// a six-digit guess cannot even reach the comparison as a valid code
+	if _, err := VerifyLoginCode(ctx, s, digits, code[:6]); err != errCodeWrong {
+		t.Fatalf("a short code: %v", err)
+	}
+	if _, err := VerifyLoginCode(ctx, s, digits, code); err != nil {
+		t.Fatalf("the real code: %v", err)
+	}
+}
+
+func TestLoginVerifyHasDailyAndGlobalCaps(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	t.Setenv("WA_LOGIN_VERIFY_HOURLY", "100")
+	seen := map[string]bool{}
+	old := allow
+	allow = func(c context.Context, key string, limit int, w time.Duration) (bool, time.Duration) {
+		for _, p := range []string{"wa:login:ver:", "wa:login:verday:", "wa:login:verall"} {
+			if strings.HasPrefix(key, p) {
+				seen[p] = true
+			}
+		}
+		return old(c, key, limit, w)
+	}
+	t.Cleanup(func() { allow = old })
+	// the whole service: guessing across many numbers hits the global hourly cap
+	var throttled int
+	for i := 0; i < 130; i++ {
+		ghost := "7766" + pad(1000+i)
+		if _, err := VerifyLoginCode(ctx, s, ghost, "12345678"); err == errThrottled {
+			throttled++
+		}
+	}
+	if throttled < 25 || throttled > 30 {
+		t.Fatalf("the global cap of 100 per hour let %d of 130 through", 130-throttled)
+	}
+	for _, p := range []string{"wa:login:ver:", "wa:login:verday:", "wa:login:verall"} {
+		if !seen[p] {
+			t.Errorf("limit %s was not consulted", p)
 		}
 	}
 }

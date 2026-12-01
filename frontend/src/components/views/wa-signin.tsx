@@ -1,6 +1,6 @@
 'use client';
 /* «WhatsApp арқылы кіру» (docs/WA_SIGNUP.md): the button and the two-step form of the sign-in sheet. The number gets a
-   6-digit code from the SIVA bot; the screen says the same thing whether or not the number has an account, so it never
+   8-digit code from the SIVA bot; the screen says the same thing whether or not the number has an account, so it never
    reveals one. A new student does not register here: they write «тіркелу» to the bot in WhatsApp. */
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@/components/app';
@@ -79,7 +79,7 @@ export function WaSignInForm({ onBack, onDone }: { onBack: () => void; onDone: (
           'Если к этому номеру привязан аккаунт SIVA, в WhatsApp придёт 6-значный код (действует 5 минут). Введите его здесь.')}</p>
         <div className="field"><label htmlFor="waCode">{tt('WhatsApp-тағы код', 'Код из WhatsApp')}</label>
           <input className="input" id="waCode" ref={codeRef} value={code} onChange={e => setCode(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 9))}
-            inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 -]*" maxLength={9} placeholder="123456" required /></div>
+            inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 -]*" maxLength={11} placeholder="12345678" required /></div>
         {err ? <p className="small urgent" role="alert">{err}</p> : null}
         <div className="btn-row">
           <button className="btn ghost" type="button" disabled={busy} onClick={() => { setStep('phone'); setErr(''); setCode(''); }}>{tt('Нөмірді өзгерту', 'Сменить номер')}</button>
