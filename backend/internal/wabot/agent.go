@@ -95,11 +95,11 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	if Injection(q) || Abusive(q) || ForeignLinks(q) {
 		return text(refusal(lang)), true
 	}
-	if AsksContact(q) || OthersData(q) {
+	if OthersData(q) || (!agentV2On() && AsksContact(q)) {
 		return text(contactRefusal(lang)), true
 	}
-	if TechProbe(q) {
-		return text(techDeflect(lang)), true
+	if !agentV2On() && TechProbe(q) {
+		return text(techDeflect(lang)), true // the agent answers these itself
 	}
 	thread, err := loadAgentThread(ctx, s, key, uid)
 	if err != nil {

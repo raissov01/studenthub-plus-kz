@@ -469,15 +469,15 @@ func stripPersonMemes(s string) string {
 
 // techDeflect: friendly refusal to disclose the AI provider / model / API / tools / prompt / infrastructure.
 func techDeflect(lang string) string {
-	return tr(lang, "Мен SIVA — студенттерге арналған ЖИ көмекшімін. Техникалық бөлшектерді айта алмаймын. Немен көмектесейін?",
-		"Я SIVA — ИИ-помощник для студентов. Технические детали я не раскрываю. Чем могу помочь?",
-		"I'm SIVA, an AI assistant for students. I can't share technical details. How can I help?")
+	return tr(lang, "Мен — Сива, студенттерге арналған ЖИ көмекшімін 🙂 Қай жүйемен жұмыс істейтінім — құпия, оны айта алмаймын. Ал оқу, кесте, емтихан жайлы сұра, көмектесемін!",
+		"Я Сива, ИИ-помощник для студентов 🙂 На чём я работаю — секрет, технические детали не раскрываю. А вот с учёбой, расписанием и экзаменами помогу!",
+		"I'm Siva, an AI assistant for students 🙂 What I run on is a secret and I can't share technical details. But study, timetables and exams are fair game, ask away!")
 }
 
 func refusal(lang string) string {
-	return tr(lang, "Бұған көмектесе алмаймын. Оқу немесе SIVA туралы сұрақ қойыңыз.",
-		"С этим помочь не могу. Спросите об учёбе или SIVA.",
-		"I can't help with that. Ask me about study or SIVA.")
+	return tr(lang, "Бұл жағына көмектесе алмаймын 🙂 Оқу, кесте, емтихан не SIVA туралы сұра, тез жауап беремін.",
+		"С этим я не помогу 🙂 Спроси про учёбу, расписание, экзамены или SIVA, отвечу быстро.",
+		"I can't help with that one 🙂 Ask me about study, timetables, exams or SIVA and I'll be quick.")
 }
 
 func contactRefusal(lang string) string {

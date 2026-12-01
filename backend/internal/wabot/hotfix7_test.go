@@ -163,22 +163,29 @@ func TestPlainAnswerDoesNotLeaveAPendingEvent(t *testing.T) {
 
 var currentChat string
 
-func TestV2PromptDropsTheOldLengthLimitsOnlyForTheAgent(t *testing.T) {
+func TestV2PromptIsWrittenForTheAgentAndKeepsItsBoundaries(t *testing.T) {
 	for _, mode := range []string{chat.WAGroup, chat.WAPrivate, chat.WAPublic, chat.WAUnlinked} {
 		agent := chat.WAAgentSystem("kk", mode)
 		old := chat.WhatsAppPrompt("kk", mode)
 		for _, limit := range []string{"at most 6 short lines", "at most 8 short lines", "Keep it short", "Be concise"} {
 			if strings.Contains(agent, limit) {
-				t.Errorf("%s: the agent prompt still carries %q", mode, limit)
+				t.Errorf("%s: the agent prompt carries the old limit %q", mode, limit)
 			}
 		}
 		if !strings.Contains(old, "Keep it short") && !strings.Contains(old, "Be concise") {
 			t.Errorf("%s: the old prompt must keep its limits", mode)
 		}
-		for _, want := range []string{"Length and style", "NOT a quiz", "never resend the quiz link", "No promises without a tool", "group_schedule"} {
+		for _, want := range []string{"Length follows the question", "is not a quiz", "never the link again", "Never promise something no tool can do", "group_schedule", "Answer a joke with a joke",
+			"never name the AI model", "never share, guess or ask", "Never ask for or accept passwords", "112", "no human operator", "web_search"} {
 			if !strings.Contains(agent, want) {
 				t.Errorf("%s: the agent prompt lacks %q", mode, want)
 			}
+		}
+		if strings.Contains(agent, "Мен Сива, сізге көмектесемін") && !strings.Contains(agent, "never «Мен Сива, сізге көмектесемін»") {
+			t.Errorf("%s: the stock phrase must only appear as a prohibition", mode)
+		}
+		if (mode == chat.WAGroup) != strings.Contains(agent, "no_reply") {
+			t.Errorf("%s: no_reply belongs to the group prompt only", mode)
 		}
 	}
 }

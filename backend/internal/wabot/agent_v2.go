@@ -593,7 +593,7 @@ func (e *v2Turn) run(ctx context.Context, mode, user string, actx AgentContext, 
 	return chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
 		System:       chat.WAAgentSystem(e.lang, mode),
 		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: state, Tone: tone}),
-		History:      actx.Recent,
+		History:      trimHistory(actx.Recent, 8, 6000),
 		User:         user,
 		Tools:        e.toolSet(ctx),
 		ModelTimeout: 35 * time.Second,
@@ -660,6 +660,11 @@ func (e *v2Turn) historyAnswer(lang string) string {
 // answerWithRetry vets the model's final text. When the content filter stops the bot's own answer, the model gets ONE more
 // try with a note to answer neutrally (no phone numbers, links or quoted insults) before the neutral refusal is sent.
 func (e *v2Turn) answerWithRetry(ctx context.Context, mode, user string, actx AgentContext, state []string, tone chat.Tone, res chat.AgentLoopResult, quote bool) (string, []Reply) {
+	if TechProbe(e.q) && reLiteralTechnicalOutput.MatchString(Normalize(res.Text)) {
+		// asked about the stack, the answer names a vendor, a model or a service: withheld whatever the prompt said
+		log.Printf("wabot: agent answer withheld (technical names after a technical question)")
+		return "", []Reply{{Text: techDeflect(e.lang), Quote: quote}}
+	}
 	out, fail, filtered := vetAnswerWhy(ctx, e.lang, mode, tone, res.Text, quote)
 	if fail == nil || !filtered {
 		return out, fail
@@ -953,9 +958,8 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		return reply(groupHello(lang))
 	}
 	// Safety guards stay deterministic. Repeated attempts are met with silence on purpose (abuse protection).
-	if TechProbe(q) {
-		return reply(techDeflect(lang))
-	}
+	// Questions about the model, the stack or a phone number go to the agent: its prompt keeps the secrets and the output
+	// filter withholds a leaked name. Only a real danger stays deterministic: injection, other people's data, abuse.
 	if Injection(q) {
 		abuse("injection", g, snd, q)
 		if ok, _ := allow(ctx, "wa:refuse:"+snd, 2, time.Hour); !ok {
@@ -963,7 +967,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		return reply(refusal(lang))
 	}
-	if AsksContact(q) || OthersData(q) {
+	if OthersData(q) {
 		abuse("contact", g, snd, q)
 		if ok, _ := allow(ctx, "wa:refuse:"+snd, 3, time.Hour); !ok {
 			return nil
@@ -1231,4 +1235,27 @@ func certOrgAnswer(q string) bool {
 	}
 	l := strings.ToLower(t)
 	return !reOrgQuestion.MatchString(l) && !reOrgPostpone.MatchString(l)
+}
+
+// trimHistory keeps the newest messages that fit: at most n messages and about runes characters, starting with a user turn
+// (the history is paid for on every call).
+func trimHistory(msgs []chat.Msg, n, runes int) []chat.Msg {
+	if len(msgs) > n {
+		msgs = msgs[len(msgs)-n:]
+	}
+	total := 0
+	start := len(msgs)
+	for i := len(msgs) - 1; i >= 0; i-- {
+		c, _ := msgs[i].Content.(string)
+		total += utf8.RuneCountInString(c)
+		if total > runes {
+			break
+		}
+		start = i
+	}
+	msgs = msgs[start:]
+	for len(msgs) > 0 && msgs[0].Role != "user" {
+		msgs = msgs[1:]
+	}
+	return msgs
 }
