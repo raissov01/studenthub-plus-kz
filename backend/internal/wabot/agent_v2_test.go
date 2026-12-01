@@ -631,3 +631,12 @@ func TestV2RememberFactOnlyPrivateLinked(t *testing.T) {
 		t.Fatalf("linked private chat: tools=%v facts=%v", m.toolNames(2), mem.facts)
 	}
 }
+
+func TestV2GroupPersonalQuestionNeverMeetsSilence(t *testing.T) {
+	s := v2env(t, true)
+	useModel(t, callStep("no_reply", `{"reason":"x"}`))
+	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, менің бағаларым қандай?"))
+	if len(out) != 1 || !out[0].Quote || !strings.Contains(out[0].Text, "жеке") && !strings.Contains(out[0].Text, "личн") {
+		t.Fatalf("silence on a personal question: %+v", out)
+	}
+}

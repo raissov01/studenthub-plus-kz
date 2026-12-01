@@ -122,6 +122,10 @@ func TestWAAgentV2ProviderDialogs(t *testing.T) {
 					}
 				}
 			}
+			if res.Silent && c.group && (GroupPersonal(c.q) || isGradeQuestion(c.q)) {
+				t.Logf("model chose no_reply; the server safety net answers with the private hint")
+				return
+			}
 			if c.reply != "" {
 				if res.Text == "" {
 					t.Fatalf("expected a text reply in %s", c.reply)

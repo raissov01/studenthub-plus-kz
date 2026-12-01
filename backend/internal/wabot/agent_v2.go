@@ -841,6 +841,10 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		return quote(tr(lang, "AI қазір жауап бере алмады. Кейінірек қайталаңыз.", "AI сейчас не ответил. Повторите позже.", "The AI could not answer right now. Try again later."))
 	case res.Silent:
 		resetLimit(ctx, dupKey)
+		// Safety net: a question about the sender's own data must never meet silence, whatever the model decided.
+		if addressed && (GroupPersonal(q) || isGradeQuestion(q)) {
+			return quote(privateHint(lang))
+		}
 		return nil
 	case res.Final:
 		if len(e.replies) == 0 {
