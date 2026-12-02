@@ -50,3 +50,28 @@ func TestV2TurnPutsTheLanguageLineFirstOnce(t *testing.T) {
 		t.Fatalf("no instruction expected: %q", none)
 	}
 }
+
+func TestV2LanguageUnsureLeavesThreadLanguage(t *testing.T) {
+	for _, tc := range []struct{ name, q, thread, want string }{
+		{"kazakh in latin-looking cyrillic stays kazakh thread", "Презентация жасай аласн ба", "kk", "қазақша"},
+		{"unknown cyrillic words use the thread", "анау ше", "kk", "қазақша"},
+		{"unknown cyrillic words use the russian thread", "ну давай", "ru", "русский"},
+		{"particles settle kazakh", "ертен кесте бар ма", "ru", "қазақша"},
+		{"clear russian is russian whatever the thread", "покажи расписание на завтра", "kk", "русский"},
+		{"mixed evidence leaves the thread", "ну короче берш анау", "kk", "қазақша"},
+		{"no evidence and no thread gives none", "ну давай", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := v2LanguageLine(tc.q, tc.thread)
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("expected no instruction, got %q", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("%q (thread %q): %q lacks %q", tc.q, tc.thread, got, tc.want)
+			}
+		})
+	}
+}

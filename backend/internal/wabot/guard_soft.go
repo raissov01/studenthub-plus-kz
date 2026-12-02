@@ -54,7 +54,9 @@ func softGuard(ctx context.Context, q, who string, group bool) bool {
 }
 
 // withSoftGuard marks the context so that the agent's server state carries softGuardState.
-func withSoftGuard(ctx context.Context) context.Context { return context.WithValue(ctx, softGuardKey{}, true) }
+func withSoftGuard(ctx context.Context) context.Context {
+	return context.WithValue(ctx, softGuardKey{}, true)
+}
 
 func softGuardLines(ctx context.Context, state []string) []string {
 	if on, _ := ctx.Value(softGuardKey{}).(bool); on {
