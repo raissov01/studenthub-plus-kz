@@ -42,8 +42,13 @@ func TestSpeechTextCheckSkipsAmbiguousWords(t *testing.T) {
 			t.Errorf("text reply %q must not be blocked by the ambiguous list", s)
 		}
 	}
-	if !speechAbusiveText("блять") || !speechAbusiveText("сіктім") {
-		t.Error("obscenity must still be blocked in text")
+	for _, s := range []string{"блять", "сіктім", "пизда", "пиздец", "п и з д а", "долбоёб", "долбоеб"} {
+		if !speechAbusiveText(s) {
+			t.Errorf("obscenity %q must still be blocked in text", s)
+		}
+	}
+	if speechAbusiveText("ебісі") {
+		t.Error("«ебісі» is an ordinary word")
 	}
 }
 
