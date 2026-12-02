@@ -26,6 +26,11 @@ func speechProfane(text string, spoken bool) bool {
 	if speechLexicon(text, spoken) {
 		return true
 	}
+	// reAbuse is the INPUT filter (plain substrings: «колебаться», «хлебал», «қорлауға болмайды» all match it). Only
+	// audio, which cannot be taken back, also uses it; a text reply gets the word-boundary lexicon alone.
+	if !spoken {
+		return false
+	}
 	text = strings.ToLower(Normalize(text))
 	joined := strings.NewReplacer("*", "", "_", "", "-", "", ".", "", "·", "").Replace(text)
 	var spaced strings.Builder

@@ -291,7 +291,7 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 			answer = replies[0].historyText
 		}
 		if answer != "" {
-			groupContexts.add(ctx, s, groupContext, q, answer)
+			groupContexts.add(ctx, s, groupContext, historyQuestion(q), answer)
 		}
 	}
 	return replies
@@ -376,7 +376,7 @@ func answerAI(ctx context.Context, s Settings, lang, mode, q, senderKey string, 
 			a = replies[0].historyText
 		}
 		if a != "" {
-			privateConversations.add(key, q, a)
+			privateConversations.add(key, historyQuestion(q), a)
 		}
 	}
 	return replies

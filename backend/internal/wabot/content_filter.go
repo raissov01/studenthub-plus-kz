@@ -70,6 +70,18 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 		return false, nil
 	}
 	if !config.Bool("WA_CONTENT_FILTER", true) {
+		if !speech {
+			return true, nil
+		}
+		// Audio cannot be taken back: switching the filter off drops the moderation call, never the model check.
+		profane, err := speechLLMProfane(ctx, text)
+		if err != nil {
+			return false, errContentCheck
+		}
+		if profane {
+			voiceRefused(ctx, "llm")
+			return false, nil
+		}
 		return true, nil
 	}
 	key := strings.TrimSpace(config.Str("OPENAI_API_KEY", ""))
@@ -204,6 +216,7 @@ type speechOutputKey struct{}
 type voiceAudit struct {
 	Refused string
 	Len     int
+	Text    string // in memory only: the log gets a keyed hash of it
 }
 type voiceAuditKey struct{}
 

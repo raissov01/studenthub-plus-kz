@@ -102,6 +102,7 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 		if !agentV2On() || !softGuard(ctx, q, key, false) {
 			return text(refusal(lang)), true
 		}
+		abuse("soft-guard", key, key, q)
 		ctx = withSoftGuard(ctx) // the agent answers calmly; the server only adds a state line
 	}
 	if OthersData(q) || (!agentV2On() && AsksContact(q)) {

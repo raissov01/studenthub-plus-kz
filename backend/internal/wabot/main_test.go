@@ -24,6 +24,10 @@ func env(t *testing.T, private bool) Settings {
 	t.Helper()
 	t.Setenv("FEATURE_WHATSAPP", "true")
 	t.Setenv("WA_CONTENT_FILTER", "false")
+	// audio always runs the model check, even with the filter off: tests get a calm verdict unless they stub their own
+	oldClassifier := speechLLMClassify
+	speechLLMClassify = func(context.Context, string) (bool, error) { return false, nil }
+	t.Cleanup(func() { speechLLMClassify = oldClassifier })
 	t.Setenv("WA_AGENT_ENABLED", "false")
 	t.Setenv("WA_DEBOUNCE_MS", "0")
 	if private {

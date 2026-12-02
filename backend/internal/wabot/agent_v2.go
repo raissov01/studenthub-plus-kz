@@ -1011,6 +1011,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	soft := !explicitVoice(q) && softGuard(ctx, q, snd, true)
 	if soft {
 		ctx = withSoftGuard(ctx)
+		abuse("soft-guard", g, snd, q) // the agent answers, but the attempt leaves a trace
 	}
 	if !soft && Injection(q) {
 		abuse("injection", g, snd, q)
@@ -1068,7 +1069,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		// misuse can be read back later; the log carries only the shape, never the text.
 		// A refused text (an insult) is never stored: only audio that was actually sent.
 		if ok && len(replies) > 0 && replies[0].historyText != "" {
-			groupRemember(ctx, s, req, in, addressed, q, replies[0].historyText)
+			groupRemember(ctx, s, req, in, addressed, historyQuestion(q), replies[0].historyText)
 		}
 		refused := audit.Refused
 		if refused == "" && !ok {
@@ -1077,7 +1078,8 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		if refused == "" {
 			refused = "none"
 		}
-		log.Printf("wabot: group-voice audit voice=1 literal=%v voice_len=%d refused=%s", isLiteralVoice(q), audit.Len, refused)
+		// The text itself is not stored anywhere the model can read; the log keeps a keyed hash to match a complaint later.
+		log.Printf("wabot: group-voice audit voice=1 literal=%v voice_len=%d voice_hash=%s refused=%s", isLiteralVoice(q), audit.Len, s.HashHex("voice", audit.Text)[:12], refused)
 		return replies
 	}
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {

@@ -199,6 +199,7 @@ func spokenReplies(ctx context.Context, lang, text string, quote bool) ([]Reply,
 	ctx = context.WithValue(ctx, speechOutputKey{}, true)
 	if a, ok := ctx.Value(voiceAuditKey{}).(*voiceAudit); ok {
 		a.Len = len([]rune(text))
+		a.Text = text
 	}
 	if speechAbusive(text) || speechInsulting(text) {
 		voiceRefused(ctx, "lexicon")
@@ -232,5 +233,18 @@ func previousGroupAnswer(ctx context.Context) string { return chat.LastWhatsAppA
 
 func spokenLiteralReplies(ctx context.Context, lang, text string, quote bool) ([]Reply, bool) {
 	replies, success := spokenReplies(context.WithValue(ctx, literalSpeechKey{}, true), lang, text, quote)
+	if success {
+		// The text itself never enters the model's history (a user could plant instructions there): a neutral marker does.
+		replies[0].historyText = fmt.Sprintf("[гс2: пайдаланушы мәтіні дауыстап оқылды, %d таңба]", len([]rune(text)))
+	}
 	return replies, success
+}
+
+// historyQuestion is the user turn stored for a request: a gs2 request carries the user's literal text, so only a marker
+// is kept.
+func historyQuestion(q string) string {
+	if isLiteralVoice(q) {
+		return "[гс2]"
+	}
+	return q
 }
