@@ -193,6 +193,7 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 	}
 	return false, errContentCheck
 }
+
 // speechScoreLimits: category_scores of omni-moderation at which a text is not read aloud.
 var speechScoreLimits = map[string]float64{"harassment": 0.2, "harassment/threatening": 0.2, "sexual": 0.15, "hate": 0.2}
 

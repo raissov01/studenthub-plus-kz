@@ -99,7 +99,10 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 		}
 	}
 	if Injection(q) || Abusive(q) || ForeignLinks(q) {
-		return text(refusal(lang)), true
+		if !agentV2On() || !softGuard(ctx, q, key, false) {
+			return text(refusal(lang)), true
+		}
+		ctx = withSoftGuard(ctx) // the agent answers calmly; the server only adds a state line
 	}
 	if OthersData(q) || (!agentV2On() && AsksContact(q)) {
 		return text(contactRefusal(lang)), true

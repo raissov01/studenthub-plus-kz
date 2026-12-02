@@ -814,7 +814,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		mode = chat.WAPrivate
 	}
 	actx := agentContextProvider.Context(ctx, s, req)
-	var state []string
+	state := softGuardLines(ctx, nil)
 	switch {
 	case e.personalOK():
 		state = append(state, "The account is linked: timetable, grades and certificate tools are available.")
@@ -1006,7 +1006,13 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	// Safety guards stay deterministic. Repeated attempts are met with silence on purpose (abuse protection).
 	// Questions about the model, the stack or a phone number go to the agent: its prompt keeps the secrets and the output
 	// filter withholds a leaked name. Only a real danger stays deterministic: injection, other people's data, abuse.
-	if Injection(q) {
+	// An insult or a light prompt probe goes to the agent with a calm-down state line; a request to insult somebody, a
+	// jailbreak, foreign links and repeated attempts stay refused. A voice shortcut is never softened.
+	soft := !explicitVoice(q) && softGuard(ctx, q, snd, true)
+	if soft {
+		ctx = withSoftGuard(ctx)
+	}
+	if !soft && Injection(q) {
 		abuse("injection", g, snd, q)
 		if ok, _ := allow(ctx, "wa:refuse:"+snd, 2, time.Hour); !ok {
 			return nil
@@ -1020,7 +1026,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		return reply(contactRefusal(lang))
 	}
-	if Abusive(q) || ForeignLinks(q) {
+	if !soft && (Abusive(q) || ForeignLinks(q)) {
 		abuse("abuse-or-link", g, snd, q)
 		if ok, _ := allow(ctx, "wa:refuse:"+snd, 3, time.Hour); !ok {
 			return nil
@@ -1099,7 +1105,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	if groupFun() && !Sensitive(q) {
 		tone = chat.Tone{Fun: true, AboutPerson: AboutPerson(q)}
 	}
-	state := []string{"This is a group chat: no personal data tools exist here."}
+	state := softGuardLines(ctx, []string{"This is a group chat: no personal data tools exist here."})
 	if keyword {
 		state = append(state, "Nobody called the bot by name: this is a keyword match. Answer only if you are clearly useful, otherwise call no_reply.")
 	}
