@@ -1051,11 +1051,27 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		// «гс1», «гс2», «дауыспен жауап бер», «ответь голосом»: decided here, before the model. The old answer-and-speak
 		// path (its own AI budget, safety filter and spoken reply) produces the audio.
 		vctx := chat.WithWhatsAppHistory(ctx, agentContextProvider.Context(ctx, s, req).Recent)
+		audit := &voiceAudit{}
+		vctx = context.WithValue(vctx, voiceAuditKey{}, audit)
 		replies, ok := answerAIResult(vctx, s, lang, chat.WAGroup, q, snd, true)
 		if !ok {
 			resetLimit(ctx, dupKey)
 		}
 		logAgentTurn("group-voice", chat.WAGroup, chat.AgentLoopResult{Final: true}, nil, replyLen(replies))
+		// Audit trail: the request and what was said go to the encrypted group context, so a
+		// misuse can be read back later; the log carries only the shape, never the text.
+		// A refused text (an insult) is never stored: only audio that was actually sent.
+		if ok && len(replies) > 0 && replies[0].historyText != "" {
+			groupRemember(ctx, s, req, in, addressed, q, replies[0].historyText)
+		}
+		refused := audit.Refused
+		if refused == "" && !ok {
+			refused = "other"
+		}
+		if refused == "" {
+			refused = "none"
+		}
+		log.Printf("wabot: group-voice audit voice=1 literal=%v voice_len=%d refused=%s", isLiteralVoice(q), audit.Len, refused)
 		return replies
 	}
 	if ok, _ := allow(ctx, "wa:ai:day", s.AIDaily, 24*time.Hour); !ok {

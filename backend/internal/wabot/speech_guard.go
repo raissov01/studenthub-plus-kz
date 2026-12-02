@@ -8,11 +8,24 @@ import (
 
 // TTS has its own boundary: a constructive-question exception must never permit
 // verbatim profanity to reach a speech provider. Original allowed text stays unchanged.
-var reSpeechAbuse = regexp.MustCompile(reAbuse.String() + `|(?i)котак|котаг|котағ|қотақ|қотағ|амың|амын|амк|амқ|шешенди|шешенді|сигип|сигин|сігіп|сігін|suka|blyad|bljad|pizd|khuy|qotaq|kotak`)
+// Substring stems that never occur inside an ordinary word. Short Kazakh roots (ам-, көт-, сиг-, бок) are NOT here:
+// a bare substring made «аламын», «барамын», «адамың» refuse as profanity. They live in speech_lexicon.go with word
+// boundaries.
+var reSpeechAbuse = regexp.MustCompile(reAbuse.String() + `|(?i)suka|blyad|bljad|pizd|khuy|qotaq|kotak`)
 var speechWords = regexp.MustCompile(`[\p{L}\p{N}]+`)
 var speechLookalikes = strings.NewReplacer("ә", "а", "ғ", "г", "қ", "к", "ң", "н", "ө", "о", "ұ", "у", "ү", "у", "і", "и", "a", "а", "c", "с", "e", "е", "k", "к", "o", "о", "p", "р", "x", "х", "y", "у", "u", "у", "b", "б", "0", "о", "3", "е")
 
-func speechAbusive(text string) bool {
+// speechAbusive: the text must not be read aloud (the whole lexicon, mild and ambiguous words included).
+func speechAbusive(text string) bool { return speechProfane(text, true) }
+
+// speechAbusiveText: the same check for a text reply. Only obscenity that is never part of a normal answer; words that
+// are ambiguous (хрен, бок, даун) are left to the spoken check.
+func speechAbusiveText(text string) bool { return speechProfane(text, false) }
+
+func speechProfane(text string, spoken bool) bool {
+	if speechLexicon(text, spoken) {
+		return true
+	}
 	text = strings.ToLower(Normalize(text))
 	joined := strings.NewReplacer("*", "", "_", "", "-", "", ".", "", "·", "").Replace(text)
 	var spaced strings.Builder

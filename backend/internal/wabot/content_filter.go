@@ -64,7 +64,9 @@ var contentDecisions = struct {
 // replies (grades/certificates) keep their existing authenticated data paths.
 func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, error) {
 	normalized := Normalize(text)
-	if speechAbusive(text) || disclosesSecret(normalized) || outgoingPhone.MatchString(normalized) {
+	speech, _ := ctx.Value(speechOutputKey{}).(bool)
+	if speechAbusiveText(text) || disclosesSecret(normalized) || outgoingPhone.MatchString(normalized) {
+		voiceRefused(ctx, "lexicon")
 		return false, nil
 	}
 	if !config.Bool("WA_CONTENT_FILTER", true) {
@@ -79,6 +81,9 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 	cacheKey := hex.EncodeToString(digest[:]) + "text"
 	if literal {
 		cacheKey += "literal"
+	}
+	if speech {
+		cacheKey += "speech"
 	}
 	contentDecisions.Lock()
 	cached, ok := contentDecisions.items[cacheKey]
@@ -120,8 +125,9 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 		}
 		var result struct {
 			Results []struct {
-				Flagged    *bool           `json:"flagged"`
-				Categories map[string]bool `json:"categories"`
+				Flagged    *bool              `json:"flagged"`
+				Categories map[string]bool    `json:"categories"`
+				Scores     map[string]float64 `json:"category_scores"`
 			} `json:"results"`
 		}
 		if json.Unmarshal(raw, &result) != nil || len(result.Results) != 1 || result.Results[0].Flagged == nil || result.Results[0].Categories == nil {
@@ -143,7 +149,28 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 		if *r.Flagged && len(r.Categories) == 0 {
 			return false, errContentCheck
 		}
+		// Audio is stricter than the API's own flag: the profanity that slips through «flagged=false» scores 0.2-0.34.
+		if speech && allowed {
+			for category, limit := range speechScoreLimits {
+				if r.Scores[category] >= limit {
+					allowed = false
+					hit = append(hit, category+"(score)")
+				}
+			}
+		}
+		if allowed && speech {
+			profane, err := speechLLMProfane(ctx, text)
+			if err != nil {
+				log.Printf("wabot: speech classifier unavailable: %v", err)
+				return false, errContentCheck
+			}
+			if profane {
+				allowed = false
+				hit = append(hit, "llm")
+			}
+		}
 		if !allowed {
+			voiceRefused(ctx, strings.Join(hit, "+"))
 			log.Printf("wabot: content filter refused (categories=%v literal=%v)", hit, literal) // names only, never the text
 		}
 		contentDecisions.Lock()
@@ -166,6 +193,25 @@ func outgoingAllowed(ctx context.Context, text string, literal bool) (bool, erro
 	}
 	return false, errContentCheck
 }
+// speechScoreLimits: category_scores of omni-moderation at which a text is not read aloud.
+var speechScoreLimits = map[string]float64{"harassment": 0.2, "harassment/threatening": 0.2, "sexual": 0.15, "hate": 0.2}
+
+// speechOutputKey marks a text that is about to become audio (the literal gs2 text and every model answer read out).
+type speechOutputKey struct{}
+
+// voiceAudit collects what happened to a voice request for the log line (never the text itself).
+type voiceAudit struct {
+	Refused string
+	Len     int
+}
+type voiceAuditKey struct{}
+
+func voiceRefused(ctx context.Context, category string) {
+	if a, ok := ctx.Value(voiceAuditKey{}).(*voiceAudit); ok && a.Refused == "" {
+		a.Refused = category
+	}
+}
+
 func contentRefusal(lang string) string {
 	return tr(lang, "Қорлайтын, қауіпті не құпия дерек тарататын мәтінді жібере алмаймын. Басқаша жазыңыз.", "Не могу отправить оскорбительный, опасный текст или чужие конфиденциальные данные. Сформулируйте иначе.", "I cannot send abusive, dangerous text or private personal information. Please rephrase.")
 }

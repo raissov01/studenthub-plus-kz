@@ -20,7 +20,7 @@ func TestVoiceShortcutsExplainOrReadLiterally(t *testing.T) {
 		t.Fatal("gs1 failed to voice its answer without a text duplicate")
 	}
 	replies, ok = answerAIResult(context.Background(), s, "en", chat.WAGroup, "гс2 Apple", "sender", true)
-	if !ok || ai.calls != 1 || *calls != 2 || len(replies) != 1 || replies[0].Audio == nil || replies[0].Text != "" || replies[0].historyText != "" || (*body)["text"] != "Apple" {
+	if !ok || ai.calls != 1 || *calls != 2 || len(replies) != 1 || replies[0].Audio == nil || replies[0].Text != "" || replies[0].historyText != "Apple" || (*body)["text"] != "Apple" {
 		t.Fatal("gs2 interpreted or explained the literal text")
 	}
 	encoded, _ := json.Marshal(replies)
@@ -136,8 +136,10 @@ func TestAudioOnlyAnswerKeepsOwnGroupContext(t *testing.T) {
 	if len(history) != 2 || history[1].Content != ai.answer {
 		t.Fatal("audio-only answer lost its conversational context")
 	}
+	// hotfix10: the literal gs2 request and what was said are kept (encrypted) as an audit trail
 	send("Сива, гс2 бағалар")
-	if len(groupContexts.load(context.Background(), s, group).turns) != 2 {
-		t.Fatal("literal user text added to model context")
+	turns := groupContexts.load(context.Background(), s, group).turns
+	if len(turns) != 4 || turns[3].Content != "бағалар" {
+		t.Fatal("literal gs2 text left no audit trail in the group context")
 	}
 }

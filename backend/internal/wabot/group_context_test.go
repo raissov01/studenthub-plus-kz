@@ -154,7 +154,7 @@ func TestPersistentGroupContextRetainsOnlySafeSuccessfulText(t *testing.T) {
 		{name: "disclosed student record output", text: "Siva, explain an imagined record"},
 		{name: "image", text: "Сива, фотодағы тақырыпты түсіндір", image: true},
 		{name: "caption without attachment bytes", text: "Siva, how do fractions work?", hasAttachment: true},
-		{name: "GS2", text: "Сива, гс2 сынақ мәтіні"},
+		{name: "GS2", text: "Сива, гс2 сынақ мәтіні", retained: true}, // hotfix10: kept as an audit trail
 		{name: "public historical names", text: "Siva, explain Ada Lovelace's work", retained: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

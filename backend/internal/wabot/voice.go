@@ -196,15 +196,22 @@ func opusSeconds(data []byte) (uint32, error) {
 // Successful voice requests send only audio. A failure gets a brief retry notice, never a duplicate text answer.
 func spokenReplies(ctx context.Context, lang, text string, quote bool) ([]Reply, bool) {
 	fallback := func(note string) ([]Reply, bool) { return []Reply{{Text: note, Quote: quote}}, false }
+	ctx = context.WithValue(ctx, speechOutputKey{}, true)
+	if a, ok := ctx.Value(voiceAuditKey{}).(*voiceAudit); ok {
+		a.Len = len([]rune(text))
+	}
 	if speechAbusive(text) || speechInsulting(text) {
+		voiceRefused(ctx, "lexicon")
 		return fallback(tr(lang, "Балағат не қорлайтын мәтінді дыбыстамаймын. Басқа мәтін жазыңыз.", "Мат и оскорбления не озвучиваю. Пришлите другой текст.", "I do not read out profanity or insults. Send different text."))
 	}
 	literal, _ := ctx.Value(literalSpeechKey{}).(bool)
 	allowed, checkErr := outgoingAllowed(ctx, text, literal)
 	if checkErr != nil {
+		voiceRefused(ctx, "unavailable")
 		return fallback(contentUnavailable(lang))
 	}
 	if !allowed {
+		voiceRefused(ctx, "filter")
 		return fallback(contentRefusal(lang))
 	}
 	if !voiceReady() {
@@ -225,8 +232,5 @@ func previousGroupAnswer(ctx context.Context) string { return chat.LastWhatsAppA
 
 func spokenLiteralReplies(ctx context.Context, lang, text string, quote bool) ([]Reply, bool) {
 	replies, success := spokenReplies(context.WithValue(ctx, literalSpeechKey{}, true), lang, text, quote)
-	if success {
-		replies[0].historyText = ""
-	}
 	return replies, success
 }
