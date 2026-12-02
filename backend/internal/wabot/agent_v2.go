@@ -613,7 +613,7 @@ func (e *v2Turn) run(ctx context.Context, mode, user string, actx AgentContext, 
 	return chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
 		System:       chat.WAAgentSystem(e.lang, mode),
 		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: e.langState(state), Tone: tone}),
-		History:      trimHistory(actx.Recent, 8, 6000),
+		History:      agentHistory(actx.Recent),
 		User:         user,
 		Tools:        e.toolSet(ctx),
 		ModelTimeout: 35 * time.Second,
@@ -701,7 +701,7 @@ func (e *v2Turn) answerWithRetry(ctx context.Context, mode, user string, actx Ag
 	res2, err := chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
 		System:       chat.WAAgentSystem(e.lang, mode),
 		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: e.langState(again), Tone: tone}),
-		History:      trimHistory(actx.Recent, 8, 6000),
+		History:      agentHistory(actx.Recent),
 		User:         user,
 		MaxRounds:    1,
 		ModelTimeout: 35 * time.Second,
@@ -1303,6 +1303,19 @@ func certOrgAnswer(q string) bool {
 	}
 	l := strings.ToLower(t)
 	return !reOrgQuestion.MatchString(l) && !reOrgPostpone.MatchString(l)
+}
+
+// agentHistory is the conversation window the model sees: the last 16 messages within about 9000 characters, each of the
+// bot's own long answers cut to 600 so that the window reaches further back without costing more tokens.
+func agentHistory(recent []chat.Msg) []chat.Msg {
+	clipped := make([]chat.Msg, len(recent))
+	for i, m := range recent {
+		clipped[i] = m
+		if c, ok := m.Content.(string); ok && m.Role == "assistant" {
+			clipped[i].Content = clipRunes(c, 600)
+		}
+	}
+	return trimHistory(clipped, 16, 9000)
 }
 
 // trimHistory keeps the newest messages that fit: at most n messages and about runes characters, starting with a user turn

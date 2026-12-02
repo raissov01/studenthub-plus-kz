@@ -3,6 +3,8 @@ package wabot
 import (
 	"strings"
 	"testing"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
 )
 
 func TestV2LanguageLine(t *testing.T) {
@@ -73,5 +75,27 @@ func TestV2LanguageUnsureLeavesThreadLanguage(t *testing.T) {
 				t.Fatalf("%q (thread %q): %q lacks %q", tc.q, tc.thread, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestAgentHistoryWindow(t *testing.T) {
+	var recent []chat.Msg
+	for i := 0; i < 20; i++ {
+		recent = append(recent, chat.Msg{Role: "user", Content: "q" + strings.Repeat("x", 3)}, chat.Msg{Role: "assistant", Content: strings.Repeat("я", 1500)})
+	}
+	got := agentHistory(recent)
+	if len(got) > 16 || got[0].Role != "user" {
+		t.Fatalf("window %d, first role %s", len(got), got[0].Role)
+	}
+	for _, m := range got {
+		if c, _ := m.Content.(string); m.Role == "assistant" && len([]rune(c)) > 600 {
+			t.Fatal("a long assistant answer was not clipped")
+		}
+	}
+	if recent[1].Content.(string) != strings.Repeat("я", 1500) {
+		t.Fatal("the stored history was modified")
+	}
+	if len(got) < 14 {
+		t.Fatalf("window too short after clipping: %d", len(got))
 	}
 }
