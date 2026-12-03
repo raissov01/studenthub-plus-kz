@@ -63,6 +63,7 @@ var Events = map[string]map[string]func(any) bool{
 	"social_comment":     {"variant": isVariant},
 	"social_post_create": {"variant": isVariant},
 	"social_dwell":       {"variant": isVariant, "ms": intRange(0, 3_600_000)},
+	"social_poll_vote":   {"variant": isVariant},
 }
 
 type event struct {
