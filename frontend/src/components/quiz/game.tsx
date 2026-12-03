@@ -132,11 +132,13 @@ export function QuizGame({ id, share = '', guest = '' }: { id: string; share?: s
         <GameAudioControls audio={audio} compact />
       </header>
       <div className="quiz-stage-scroll">
-        <header className="quiz-stage-question">
-          <h1 ref={heading} tabIndex={-1} data-stage-focus>{q.prompt}</h1>
-        </header>
-        {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
-        {phase === 'question' && <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} shuffle={data.quiz.shuffle} hiddenOptions={game.hidden} disabled={task.busy} />}
+        <div className="quiz-stage-card">
+          <header className="quiz-stage-question">
+            <h1 ref={heading} tabIndex={-1} data-stage-focus>{q.prompt}</h1>
+          </header>
+          {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
+          {phase === 'question' && <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} shuffle={data.quiz.shuffle} hiddenOptions={game.hidden} disabled={task.busy} />}
+        </div>
         {phase === 'feedback' && feedback && <section className={`card quiz-stack quiz-game-feedback ${feedback.isCorrect ? 'is-correct' : ''}`} data-state={!feedback.graded ? 'neutral' : feedback.isCorrect ? 'correct' : 'wrong'} role="status">
           <h2>{!feedback.graded ? tt('Жауап қабылданды', 'Ответ принят') : feedback.isCorrect ? tt('Дұрыс!', 'Верно!') : tt('Келесі жолы болады', 'В следующий раз получится')}</h2>
           <p className="quiz-game-gain">+{gain} {tt('ойын ұпайы', 'игровых баллов')}</p>

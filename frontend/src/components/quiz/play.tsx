@@ -189,9 +189,11 @@ export function QuizPlayScreen({
         {deadline > 0 && <Timer key={q.id} deadline={deadline} expire={expire} />}
       </header>
       <div className="quiz-stage-scroll">
-        <header className="quiz-stage-question"><h1 ref={heading} tabIndex={-1} data-stage-focus>{q.prompt}</h1></header>
-        {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
-        <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} disabled={task.busy} shuffle={data.quiz.shuffle} />
+        <div className="quiz-stage-card">
+          <header className="quiz-stage-question"><h1 ref={heading} tabIndex={-1} data-stage-focus>{q.prompt}</h1></header>
+          {!['hotspot', 'labeling'].includes(q.type) && <QuestionMedia q={q} />}
+          <AnswerControl key={q.id} q={q} value={answer} change={setAnswer} disabled={task.busy} shuffle={data.quiz.shuffle} />
+        </div>
         {expired && <p role="status">{tt('Уақыт бітті. Жаттығуда жауап беруді жалғастыра аласыз.', 'Время вышло. В тренировке можно продолжить отвечать.')}</p>}
       </div>
       <footer className={`quiz-stage-footer${answer === null ? ' quiz-practice-footer--skip' : ''}`}>

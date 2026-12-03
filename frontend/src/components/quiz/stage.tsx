@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '@/components/app';
 
@@ -8,6 +8,7 @@ import { useApp } from '@/components/app';
 export function QuizStage({ active, children }: { active: boolean; children: ReactNode }) {
   const { tt } = useApp();
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const stage = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const element = document.createElement('div');
@@ -41,9 +42,34 @@ export function QuizStage({ active, children }: { active: boolean; children: Rea
     };
   }, [active, host]);
 
+  // The question scroller runs under the floating glass bars; their heights pad it so nothing is hidden behind them.
+  useEffect(() => {
+    const section = stage.current;
+    if (!active || !host || !section || typeof ResizeObserver === 'undefined') return;
+    let bars: Element[] = [];
+    const measure = () => {
+      const top = section.querySelector<HTMLElement>('.quiz-stage-bar'), bottom = section.querySelector<HTMLElement>('.quiz-stage-footer');
+      section.style.setProperty('--quiz-stage-top', `${top?.offsetHeight ?? 0}px`);
+      section.style.setProperty('--quiz-stage-bottom', `${bottom?.offsetHeight ?? 0}px`);
+    };
+    const resize = new ResizeObserver(measure);
+    const watch = () => {
+      const next = Array.from(section.querySelectorAll('.quiz-stage-bar, .quiz-stage-footer'));
+      if (next.length === bars.length && next.every((bar, i) => bar === bars[i])) return;
+      bars.forEach((bar) => resize.unobserve(bar));
+      bars = next;
+      bars.forEach((bar) => resize.observe(bar));
+      measure();
+    };
+    const mutations = new MutationObserver(watch);
+    watch();
+    mutations.observe(section, { childList: true, subtree: true });
+    return () => { resize.disconnect(); mutations.disconnect(); };
+  }, [active, host]);
+
   if (!active || !host) return null;
   return createPortal(
-    <section className="quiz quiz-stage" role="dialog" aria-modal="true" aria-label={tt('Сұрақ кезеңі', 'Этап вопроса')}>
+    <section ref={stage} className="quiz quiz-stage" role="dialog" aria-modal="true" aria-label={tt('Сұрақ кезеңі', 'Этап вопроса')}>
       {children}
     </section>,
     host,

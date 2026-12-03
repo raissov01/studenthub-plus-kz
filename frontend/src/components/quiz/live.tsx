@@ -311,30 +311,33 @@ function LiveBoard({ identity, restart }: { identity: LiveIdentity; restart?: ()
 
           {question ? (
             <section ref={stageQuestionPane} className="quiz-live-stage__content quiz-stage-scroll" aria-label={tt('Сұрақ', 'Вопрос')}>
-              <div className="quiz-live-stage__question-meta">
-                <p>{tt('Сұрақ', 'Вопрос')} {index + 1} / {total}</p>
-                {phase === 'question' && <Timer key={`${index}-${deadline}`} deadline={deadline} />}
+              <div className="quiz-stage-card">
+                <div className="quiz-live-stage__question-meta">
+                  <p>{tt('Сұрақ', 'Вопрос')} {index + 1} / {total}</p>
+                  {phase === 'question' && <Timer key={`${index}-${deadline}`} deadline={deadline} />}
+                </div>
+                <h2 tabIndex={-1} data-live-question-focus>{question.prompt}</h2>
+                {!['hotspot', 'labeling'].includes(question.type) && <QuestionMedia q={question} />}
+                {question.passage && question.type !== 'comprehension' && <p className="quiz-passage">{question.passage}</p>}
+                {phase === 'question' && (
+                  <AnswerControl
+                    key={question.id}
+                    q={question}
+                    value={answer}
+                    change={setAnswer}
+                    hiddenOptions={game.hidden}
+                    disabled={acked || pending || connection !== 'connected'}
+                  />
+                )}
               </div>
-              <h2 tabIndex={-1} data-live-question-focus>{question.prompt}</h2>
-              {!['hotspot', 'labeling'].includes(question.type) && <QuestionMedia q={question} />}
-              {question.passage && question.type !== 'comprehension' && <p className="quiz-passage">{question.passage}</p>}
-              {phase === 'question' ? (
-                <AnswerControl
-                  key={question.id}
-                  q={question}
-                  value={answer}
-                  change={setAnswer}
-                  hiddenOptions={game.hidden}
-                  disabled={acked || pending || connection !== 'connected'}
-                />
-              ) : reveal ? (
+              {phase !== 'question' && reveal && (
                 <div className="card quiz-stack quiz-live-stage__feedback" aria-live="polite">
                   <p><b>{tt('Дұрыс жауап:', 'Верный ответ:')}</b> {answerText(reveal.correct, question, tt)}</p>
                   {reveal.explanation && <p>{reveal.explanation}</p>}
                   {reveal.you && <p>{tt(`Осы жауапқа: +${reveal.you.points} ұпай`, `За этот ответ: +${reveal.you.points} баллов`)}</p>}
                   {reveal.you && <p>{tt(`Ұпай: ${reveal.you.score} · орын: ${reveal.you.rank}`, `Баллы: ${reveal.you.score} · место: ${reveal.you.rank}`)}</p>}
                 </div>
-              ) : null}
+              )}
             </section>
           ) : (
             <section className="quiz-live-stage__content quiz-live-stage__waiting quiz-stage-scroll" aria-live="polite">
