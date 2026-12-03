@@ -14,6 +14,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
 
@@ -356,7 +357,8 @@ func createJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		status = http.StatusCreated
 		// to the counter now: pay-at-the-counter, or a price the operator must look at; a Kaspi job once paid
 		if j.PaymentMethod == "pickup" || j.PriceState != "final" {
-			go notifyStaffNew(context.WithoutCancel(ctx), j.ID)
+			bg, jid := context.WithoutCancel(ctx), j.ID
+			safego.Go("print: notify staff", func() { notifyStaffNew(bg, jid) })
 		}
 	}
 	signAll(j, u.ID)
@@ -561,6 +563,7 @@ func answerPrice(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		reply(w, r, "price answer", err)
 		return
 	}
-	go notifyStaffPrice(context.WithoutCancel(ctx), id, *in.Accept)
+	bg, accept := context.WithoutCancel(ctx), *in.Accept
+	safego.Go("print: notify price", func() { notifyStaffPrice(bg, id, accept) })
 	respondJob(w, r, u, id)
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // HomeworkFeature is the switch (FEATURE_QUIZHW); FEATURE_QUIZ must be on as well.
@@ -54,7 +55,7 @@ var (
 		_, err := notify.Send(ctx, userID, notify.CatGroups, text, opts)
 		return err
 	}
-	HWAsync = func(fn func()) { go fn() }
+	HWAsync = func(fn func()) { safego.Go("quiz: homework fan-out", fn) }
 )
 
 var hwMsgs = map[string]httpx.Msg{

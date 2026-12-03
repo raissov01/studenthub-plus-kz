@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/jsx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Content loader: Google Sheets (published CSV) -> last good copy in memory -> data/*.json.
@@ -324,7 +325,7 @@ func (l *Loader) Load(ctx context.Context, now time.Time) Content {
 	var wg sync.WaitGroup
 	for i, kind := range Kinds {
 		wg.Add(1)
-		go func() {
+		safego.Go("content: load "+kind, func() {
 			defer wg.Done()
 			defer func() {
 				if v := recover(); v != nil {
@@ -333,7 +334,7 @@ func (l *Loader) Load(ctx context.Context, now time.Time) Content {
 				}
 			}()
 			parts[i] = l.loadKind(ctx, kind)
-		}()
+		})
 	}
 	wg.Wait()
 

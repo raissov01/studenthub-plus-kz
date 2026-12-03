@@ -20,6 +20,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 const (
@@ -352,7 +353,7 @@ func processAgentJob(ctx context.Context, s Settings, j claimedAgentJob) (err er
 	// Renew independently and stop waiting/running work when the row is revoked.
 	heartbeat, stopHeartbeat := context.WithCancel(cctx)
 	stopped := make(chan struct{})
-	go func() {
+	safego.Go("wabot: agent job heartbeat", func() {
 		defer close(stopped)
 		ticker := time.NewTicker(20 * time.Second)
 		defer ticker.Stop()
@@ -369,7 +370,7 @@ func processAgentJob(ctx context.Context, s Settings, j claimedAgentJob) (err er
 				}
 			}
 		}
-	}()
+	})
 	defer func() { stopHeartbeat(); <-stopped }()
 	// A quiz adapter can only publish a result by committing its durable writes
 	// alongside this job. The returned in-memory URL cannot complete a job.
@@ -451,34 +452,37 @@ func runNextAgentJob(ctx context.Context) {
 
 // StartAgentJobs is independent of the HTTP request and resumes expired leases after restart.
 func StartAgentJobs(ctx context.Context) {
-	go func() {
+	safego.Go("wabot: agent job sweeper", func() {
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
-			sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			if err := sweepAgentJobs(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
-				log.Printf("wabot: agent job cleanup unavailable")
-			}
-			if err := sweepAgentState(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
-				log.Printf("wabot: agent state cleanup unavailable")
-			}
-			if err := sweepAgentTraining(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
-				log.Printf("wabot: agent training cleanup unavailable")
-			}
-			cancel()
-			// A long provider call can occupy the generation worker for minutes.
-			// Continue recovering interrupted admissions during that interval.
-			if s := Load(); ctx.Err() == nil && agentJobsEnabled(ctx, s) {
-				pollAgentQueueIntents(ctx, s)
-			}
+			safego.Do("wabot: agent job sweep", func() {
+				sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				defer cancel()
+				if err := sweepAgentJobs(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
+					log.Printf("wabot: agent job cleanup unavailable")
+				}
+				if err := sweepAgentState(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
+					log.Printf("wabot: agent state cleanup unavailable")
+				}
+				if err := sweepAgentTraining(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
+					log.Printf("wabot: agent training cleanup unavailable")
+				}
+				cancel()
+				// A long provider call can occupy the generation worker for minutes.
+				// Continue recovering interrupted admissions during that interval.
+				if s := Load(); ctx.Err() == nil && agentJobsEnabled(ctx, s) {
+					pollAgentQueueIntents(ctx, s)
+				}
+			})
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 			}
 		}
-	}()
-	go func() {
+	})
+	safego.Go("wabot: agent jobs", func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -486,10 +490,10 @@ func StartAgentJobs(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				runNextAgentJob(ctx)
+				safego.Do("wabot: agent job", func() { runNextAgentJob(ctx) })
 			}
 		}
-	}()
+	})
 }
 
 type agentJobReport struct {

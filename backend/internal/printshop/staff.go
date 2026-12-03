@@ -15,6 +15,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
 
@@ -298,15 +299,16 @@ func act(ctx context.Context, u *auth.User, jobID int64, action, reason, proof s
 	}
 	switch action {
 	case "ready":
-		go notifyStudent(context.WithoutCancel(ctx), jobID, "ready")
+		bg := context.WithoutCancel(ctx)
+		safego.Go("print: notify student", func() { notifyStudent(bg, jobID, "ready") })
 	case "decline":
-		go func() {
-			bg := context.WithoutCancel(ctx)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("print: decline", func() {
 			notifyStudent(bg, jobID, "declined")
 			if paid {
 				refund(bg, jobID, uid(u), "staff")
 			}
-		}()
+		})
 	}
 	return j, nil
 }
@@ -423,9 +425,11 @@ func adjustPrice(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if proposed {
-		go notifyStudent(context.WithoutCancel(ctx), id, "price_proposed")
+		bg := context.WithoutCancel(ctx)
+		safego.Go("print: notify student", func() { notifyStudent(bg, id, "price_proposed") })
 	} else if j.PaymentMethod == "kaspi" && j.PriceState == "final" {
-		go notifyStudent(context.WithoutCancel(ctx), id, "price_confirmed")
+		bg := context.WithoutCancel(ctx)
+		safego.Go("print: notify student", func() { notifyStudent(bg, id, "price_confirmed") })
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"job": j})
 }

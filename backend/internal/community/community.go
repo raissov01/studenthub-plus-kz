@@ -42,6 +42,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/moderation"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/points"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Feature switches.
@@ -381,7 +382,7 @@ func tr(lang, kk, ru string) string {
 // tell sends a short message with a site link, in the recipient's language, in the background.
 func tell(ctx context.Context, userID int64, key, link string, text func(lang string) string) {
 	ctx = context.WithoutCancel(ctx)
-	go func() {
+	safego.Go("community: notify", func() {
 		lang := "kk"
 		if p, err := db.Pool(ctx); err == nil {
 			_ = p.QueryRow(ctx, `select lang from users where id = $1`, userID).Scan(&lang)
@@ -391,7 +392,7 @@ func tell(ctx context.Context, userID int64, key, link string, text func(lang st
 		if err := Notify(c, userID, body); err != nil {
 			log.Printf("community: notify %d %s: %v", userID, key, err)
 		}
-	}()
+	})
 }
 
 // ---------- reports and moderation ----------

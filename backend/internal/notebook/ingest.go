@@ -30,6 +30,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/pdf"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // EmbedDims is the stored vector size (text-embedding-3-small shortened: 2 KB per passage instead of 6 KB).
@@ -596,7 +597,7 @@ func kick(id int64, library bool) {
 		}
 	}
 	if async {
-		go work()
+		safego.Go("notebook: ingest", work)
 	} else {
 		work()
 	}

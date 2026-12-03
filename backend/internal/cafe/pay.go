@@ -19,6 +19,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
 
@@ -39,7 +40,8 @@ func merchant(ctx context.Context, cafeID int64) (payments.Merchant, error) {
 // an admin logs the cashier in again; managers are told to switch the café to pay-at-pickup meanwhile.
 func markBroken(ctx context.Context, cafeID int64, cause error) {
 	if sessions.MarkBroken(ctx, cafeID, cause) {
-		go notifyManagers(context.WithoutCancel(ctx), cafeID, "session_broken", 0)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("cafe: notify managers", func() { notifyManagers(bg, cafeID, "session_broken", 0) })
 	}
 }
 
@@ -229,7 +231,8 @@ func switchToPickup(w http.ResponseWriter, r *http.Request, u *auth.User, id int
 		fail(w, r, "switch to pickup", err)
 		return
 	}
-	go notifyStaffNew(context.WithoutCancel(ctx), id)
+	bg := context.WithoutCancel(ctx)
+	safego.Go("cafe: notify staff", func() { notifyStaffNew(bg, id) })
 	httpx.JSON(w, http.StatusOK, map[string]any{"order": o})
 }
 
@@ -617,7 +620,7 @@ var reOp = payments.ReOperation
 // StartPoller checks pending Kaspi payments every interval, fails the ones past CAFE_PAY_TIMEOUT_MIN and
 // cancels Kaspi orders left unpaid. It is the backstop for a lost webhook; cmd/server starts it.
 func StartPoller(ctx context.Context, every time.Duration) {
-	go func() {
+	safego.Go("cafe: poller", func() {
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
@@ -628,12 +631,14 @@ func StartPoller(ctx context.Context, every time.Duration) {
 				if !features.Enabled(Feature) {
 					continue
 				}
-				if _, err := Sweep(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
-					log.Printf("cafe: poller: %v", err)
-				}
+				safego.Do("cafe: sweep", func() {
+					if _, err := Sweep(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
+						log.Printf("cafe: poller: %v", err)
+					}
+				})
 			}
 		}
-	}()
+	})
 }
 
 type SweepResult struct {

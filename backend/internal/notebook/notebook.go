@@ -34,6 +34,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Feature is the switch name (FEATURE_NOTEBOOK, off unless set).
@@ -109,7 +110,7 @@ func init() {
 		if err != nil || len(names) == 0 {
 			return err
 		}
-		go removeAfterDelete(uid, names, 2*time.Second, 15)
+		safego.Go("notebook: remove files", func() { removeAfterDelete(uid, names, 2*time.Second, 15) })
 		return nil
 	})
 }

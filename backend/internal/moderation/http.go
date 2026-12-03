@@ -21,6 +21,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // HTTP side of the shared queue (06, stage 3): the admin queue for every kind and the shared
@@ -522,7 +523,8 @@ func report(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if res.First {
-		go notifyAdmins(context.WithoutCancel(r.Context()), body.Kind, body.ID, reason)
+		bg, kind, id := context.WithoutCancel(r.Context()), body.Kind, body.ID
+		safego.Go("moderation: notify admins", func() { notifyAdmins(bg, kind, id, reason) })
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "hidden": res.Hidden})
 }

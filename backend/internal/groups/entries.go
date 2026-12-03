@@ -16,6 +16,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Send delivers one member's alert through the shared dispatcher (category «groups»: switchable,
@@ -26,7 +27,7 @@ var Send = func(ctx context.Context, userID int64, text string, opts notify.Opts
 }
 
 // Async runs the fan-out after the response (tests make it synchronous).
-var Async = func(fn func()) { go fn() }
+var Async = func(fn func()) { safego.Go("groups: entries fan-out", fn) }
 
 // EntryIn is a class as the starosta enters it.
 type EntryIn struct {

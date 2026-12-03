@@ -24,6 +24,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // «Файлдан оқу» and «Неге қате?» (FEATURE_STUDYAI, on by default; docs/api/quiz.md).
@@ -232,8 +233,10 @@ func studyFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	for _, out := range outs {
 		wg.Add(1)
-		go func() {
+		safego.Go("quiz: study "+out, func() {
 			defer wg.Done()
+			// a panic in parsing the model's answer is this output's failure, not a lost result
+			defer safego.Recover("quiz: study "+out, func() { failed(out, errUpstream) })
 			switch out {
 			case "cards":
 				content, err := complete(ctx, llm.RoleDefault, []chatMsg{{"system", cardsSystemPrompt(o)}, {"user", "<notes>\n" + src + "\n</notes>"}},
@@ -298,7 +301,7 @@ func studyFromFiles(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				qs, qTitle, dropped["quiz"] = got, t, d
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

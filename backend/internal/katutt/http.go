@@ -17,6 +17,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/subgroup"
 )
 
@@ -279,7 +280,7 @@ var running sync.Mutex
 var RunTimeout = 10 * time.Minute
 
 // Background starts the admin's run detached from the request (tests make it synchronous).
-var Background = func(fn func()) { go fn() }
+var Background = func(fn func()) { safego.Go("katutt: import run", fn) }
 
 // importNow: POST /api/admin/katu-timetable/import {force?} — starts a run in the background; the report shows it.
 func importNow(w http.ResponseWriter, r *http.Request, u *auth.User) {

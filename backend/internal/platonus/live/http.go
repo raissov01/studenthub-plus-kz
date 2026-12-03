@@ -5,12 +5,14 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/platonus/legacy"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
@@ -210,7 +212,7 @@ func claimCheck(ctx context.Context, userID int64) error {
 }
 
 // RunInBackground starts fn detached from the request; tests replace it to run inline.
-var RunInBackground = func(fn func()) { go fn() }
+var RunInBackground = func(fn func()) { safego.Go("platonus live: background sync", fn) }
 
 func startManual(userID int64) {
 	RunInBackground(func() {

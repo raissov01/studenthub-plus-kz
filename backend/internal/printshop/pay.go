@@ -16,6 +16,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
 
@@ -27,7 +28,8 @@ import (
 
 func markBroken(ctx context.Context, shopID int64, cause error) {
 	if sessions.MarkBroken(ctx, shopID, cause) {
-		go notifyManagers(context.WithoutCancel(ctx), shopID, "session_broken", 0)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("print: notify managers", func() { notifyManagers(bg, shopID, "session_broken", 0) })
 	}
 }
 
@@ -188,7 +190,8 @@ func switchToPickup(w http.ResponseWriter, r *http.Request, u *auth.User, id int
 		return
 	}
 	if moved {
-		go notifyStaffNew(context.WithoutCancel(ctx), id)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("print: notify staff", func() { notifyStaffNew(bg, id) })
 	}
 	respondJob(w, r, u, id)
 }
@@ -471,7 +474,7 @@ func refundOperation(ctx context.Context, jobID, shopID int64, op string, amount
 // StartPoller checks pending Kaspi payments, cancels unpaid Kaspi jobs, and runs
 // file retention every ten minutes. Pending removals are retried even if print is disabled.
 func StartPoller(ctx context.Context, every time.Duration) {
-	go func() {
+	safego.Go("print: poller", func() {
 		t := time.NewTicker(every)
 		defer t.Stop()
 		var lastRetain time.Time
@@ -480,35 +483,40 @@ func StartPoller(ctx context.Context, every time.Duration) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				enabled := features.Enabled(Feature)
-				if time.Since(lastRetain) > 10*time.Minute {
-					lastRetain = time.Now()
-					var res RetentionResult
-					var err error
-					if enabled {
-						res, err = Retain(ctx)
-					} else {
-						res, err = purgeDeletedFiles(ctx, nil)
-					}
-					if err != nil && !errors.Is(err, db.ErrNoDB) {
-						log.Printf("print: retention: %v", err)
-					}
-					if res.Files+res.Orphans > 0 {
-						log.Printf("print: retention: expired %d jobs, removed %d job files and %d unplaced uploads", res.Jobs, res.Files, res.Orphans)
-					}
-				}
-				if !enabled {
-					continue
-				}
-				if _, err := Sweep(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
-					log.Printf("print: poller: %v", err)
-				}
-				if _, err := remindReady(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
-					log.Printf("print: reminders: %v", err)
-				}
+				safego.Do("print: poller tick", func() { pollTick(ctx, &lastRetain) })
 			}
 		}
-	}()
+	})
+}
+
+// pollTick is one round of the print poller (retention every ten minutes, then the payment sweep and reminders).
+func pollTick(ctx context.Context, lastRetain *time.Time) {
+	enabled := features.Enabled(Feature)
+	if time.Since(*lastRetain) > 10*time.Minute {
+		*lastRetain = time.Now()
+		var res RetentionResult
+		var err error
+		if enabled {
+			res, err = Retain(ctx)
+		} else {
+			res, err = purgeDeletedFiles(ctx, nil)
+		}
+		if err != nil && !errors.Is(err, db.ErrNoDB) {
+			log.Printf("print: retention: %v", err)
+		}
+		if res.Files+res.Orphans > 0 {
+			log.Printf("print: retention: expired %d jobs, removed %d job files and %d unplaced uploads", res.Jobs, res.Files, res.Orphans)
+		}
+	}
+	if !enabled {
+		return
+	}
+	if _, err := Sweep(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
+		log.Printf("print: poller: %v", err)
+	}
+	if _, err := remindReady(ctx); err != nil && !errors.Is(err, db.ErrNoDB) {
+		log.Printf("print: reminders: %v", err)
+	}
 }
 
 type SweepResult struct {

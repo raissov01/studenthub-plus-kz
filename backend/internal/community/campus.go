@@ -20,6 +20,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/points"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Campus feed («Кампус сұрақтары», FEATURE_CAMPUS).
@@ -745,7 +746,7 @@ var NotifyDigest = func(ctx context.Context, userID int64, text string) error {
 // day) into one item.
 func tellDigest(ctx context.Context, userID int64, key, link string, text func(lang string) string) {
 	ctx = context.WithoutCancel(ctx)
-	go func() {
+	safego.Go("community: digest", func() {
 		lang := "kk"
 		if p, err := db.Pool(ctx); err == nil {
 			_ = p.QueryRow(ctx, `select lang from users where id = $1`, userID).Scan(&lang)
@@ -754,7 +755,7 @@ func tellDigest(ctx context.Context, userID int64, key, link string, text func(l
 		if err := NotifyDigest(c, userID, text(lang)); err != nil {
 			log.Printf("community: digest %d %s: %v", userID, key, err)
 		}
-	}()
+	})
 }
 
 // campusBest: POST /api/campus/posts/{id}/best {answerId|null} — the asker of a question only. The
