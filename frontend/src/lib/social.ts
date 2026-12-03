@@ -25,13 +25,22 @@ export interface SocialPost {
   id: string; kind: 'channel' | 'student'; author: SocialAuthor; topic: SocialTopicRef; title: string | null; body: string;
   images: SocialImage[]; link: SocialLink | null; source_url: string | null; deadline: string | null; created_at: string;
   counts: PostCounts; my: PostMy; status: ItemStatus;
+  /** other channels that posted the same opportunity; their posts are merged into this one (Deviation 26) */
+  also_in?: SocialAlsoIn[];
 }
+export interface SocialAlsoIn { name: string; handle: string | null; url: string | null }
 export interface CommentCounts { up: number; down: number; likes: number }
 export interface CommentMy { vote: Vote; liked: boolean; is_author: boolean }
 export interface SocialComment {
   id: string; post_id: string; parent_id: string | null; depth: number; author: SocialAuthor; body: string; created_at: string;
   counts: CommentCounts; my: CommentMy; status: ItemStatus;
+  /** the viewer muted this student: shown collapsed as «Жасырылған пайдаланушы» until opened (Deviation 25) */
+  muted?: boolean;
 }
+/** GET /api/social/mutes: a channel or a student the viewer hid (students carry no handle) */
+export interface SocialMute { id: string; type: 'channel' | 'user'; name: string; handle: string | null; avatar_url: string | null; created_at: string }
+/** POST /api/social/mutes names the author by one of their items, never by an account id */
+export type MuteTarget = { post_id: string } | { comment_id: string };
 export interface FeedPage { posts: SocialPost[]; next_cursor: string | null; reaction_variant: ReactionVariant }
 /** GET /posts/{id} and the comments list carry the viewer's variant too (a deep link has no feed answer) */
 export interface PostAnswer { post: SocialPost; reaction_variant: ReactionVariant }
@@ -60,6 +69,29 @@ export function feedPath(q: FeedQuery): string {
   if (q.cursor) p.set('cursor', q.cursor);
   p.set('limit', String(q.limit ?? 20));
   return '/api/social/feed?' + p.toString();
+}
+
+/** whether two posts surely have the same author: a channel by its name and handle; a student has no public id
+    (Deviation 5), so only the post itself counts (the rest leave the list on the next load) */
+export function sameAuthor(a: SocialPost, b: SocialPost): boolean {
+  if (a.id === b.id) return true;
+  return a.author.type === 'channel' && b.author.type === 'channel' && a.author.name === b.author.name && a.author.handle === b.author.handle;
+}
+
+/** the list without the posts of the author just muted (kept by the caller for «undo») */
+export const withoutAuthor = (list: SocialPost[], of: SocialPost) => list.filter(p => !sameAuthor(p, of));
+
+/** the other channels of a merged post with a usable link each, one per name */
+export function alsoInLinks(p: SocialPost): { name: string; href: string | null }[] {
+  const seen = new Set<string>();
+  const out: { name: string; href: string | null }[] = [];
+  for (const a of p.also_in ?? []) {
+    const name = (a.name || a.handle || '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, href: safeHref(a.url) });
+  }
+  return out;
 }
 
 /** posts of the next page that are not on the list yet (a cursor page may overlap after new posts arrive) */

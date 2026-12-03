@@ -5,7 +5,8 @@ import type { Lang } from '../src/lib/types';
 
 /* «Студент ағыны» (docs/api/social.md) with every /api/social call mocked by route interception: the menu entry only
    while the API answers, the feed in both A/B reaction variants (▲▼ votes, ♥ likes) with optimistic updates and the
-   next cursor page, a post with its threaded comments (collapse, reply), the composer's checks and the moderation note. */
+   next cursor page, a post with its threaded comments (collapse, reply), the composer's checks and the moderation note,
+   hiding a channel (undo, the hidden list), a merged duplicate («Тағы N арнада») and a muted student's comment. */
 
 type Call = { method: string; path: string; body: unknown };
 const ymd = (days: number) => new Date(Date.now() + 5 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
@@ -23,6 +24,7 @@ const P1 = () => ({
   body: 'Германияда тегін магистратура. Толығы: https://daad.de/kz', images: [{ url: '/icons/icon-192.png', w: 192, h: 192 }],
   link: { url: 'https://daad.de/kz', title: 'DAAD Kazakhstan', domain: 'daad.de' }, source_url: 'https://t.me/studygrants/7673', deadline: ymd(5),
   created_at: ago(90), counts: { up: 10, down: 2, likes: 7, comments: 3 }, my: my(), status: 'published',
+  also_in: [{ name: 'GrantsKZ', handle: 'grantskz', url: 'https://t.me/grantskz/12' }],
 });
 const P2 = () => ({
   id: 'p2', kind: 'student', author: student, topic: { slug: 'qa', title_kk: 'Сұрақ-жауап', title_ru: 'Вопросы' }, title: null,
@@ -42,6 +44,7 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
   const calls: Call[] = [];
   const posts: Record<string, ReturnType<typeof P1> | ReturnType<typeof P2>> = { p1: P1(), p2: P2(), p3: P3() };
   const comments = [comment('c1', null, 'Мен былтыр тапсырдым, сұраңыз.'), comment('c2', 'c1', 'Мотивациялық хатты қалай жаздыңыз?', 1)];
+  let mutes: unknown[] = [];
   await page.route('**/api/social/**', async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -71,6 +74,15 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
         comments.push(c);
         return route.fulfill({ status: 201, json: { comment: c } });
       }
+    }
+    if (path === '/api/social/mutes') {
+      if (method === 'GET') return route.fulfill({ json: { mutes } });
+      if (method === 'POST') {
+        const m = { id: '7', type: 'channel', name: 'StudyGrants', handle: 'studygrants', avatar_url: null, created_at: ago(0) };
+        mutes = [m];
+        return route.fulfill({ status: 201, json: { mute: m } });
+      }
+      if (method === 'DELETE') { mutes = []; return route.fulfill({ status: 204, body: '' }); }
     }
     if (path === '/api/social/posts' && method === 'POST') {
       const p = { ...P2(), id: 'p9', topic: { slug: body.topic, title_kk: 'Сұрақ-жауап', title_ru: 'Вопросы' }, body: body.body, author: { ...student, name: 'Аружан Тест' }, my: my({ is_author: true }), status: 'pending' };
@@ -301,4 +313,51 @@ test('social composer: the daily limit and a missing consent say so in words', a
   answer = { status: 403, code: 'consent_required' };
   await dialog.getByRole('button', { name: t('Жариялау', 'Опубликовать') }).click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: t('Аккаунт және деректеріңіз', 'Аккаунт и ваши данные') })).toBeVisible();
+});
+
+test('social: hide a channel with undo, the hidden list, a merged post, a muted comment collapsed', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes');
+  await onboard(page, lang);
+  await page.goto('/feed');
+  const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
+  await expect(card).toHaveCount(1);
+
+  // the same opportunity from another channel
+  await card.getByRole('button', { name: t('Тағы 1 арнада', 'Ещё в каналах: 1') }).click();
+  await expect(card.getByRole('link', { name: 'GrantsKZ' })).toHaveAttribute('href', 'https://t.me/grantskz/12');
+
+  // hide the channel, then undo from the toast
+  const hide = async () => {
+    await card.getByRole('button', { name: t('Тағы әрекеттер', 'Ещё действия') }).click();
+    await page.getByRole('dialog').getByRole('button', { name: t('Бұл арнаны жасыру', 'Скрыть канал') }).click();
+    await expect(card).toHaveCount(0);
+  };
+  await hide();
+  expect(calls.filter(c => c.method === 'POST' && c.path === '/api/social/mutes').map(c => c.body)).toEqual([{ post_id: 'p1' }]);
+  await page.locator('.toast').getByRole('button', { name: t('Қайтару', 'Вернуть') }).click();
+  await expect(card).toHaveCount(1);
+  expect(calls.filter(c => c.method === 'DELETE' && c.path === '/api/social/mutes').map(c => c.body)).toEqual([{ id: '7' }]);
+
+  // hide again and bring it back from «Жасырылғандар»
+  await hide();
+  await page.getByRole('button', { name: t('Жасырылғандар', 'Скрытые') }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByText('StudyGrants')).toBeVisible();
+  await sheet.getByRole('button', { name: t('StudyGrants — қайтару', 'StudyGrants — вернуть') }).click();
+  await expect(sheet.getByText(t('Жасырылған арна не пайдаланушы жоқ. Оны жазбаның ⋯ мәзірінен жасауға болады.', 'Скрытых каналов и пользователей нет. Скрыть можно в меню ⋯ у записи.'))).toBeVisible();
+  await sheet.getByRole('button', { name: t('Жабу', 'Закрыть') }).click();
+  await expect(card).toHaveCount(1);
+
+  // a muted student's comment is collapsed until opened
+  await page.route(u => u.pathname === '/api/social/posts/p1/comments', route => route.request().method() !== 'GET' ? route.fallback() : route.fulfill({ json: {
+    comments: [{ ...comment('c5', null, 'Жасырылған студенттің пікірі'), muted: true }, comment('c6', null, 'Ашық пікір')], reaction_variant: 'votes',
+  } }));
+  await page.goto('/feed?id=p1');
+  const thread = page.locator('.sf-thread');
+  await expect(thread.getByText('Ашық пікір')).toBeVisible();
+  await expect(thread.getByText(t('Жасырылған пайдаланушы', 'Скрытый пользователь'))).toBeVisible();
+  await expect(thread.getByText('Жасырылған студенттің пікірі')).toHaveCount(0);
+  await thread.getByRole('button', { name: t('Көрсету', 'Показать'), exact: true }).click();
+  await expect(thread.getByText('Жасырылған студенттің пікірі')).toBeVisible();
 });

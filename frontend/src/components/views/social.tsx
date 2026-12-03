@@ -4,6 +4,8 @@
    Ыстық / Жаңа / Үздік with a period, cursor pages loaded on scroll), /feed?id=<uuid> a post with its threaded comments.
    Reactions follow the viewer's A/B variant from the API's answers: «votes» ▲ score ▼ or «likes» ♥ count. Every change
    is optimistic (lib/social.ts reactReducer) and rolled back on an error. Reading is open; writing asks to sign in.
+   A signed-in student may hide a channel or a student from the ⋯ menu (undo in the toast, the list under
+   «Жасырылғандар»); a merged duplicate shows the other channels under «Тағы N арнада». 
    Off (`features.social_feed`, or a 404 from the API): the screen is the neutral not-found one. */
 import './social.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,9 +23,9 @@ import {
   isOff, rememberVariant, setProbeTopics, socialApi, trackSocial, useSocial, useVariant,
 } from '@/lib/social-api';
 import {
-  buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
-  createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withReaction,
-  type CommentNode, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
+  alsoInLinks, buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
+  createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withoutAuthor, withReaction,
+  type CommentNode, type MuteTarget, type SocialMute, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   type ReportReason, type SocialAuthor, type SocialComment, type SocialPost, type SocialTopic, type SocialTopicRef,
 } from '@/lib/social';
 
@@ -273,8 +275,8 @@ function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string })
   );
 }
 
-/** «⋯»: copy the link, report (others' items), delete (own items) */
-function ItemMenu({ target, id, mine, onDelete }: { target: 'post' | 'comment'; id: string; mine: boolean; onDelete: () => void }) {
+/** «⋯»: copy the link, hide the author and report (others' items), delete (own items) */
+function ItemMenu({ target, id, mine, onDelete, mute }: { target: 'post' | 'comment'; id: string; mine: boolean; onDelete: () => void; mute?: { label: string; run: () => void } }) {
   const { tt, toast, openSheet, closeSheet } = useApp();
   const need = useNeedAccount();
   return (
@@ -283,6 +285,11 @@ function ItemMenu({ target, id, mine, onDelete }: { target: 'post' | 'comment'; 
       {target === 'post' ? (
         <button type="button" className="row" onClick={() => { closeSheet(); copyText(postUrl(id), toast, tt); }}>
           <span className="ico"><Icon n="link" /></span><span className="row-main"><span className="row-title">{tt('Сілтемені көшіру', 'Копировать ссылку')}</span></span>
+        </button>
+      ) : null}
+      {!mine && mute ? (
+        <button type="button" className="row" onClick={() => { closeSheet(); mute.run(); }}>
+          <span className="ico"><Icon n="hide" /></span><span className="row-main"><span className="row-title">{mute.label}</span></span>
         </button>
       ) : null}
       {!mine ? (
@@ -298,12 +305,58 @@ function ItemMenu({ target, id, mine, onDelete }: { target: 'post' | 'comment'; 
   );
 }
 
+/** hides the author of a post or a comment: the caller drops what it shows of them (`hidden`), the toast offers
+    «Қайтару», which removes the mute and lets the caller put it back (`restored`) */
+function useMute() {
+  const { tt, lang, toast } = useApp();
+  const need = useNeedAccount();
+  const fail = useSocialFail();
+  return useCallback(async (target: MuteTarget, channel: boolean, hidden: () => void, restored: () => void) => {
+    if (!need()) return;
+    let m: SocialMute;
+    try { m = (await socialApi.mute(target, lang)).mute; } catch (e) { toast(fail(e, 'react')); return; }
+    hidden();
+    toast(channel ? tt('Арна жасырылды', 'Канал скрыт') : tt('Пайдаланушы жасырылды', 'Пользователь скрыт'), {
+      label: tt('Қайтару', 'Вернуть'),
+      run: () => { socialApi.unmute(m.id, lang).then(restored, e => toast(errText(e))); },
+    });
+  }, [need, lang, toast, tt, fail]);
+}
+
+/** «Тағы N арнада»: the other channels that posted the same opportunity, opened on demand */
+function AlsoIn({ post }: { post: SocialPost }) {
+  const { tt } = useApp();
+  const [open, setOpen] = useState(false);
+  const links = alsoInLinks(post);
+  if (!links.length) return null;
+  const listId = `sfa-${post.id}`;
+  return (
+    <div className="sf-also">
+      <button type="button" className="link-btn sf-also-btn" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(o => !o)}>
+        {tt(`Тағы ${links.length} арнада`, `Ещё в каналах: ${links.length}`)}
+      </button>
+      {open ? (
+        <ul id={listId} className="sf-also-list tiny">
+          {links.map(l => <li key={l.name}>{l.href ? <a href={l.href} target="_blank" rel={UGC_REL}>{l.name}</a> : <span>{l.name}</span>}</li>)}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 /* ---------- the post card ---------- */
 
-function PostCard({ post, variant, patch, onTopic, detail, onDeleted }: {
+function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, onUnmuted }: {
   post: SocialPost; variant: ReactionVariant | null; patch: Patch<SocialPost>; onTopic?: (slug: string) => void; detail?: boolean; onDeleted: () => void;
+  onMuted?: () => void; onUnmuted?: () => void;
 }) {
   const { tt, lang, toast, openSheet, go } = useApp();
+  const muteAuthor = useMute();
+  const channel = post.author.type === 'channel';
+  const mute = {
+    label: channel ? tt('Бұл арнаны жасыру', 'Скрыть канал') : tt('Бұл пайдаланушыны жасыру', 'Скрыть пользователя'),
+    run: () => void muteAuthor({ post_id: post.id }, channel, () => onMuted?.(), () => onUnmuted?.()),
+  };
   const topicTitle = useTopicTitle();
   const react = usePostReact(post, patch, variant);
   const open = () => go('feed:' + post.id);
@@ -331,7 +384,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted }: {
           </span>
         </div>
         <button type="button" className="sf-act sf-dots" aria-label={tt('Тағы әрекеттер', 'Ещё действия')} aria-haspopup="dialog"
-          onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} />)}><Icon n="more" s={18} /></button>
+          onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} mute={mute} />)}><Icon n="more" s={18} /></button>
       </header>
       {post.status !== 'published' || post.deadline ? (
         <div className="badges">
@@ -354,6 +407,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted }: {
       {sourceHref ? (
         <p className="tiny muted sf-source">{tt('Дереккөз', 'Источник')}: <a href={sourceHref} target="_blank" rel={UGC_REL}>{shortUrl(sourceHref)}</a></p>
       ) : null}
+      <AlsoIn post={post} />
       <div className="sf-actions">
         {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} /> : null}
         <button type="button" className="sf-act" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
@@ -441,6 +495,15 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
 
   const patchPost = (id: string): Patch<SocialPost> => f => setSt(s => (s ? { ...s, posts: s.posts.map(p => (p.id === id ? f(p) : p)) } : s));
   const dropPost = (id: string) => setSt(s => (s ? { ...s, posts: s.posts.filter(p => p.id !== id) } : s));
+  // a muted author leaves the list at once; «Қайтару» puts the posts back where they were (pages loaded since stay)
+  const hidden = useRef<SocialPost[] | null>(null);
+  const muted = (p: SocialPost) => setSt(s => { if (!s) return s; hidden.current = s.posts; return { ...s, posts: withoutAuthor(s.posts, p) }; });
+  const unmuted = () => {
+    const before = hidden.current;
+    hidden.current = null;
+    if (before) setSt(s => (s ? { ...s, posts: mergePage(before, s.posts) } : s));
+  };
+  const openMutes = () => { if (need()) openSheet(<MutesSheet onChange={() => setRev(x => x + 1)} />); };
   const compose = () => {
     if (!need()) return;
     openSheet(<Composer topics={topics} topic={topic !== 'all' && topic !== 'following' ? topic : ''} variant={variant}
@@ -476,6 +539,9 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
       <div className="sf-sortbar">
         <Seg filter label={tt('Сұрыптау', 'Сортировка')} cur={sort} onPick={k => setSort(k as FeedSort)}
           items={[['hot', tt('Ыстық', 'Горячее')], ['new', tt('Жаңа', 'Новое')], ['top', tt('Үздік', 'Лучшее')]]} />
+        {uid > 0 ? (
+          <button type="button" className="btn ghost sf-mutes-btn" aria-haspopup="dialog" onClick={openMutes}><Icon n="hide" s={16} /> {tt('Жасырылғандар', 'Скрытые')}</button>
+        ) : null}
         {sort === 'top' ? (
           <select className="input sf-period" aria-label={tt('Кезең', 'Период')} value={period} onChange={e => setPeriod(e.target.value as FeedPeriod)}>
             <option value="day">{tt('Тәулік', 'Сутки')}</option>
@@ -495,7 +561,8 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
       ) : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={() => setRev(x => x + 1)} /> : posts.length ? (
         <div className="sf-list" aria-label={tt('Жазбалар', 'Записи')}>
-          {posts.map(p => <PostCard key={p.id} post={p} variant={variant} patch={patchPost(p.id)} onTopic={pickTopic} onDeleted={() => dropPost(p.id)} />)}
+          {posts.map(p => <PostCard key={p.id} post={p} variant={variant} patch={patchPost(p.id)} onTopic={pickTopic} onDeleted={() => dropPost(p.id)}
+            onMuted={() => muted(p)} onUnmuted={unmuted} />)}
         </div>
       ) : (
         <div className="empty"><Icon n="chat" s={28} /><span>{topic === 'following' ? tt('Жазылған тақырыптарда әзірге жазба жоқ.', 'В ваших подписках пока нет записей.') : tt('Әзірге жазба жоқ. Бірінші болып жазыңыз.', 'Пока нет записей. Напишите первым.')}</span>
@@ -508,6 +575,51 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
         </>
       ) : null}
     </>
+  );
+}
+
+/* ---------- hidden authors (sheet) ---------- */
+
+/** «Жасырылғандар»: the channels and students the viewer hid, each with «Қайтару» */
+function MutesSheet({ onChange }: { onChange: () => void }) {
+  const { tt, lang, toast, closeSheet } = useApp();
+  const [list, setList] = useState<SocialMute[] | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    let live = true;
+    socialApi.mutes(lang).then(r => { if (live) { setList(Array.isArray(r.mutes) ? r.mutes : []); setErr(''); } }, e => { if (live) setErr(errText(e)); });
+    return () => { live = false; };
+  }, [lang, rev]);
+  const restore = async (m: SocialMute) => {
+    if (busy) return;
+    setBusy(m.id);
+    try {
+      await socialApi.unmute(m.id, lang);
+      setList(l => (l ? l.filter(x => x.id !== m.id) : l));
+      onChange();
+      toast(tt(`${m.name} қайтарылды`, `${m.name}: снова в ленте`));
+    } catch (e) { toast(errText(e)); } finally { setBusy(''); }
+  };
+  return (
+    <div className="sf-menu sf-mutes">
+      <h2>{tt('Жасырылғандар', 'Скрытые')}</h2>
+      <p className="small muted">{tt('Бұл арналар мен пайдаланушылардың жазбалары сіздің лентаңызда көрсетілмейді.', 'Записи этих каналов и пользователей не показываются в вашей ленте.')}</p>
+      {err && !list ? <ErrorState kind="" err={err} retry={() => setRev(x => x + 1)} /> : !list ? <Loading /> : list.length ? (
+        <ul className="sf-mutes-list">
+          {list.map(m => (
+            <li key={m.id} className="sf-mute">
+              <Avatar a={{ type: m.type, name: m.name, handle: m.handle, avatar_url: m.avatar_url, verified: false }} small />
+              <span className="sf-mute-main"><b>{m.name}</b><span className="tiny muted">{m.type === 'channel' ? tt('Арна', 'Канал') : tt('Пайдаланушы', 'Пользователь')}</span></span>
+              <button type="button" className="btn ghost sf-mute-undo" disabled={busy === m.id} onClick={() => void restore(m)}
+                aria-label={tt(`${m.name} — қайтару`, `${m.name} — вернуть`)}>{tt('Қайтару', 'Вернуть')}</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="small muted">{tt('Жасырылған арна не пайдаланушы жоқ. Оны жазбаның ⋯ мәзірінен жасауға болады.', 'Скрытых каналов и пользователей нет. Скрыть можно в меню ⋯ у записи.')}</p>}
+      <button className="btn block secondary" type="button" onClick={closeSheet}>{tt('Жабу', 'Закрыть')}</button>
+    </div>
   );
 }
 
@@ -719,7 +831,7 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
       </div>
       {post.status === 'published' ? <CommentBox postId={post.id} parentId={null} onDone={added} root /> : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={reload} /> : tree.length ? (
-        <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} />)}</div>
+        <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} onMuteChange={reload} />)}</div>
       ) : <p className="small muted">{tt('Әзірге пікір жоқ. Бірінші болып жазыңыз.', 'Пока нет комментариев. Напишите первым.')}</p>}
     </section>
   );
@@ -755,11 +867,14 @@ function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: stri
   );
 }
 
-function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
+function CommentItem({ n, post, variant, patch, onAdded, onRemoved, onMuteChange }: {
   n: CommentNode; post: SocialPost; variant: ReactionVariant | null; patch: (id: string, f: (c: SocialComment) => SocialComment) => void;
-  onAdded: (c: SocialComment) => void; onRemoved: (c: SocialComment) => void;
+  onAdded: (c: SocialComment) => void; onRemoved: (c: SocialComment) => void; onMuteChange: () => void;
 }) {
   const { tt, lang, toast, openSheet } = useApp();
+  const muteAuthor = useMute();
+  // a muted student's comment is collapsed until the reader opens it
+  const [shown, setShown] = useState(false);
   const need = useNeedAccount();
   const fail = useSocialFail();
   const replyBtn = useRef<HTMLButtonElement>(null);
@@ -796,6 +911,27 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
     try { await socialApi.removeComment(c.id, lang); toast(tt('Пікір өшірілді', 'Комментарий удалён')); onRemoved(c); } catch (e) { toast(errText(e)); }
   };
   const closeReply = () => { setReplying(false); requestAnimationFrame(() => replyBtn.current?.focus()); };
+  const mute = { label: tt('Бұл пайдаланушыны жасыру', 'Скрыть пользователя'), run: () => void muteAuthor({ comment_id: c.id }, false, onMuteChange, onMuteChange) };
+  const children = n.children.length ? (
+    <>
+      <button type="button" className="link-btn sf-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        {open ? tt(`Жауаптарды жасыру (${replies})`, `Скрыть ответы (${replies})`) : tt(`${replies} жауапты көрсету`, `Показать ответы (${replies})`)}
+      </button>
+      {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onRemoved={onRemoved} onMuteChange={onMuteChange} />)}</div> : null}
+    </>
+  ) : null;
+  if (c.muted && !shown) {
+    return (
+      <div className={`sf-comment d${n.depth}`}>
+        <div className="sf-muted">
+          <span className="sf-ava sm" aria-hidden="true"><Icon n="hide" s={14} /></span>
+          <span className="small muted">{tt('Жасырылған пайдаланушы', 'Скрытый пользователь')}</span>
+          <button type="button" className="link-btn sf-muted-show" aria-expanded={false} onClick={() => setShown(true)}>{tt('Көрсету', 'Показать')}</button>
+        </div>
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={`sf-comment d${n.depth}`}>
       <article aria-label={tt(`${c.author.name} пікірі`, `Комментарий: ${c.author.name}`)}>
@@ -815,19 +951,12 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
               </button>
             ) : null}
             <button type="button" className="sf-act sf-dots" aria-label={tt('Пікір әрекеттері', 'Действия с комментарием')} aria-haspopup="dialog"
-              onClick={() => openSheet(<ItemMenu target="comment" id={c.id} mine={c.my.is_author} onDelete={del} />)}><Icon n="more" s={16} /></button>
+              onClick={() => openSheet(<ItemMenu target="comment" id={c.id} mine={c.my.is_author} onDelete={del} mute={c.muted ? undefined : mute} />)}><Icon n="more" s={16} /></button>
           </div>
         ) : null}
         {replying ? <CommentBox postId={post.id} parentId={c.id} onDone={onAdded} onCancel={closeReply} /> : null}
       </article>
-      {n.children.length ? (
-        <>
-          <button type="button" className="link-btn sf-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-            {open ? tt(`Жауаптарды жасыру (${replies})`, `Скрыть ответы (${replies})`) : tt(`${replies} жауапты көрсету`, `Показать ответы (${replies})`)}
-          </button>
-          {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onRemoved={onRemoved} />)}</div> : null}
-        </>
-      ) : null}
+      {children}
     </div>
   );
 }
