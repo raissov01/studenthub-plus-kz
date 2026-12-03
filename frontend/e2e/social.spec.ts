@@ -47,6 +47,7 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
     calls.push({ method, path: path + url.search, body });
     if (opts.off) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'not found' } } });
     if (path === '/api/social/topics') return route.fulfill({ json: { topics: TOPICS } });
+    if (/^\/api\/social\/topics\/[a-z]+\/follow$/.test(path)) return route.fulfill({ json: { followed: method === 'POST' } });
     if (path === '/api/social/feed') {
       const cursor = url.searchParams.get('cursor');
       if (url.searchParams.get('limit') === '1') return route.fulfill({ json: { posts: [], next_cursor: null, reaction_variant: variant } });
