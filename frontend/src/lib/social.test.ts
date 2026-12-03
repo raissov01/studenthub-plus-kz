@@ -1,0 +1,137 @@
+/* «Студент ағыны» pure logic: the comment tree, the optimistic reaction reducer, the reaction model of each A/B variant,
+   the feed query, links, time and the composer's checks. Run: npx tsx --test src/lib/social.test.ts */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildTree, countReplies, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
+  reactReducer, reactionView, relTime, shortUrl, splitLinks, withReaction, type CommentNode, type SocialComment, type SocialPost,
+} from './social';
+
+const author = { type: 'user' as const, name: 'Аружан', handle: null, avatar_url: null, verified: false };
+const com = (id: string, parent: string | null, over: Partial<SocialComment> = {}): SocialComment => ({
+  id, post_id: 'p1', parent_id: parent, depth: 0, author, body: 'мәтін ' + id, created_at: '2026-12-01T10:00:00Z',
+  counts: { up: 0, down: 0, likes: 0 }, my: { vote: 0, liked: false, is_author: false }, status: 'published', ...over,
+});
+const post = (over: Partial<SocialPost> = {}): SocialPost => ({
+  id: 'p1', kind: 'student', author, topic: { slug: 'qa', title_kk: 'Сұрақ-жауап', title_ru: 'Вопросы' }, title: null, body: 'Сәлем, бәріне!',
+  images: [], link: null, source_url: null, deadline: null, created_at: '2026-12-01T10:00:00Z',
+  counts: { up: 3, down: 1, likes: 5, comments: 2 }, my: { vote: 0, liked: false, saved: false, is_author: false }, status: 'published', ...over,
+});
+const shape = (ns: CommentNode[]): unknown => ns.map(n => [n.c.id, n.depth, shape(n.children)]);
+
+test('tree: threads by parent_id, server order kept among siblings', () => {
+  const t = buildTree([com('a', null), com('b', null), com('a1', 'a'), com('a2', 'a'), com('a1x', 'a1'), com('b1', 'b')]);
+  assert.deepEqual(shape(t), [['a', 0, [['a1', 1, [['a1x', 2, []]]], ['a2', 1, []]]], ['b', 0, [['b1', 1, []]]]]);
+  assert.equal(countReplies(t[0]), 3);
+});
+
+test('tree: depth is capped at 3, a deeper reply hangs under the depth-2 comment as a depth-3 sibling', () => {
+  const t = buildTree([com('r', null), com('d1', 'r'), com('d2', 'd1'), com('d3', 'd2'), com('d4', 'd3'), com('d5', 'd4')]);
+  assert.deepEqual(shape(t), [['r', 0, [['d1', 1, [['d2', 2, [['d3', 3, []], ['d4', 3, []], ['d5', 3, []]]]]]]]]);
+});
+
+test('tree: a missing parent or a loop makes a top-level comment; nothing is lost', () => {
+  const t = buildTree([com('x', 'gone'), com('l1', 'l2'), com('l2', 'l1'), com('ok', null)]);
+  assert.deepEqual(t.map(n => n.c.id).sort(), ['l1', 'l2', 'ok', 'x']);
+  assert.equal(buildTree([]).length, 0);
+});
+
+test('deleted comments', () => {
+  assert.ok(isDeletedComment(com('a', null, { body: '[deleted]' })));
+  assert.ok(isDeletedComment(com('a', null, { status: 'removed' })));
+  assert.ok(!isDeletedComment(com('a', null)));
+});
+
+test('variant rendering: votes show up − down with the vote, likes show the hearts', () => {
+  const p = post({ my: { vote: 1, liked: true, saved: false, is_author: false } });
+  assert.deepEqual(reactionView('votes', p.counts, p.my), { kind: 'votes', score: 2, vote: 1 });
+  assert.deepEqual(reactionView('likes', p.counts, p.my), { kind: 'likes', likes: 5, liked: true });
+  assert.deepEqual(reactionView('votes', { up: 0, down: 4, likes: 9 }, { vote: -1, liked: false }), { kind: 'votes', score: -4, vote: -1 });
+});
+
+test('vote buttons toggle: ▲ on an up-vote takes it back, ▼ switches', () => {
+  assert.equal(nextVote(0, 1), 1);
+  assert.equal(nextVote(1, 1), 0);
+  assert.equal(nextVote(1, -1), -1);
+  assert.equal(nextVote(-1, -1), 0);
+});
+
+test('optimistic reducer: votes move up/down once, likes and saves toggle, never below zero', () => {
+  let p = post();
+  p = reactReducer(p, { type: 'vote', value: 1 });
+  assert.deepEqual([p.counts.up, p.counts.down, p.my.vote], [4, 1, 1]);
+  p = reactReducer(p, { type: 'vote', value: -1 });
+  assert.deepEqual([p.counts.up, p.counts.down, p.my.vote], [3, 2, -1]);
+  p = reactReducer(p, { type: 'vote', value: 0 });
+  assert.deepEqual([p.counts.up, p.counts.down, p.my.vote], [3, 1, 0]);
+  const same = reactReducer(p, { type: 'vote', value: 0 });
+  assert.equal(same, p, 'no change -> same object');
+  p = reactReducer(p, { type: 'like', liked: true });
+  assert.deepEqual([p.counts.likes, p.my.liked], [6, true]);
+  p = reactReducer(p, { type: 'like', liked: false });
+  assert.deepEqual([p.counts.likes, p.my.liked], [5, false]);
+  p = reactReducer(p, { type: 'save', saved: true });
+  assert.equal(p.my.saved, true);
+  // a count the server already lowered cannot go negative
+  const z = reactReducer(post({ counts: { up: 0, down: 0, likes: 0, comments: 0 }, my: { vote: 1, liked: true, saved: false, is_author: false } }), { type: 'vote', value: 0 });
+  assert.equal(z.counts.up, 0);
+  assert.equal(reactReducer(z, { type: 'like', liked: false }).counts.likes, 0);
+  // comments have no «saved»: a save action leaves them alone
+  const c = com('a', null);
+  assert.equal(reactReducer(c, { type: 'save', saved: true }), c);
+  assert.equal(reactReducer(c, { type: 'like', liked: true }).counts.likes, 1);
+});
+
+test('the server answer replaces the optimistic counts; the rest of the post stays', () => {
+  const p = reactReducer(post(), { type: 'like', liked: true });
+  const r = withReaction(p, { counts: { up: 3, down: 1, likes: 10, comments: 2 }, my: { vote: 0, liked: true, saved: false, is_author: false } });
+  assert.equal(r.counts.likes, 10);
+  assert.equal(r.body, p.body);
+});
+
+test('feed query: topic, sort, period only with top, cursor and limit', () => {
+  assert.equal(feedPath({ topic: 'all', sort: 'hot', period: 'week' }), '/api/social/feed?topic=all&sort=hot&limit=20');
+  assert.equal(feedPath({ topic: 'grants', sort: 'top', period: 'month', cursor: 'abc=', limit: 10 }), '/api/social/feed?topic=grants&sort=top&period=month&cursor=abc%3D&limit=10');
+  const a = post({ id: 'a' }), b = post({ id: 'b' });
+  assert.deepEqual(mergePage([a], [a, b]).map(p => p.id), ['a', 'b']);
+});
+
+test('links: http(s), www. and t.me become links; trailing punctuation stays text', () => {
+  const s = splitLinks('Өтінім: https://daad.de/x. Арна t.me/studygrants, сайт www.bolashak.gov.kz!');
+  assert.deepEqual(s.filter(x => x.t === 'link').map(x => (x.t === 'link' ? x.href : '')), ['https://daad.de/x', 'https://t.me/studygrants', 'https://www.bolashak.gov.kz']);
+  assert.equal(s.map(x => x.v).join(''), 'Өтінім: https://daad.de/x. Арна t.me/studygrants, сайт www.bolashak.gov.kz!');
+  assert.deepEqual(splitLinks('сілтеме жоқ'), [{ t: 'text', v: 'сілтеме жоқ' }]);
+  assert.equal(shortUrl('https://t.me/studygrants/7673'), 't.me/studygrants/7673');
+});
+
+test('clamp, own media, relative time, deadline badge', () => {
+  assert.ok(!needsClamp('қысқа'));
+  assert.ok(needsClamp('а'.repeat(281)));
+  assert.ok(needsClamp('1\n2\n3\n4\n5\n6\n7'));
+  assert.equal(ownMedia('/uploads/a.jpg'), '/uploads/a.jpg');
+  assert.equal(ownMedia('//evil.example/a.jpg'), null);
+  assert.equal(ownMedia('https://cdn.example/a.jpg', 'https://siva.kz'), null);
+  assert.equal(ownMedia('https://siva.kz/u/a.jpg', 'https://siva.kz'), 'https://siva.kz/u/a.jpg');
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  assert.deepEqual(relTime('2026-12-03T11:59:30Z', now), { unit: 'now' });
+  assert.deepEqual(relTime('2026-12-03T11:55:00Z', now), { unit: 'min', n: 5 });
+  assert.deepEqual(relTime('2026-12-03T09:00:00Z', now), { unit: 'h', n: 3 });
+  assert.deepEqual(relTime('2026-12-01T12:00:00Z', now), { unit: 'd', n: 2 });
+  assert.equal(relTime('2026-11-01T12:00:00Z', now).unit, 'date');
+  assert.equal(deadlineDays('2026-12-03', '2026-12-03'), 0);
+  assert.equal(deadlineDays('2027-01-02', '2026-12-03'), 30);
+  assert.equal(deadlineDays('2027-01-03', '2026-12-03'), null);
+  assert.equal(deadlineDays('2026-12-02', '2026-12-03'), null);
+  assert.equal(deadlineDays(null), null);
+});
+
+test('composer: topic, body 10..4000, optional title and https link; body built from filled fields only', () => {
+  const d = { topic: '', title: '', body: 'қысқа', link: 'daad.de' };
+  assert.deepEqual(draftIssues(d), ['topic', 'body_short', 'link']);
+  assert.deepEqual(draftIssues({ ...d, topic: 'qa', body: 'а'.repeat(4001), link: '' }), ['body_long']);
+  assert.deepEqual(draftIssues({ topic: 'qa', title: '', body: 'Он таңбадан ұзын', link: 'https://daad.de/x' }), []);
+  assert.deepEqual(draftIssues({ topic: 'qa', title: '', body: 'Он таңбадан ұзын', link: '' }, 5, 1), ['images', 'uploading']);
+  assert.ok(linkOk('') && linkOk('https://a.kz') && !linkOk('ftp://a.kz') && !linkOk('https://localhost'));
+  assert.deepEqual(draftBody({ topic: 'qa', title: '  ', body: ' Мәтін мәтін ', link: '' }, []), { topic: 'qa', body: 'Мәтін мәтін' });
+  assert.deepEqual(draftBody({ topic: 'qa', title: 'T', body: 'B', link: 'https://a.kz' }, ['i1']), { topic: 'qa', title: 'T', body: 'B', link_url: 'https://a.kz', image_ids: ['i1'] });
+});
