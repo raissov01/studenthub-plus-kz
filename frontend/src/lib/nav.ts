@@ -55,6 +55,8 @@ export interface NavCtx {
   console?: boolean;
   /** the server offers the Platonus link (config platonusConnect) */
   platonus?: boolean;
+  /** «Студент ағыны» answered 200 (it has no config switch: the API is 404 while FEATURE_SOCIAL_FEED is off) */
+  social?: boolean;
 }
 
 export interface NavModule {
@@ -90,6 +92,8 @@ export interface NavModule {
   searchOnly?: boolean;
   /** shown only while the server offers the Platonus link (signed out, it leads to sign-in first) */
   platonus?: boolean;
+  /** shown only while /api/social answers (lib/social-api.ts useSocial) */
+  social?: boolean;
 }
 
 const m = (x: NavModule) => x;
@@ -141,6 +145,7 @@ export const MODULES: NavModule[] = [
   m({ id: 'map', view: 'map', icon: 'map', hub: 'campus-life', label: ['Кампус картасы', 'Карта кампуса'], short: ['Карта', 'Карта'], desc: ['Ғимараттар мен аудиториялар', 'Корпуса и аудитории'], keys: 'map карта аудитория корпус' }),
   m({ id: 'clubs', view: 'clubs', icon: 'sport', hub: 'campus-life', flags: ['clubs'], label: ['Клубтар', 'Клубы'], desc: ['Қызығушылық бойынша', 'По интересам'], keys: 'club клуб' }),
   m({ id: 'campus', view: 'campus', icon: 'megaphone', hub: 'campus-life', flags: ['campus'], label: ['Университет жаңалықтары', 'Новости университета'], short: ['Жаңалықтар', 'Новости вуза'], desc: ['Университет ағыны, сауалнамалар, ресми хабарлар', 'Лента вуза, опросы, официальные объявления'], keys: 'feed лента ағын кампус кампус сұрақтары вопросы кампуса ресми хабарландырулар официальные объявления announcement объявление хабарландыру university news' }),
+  m({ id: 'social', view: 'feed', icon: 'chat', hub: 'campus-life', social: true, label: ['Студент ағыны', 'Студенческая лента'], short: ['Ағын', 'Лента'], desc: ['Гранттар, тағылымдама, сұрақтар: жаз, талқыла', 'Гранты, стажировки, вопросы: пиши, обсуждай'], keys: 'social лента ағын пост post жазба пікір комментарий reddit threads қауымдастық сообщество community' }),
   m({ id: 'feedback', view: 'feedback', icon: 'feedback', hub: 'campus-life', flags: ['feedback'], label: ['Ұсыныс және шағым', 'Предложения и жалобы'], short: ['Ұсыныс, шағым', 'Жалобы'], desc: ['Анонимді түрде', 'Анонимно'], keys: 'feedback жалоба шағым' }),
   m({ id: 'cafe', view: 'cafe', icon: 'cup', hub: 'campus-life', slot: 'more', flags: ['cafe'], label: ['Кофехана', 'Кофейня'], desc: ['Алдын ала тапсырыс', 'Предзаказ'], keys: 'cafe кофе coffee асхана столовая' }),
   m({ id: 'print', view: 'print', icon: 'printer', hub: 'campus-life', slot: 'more', flags: ['print'], label: ['Полиграфия', 'Полиграфия'], desc: ['Басып шығару, көшірме', 'Печать, копии'], keys: 'print печать басып шығару принтер' }),
@@ -202,6 +207,7 @@ export function moduleOn(x: NavModule, c: NavCtx): boolean {
   if (page ? !visiblePageTabs(page, { features: c.features, signedIn: !!c.signedIn }).length : x.flags && !x.flags.every(f => c.features[f])) return false;
   if (x.console && !c.console) return false;
   if (x.platonus && !c.platonus) return false;
+  if (x.social && !c.social) return false;
   if (x.unless && c.features[x.unless]) return false;
   return true;
 }

@@ -1,0 +1,222 @@
+import type { Page, Route } from '@playwright/test';
+import { test, expect, onboard, fits, label, openFromHub } from './fixtures';
+import type { Lang } from '../src/lib/types';
+
+/* «Студент ағыны» (docs/api/social.md) with every /api/social call mocked by route interception: the menu entry only
+   while the API answers, the feed in both A/B reaction variants (▲▼ votes, ♥ likes) with optimistic updates and the
+   next cursor page, a post with its threaded comments (collapse, reply), the composer's checks and the moderation note. */
+
+type Call = { method: string; path: string; body: unknown };
+const ymd = (days: number) => new Date(Date.now() + 5 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+
+const TOPICS = [
+  { slug: 'grants', title_kk: 'Гранттар', title_ru: 'Гранты', icon: 'award', followed: false, post_count: 12 },
+  { slug: 'qa', title_kk: 'Сұрақ-жауап', title_ru: 'Вопросы', icon: 'qa', followed: false, post_count: 3 },
+];
+const channel = { type: 'channel', name: 'StudyGrants', handle: 'studygrants', avatar_url: 'https://cdn.example.org/a.png', verified: true };
+const student = { type: 'user', name: 'Дана К.', handle: null, avatar_url: null, verified: false };
+const my = (over: Record<string, unknown> = {}) => ({ vote: 0, liked: false, saved: false, is_author: false, ...over });
+const P1 = () => ({
+  id: 'p1', kind: 'channel', author: channel, topic: { slug: 'grants', title_kk: 'Гранттар', title_ru: 'Гранты' }, title: 'DAAD магистратура гранты',
+  body: 'Германияда тегін магистратура. Толығы: https://daad.de/kz', images: [{ url: '/icons/icon-192.png', w: 192, h: 192 }],
+  link: { url: 'https://daad.de/kz', title: 'DAAD Kazakhstan', domain: 'daad.de' }, source_url: 'https://t.me/studygrants/7673', deadline: ymd(5),
+  created_at: ago(90), counts: { up: 10, down: 2, likes: 7, comments: 3 }, my: my(), status: 'published',
+});
+const P2 = () => ({
+  id: 'p2', kind: 'student', author: student, topic: { slug: 'qa', title_kk: 'Сұрақ-жауап', title_ru: 'Вопросы' }, title: null,
+  body: 'IELTS-ке қалай дайындалдыңыздар? Кеңес беріңіздерші.', images: [], link: null, source_url: null, deadline: null,
+  created_at: ago(5), counts: { up: 1, down: 0, likes: 2, comments: 0 }, my: my(), status: 'published',
+});
+const P3 = () => ({ ...P2(), id: 'p3', body: 'Екінші беттегі жазба: стипендия туралы сұрақ.', created_at: ago(600) });
+const comment = (id: string, parent: string | null, body: string, depth = 0) => ({
+  id, post_id: 'p1', parent_id: parent, depth, author: { ...student, name: id === 'c1' ? 'Айбек' : 'Дана К.' }, body, created_at: ago(30),
+  counts: { up: 2, down: 0, likes: 1 }, my: { vote: 0, liked: false, is_author: false }, status: 'published',
+});
+
+async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean } = {}) {
+  await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
+  const calls: Call[] = [];
+  const posts: Record<string, ReturnType<typeof P1> | ReturnType<typeof P2>> = { p1: P1(), p2: P2(), p3: P3() };
+  const comments = [comment('c1', null, 'Мен былтыр тапсырдым, сұраңыз.'), comment('c2', 'c1', 'Мотивациялық хатты қалай жаздыңыз?', 1)];
+  await page.route('**/api/social/**', async (route: Route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const method = req.method(), path = url.pathname;
+    const body = req.postData() ? req.postDataJSON() : null;
+    calls.push({ method, path: path + url.search, body });
+    if (opts.off) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'not found' } } });
+    if (path === '/api/social/topics') return route.fulfill({ json: { topics: TOPICS } });
+    if (/^\/api\/social\/topics\/[a-z]+\/follow$/.test(path)) return route.fulfill({ json: { followed: method === 'POST' } });
+    if (path === '/api/social/feed') {
+      const cursor = url.searchParams.get('cursor');
+      if (url.searchParams.get('limit') === '1') return route.fulfill({ json: { posts: [], next_cursor: null, reaction_variant: variant } });
+      if (cursor === 'c2') return route.fulfill({ json: { posts: [posts.p3], next_cursor: null, reaction_variant: variant } });
+      const topic = url.searchParams.get('topic');
+      const list = [posts.p1, posts.p2].filter(p => topic === 'all' || topic === 'following' || p.topic.slug === topic);
+      return route.fulfill({ json: { posts: list, next_cursor: topic === 'all' ? 'c2' : null, reaction_variant: variant } });
+    }
+    const m = path.match(/^\/api\/social\/posts\/(p\d)(\/.*)?$/);
+    if (m) {
+      const p = posts[m[1]];
+      if (method === 'GET' && !m[2]) return route.fulfill({ json: { post: p } });
+      if (m[2] === '/vote') { p.my = { ...p.my, vote: body.value }; p.counts = { ...p.counts, up: 10 + (body.value === 1 ? 1 : 0), down: 2 + (body.value === -1 ? 1 : 0) }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
+      if (m[2] === '/like') { p.my = { ...p.my, liked: body.liked }; p.counts = { ...p.counts, likes: P1().counts.likes + (body.liked ? 1 : 0) }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
+      if (m[2] === '/save') { p.my = { ...p.my, saved: body.saved }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
+      if (m[2]?.startsWith('/comments') && method === 'GET') return route.fulfill({ json: { comments } });
+      if (m[2] === '/comments' && method === 'POST') {
+        const c = { ...comment('c' + (comments.length + 1), body.parent_id ?? null, body.body), author: { ...student, name: 'Аружан Тест' }, my: { vote: 0, liked: false, is_author: true } };
+        comments.push(c);
+        return route.fulfill({ status: 201, json: { comment: c } });
+      }
+    }
+    if (path === '/api/social/posts' && method === 'POST') {
+      const p = { ...P2(), id: 'p9', topic: { slug: body.topic, title_kk: 'Сұрақ-жауап', title_ru: 'Вопросы' }, body: body.body, author: { ...student, name: 'Аружан Тест' }, my: my({ is_author: true }), status: 'pending' };
+      return route.fulfill({ status: 201, json: { post: p } });
+    }
+    return route.fulfill({ status: 501, json: { error: { code: 'unmocked_social' } } });
+  });
+  return { calls };
+}
+
+test('social feed, «votes» variant: menu entry, cards, optimistic ▲, topic chip, next page', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes');
+  await onboard(page, lang);
+  await openFromHub(page, 'campus-life', t('Студент ағыны', 'Студенческая лента'));
+  await expect(page).toHaveURL(/\/feed$/);
+
+  const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('img', { name: t('Расталған арна', 'Проверенный канал') })).toBeVisible();
+  await expect(card.locator('.sf-deadline')).toContainText(t('5 күн қалды', 'осталось 5 дн.'));
+  await expect(card.getByRole('link', { name: 't.me/studygrants/7673' })).toHaveAttribute('href', 'https://t.me/studygrants/7673');
+  await expect(card.locator('.sf-body a[href="https://daad.de/kz"]')).toBeVisible();
+  await expect(card.locator('.sf-linkcard')).toContainText('DAAD Kazakhstan');
+  await expect(card.locator('.sf-imgs img')).toHaveCount(1);
+  // the channel avatar is on another origin (CSP img-src 'self'): its letter is shown instead
+  await expect(card.locator('img.sf-ava')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: t('Ұнату, 7', 'Нравится, 7') })).toHaveCount(0);
+
+  const up = card.getByRole('button', { name: t('Жоғары дауыс', 'Голос за') });
+  await expect(up).toHaveAttribute('aria-pressed', 'false');
+  await expect(card.locator('.sf-score')).toHaveText('8');
+  await up.click();
+  await expect(up).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.locator('.sf-score')).toHaveText('9');
+  expect(calls.find(c => c.path === '/api/social/posts/p1/vote')?.body).toEqual({ value: 1 });
+  await card.getByRole('button', { name: t('Сақтау', 'Сохранить') }).click();
+  await expect(card.getByRole('button', { name: t('Сақталғаннан алу', 'Убрать из сохранённых') })).toHaveAttribute('aria-pressed', 'true');
+  await fits(page);
+
+  // the next cursor page comes in at the end of the list (on a short list it loads as soon as the end is near)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.getByText('Екінші беттегі жазба')).toBeVisible();
+  await expect(page.getByRole('button', { name: t('Тағы көрсету', 'Показать ещё') })).toHaveCount(0);
+  expect(calls.some(c => c.path.includes('cursor=c2'))).toBe(true);
+
+  // a topic chip filters, and its bar follows the topic
+  await page.getByRole('group', { name: t('Тақырыптар', 'Темы') }).getByRole('button', { name: t('Сұрақ-жауап', 'Вопросы') }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: t('Жазылу', 'Подписаться') }).click();
+  await expect(page.getByRole('button', { name: t('Жазылдыңыз', 'Вы подписаны') })).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.some(c => c.method === 'POST' && c.path === '/api/social/topics/qa/follow')).toBe(true);
+
+  // «Үздік» asks for a period
+  await page.getByRole('button', { name: t('Үздік', 'Лучшее') }).click();
+  await expect(page.getByLabel(t('Кезең', 'Период'))).toBeVisible();
+  await expect.poll(() => calls.some(c => c.path.includes('sort=top&period=week'))).toBe(true);
+});
+
+test('social feed, «likes» variant: ♥ with an optimistic count, no vote arrows', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'likes');
+  await onboard(page, lang);
+  await page.goto('/feed');
+  const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: t('Жоғары дауыс', 'Голос за') })).toHaveCount(0);
+  const heart = card.getByRole('button', { name: t('Ұнату, 7', 'Нравится, 7') });
+  await expect(heart).toHaveAttribute('aria-pressed', 'false');
+  await heart.click();
+  await expect(card.getByRole('button', { name: t('Ұнату, 8', 'Нравится, 8') })).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.find(c => c.path === '/api/social/posts/p1/like')?.body).toEqual({ liked: true });
+  await fits(page);
+});
+
+test('social post: threaded comments collapse, a reply and a new comment are sent', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes');
+  await onboard(page, lang);
+  await page.goto('/feed');
+  await page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' }).getByRole('link', { name: 'DAAD магистратура гранты' }).click();
+  await expect(page).toHaveURL(/\/feed\?id=p1$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'DAAD магистратура гранты' })).toBeVisible();
+
+  const thread = page.locator('.sf-thread');
+  await expect(thread.getByText('Мен былтыр тапсырдым, сұраңыз.')).toBeVisible();
+  const reply = thread.getByText('Мотивациялық хатты қалай жаздыңыз?');
+  await expect(reply).toBeVisible();
+  const toggle = thread.getByRole('button', { name: t('Жауаптарды жасыру (1)', 'Скрыть ответы (1)') });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(reply).toHaveCount(0);
+  await thread.getByRole('button', { name: t('1 жауапты көрсету', 'Показать ответы (1)') }).click();
+  await expect(reply).toBeVisible();
+
+  // a reply under the first comment
+  await thread.locator('.sf-comment.d0 > article').getByRole('button', { name: t('Жауап беру', 'Ответить') }).first().click();
+  await page.locator('#sfReply-c1').fill('Рақмет, сұрайын!');
+  await page.locator('.sf-thread form').getByRole('button', { name: t('Жауап беру', 'Ответить') }).click();
+  await expect(thread.getByText('Рақмет, сұрайын!')).toBeVisible();
+  expect(calls.find(c => c.method === 'POST' && c.path === '/api/social/posts/p1/comments')?.body).toEqual({ body: 'Рақмет, сұрайын!', parent_id: 'c1' });
+
+  // a new top-level comment
+  await page.locator('#sfCommentBox').fill('Мерзімі қашан аяқталады?');
+  await page.locator('.sf-comments > form').getByRole('button', { name: t('Жіберу', 'Отправить') }).click();
+  await expect(thread.getByText('Мерзімі қашан аяқталады?')).toBeVisible();
+  expect(calls.filter(c => c.method === 'POST' && c.path === '/api/social/posts/p1/comments').at(-1)?.body).toEqual({ body: 'Мерзімі қашан аяқталады?' });
+  await expect(page.getByRole('heading', { name: t('Пікірлер (5)', 'Комментарии (5)') })).toBeVisible();
+  await fits(page);
+});
+
+test('social composer: topic, body length and link are checked; a flagged post shows «модерацияда»', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'likes');
+  await onboard(page, lang);
+  await page.goto('/feed');
+  await page.getByRole('button', { name: t('Пост жазу', 'Написать пост') }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: t('Жаңа пост', 'Новый пост') })).toBeVisible();
+  const publish = dialog.getByRole('button', { name: t('Жариялау', 'Опубликовать') });
+
+  await publish.click();
+  await expect(dialog.getByText(t('Тақырыпты таңдаңыз', 'Выберите тему'))).toBeVisible();
+  await expect(dialog.getByText(t('Мәтін кемінде 10 таңба болсын', 'Текст не короче 10 символов'))).toBeVisible();
+  await dialog.getByLabel(t('Тақырып', 'Тема'), { exact: true }).selectOption('qa');
+  await dialog.getByLabel(t('Мәтін', 'Текст'), { exact: true }).fill('Қысқа');
+  await dialog.getByLabel(t('Сілтеме (міндетті емес)', 'Ссылка (необязательно)')).fill('daad.de');
+  await expect(dialog.getByText(t('Сілтеме https:// деп басталуы керек', 'Ссылка должна начинаться с https://'))).toBeVisible();
+  await publish.click();
+  expect(calls.some(c => c.method === 'POST' && c.path === '/api/social/posts')).toBe(false);
+
+  await dialog.getByLabel(t('Мәтін', 'Текст'), { exact: true }).fill('Кім IELTS-ке бірге дайындалғысы келеді?');
+  await dialog.getByLabel(t('Сілтеме (міндетті емес)', 'Ссылка (необязательно)')).fill('');
+  await publish.click();
+  await expect(dialog.getByRole('heading', { name: t('Жазба модерацияда', 'Запись на модерации') })).toBeVisible();
+  expect(calls.find(c => c.method === 'POST' && c.path === '/api/social/posts')?.body).toEqual({ topic: 'qa', body: 'Кім IELTS-ке бірге дайындалғысы келеді?' });
+  await dialog.getByRole('button', { name: t('Түсінікті', 'Понятно') }).click();
+  const mine = page.locator('article.sf-card').filter({ hasText: 'Кім IELTS-ке бірге дайындалғысы келеді?' });
+  await expect(mine.getByText(t('Модерацияда', 'На модерации'))).toBeVisible();
+});
+
+test('social feed off (404): no menu entry, /feed is the neutral not-found screen', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang, 'votes', { off: true });
+  await onboard(page, lang);
+  await page.goto('/campus-life');
+  await expect(page.locator('.hub .hub-sec').first()).toBeVisible();
+  await expect(page.locator('.hub').getByText(t('Студент ағыны', 'Студенческая лента'))).toHaveCount(0);
+  await page.goto('/feed');
+  await expect(page.getByRole('heading', { name: t('Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
+});

@@ -16,6 +16,7 @@ import { Tile, TileGrid, usePinToggle } from '@/components/views/tiles';
 import type { SectionData } from '@/lib/sections';
 import { ConsentSheet, SignInSheet } from '@/components/views/account';
 import { hasAccount } from '@/components/views/common';
+import { useSocialOn } from '@/lib/social-api';
 
 /** what the section counts are taken from: the feed and the switches (lib/sections.ts SectionData) */
 export function useSectionData(): SectionData {
@@ -36,7 +37,8 @@ export function useNavCtx(): NavCtx {
   const role = acc.user?.role;
   const hasConsole = !!acc.user && (role === 'admin' || !!acc.console || !!acc.user.scopes?.length);
   const platonus = !!cfg.platonusConnect;
-  return useMemo(() => ({ features: cfg.features, sections, signedIn: !!acc.user, console: hasConsole, platonus }), [cfg.features, sections, acc.user, hasConsole, platonus]);
+  const social = useSocialOn(useApp().lang);
+  return useMemo(() => ({ features: cfg.features, sections, signedIn: !!acc.user, console: hasConsole, platonus, social }), [cfg.features, sections, acc.user, hasConsole, platonus, social]);
 }
 
 /** open a module */
