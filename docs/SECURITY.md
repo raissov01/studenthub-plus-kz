@@ -122,7 +122,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/me/doc-checklists/{key}` | signed-in (own rows, RLS) | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
 | DELETE | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS) | yes | yes | — |
-| DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists) | yes | no (no input) | platonus |
+| DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists; open while the Platonus switches are off so stored credentials can be removed, calls nobody) | yes | no (no input) | platonus |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
