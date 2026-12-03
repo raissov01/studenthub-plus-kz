@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
-  reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialPost,
+  reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, trustLock, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialMe, type SocialPost,
 } from './social';
 
 const author = { type: 'user' as const, name: 'Аружан', handle: null, avatar_url: null, verified: false };
@@ -202,4 +202,18 @@ test('react queue: a failure drops the remembered intent and hands back the snap
   q({ type: 'vote', value: 0 }, 9); // idle again: sends
   await new Promise(r => setTimeout(r, 0));
   assert.deepEqual(sent, [1, 0]);
+});
+
+const me = (over: Partial<SocialMe> = {}): SocialMe => ({
+  trust_level: 0, posts_held: true, demoted_until: null,
+  limits: { posts_per_day: 1, comments_per_day: 10, posts_left: 1, comments_left: 10, links: false, images: false },
+  next_level_hint: { level: 1, days_left: 2, comments_left: 3, activity_left: 0, reactions_left: 0, clean_days_left: 0 }, ...over,
+});
+
+test('trust lock: a new account is told what unlocks links and images, TL1+ and signed-out see none', () => {
+  assert.deepEqual(trustLock(me()), { demoted: false, days: 2, comments: 3 });
+  assert.deepEqual(trustLock(me({ demoted_until: '2026-12-10T10:00:00Z' })), { demoted: true, days: 2, comments: 3 });
+  assert.equal(trustLock(null), null);
+  assert.equal(trustLock(me({ trust_level: 1, limits: { posts_per_day: 5, comments_per_day: 60, posts_left: 5, comments_left: 60, links: true, images: true }, next_level_hint: null })), null);
+  assert.deepEqual(trustLock(me({ next_level_hint: null })), { demoted: false, days: 0, comments: 0 });
 });

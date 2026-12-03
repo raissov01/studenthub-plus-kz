@@ -13,7 +13,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
 
-// HideAfter is the number of distinct reporters that hides an item until a moderator decides (SOCIAL_REPORTS_HIDE, 3).
+// HideAfter is the report weight (one per student, two for a TL2 member) that hides an item until a moderator decides (SOCIAL_REPORTS_HIDE, 3).
 func HideAfter() int { return max(config.Int("SOCIAL_REPORTS_HIDE", 3), 1) }
 
 var reasons = map[string]bool{"spam": true, "abuse": true, "wrong": true, "other": true}
@@ -53,7 +53,12 @@ func report(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	table, column := t[0], t[1]
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	trust, err := trustOf(ctx, u)
+	if respond(w, r, "trust", err) {
+		return
+	}
+	weight := reportWeight(trust)
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var owner *int64
 		var status string
 		if err := tx.QueryRow(ctx, `select user_id, status from `+table+` where id = $1::uuid for update`, in.ID).Scan(&owner, &status); err != nil {
@@ -68,12 +73,12 @@ func report(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if status != StatusPublished { // already waiting for a moderator
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `insert into social_reports (reporter_id, `+column+`, reason, note) values ($1, $2::uuid, $3, nullif($4, ''))
-			on conflict (reporter_id, `+column+`) where `+column+` is not null do nothing`, u.ID, in.ID, in.Reason, note); err != nil {
+		if _, err := tx.Exec(ctx, `insert into social_reports (reporter_id, `+column+`, reason, note, weight) values ($1, $2::uuid, $3, nullif($4, ''), $5)
+			on conflict (reporter_id, `+column+`) where `+column+` is not null do nothing`, u.ID, in.ID, in.Reason, note, weight); err != nil {
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `select count(distinct reporter_id) from social_reports where `+column+` = $1::uuid and resolved_at is null`, in.ID).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `select coalesce(sum(weight), 0)::int from social_reports where `+column+` = $1::uuid and resolved_at is null`, in.ID).Scan(&n); err != nil {
 			return err
 		}
 		if n >= HideAfter() {
@@ -91,7 +96,8 @@ func report(w http.ResponseWriter, r *http.Request, u *auth.User) {
 // setStatus is a moderator's decision: the new status, the open reports closed, one audit_log row.
 func setStatus(ctx context.Context, tx pgx.Tx, target, id, status string, actor int64) error {
 	t := tables[target]
-	tag, err := tx.Exec(ctx, `update `+t[0]+` set status = $2, hold_reason = null where id = $1::uuid`, id, status)
+	tag, err := tx.Exec(ctx, `update `+t[0]+` set status = $2::text, hold_reason = null,
+		removed_at = case when $2::text = 'removed' then now() end where id = $1::uuid`, id, status)
 	if err != nil {
 		return err
 	}

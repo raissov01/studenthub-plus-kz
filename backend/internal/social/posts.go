@@ -83,9 +83,18 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		seen[id] = true
 	}
 	ctx := r.Context()
+	trust, err := trustOf(ctx, u)
+	if respond(w, r, "trust", err) {
+		return
+	}
+	lim := limitsOf(trust)
+	if !lim.Links && (link != "" || len(in.ImageIDs) > 0 || hasLink(title, body)) {
+		fail(w, r, lockedCode(trust), http.StatusForbidden)
+		return
+	}
 	// the topic is checked before the daily budget is spent
 	var topicID int
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `select id from social_topics where slug = $1`, in.Topic).Scan(&topicID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return refuse("bad_topic", http.StatusBadRequest)
@@ -95,13 +104,15 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if respond(w, r, "post topic", err) {
 		return
 	}
-	if !dailyAllowed(ctx, "post", u.ID, config.Int("SOCIAL_POSTS_PER_DAY", 5)) {
+	if !dailyAllowed(ctx, "post", u.ID, lim.PostsPerDay) {
 		fail(w, r, "daily_limit", http.StatusTooManyRequests)
 		return
 	}
 	status, hold := StatusPublished, ""
 	if Flagged(title + "\n" + body) {
 		status, hold = StatusPending, "filter"
+	} else if trust.Pending {
+		status, hold = StatusPending, "trust"
 	}
 	var p Post
 	err = db.Tx(ctx, func(tx pgx.Tx) error {

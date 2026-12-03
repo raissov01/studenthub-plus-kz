@@ -24,7 +24,7 @@ import {
   buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
   createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withReaction,
   type CommentNode, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
-  type ReportReason, type SocialAuthor, type SocialComment, type SocialPost, type SocialTopic, type SocialTopicRef,
+  trustLock, type ReportReason, type SocialAuthor, type SocialComment, type SocialMe, type SocialPost, type SocialTopic, type SocialTopicRef,
 } from '@/lib/social';
 
 export function SocialScreen() {
@@ -527,8 +527,11 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
+  const [me, setMe] = useState<SocialMe | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const draft = useDraft('social.post', d, setD);
+  useEffect(() => { let live = true; socialApi.me(lang).then(m => { if (live) setMe(m); }, () => undefined); return () => { live = false; }; }, [lang]);
+  const lock = trustLock(me);
   const picsRef = useRef(pics);
   useEffect(() => { picsRef.current = pics; }, [pics]);
   useEffect(() => () => picsRef.current.forEach(p => URL.revokeObjectURL(p.preview)), []);
@@ -592,8 +595,13 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
         <span id="sfBodyCount" className={`tiny num ${n > SOCIAL_LIMITS.body ? 'urgent' : 'muted'}`}>{n} / {SOCIAL_LIMITS.body}</span>
         {show('body_short') ? <span className="small urgent" role="alert">{tt(`Мәтін кемінде ${SOCIAL_LIMITS.bodyMin} таңба болсын`, `Текст не короче ${SOCIAL_LIMITS.bodyMin} символов`)}</span> : null}
         {show('body_long') ? <span className="small urgent" role="alert">{tt(`Мәтін ${SOCIAL_LIMITS.body} таңбадан аспасын`, `Текст не длиннее ${SOCIAL_LIMITS.body} символов`)}</span> : null}</div>
+      {lock ? (
+        <p className="small sf-lock" role="note">{lock.demoted
+          ? tt(`Модератор жазбаңызды өшіргендіктен ${lock.days} күн ішінде сілтеме мен сурет қосуға болмайды.`, `Модератор удалил вашу запись, поэтому ещё ${lock.days} дн. нельзя добавлять ссылки и изображения.`)
+          : tt(`Жаңа аккаунтта сілтеме мен сурет жоқ. Ашылады: ${lock.days} күннен және ${lock.comments} пікір жариялағаннан кейін.`, `В новом аккаунте нет ссылок и изображений. Откроется через ${lock.days} дн. и после ${lock.comments} опубликованных комментариев.`)}</p>
+      ) : null}
       <div className="field"><label htmlFor="sfLink">{tt('Сілтеме (міндетті емес)', 'Ссылка (необязательно)')}</label>
-        <input className="input" id="sfLink" type="url" inputMode="url" placeholder="https://" value={d.link} onChange={e => set({ link: e.target.value })} aria-invalid={show('link')} />
+        <input className="input" id="sfLink" type="url" inputMode="url" placeholder="https://" value={d.link} disabled={!!lock} onChange={e => set({ link: e.target.value })} aria-invalid={show('link')} />
         {show('link') ? <span className="small urgent" role="alert">{tt('Сілтеме https:// деп басталып, кодталған түрі 500 таңбадан аспауы керек (кирилл әріптері ұзартады)', 'Ссылка должна начинаться с https://, а в закодированном виде быть не длиннее 500 символов (кириллица удлиняет)')}</span> : null}</div>
       <div className="field"><span className="lbl">{tt(`Суреттер (${SOCIAL_LIMITS.images}-ке дейін)`, `Изображения (до ${SOCIAL_LIMITS.images})`)}</span>
         <div className="sf-thumbs">
@@ -604,15 +612,19 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
               <button type="button" className="sf-x" aria-label={tt(`${i + 1}-суретті алып тастау`, `Убрать изображение ${i + 1}`)}
                 onClick={() => { URL.revokeObjectURL(p.preview); setPics(ps => ps.filter(x => x.id !== p.id)); }}><Icon n="x" s={14} /></button></span>
           ))}
-          {pics.length + up < SOCIAL_LIMITS.images ? (
+          {pics.length + up < SOCIAL_LIMITS.images && !lock ? (
             <label className="sf-thumb sf-add"><Icon n="image" s={22} /><span className="tiny">{up ? tt('Жүктелуде…', 'Загрузка…') : tt('Қосу', 'Добавить')}</span>
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="visually-hidden" onChange={e => void pick(e.target.files)} /></label>
           ) : null}
         </div></div>
-      <p className="tiny muted">{tt('Жеке деректер, қорлау, жарнама жоқ. Күніне 5 постқа дейін. Кейбір жазбалар модерациядан кейін шығады.', 'Без личных данных, оскорблений и рекламы. До 5 постов в день. Некоторые записи выходят после модерации.')}</p>
+      <p className="tiny muted">{tt('Жеке деректер, қорлау, жарнама жоқ. Кейбір жазбалар модерациядан кейін шығады.', 'Без личных данных, оскорблений и рекламы. Некоторые записи выходят после модерации.')}</p>
+      {me ? (
+        <p className="small sf-quota" role="status">{tt(`Бүгін қалды: ${me.limits.posts_left} / ${me.limits.posts_per_day} пост`, `Сегодня осталось: ${me.limits.posts_left} из ${me.limits.posts_per_day} постов`)}
+          {me.posts_held ? ' ' + tt('Алғашқы жазбалар модератор тексергеннен кейін шығады.', 'Первые записи выходят после проверки модератором.') : ''}</p>
+      ) : null}
       <DraftNote d={draft} onDiscard={() => setD(blank)} />
       <ErrorLine err={err} />
-      <button className="btn block" type="submit" disabled={busy || up > 0}>{tt('Жариялау', 'Опубликовать')}</button>
+      <button className="btn block" type="submit" disabled={busy || up > 0 || (me !== null && me.limits.posts_left < 1)}>{tt('Жариялау', 'Опубликовать')}</button>
     </form>
   );
 }

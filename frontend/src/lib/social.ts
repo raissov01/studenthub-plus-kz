@@ -42,6 +42,19 @@ export interface ReactAnswer<C, M> { counts: C; my: M }
 export interface UploadedImage { id: string; url: string; w: number; h: number }
 export interface NewPost { topic: string; title?: string; body: string; link_url?: string; image_ids?: string[] }
 
+/** GET /api/social/me: the viewer's trust level (docs/SOCIAL.md), what it allows today and what the next level needs */
+export interface SocialLimits { posts_per_day: number; comments_per_day: number; posts_left: number; comments_left: number; links: boolean; images: boolean }
+export interface NextLevelHint { level: number; days_left: number; comments_left: number; activity_left: number; reactions_left: number; clean_days_left: number }
+export interface SocialMe { trust_level: 0 | 1 | 2; limits: SocialLimits; next_level_hint: NextLevelHint | null; demoted_until: string | null; posts_held: boolean }
+
+/** why links and images are locked (null = they are open): a moderator's removal within 7 days, or a new account */
+export interface TrustLock { demoted: boolean; days: number; comments: number }
+export function trustLock(me: SocialMe | null): TrustLock | null {
+  if (!me || (me.limits.links && me.limits.images)) return null;
+  const h = me.next_level_hint;
+  return { demoted: !!me.demoted_until, days: h?.days_left ?? 0, comments: h?.comments_left ?? 0 };
+}
+
 export const isVariant = (v: unknown): v is ReactionVariant => v === 'votes' || v === 'likes';
 
 /* ---------- limits (the server's; docs/api/social.md) ---------- */

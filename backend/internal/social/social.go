@@ -77,6 +77,7 @@ func Routes(mux httpx.Router) {
 	h("POST /api/social/topics/{slug}/follow", write(followTopic(true)))
 	h("DELETE /api/social/topics/{slug}/follow", write(followTopic(false)))
 
+	h("GET /api/social/me", read(myTrust))
 	h("GET /api/social/feed", read(feed))
 	h("GET /api/social/posts/{id}", read(getPost))
 	h("POST /api/social/posts", write(createPost))
@@ -189,9 +190,13 @@ var msgs = map[string]httpx.Msg{
 	"own_item":         {KK: "Өз жазбаңызға шағым жасалмайды.", RU: "На свою запись пожаловаться нельзя."},
 	"image_too_large":  {KK: "Сурет тым үлкен (ең көбі 5 МБ).", RU: "Изображение слишком большое (максимум 5 МБ)."},
 	"deleted":          {KK: "Өшірілген пікір қайта жарияланбайды.", RU: "Удалённый комментарий нельзя опубликовать снова."},
-	"image_invalid":    {KK: "Суретті қабылдау мүмкін болмады (JPEG, PNG не WebP, 5 МБ дейін).", RU: "Изображение не принято (JPEG, PNG или WebP, до 5 МБ)."},
-	"forbidden":        httpx.MsgForbid,
-	"not_found":        httpx.MsgNotFound,
+	"trust_locked": {KK: "Жаңа аккаунтта сілтеме мен сурет жоқ. Аккаунт 3 күн болып, 3 пікір жариялағаннан кейін ашылады.",
+		RU: "В новом аккаунте нельзя добавлять ссылки и изображения. Откроется, когда аккаунту исполнится 3 дня и вы опубликуете 3 комментария."},
+	"trust_demoted": {KK: "Модератор жазбаңызды өшіргендіктен, 7 күн бойы сілтеме мен сурет қосуға болмайды.",
+		RU: "Модератор удалил вашу запись, поэтому 7 дней нельзя добавлять ссылки и изображения."},
+	"image_invalid": {KK: "Суретті қабылдау мүмкін болмады (JPEG, PNG не WebP, 5 МБ дейін).", RU: "Изображение не принято (JPEG, PNG или WebP, до 5 МБ)."},
+	"forbidden":     httpx.MsgForbid,
+	"not_found":     httpx.MsgNotFound,
 }
 
 func fail(w http.ResponseWriter, r *http.Request, code string, status int) {

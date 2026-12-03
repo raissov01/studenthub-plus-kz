@@ -40,6 +40,7 @@ Post = {
 `GET /api/social/posts/{id}` → `{ "post": Post }`
 `POST /api/social/posts` (login) body `{ "topic": slug, "title"?: string, "body": string, "link_url"?: string, "image_ids"?: [string] }`
 → `{ "post": Post }` (status `pending` if moderation flags it, otherwise `published`). Limits: 5 posts/day/user, body 10..4000 chars.
+`GET /api/social/me` (login) → trust level, see Deviations 24.
 `DELETE /api/social/posts/{id}` (author or admin) → 204
 Images: reuse the existing upload/safemedia flow; if none fits, `POST /api/social/images` multipart `file` → `{ "id", "url", "w", "h" }` (jpeg/png/webp, ≤5 MB).
 
@@ -161,3 +162,16 @@ section lists what the contract left open and the few places where the closest s
 23. **Link length.** `link_url` must be http(s) with a host; the limit (500 characters) is checked on the normalized,
     percent-encoded form that is stored (Cyrillic grows about 3x), so a long `kk.wikipedia.org` link is `400 bad_link`.
     The frontend checks `encodeURI(url).length <= 500`. A feed cursor whose score is outside int32 is `400`.
+24. **Trust levels** (docs/SOCIAL.md, «Сенім деңгейлері»). The level is computed per request: TL0 new / TL1 basic / TL2 member;
+    a university-verified student starts at TL1; admins and moderators are not limited. A removal by a moderator
+    puts the author at TL0 for 7 days. `GET /api/social/me` (login, `401` otherwise) →
+    `{ "trust_level": 0|1|2, "limits": { "posts_per_day", "comments_per_day", "posts_left", "comments_left", "links": bool,
+    "images": bool }, "next_level_hint": null | { "level", "days_left", "comments_left", "activity_left", "reactions_left",
+    "clean_days_left" }, "demoted_until": RFC3339|null, "posts_held": bool }`. `*_left` is what remains of today's
+    budget; `next_level_hint` is numbers only (the client words them; `null` at TL2 and for staff); `posts_held` means the
+    next post waits for a moderator (`hold_reason: "trust"` in the admin queue, alongside `filter` and `reports`).
+    TL0 limits: 1 post and 10 comments a day; TL1: 5 / 60; TL2: 10 / 120. A TL0 post or comment with a link
+    (`link_url`, a URL, `www.`, `t.me/` or a bare domain in the text) or an image is `403 trust_locked`
+    (`403 trust_demoted` during a demotion) before any budget is spent. A TL2 member's report counts 2 toward
+    `SOCIAL_REPORTS_HIDE`. A moderator's `DELETE /comments/{id}` now keeps the row as `removed` (like the decision
+    endpoint), because the row is the record of the removal.

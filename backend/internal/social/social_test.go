@@ -49,7 +49,16 @@ const fixedVariants = "voteslikesvotesvotes"
 
 var seq atomic.Int64
 
+// newUser is a student the university confirmed (trust level 1 from the start), so the older tests run with the
+// ordinary limits; trust_test.go uses newFresh for an unconfirmed account.
 func newUser(t *testing.T, role string) int64 {
+	t.Helper()
+	id := newFresh(t, role)
+	exec(t, `update users set university_verified_at = now() where id = $1`, id)
+	return id
+}
+
+func newFresh(t *testing.T, role string) int64 {
 	t.Helper()
 	testdb.Need(t)
 	n := seq.Add(1)

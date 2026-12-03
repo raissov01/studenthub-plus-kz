@@ -9,7 +9,7 @@ import { track } from '@/features/analytics/track';
 import {
   feedPath, isVariant, type CommentCounts, type CreatedPost, type CommentMy, type CommentSort, type CommentsAnswer, type FeedPage, type FeedQuery, type NewPost,
   type PostAnswer, type PostCounts, type PostMy, type ReactAnswer, type ReactionVariant, type ReportReason, type SocialComment, type SocialTopic,
-  type UploadedImage, type Vote,
+  type SocialMe, type UploadedImage, type Vote,
 } from '@/lib/social';
 
 export type * from '@/lib/social';
@@ -23,6 +23,7 @@ const post = <T>(path: string, body: unknown, lang: Lang) => api<T>(path, { meth
 const enc = encodeURIComponent;
 
 export const socialApi = {
+  me: (lang: Lang) => api<SocialMe>('/api/social/me', { lang }),
   topics: (lang: Lang) => api<{ topics: SocialTopic[] }>('/api/social/topics', { lang }),
   follow: (slug: string, on: boolean, lang: Lang) => api<{ followed: boolean }>(`/api/social/topics/${enc(slug)}/follow`, { method: on ? 'POST' : 'DELETE', lang }),
   feed: (q: FeedQuery, lang: Lang, signal?: AbortSignal) => api<FeedPage>(feedPath(q), { lang, signal }),
