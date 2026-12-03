@@ -32,6 +32,7 @@ import {
   pollDays, pollInputs, pollLeft, pollView, POLL_DAYS, type PollDays,
   type CommentNode, type MuteTarget, type SocialMute, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   trustLock, type ReportReason, type SocialAuthor, type SocialComment, type SocialMe, type SocialPost, type SocialTopic, type SocialTopicRef,
+  KZ_HELPLINES, REPORT_REASONS, type SocialModeration,
 } from '@/lib/social';
 
 export function SocialScreen() {
@@ -390,12 +391,40 @@ function share(id: string, title: string, tt: Tt, toast: (m: string) => void) {
 
 /* ---------- report and the item menu ---------- */
 
-const REASONS: [ReportReason, string, string][] = [
-  ['spam', 'Спам не жарнама', 'Спам или реклама'],
-  ['abuse', 'Қорлау, дөрекілік', 'Оскорбления, грубость'],
-  ['wrong', 'Қате не ескі ақпарат', 'Неверная или устаревшая информация'],
-  ['other', 'Басқа себеп', 'Другая причина'],
-];
+const REASON_TEXT: Record<ReportReason, [string, string]> = {
+  spam: ['Спам не жарнама', 'Спам или реклама'],
+  abuse: ['Қорлау, дөрекілік', 'Оскорбления, грубость'],
+  bullying: ['Буллинг: біреуді әдейі қудалау', 'Травля: целенаправленные нападки на человека'],
+  personal_data: ['Жеке дерек: телефон, ЖСН, мекенжай', 'Личные данные: телефон, ИИН, адрес'],
+  self_harm: ['Өзіне зиян келтіру не дағдарыс белгісі', 'Признаки самоповреждения или кризиса'],
+  scam: ['Алаяқтық не жалған мүмкіндік', 'Мошенничество или фейковая возможность'],
+  cheating: ['Емтихан жауабы, академиялық алаяқтық', 'Ответы на экзамен, академическое мошенничество'],
+  wrong: ['Қате не ескі ақпарат', 'Неверная или устаревшая информация'],
+  other: ['Басқа себеп', 'Другая причина'],
+};
+
+/** after a «self-harm» report: the reporter sees whom to call (the item is already hidden from everyone) */
+function CrisisCard({ onClose }: { onClose: () => void }) {
+  const { tt } = useApp();
+  const lines: Record<(typeof KZ_HELPLINES)[number], [string, string]> = {
+    '150': ['Балалар мен жасөспірімдерге арналған ұлттық сенім телефоны', 'Национальный телефон доверия для детей и молодёжи'],
+    '111': ['Отбасы, әйелдер мен балалар мәселелері бойынша байланыс орталығы', 'Контакт-центр по вопросам семьи, женщин и детей'],
+    '112': ['Төтенше жағдай: өмірге қауіп болса', 'Экстренная служба: если есть угроза жизни'],
+  };
+  return (
+    <div className="form sf-crisis" role="status" aria-labelledby="sfCrisisH">
+      <h2 id="sfCrisisH">{tt('Шағымыңыз қабылданды', 'Ваша жалоба принята')}</h2>
+      <p className="small">{tt('Жазба бәріне көрінбейді, оны модератор қарайды. Егер біреу қазір қауіпте болса, күтпеңіз — осы нөмірлерге хабарласыңыз:', 'Запись скрыта от всех, её проверит модератор. Если кому-то угрожает опасность прямо сейчас, не ждите — позвоните:')}</p>
+      <ul className="sf-helplines">
+        {KZ_HELPLINES.map(n => (
+          <li key={n}><a className="sf-helpline" href={`tel:${n}`}><b className="num">{n}</b><span className="small">{tt(lines[n][0], lines[n][1])}</span></a></li>
+        ))}
+      </ul>
+      <p className="tiny muted">{tt('Досыңызға жазып, жанында болыңыз. Модераторлар тәулік бойы кезекшілік етпейді.', 'Напишите другу и побудьте рядом. Модераторы не дежурят круглосуточно.')}</p>
+      <button className="btn block" type="button" onClick={onClose}>{tt('Жабу', 'Закрыть')}</button>
+    </div>
+  );
+}
 
 function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string }) {
   const { tt, lang, toast, closeSheet } = useApp();
@@ -404,6 +433,8 @@ function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string })
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [crisis, setCrisis] = useState(false);
+  if (crisis) return <CrisisCard onClose={closeSheet} />;
   return (
     <form className="form" onSubmit={async e => {
       e.preventDefault();
@@ -411,18 +442,20 @@ function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string })
       setBusy(true); setErr('');
       try {
         await socialApi.report(target, id, reason, note.trim().slice(0, SOCIAL_LIMITS.note), lang);
+        if (reason === 'self_harm') { setCrisis(true); return; }
         closeSheet();
-        toast(tt('Шағым жіберілді. Рақмет!', 'Жалоба отправлена. Спасибо!'));
+        toast(tt('Шағымыңыз қабылданды. Нәтижесін хабарламамен айтамыз.', 'Жалоба принята. Результат сообщим в уведомлениях.'));
       } catch (e2) { setErr(fail(e2, 'report')); } finally { setBusy(false); }
     }}>
       <h2>{tt('Шағымдану', 'Пожаловаться')}</h2>
       <div className="sf-reasons" role="radiogroup" aria-label={tt('Себебі', 'Причина')}>
-        {REASONS.map(([k, kk, ru]) => (
-          <label key={k} className="check"><input type="radio" name="sfReason" value={k} checked={reason === k} onChange={() => setReason(k)} /><span>{tt(kk, ru)}</span></label>
+        {REPORT_REASONS.map(k => (
+          <label key={k} className="check"><input type="radio" name="sfReason" value={k} checked={reason === k} onChange={() => setReason(k)} /><span>{tt(REASON_TEXT[k][0], REASON_TEXT[k][1])}</span></label>
         ))}
       </div>
       <div className="field"><label htmlFor="sfRepNote">{tt('Толығырақ (міндетті емес)', 'Подробнее (необязательно)')}</label>
         <textarea className="input" id="sfRepNote" maxLength={SOCIAL_LIMITS.note} value={note} onChange={e => setNote(e.target.value)} /></div>
+      <p className="tiny muted">{tt('Шағымданушының аты авторға ешқашан айтылмайды.', 'Автор никогда не узнает, кто пожаловался.')}</p>
       <ErrorLine err={err} />
       <div className="btn-row">
         <button className="btn ghost" type="button" onClick={closeSheet}>{tt('Бас тарту', 'Отмена')}</button>
@@ -431,6 +464,86 @@ function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string })
     </form>
   );
 }
+
+/* ---------- rules, the moderation note and the appeal ---------- */
+
+/** «Ағын ережелері»: linked from the composer and from the moderation note */
+function FeedRules() {
+  const { tt } = useApp();
+  return (
+    <details className="sf-rules">
+      <summary>{tt('Ағын ережелері', 'Правила ленты')}</summary>
+      <ul className="small">
+        <li>{tt('Қорлау, біреуді әдейі қудалау (буллинг), қорқыту жоқ.', 'Без оскорблений, травли и угроз.')}</li>
+        <li>{tt('Өзіңіздің де, басқаның да телефонын, ЖСН-ін, мекенжайын жарияламаңыз: мұндай жазба модераторға кетеді.', 'Не публикуйте телефоны, ИИН и адреса — ни свои, ни чужие: такая запись уходит модератору.')}</li>
+        <li>{tt('Емтихан билеттері мен жауаптарын жарияламаңыз, сатпаңыз.', 'Не публикуйте и не продавайте экзаменационные билеты и ответы.')}</li>
+        <li>{tt('Жарнама, спам, жалған вакансия мен «кепілді грант» жоқ.', 'Без рекламы, спама, фейковых вакансий и «гарантированных грантов».')}</li>
+        <li>{tt('Пән мен шешімді сынауға болады, адамды аты-жөнімен қаралауға болмайды.', 'Критиковать предмет и решения можно, порочить людей по имени — нельзя.')}</li>
+        <li>{tt('Жазба жасырылса не өшірілсе, себебін хабарламадан көресіз және бір рет қайта қарауды сұрай аласыз.', 'Если запись скрыта или удалена, вы увидите причину в уведомлении и сможете один раз попросить пересмотреть.')}</li>
+        <li>{tt('Кірген студенттер сізді «Аты Т.» деп көреді, кірмегендер — «Студент». Модераторлар авторды біледі.', 'Вошедшие студенты видят вас как «Имя Ф.», невошедшие — «Студент». Модераторы знают автора.')}</li>
+        <li>{tt('SIVA — студенттердің бейресми қосымшасы, университеттің ресми қосымшасы емес.', 'SIVA — неофициальное студенческое приложение, не официальное приложение университета.')}</li>
+      </ul>
+    </details>
+  );
+}
+
+function AppealSheet({ target, id, onDone }: { target: 'post' | 'comment'; id: string; onDone: () => void }) {
+  const { tt, lang, toast, closeSheet } = useApp();
+  const fail = useSocialFail();
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="form" onSubmit={async e => {
+      e.preventDefault();
+      if (busy) return;
+      setBusy(true); setErr('');
+      try {
+        await socialApi.appeal(target, id, note.trim().slice(0, SOCIAL_LIMITS.note), lang);
+        onDone();
+        closeSheet();
+        toast(tt('Қайта қарау сұралды. Әкімші шешімін хабарламамен айтамыз.', 'Пересмотр запрошен. Решение администратора придёт в уведомлениях.'));
+      } catch (e2) { setErr(fail(e2, 'report')); } finally { setBusy(false); }
+    }}>
+      <h2>{tt('Қайта қарауды сұрау', 'Попросить пересмотреть')}</h2>
+      <p className="small muted">{tt('Әр шешімге бір рет. Неге қате деп ойлайсыз — қысқаша жазыңыз.', 'Один раз на решение. Коротко напишите, почему считаете его ошибкой.')}</p>
+      <div className="field"><label htmlFor="sfAppealNote">{tt('Түсіндірме (міндетті емес)', 'Пояснение (необязательно)')}</label>
+        <textarea className="input" id="sfAppealNote" maxLength={SOCIAL_LIMITS.note} value={note} onChange={e => setNote(e.target.value)} /></div>
+      <ErrorLine err={err} />
+      <div className="btn-row">
+        <button className="btn ghost" type="button" onClick={closeSheet}>{tt('Бас тарту', 'Отмена')}</button>
+        <button className="btn" type="submit" disabled={busy}>{tt('Жіберу', 'Отправить')}</button>
+      </div>
+    </form>
+  );
+}
+
+/** the author's view of a held or removed item: why, and «Қайта қарауды сұрау» once */
+function ModerationNote({ m, target, id, removed, onAppealed }: { m: SocialModeration; target: 'post' | 'comment'; id: string; removed: boolean; onAppealed: () => void }) {
+  const { tt, openSheet } = useApp();
+  const why = m.reason ? tt(REASON_TEXT[m.reason][0], REASON_TEXT[m.reason][1]) : '';
+  const text = removed
+    ? tt(`Модератор өшірді. Себебі: ${why || 'ереже бұзу'}.`, `Удалено модератором. Причина: ${why || 'нарушение правил'}.`)
+    : m.hold === 'reports' ? tt(`Шағымдардан кейін уақытша жасырылды. Себебі: ${why}. Модератор қарайды.`, `Временно скрыто после жалоб. Причина: ${why}. Модератор проверит.`)
+      : m.hold === 'trust' ? tt('Жаңа аккаунттың алғашқы жазбалары модератор тексергеннен кейін шығады.', 'Первые записи нового аккаунта выходят после проверки модератором.')
+        : m.reason === 'personal_data' ? tt('Мәтінде телефон нөмірі не ЖСН бар сияқты. Модератор тексергенше мұны тек сіз көресіз.', 'Похоже, в тексте есть номер телефона или ИИН. Пока модератор не проверит, это видите только вы.')
+          : tt('Мәтінді сүзгі ұстады. Модератор тексергенше мұны тек сіз көресіз.', 'Текст задержан фильтром. Пока модератор не проверит, это видите только вы.');
+  return (
+    <div className="note sf-modnote" role="note">
+      <p className="small">{text}</p>
+      {m.appeal === 'open' ? <p className="small muted">{tt('Қайта қарау сұралды. Әкімші шешімін хабарламамен айтамыз.', 'Пересмотр запрошен. Решение администратора придёт в уведомлениях.')}</p> : null}
+      {m.appeal === 'upheld' ? <p className="small muted">{tt('Қайта қаралды: шешім өзгеріссіз қалды.', 'Пересмотрено: решение оставлено в силе.')}</p> : null}
+      {m.can_appeal ? (
+        <button type="button" className="btn secondary sf-appeal" onClick={() => openSheet(<AppealSheet target={target} id={id} onDone={onAppealed} />)}>
+          {tt('Қайта қарауды сұрау', 'Попросить пересмотреть')}
+        </button>
+      ) : null}
+      <FeedRules />
+    </div>
+  );
+}
+
+const appealed = (m: SocialModeration): SocialModeration => ({ ...m, appeal: 'open', can_appeal: false });
 
 /** «⋯»: copy the link, «Қызық емес» (a post of the personalized tab), hide the author and report (others' items),
     delete (own items). «Қызық емес» only teaches «Сен үшін»; hiding the author removes them from every list. */
@@ -566,6 +679,10 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
           <Deadline ymd={post.deadline} />
         </div>
       ) : null}
+      {post.moderation && post.my.is_author ? (
+        <ModerationNote m={post.moderation} target="post" id={post.id} removed={post.status === 'removed'}
+          onAppealed={() => patch(p => (p.moderation ? { ...p, moderation: appealed(p.moderation) } : p))} />
+      ) : null}
       {titleText ? (detail
         ? <h1 id={headId} className="sf-title">{titleText}</h1>
         : <h2 id={headId} className="sf-title"><ViewLink to={'feed:' + post.id}>{titleText}</ViewLink></h2>) : null}
@@ -608,6 +725,8 @@ interface ListState { key: string; posts: SocialPost[]; next: string | null; err
 
 function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) {
   const { tt, lang, openSheet, toast } = useApp();
+  // SOCIAL_WRITE_ENABLED=false (the kill switch): reading only, no composer
+  const writable = useConfigState().config.socialWrite;
   const need = useNeedAccount();
   const topicTitle = useTopicTitle();
   const [topics, setTopics] = useState(initial);
@@ -719,9 +838,14 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   };
 
   if (cur?.off) return <NotFound />;
+  const mutesBtn = uid > 0 ? (
+    <button type="button" className="btn ghost sf-mutes-btn" aria-haspopup="dialog" onClick={openMutes}><Icon n="hide" s={16} /> {tt('Жасырылғандар', 'Скрытые')}</button>
+  ) : null;
   return (
     <>
-      <button className="btn block sf-compose" type="button" onClick={compose}><Icon n="edit" s={18} /> {tt('Пост жазу', 'Написать пост')}</button>
+      {writable
+        ? <button className="btn block sf-compose" type="button" onClick={compose}><Icon n="edit" s={18} /> {tt('Пост жазу', 'Написать пост')}</button>
+        : <p className="note sf-paused" role="status">{tt('Ағынға жазу уақытша тоқтатылды. Оқуға болады — сәлден соң қайта келіңіз.', 'Публикация в ленте временно приостановлена. Читать можно — загляните чуть позже.')}</p>}
       <div className="chips sf-chips" role="group" aria-label={tt('Тақырыптар', 'Темы')}>
         {rec ? <button className="chip" type="button" aria-pressed={forYou} onClick={() => pickTopic('foryou')}>{tt('Сен үшін', 'Для вас')}</button> : null}
         <button className="chip" type="button" aria-pressed={topic === 'all'} onClick={() => pickTopic('all')}>{tt('Ортақ', 'Общая')}</button>
@@ -729,18 +853,20 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
         {topics.map(t => <button key={t.slug} className="chip" type="button" aria-pressed={topic === t.slug} onClick={() => pickTopic(t.slug)}>{topicTitle(t)}</button>)}
       </div>
       {forYou ? (
-        // the server orders this tab: no sort controls. With personalization switched off it is the plain feed, and says so
-        cur && !cur.err && !cur.personalized ? (
-          <p className="note sf-recoff">{tt('Жекелендірілген ұсыныстар өшірулі, сондықтан мұнда жалпы лента көрсетіледі.', 'Персональные рекомендации выключены, поэтому здесь показана общая лента.')}{' '}
-            <ViewLink to="settings">{tt('Параметрлерде қосу', 'Включить в параметрах')}</ViewLink></p>
-        ) : null
+        // the server orders this tab: no sort controls (the hidden-authors list is still at hand). With personalization
+        // switched off it is the plain feed, and says so
+        <>
+          {mutesBtn ? <div className="sf-sortbar sf-foryoubar">{mutesBtn}</div> : null}
+          {cur && !cur.err && !cur.personalized ? (
+            <p className="note sf-recoff">{tt('Жекелендірілген ұсыныстар өшірулі, сондықтан мұнда жалпы лента көрсетіледі.', 'Персональные рекомендации выключены, поэтому здесь показана общая лента.')}{' '}
+              <ViewLink to="settings">{tt('Параметрлерде қосу', 'Включить в параметрах')}</ViewLink></p>
+          ) : null}
+        </>
       ) : (
         <div className="sf-sortbar">
           <Seg filter label={tt('Сұрыптау', 'Сортировка')} cur={sort} onPick={k => setSort(k as FeedSort)}
             items={[['hot', tt('Ыстық', 'Горячее')], ['new', tt('Жаңа', 'Новое')], ['top', tt('Үздік', 'Лучшее')]]} />
-          {uid > 0 ? (
-            <button type="button" className="btn ghost sf-mutes-btn" aria-haspopup="dialog" onClick={openMutes}><Icon n="hide" s={16} /> {tt('Жасырылғандар', 'Скрытые')}</button>
-          ) : null}
+          {mutesBtn}
           {sort === 'top' ? (
             <select className="input sf-period" aria-label={tt('Кезең', 'Период')} value={period} onChange={e => setPeriod(e.target.value as FeedPeriod)}>
               <option value="day">{tt('Тәулік', 'Сутки')}</option>
@@ -775,7 +901,7 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
         </div>
       ) : (
         <div className="empty"><Icon n="chat" s={28} /><span>{topic === 'following' ? tt('Жазылған тақырыптарда әзірге жазба жоқ.', 'В ваших подписках пока нет записей.') : tt('Әзірге жазба жоқ. Бірінші болып жазыңыз.', 'Пока нет записей. Напишите первым.')}</span>
-          <button className="btn secondary" type="button" onClick={compose}>{tt('Пост жазу', 'Написать пост')}</button></div>
+          {writable ? <button className="btn secondary" type="button" onClick={compose}>{tt('Пост жазу', 'Написать пост')}</button> : null}</div>
       )}
       {cur?.next ? (
         <>
@@ -977,6 +1103,7 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
         </button>
       )}
       <p className="tiny muted">{tt('Жеке деректер, қорлау, жарнама жоқ. Кейбір жазбалар модерациядан кейін шығады.', 'Без личных данных, оскорблений и рекламы. Некоторые записи выходят после модерации.')}</p>
+      <FeedRules />
       {me ? (
         <p className="small sf-quota" role="status">{tt(`Бүгін қалды: ${me.limits.posts_left} / ${me.limits.posts_per_day} пост`, `Сегодня осталось: ${me.limits.posts_left} из ${me.limits.posts_per_day} постов`)}
           {me.posts_held ? ' ' + tt('Алғашқы жазбалар модератор тексергеннен кейін шығады.', 'Первые записи выходят после проверки модератором.') : ''}</p>
@@ -1065,6 +1192,7 @@ function PostPage({ id }: { id: string }) {
 
 function Comments({ post, variant, onCount }: { post: SocialPost; variant: ReactionVariant | null; onCount: (d: number) => void }) {
   const { tt, lang } = useApp();
+  const writable = useConfigState().config.socialWrite;
   const [sort, setSort] = useState<CommentSort>('top');
   const [list, setList] = useState<{ key: string; items: SocialComment[]; err: string } | null>(null);
   const [rev, setRev] = useState(0);
@@ -1115,7 +1243,7 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
         <Seg filter label={tt('Пікірлерді сұрыптау', 'Сортировка комментариев')} cur={sort} onPick={k => setSort(k as CommentSort)}
           items={[['top', tt('Үздік', 'Лучшие')], ['new', tt('Жаңа', 'Новые')]]} />
       </div>
-      {post.status === 'published' ? <CommentBox postId={post.id} parentId={null} onDone={added} root /> : null}
+      {post.status === 'published' && writable ? <CommentBox postId={post.id} parentId={null} onDone={added} root /> : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={reload} /> : tree.length ? (
         <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} onMuteChange={reload} hl={hl} />)}</div>
       ) : <p className="small muted">{tt('Әзірге пікір жоқ. Бірінші болып жазыңыз.', 'Пока нет комментариев. Напишите первым.')}</p>}
@@ -1158,6 +1286,7 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved, onMuteChange
   onAdded: (c: SocialComment) => void; onRemoved: (c: SocialComment) => void; onMuteChange: () => void; hl: string | null;
 }) {
   const { tt, lang, toast, openSheet } = useApp();
+  const writable = useConfigState().config.socialWrite;
   const muteAuthor = useMute();
   // a muted student's comment is collapsed until the reader opens it
   const [shown, setShown] = useState(false);
@@ -1227,12 +1356,17 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved, onMuteChange
           <AuthorName a={c.author} />
           <span className="tiny muted"><Ago iso={c.created_at} /></span>
           {c.status === 'pending' ? <span className="badge b-sun">{tt('Модерацияда', 'На модерации')}</span> : null}
+          {c.status === 'removed' && !deleted ? <span className="badge b-bad">{tt('Өшірілген', 'Удалён')}</span> : null}
         </header>
+        {c.moderation && c.my.is_author ? (
+          <ModerationNote m={c.moderation} target="comment" id={c.id} removed={c.status === 'removed'}
+            onAppealed={() => patch(c.id, x => (x.moderation ? { ...x, moderation: appealed(x.moderation) } : x))} />
+        ) : null}
         {deleted ? <p className="small muted sf-cbody">{tt('Пікір өшірілді', 'Комментарий удалён')}</p> : <p className="sf-cbody"><Linked text={c.body} /></p>}
         {!deleted ? (
           <div className="sf-actions sm">
             {variant ? <Reactions small variant={variant} counts={c.counts} my={c.my} onReact={a => void react(a)} /> : null}
-            {post.status === 'published' ? (
+            {post.status === 'published' && c.status === 'published' && writable ? (
               <button ref={replyBtn} type="button" className="sf-act" aria-expanded={replying} aria-label={tt('Жауап беру', 'Ответить')} onClick={() => { if (need()) setReplying(r => !r); }}>
                 <Icon n="reply" s={16} /> <span className="sf-act-t">{tt('Жауап', 'Ответ')}</span>
               </button>

@@ -42,6 +42,9 @@ export const socialApi = {
   commentLike: (id: string, liked: boolean, lang: Lang) => post<CommentReact>(`/api/social/comments/${enc(id)}/like`, { liked }, lang),
   report: (target: 'post' | 'comment', id: string, reason: ReportReason, note: string, lang: Lang) =>
     post<void>('/api/social/report', note ? { target, id, reason, note } : { target, id, reason }, lang),
+  /** «Қайта қарауды сұрау»: one appeal of a removal or a hide by reports, with an optional note (≤ 500) */
+  appeal: (target: 'post' | 'comment', id: string, note: string, lang: Lang) =>
+    post<{ appeal: 'open' }>('/api/social/appeal', note ? { target, id, note } : { target, id }, lang),
   mutes: (lang: Lang) => api<{ mutes: SocialMute[] }>('/api/social/mutes', { lang }),
   mute: (target: MuteTarget, lang: Lang) => post<{ mute: SocialMute }>('/api/social/mutes', target, lang),
   unmute: (id: string, lang: Lang) => api<void>('/api/social/mutes', { method: 'DELETE', body: { id }, lang }),

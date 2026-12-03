@@ -32,6 +32,9 @@ export interface Config {
   sampleShops: boolean;
   /** the campus map's satellite raster (MAP_SATELLITE_* on the server, docs/CAMPUS_MAP.md); null hides «Спутник» */
   mapSatellite: { tiles: string; attribution: string; maxzoom: number } | null;
+  /** «Студент ағыны» takes new posts, comments and reactions (SOCIAL_WRITE_ENABLED, default true); false = read-only:
+      the composer and the comment boxes hide (docs/SOCIAL.md) */
+  socialWrite: boolean;
   features: {
     events: boolean;
     ambassador: boolean;
@@ -136,6 +139,7 @@ export const CONFIG: Config = {
   webPush: { enabled: false, publicKey: '' },
   sampleShops: false,
   mapSatellite: null,
+  socialWrite: true,
   features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false, focus: false, studylog: false, mistakecards: false, weakspots: false, social_feed: false, social_rec: false },
 };
 
@@ -220,6 +224,7 @@ function parseConfig(value: unknown): Config | null {
     webPush: webPush(j.webPush),
     sampleShops: j.sampleShops === true,
     mapSatellite: mapSatellite(j.mapSatellite),
+    socialWrite: j.socialWrite !== false,
     features,
   };
 }

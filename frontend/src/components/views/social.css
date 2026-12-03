@@ -157,3 +157,17 @@ button.sf-topic { cursor: pointer; }
 .sf-hidden { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .sf-recoff { margin: 0; }
 .sf-recoff a { color: var(--primary); }
+
+/* ---------- safety: the kill switch note, «Ағын ережелері», the moderation note, the crisis card ---------- */
+.sf-paused { margin: 0; }
+.sf-foryoubar { justify-content: flex-end; }
+.sf-rules { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); padding: 0 12px; }
+.sf-rules > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-size: var(--fs-sm); font-weight: 600; color: var(--primary); }
+.sf-rules ul { margin: 0 0 10px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.sf-modnote { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.sf-modnote p { margin: 0; }
+.sf-appeal { align-self: flex-start; min-height: 40px; }
+.sf-helplines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sf-helpline { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--text); text-decoration: none; }
+.sf-helpline b { font-family: var(--font-display); font-size: var(--fs-lg); color: var(--primary); min-width: 3ch; }

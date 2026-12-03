@@ -42,6 +42,10 @@ test('deleted comments', () => {
   assert.ok(isDeletedComment(com('a', null, { body: '[deleted]' })));
   assert.ok(isDeletedComment(com('a', null, { status: 'removed' })));
   assert.ok(!isDeletedComment(com('a', null)));
+  // the author's own view of a moderator's removal keeps the text (with the reason and the appeal)
+  const mod = { hold: null, reason: 'spam', appeal: 'none', can_appeal: true } as const;
+  assert.ok(!isDeletedComment(com('a', null, { status: 'removed', moderation: mod })));
+  assert.ok(isDeletedComment(com('a', null, { status: 'removed', body: '[deleted]', moderation: mod })));
 });
 
 test('variant rendering: votes show up − down with the vote, likes show the hearts', () => {

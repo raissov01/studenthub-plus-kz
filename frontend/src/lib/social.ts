@@ -12,7 +12,20 @@ export type FeedSort = 'hot' | 'new' | 'top';
 export type FeedPeriod = 'day' | 'week' | 'month' | 'all';
 export type CommentSort = 'top' | 'new';
 export type Vote = -1 | 0 | 1;
-export type ReportReason = 'spam' | 'abuse' | 'wrong' | 'other';
+/** the nine report categories (docs/api/social.md, Deviation 30); bullying, personal_data and self_harm are urgent */
+export type ReportReason = 'spam' | 'abuse' | 'bullying' | 'personal_data' | 'self_harm' | 'scam' | 'cheating' | 'wrong' | 'other';
+export const REPORT_REASONS: ReportReason[] = ['spam', 'abuse', 'bullying', 'personal_data', 'self_harm', 'scam', 'cheating', 'wrong', 'other'];
+/** one counted report of these hides a student's item at once, and it comes first in the moderators' queue */
+export const isUrgentReason = (r: ReportReason) => r === 'bullying' || r === 'personal_data' || r === 'self_harm';
+/** what the author of a held or removed item sees (Deviation 31): why, and the one appeal */
+export interface SocialModeration {
+  hold: 'filter' | 'reports' | 'trust' | null;
+  reason: ReportReason | null;
+  appeal: 'none' | 'open' | 'upheld' | 'reversed';
+  can_appeal: boolean;
+}
+/** the helplines of the crisis card shown after a «self-harm» report (Kazakhstan) */
+export const KZ_HELPLINES = ['150', '111', '112'] as const;
 
 export interface SocialTopic { slug: string; title_kk: string; title_ru: string; icon: string; followed: boolean; post_count: number }
 export interface SocialTopicRef { slug: string; title_kk: string; title_ru: string }
@@ -36,6 +49,8 @@ export interface SocialPost {
   poll?: SocialPoll | null;
   /** «Неге көрсетілді»: only on a post of the personalized tab, and only when there is a true reason */
   why?: PostWhy | null;
+  /** only for the author of a held or removed post */
+  moderation?: SocialModeration | null;
 }
 export interface SocialAlsoIn { name: string; handle: string | null; url: string | null }
 /** one of the 11 explanation codes with its sentence (the part after «Неге көрсетілді:») */
@@ -47,6 +62,8 @@ export interface SocialComment {
   counts: CommentCounts; my: CommentMy; status: ItemStatus;
   /** the viewer muted this student: shown collapsed as «Жасырылған пайдаланушы» until opened (Deviation 26) */
   muted?: boolean;
+  /** only for the author of a held or removed comment (a moderator's removal keeps the text for its author) */
+  moderation?: SocialModeration | null;
 }
 /** GET /api/social/mutes: a channel or a student the viewer hid (students carry no handle) */
 export interface SocialMute { id: string; type: 'channel' | 'user'; name: string; handle: string | null; avatar_url: string | null; created_at: string }
@@ -343,7 +360,9 @@ export function buildTree(list: SocialComment[], maxDepth = SOCIAL_LIMITS.depth)
 export const countReplies = (n: CommentNode): number => n.children.reduce((s, x) => s + 1 + countReplies(x), 0);
 
 /** a comment the server soft-deleted («[deleted]» kept because it has replies) or removed */
-export const isDeletedComment = (c: SocialComment) => c.status === 'removed' || c.body === '[deleted]';
+/** a placeholder: deleted by its author or removed (except the author's own view of a moderator's removal, which keeps
+    the text with the reason and the appeal) */
+export const isDeletedComment = (c: SocialComment) => c.body === '[deleted]' || (c.status === 'removed' && !c.moderation);
 
 /* ---------- text ---------- */
 
