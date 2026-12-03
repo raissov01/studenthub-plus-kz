@@ -364,6 +364,12 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into social_reactions(user_id,post_id,kind,value) select $1,id,'vote',1 from social_posts where user_id=$2`, uid, other)
 		exec(`insert into social_reports(reporter_id,post_id,reason) select $1,id,'spam' from social_posts where user_id=$2`, uid, other)
 		exec(`insert into social_topic_follows(user_id,topic_id) select $1,id from social_topics where slug='grants'`, uid)
+		// «Сен үшін»: what was logged and learned about the student, and their feed session
+		exec(`insert into social_impressions(user_id,post_id,session_id,dwell_ms) select $1,id,gen_random_uuid(),1500 from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_feedback(user_id,kind,post_id) select $1,'not_interested',id from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_user_topic_aff(user_id,topic_id,score) select $1,id,1 from social_topics where slug='grants'`, uid)
+		exec(`insert into social_user_author_aff(user_id,target,score) values ($1,'u:'||$2::bigint,1)`, uid, other)
+		exec(`insert into social_feed_sessions(id,user_id,algo,ids,sources,reasons,propensity) values (gen_random_uuid(),$1,'rec_v1','{}','{}','{}','{}')`, uid)
 		return nil
 	})
 	if err != nil {

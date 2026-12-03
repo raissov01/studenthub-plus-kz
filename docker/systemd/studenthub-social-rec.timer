@@ -1,0 +1,11 @@
+[Unit]
+Description=Student Hub social feed «Сен үшін» rollup every 5 minutes
+
+[Timer]
+OnCalendar=*-*-* *:02/5:00
+AccuracySec=10s
+# a missed pass is not caught up: the next one covers everything since the last successful pass
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -401,6 +401,11 @@ func registerAccountHooks() {
 		"socialTopicFollows": "select * from social_topic_follows where user_id = app_user_id() order by created_at",
 		"socialReports":      "select * from social_reports where reporter_id = app_user_id() order by id",
 		"socialImages":       "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
+		// «Сен үшін» (rec*.go): what was logged and learned for the personalized tab
+		"socialImpressions":    "select post_id, session_id, surface, position, reason, dwell_ms, opened, engaged, seen_at, updated_at from social_impressions where user_id = app_user_id() order by seen_at",
+		"socialFeedback":       "select * from social_feedback where user_id = app_user_id() order by created_at",
+		"socialTopicAffinity":  "select topic_id, score, updated_at from social_user_topic_aff where user_id = app_user_id() order by topic_id",
+		"socialAuthorAffinity": "select case when target like 'ch:%' then target else 'student' end as target, score, updated_at from social_user_author_aff where user_id = app_user_id() order by target",
 	} {
 		me.RegisterExport(section, func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) { return me.Rows(ctx, tx, q) })
 	}

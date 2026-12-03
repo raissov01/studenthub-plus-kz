@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 	os.Setenv("SOCIAL_READS_PER_MIN", "100000")
 	os.Setenv("ALLOWED_HOSTS", "localhost")
 	os.Setenv("FEATURE_SOCIAL_FEED", "on")
+	os.Setenv("FEATURE_SOCIAL_REC", "on")
+	os.Setenv("SOCIAL_IMPRESSIONS_PER_MIN", "100000")
+	recPoolTTL = 0 // every ranking reads the pool anew
 	dir, err := os.MkdirTemp("", "social-uploads-")
 	if err != nil {
 		panic(err)
