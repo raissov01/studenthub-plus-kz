@@ -138,6 +138,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
 | DELETE | `/api/reader/books/{file}/annotations/{id}` | signed-in (own row, RLS) | yes (+ 600/user/hour) | yes | reader |
 | DELETE | `/api/social/comments/{id}` | signed-in (author or moderator) | yes | yes | social_feed |
+| DELETE | `/api/social/mutes` | signed-in (own mutes only) | yes | yes | social_feed |
 | DELETE | `/api/social/posts/{id}` | signed-in (author: deleted with its comments and images; moderator: marked removed, audited) | yes | yes | social_feed |
 | DELETE | `/api/social/topics/{slug}/follow` | signed-in | yes | yes | social_feed |
 | DELETE | `/api/staff/surveys/{id}` | university_staff (bound university), admin; draft or closed | yes | yes | surveys |
@@ -359,6 +360,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/roommates/requests` | signed-in | no | no (no input) | roommates |
 | GET | `/api/social/feed` | anonymous (published posts; own pending posts and own reactions when signed in; no account ids or contacts) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/images/{name}` | anonymous (image of a published post); uploader or moderator otherwise | SOCIAL_IMAGE_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/mutes` | signed-in (own mutes only; a muted student is shown by name, never by account id) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/social/posts/{id}` | anonymous (published; a pending post: its author and moderators; a removed one: moderators) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/posts/{id}/comments` | anonymous (published comments; own pending ones when signed in; hidden ones only as a «[deleted]» placeholder) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/topics` | anonymous (own follows when signed in) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
@@ -668,6 +670,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/social/comments/{id}/like` | signed-in (published comments) | yes | yes | social_feed |
 | POST | `/api/social/comments/{id}/vote` | signed-in (published comments) | yes | yes | social_feed |
 | POST | `/api/social/images` | signed-in (consented); magic-byte check, re-encoded JPEG without metadata, 5 MB | yes (+ SOCIAL_IMAGES_PER_HOUR per student) | yes | social_feed |
+| POST | `/api/social/mutes` | signed-in; the author of a published post or comment, not your own; at most 500 per student | yes | yes | social_feed |
 | POST | `/api/social/posts` | signed-in (consented); text caught by the profanity / threat filters is held for moderation | yes (+ SOCIAL_POSTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/comments` | signed-in (consented); filtered like posts | yes (+ SOCIAL_COMMENTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/like` | signed-in (published posts) | yes | yes | social_feed |
