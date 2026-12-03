@@ -162,7 +162,9 @@ create index social_images_loose on social_images (created_at) where post_id is 
 create function social_recount(p uuid, c uuid) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
+  -- the target row is locked first: two reactions committing at once would otherwise each count without the other
   if p is not null then
+    perform 1 from social_posts where id = p for update;
     update social_posts sp set up = a.up, down = a.down, likes = a.likes
       from (select count(*) filter (where kind = 'vote' and value = 1) as up,
                    count(*) filter (where kind = 'vote' and value = -1) as down,
@@ -171,6 +173,7 @@ begin
      where sp.id = p and (sp.up, sp.down, sp.likes) is distinct from (a.up::int, a.down::int, a.likes::int);
   end if;
   if c is not null then
+    perform 1 from social_comments where id = c for update;
     update social_comments sc set up = a.up, down = a.down, likes = a.likes
       from (select count(*) filter (where kind = 'vote' and value = 1) as up,
                    count(*) filter (where kind = 'vote' and value = -1) as down,
@@ -201,6 +204,8 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   p uuid := case when tg_op = 'DELETE' then old.post_id else new.post_id end;
 begin
+  -- serialise on the post: two comments committing at once would otherwise each count without the other
+  perform 1 from social_posts where id = p for update;
   update social_posts sp set comments = a.n
     from (select count(*)::int as n from social_comments where post_id = p and status = 'published') a
    where sp.id = p and sp.comments is distinct from a.n;
@@ -209,7 +214,17 @@ end $$;
 create trigger social_comments_count after insert or delete or update of status on social_comments
   for each row execute function social_comments_count();
 
+-- Pipeline items the bridge decided not to mirror (their original post is already in the feed from the curated
+-- seed, or the item has no text): remembered, so a pass does not read them again.
+create table social_bridge_skips (
+  feed_item_id bigint primary key references feed_items(id) on delete cascade,
+  reason       text not null,
+  created_at   timestamptz not null default now()
+);
+
 -- ---------- access ----------
+
+alter table social_bridge_skips enable row level security;
 
 alter table social_topics enable row level security;
 alter table social_topic_follows enable row level security;

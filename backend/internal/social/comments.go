@@ -170,51 +170,56 @@ func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	ctx := r.Context()
-	// existence first, so a wrong id does not spend the daily budget
-	var parent *string
-	depth := 0
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		var status string
-		if err := tx.QueryRow(ctx, `select status from social_posts where id = $1::uuid`, postID).Scan(&status); err != nil {
-			return err
-		}
-		if status != StatusPublished {
-			return pgx.ErrNoRows
-		}
-		if in.ParentID == "" {
-			return nil
-		}
-		var pDepth int
-		var pParent *string
-		var pStatus string
-		err := tx.QueryRow(ctx, `select depth, parent_id::text, status from social_comments where id = $1::uuid and post_id = $2::uuid`,
-			in.ParentID, postID).Scan(&pDepth, &pParent, &pStatus)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && pStatus != StatusPublished) {
-			return pgx.ErrNoRows
-		}
-		if err != nil {
-			return err
-		}
-		if pDepth >= MaxDepth {
-			parent, depth = pParent, MaxDepth
-		} else {
-			parent, depth = &in.ParentID, pDepth+1
-		}
-		return nil
-	})
-	if respond(w, r, "comment target", err) {
+	status, hold := StatusPublished, ""
+	if Flagged(body) {
+		status, hold = StatusPending, "filter"
+	}
+	// existence first, so a wrong id does not spend the daily budget (the transaction below checks again, under a
+	// lock; the budget is counted outside it, so a request never holds one pooled connection while waiting for another)
+	var exists bool
+	if err := db.QueryRow(ctx, `select exists (select 1 from social_posts where id = $1::uuid and status = 'published')`, postID).Scan(&exists); err != nil {
+		respond(w, r, "comment target", err)
+		return
+	}
+	if !exists {
+		notFound(w, r)
 		return
 	}
 	if !dailyAllowed(ctx, "comment", u.ID, config.Int("SOCIAL_COMMENTS_PER_DAY", 60)) {
 		fail(w, r, "daily_limit", http.StatusTooManyRequests)
 		return
 	}
-	status, hold := StatusPublished, ""
-	if Flagged(body) {
-		status, hold = StatusPending, "filter"
-	}
 	var c Comment
-	err = db.Tx(ctx, func(tx pgx.Tx) error {
+	// One transaction: the post row is locked, so its status cannot change between the check and the insert and
+	// the comment counter (trigger) sees every earlier comment.
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var parent *string
+		depth := 0
+		var postStatus string
+		if err := tx.QueryRow(ctx, `select status from social_posts where id = $1::uuid for update`, postID).Scan(&postStatus); err != nil {
+			return err
+		}
+		if postStatus != StatusPublished {
+			return pgx.ErrNoRows
+		}
+		if in.ParentID != "" {
+			var pDepth int
+			var pParent *string
+			var pStatus string
+			err := tx.QueryRow(ctx, `select depth, parent_id::text, status from social_comments where id = $1::uuid and post_id = $2::uuid`,
+				in.ParentID, postID).Scan(&pDepth, &pParent, &pStatus)
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && pStatus != StatusPublished) {
+				return pgx.ErrNoRows
+			}
+			if err != nil {
+				return err
+			}
+			if pDepth >= MaxDepth {
+				parent, depth = pParent, MaxDepth
+			} else {
+				parent, depth = &in.ParentID, pDepth+1
+			}
+		}
 		var id string
 		if err := tx.QueryRow(ctx, `insert into social_comments (post_id, parent_id, user_id, depth, body, status, hold_reason)
 			values ($1::uuid, $2::uuid, $3, $4, $5, $6, nullif($7, '')) returning id::text`,
