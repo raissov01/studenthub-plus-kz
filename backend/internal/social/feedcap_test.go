@@ -83,23 +83,75 @@ func TestMixPage(t *testing.T) {
 		}
 		return out
 	}
+	mix := func(others, capped []Post, limit int) ([]Post, *stream, *stream, bool) {
+		o, c := &stream{rows: others}, &stream{rows: capped, capped: true}
+		page, more := mixPage("new", []*stream{o, c}, limit)
+		return page, o, c, more
+	}
 	// lifehacks are newer than every other post: one per page of 4
-	page, lastO, lastC, more := mixPage("new", mk("o", 5, 6, 7, 8, 9), mk("c", 1, 2, 3, 4, 10), 4)
+	page, o, c, more := mix(mk("o", 5, 6, 7, 8, 9), mk("c", 1, 2, 3, 4, 10), 4)
+	lastO, _ := o.frontier()
+	lastC, _ := c.frontier()
 	if len(page) != 4 || page[0].ID != "c0" || page[1].ID != "o0" || page[3].ID != "o2" || lastO.ID != "o2" || lastC.ID != "c0" || !more {
 		t.Fatalf("page %v", page)
 	}
 	// limit < 4: no lifehack while other posts remain
-	page, _, lastC, _ = mixPage("new", mk("o", 5), mk("c", 1), 2)
-	if len(page) != 2 || page[0].ID != "o0" || page[1].ID != "c0" || lastC == nil {
+	page, _, c, _ = mix(mk("o", 5), mk("c", 1), 2)
+	if lastC, _ = c.frontier(); len(page) != 2 || page[0].ID != "o0" || page[1].ID != "c0" || lastC == nil {
 		t.Fatalf("small page %v", page)
 	}
-	page, _, _, _ = mixPage("new", mk("o", 5, 6), mk("c", 1), 2)
+	page, _, _, _ = mix(mk("o", 5, 6), mk("c", 1), 2)
 	if page[0].ID != "o0" || page[1].ID != "o1" {
 		t.Fatalf("small page with others %v", page)
 	}
 	// other posts used up: lifehacks fill the page
-	page, lastO, _, more = mixPage("new", nil, mk("c", 1, 2, 3, 4, 5), 4)
-	if len(page) != 4 || lastO != nil || !more {
+	page, o, _, more = mix(nil, mk("c", 1, 2, 3, 4, 5), 4)
+	if lastO, _ = o.frontier(); len(page) != 4 || lastO != nil || !more {
 		t.Fatalf("fill %v", page)
+	}
+}
+
+// The diversity rule passes over a third post of one author in a window of 10 for the next post of another author;
+// the passed-over posts stay at the frontier and the rows taken beyond it are listed for the cursor.
+func TestMixPageDiversity(t *testing.T) {
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	rows := []Post{}
+	// 6 posts of channel 1, then one each of channels 2..5
+	for i := 0; i < 10; i++ {
+		ch := int64(1)
+		if i >= 6 {
+			ch = int64(i - 4)
+		}
+		rows = append(rows, Post{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", 99-i), channelID: ch, created: at.Add(-time.Duration(i) * time.Hour)})
+	}
+	o := &stream{rows: rows}
+	page, more := mixPage("new", []*stream{o, {capped: true}}, 6)
+	got := []int64{}
+	for _, p := range page {
+		got = append(got, p.channelID)
+	}
+	if fmt.Sprint(got) != "[1 1 2 3 4 5]" || !more {
+		t.Fatalf("page %v more %v", got, more)
+	}
+	last, ahead := o.frontier()
+	if last.ID != rows[1].ID || len(ahead) != 4 {
+		t.Fatalf("frontier %v ahead %v", last.ID, ahead)
+	}
+	// nothing else at hand: the rule gives way
+	o2 := &stream{rows: rows[:6]}
+	if page, _ := mixPage("new", []*stream{o2, {capped: true}}, 6); len(page) != 6 {
+		t.Fatalf("single author page %v", page)
+	}
+	// the next page starts from the frontier and skips the rows already shown
+	o3 := &stream{rows: rows[2:], shown: map[string]bool{}}
+	for _, p := range page[2:] {
+		o3.shown[p.ID] = true
+	}
+	page2, more := mixPage("new", []*stream{o3, {capped: true}}, 6)
+	if len(page2) != 4 || more || page2[0].ID != rows[2].ID {
+		t.Fatalf("second page %v", page2)
+	}
+	if id, ok := longID(shortID(rows[3].ID)); !ok || id != rows[3].ID {
+		t.Fatalf("short id round trip: %s", id)
 	}
 }

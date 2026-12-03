@@ -54,7 +54,8 @@ func init() {
 	registerAccountHooks()
 }
 
-// daily runs with the main cron: the bridge catch-up and the removal of images that never became part of a post.
+// daily runs with the main cron: the bridge catch-up, the fingerprints of older channel posts (Dedupe) and the
+// removal of images that never became part of a post.
 // Each step runs in a savepoint; a failure is logged and never fails the cron record.
 func daily(ctx context.Context, tx pgx.Tx) error {
 	if !features.Enabled(Feature) {
@@ -62,6 +63,9 @@ func daily(ctx context.Context, tx pgx.Tx) error {
 	}
 	if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { _, err := MirrorFeed(ctx, sp); return err }); err != nil {
 		log.Printf("social: daily mirror: %v", err)
+	}
+	if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { _, err := Dedupe(ctx, sp); return err }); err != nil {
+		log.Printf("social: daily dedupe: %v", err)
 	}
 	if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return pruneLooseImages(ctx, sp) }); err != nil {
 		log.Printf("social: daily image prune: %v", err)
@@ -95,6 +99,10 @@ func Routes(mux httpx.Router) {
 	h("DELETE /api/social/comments/{id}", write(deleteComment))
 
 	h("POST /api/social/report", write(report))
+
+	h("GET /api/social/mutes", read(listMutes))
+	h("POST /api/social/mutes", write(mute))
+	h("DELETE /api/social/mutes", write(unmute))
 
 	h("GET /api/admin/social/queue", auth.NeedScope(queue, auth.ScopeModerator))
 	h("POST /api/admin/social/{target}/{id}/decision", auth.Write(auth.NeedScope(decide, auth.ScopeModerator)))
@@ -190,6 +198,7 @@ var msgs = map[string]httpx.Msg{
 	"image_too_large":  {KK: "Сурет тым үлкен (ең көбі 5 МБ).", RU: "Изображение слишком большое (максимум 5 МБ)."},
 	"deleted":          {KK: "Өшірілген пікір қайта жарияланбайды.", RU: "Удалённый комментарий нельзя опубликовать снова."},
 	"image_invalid":    {KK: "Суретті қабылдау мүмкін болмады (JPEG, PNG не WebP, 5 МБ дейін).", RU: "Изображение не принято (JPEG, PNG или WebP, до 5 МБ)."},
+	"mute_limit":       {KK: "Жасырылғандар тізімі толды (500). Біреуін қайтарып, қайталаңыз.", RU: "Список скрытых заполнен (500). Верните кого-нибудь и повторите."},
 	"forbidden":        httpx.MsgForbid,
 	"not_found":        httpx.MsgNotFound,
 }

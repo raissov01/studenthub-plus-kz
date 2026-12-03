@@ -3,6 +3,7 @@ package social
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,12 +85,26 @@ type Post struct {
 	Counts    Counts   `json:"counts"`
 	My        My       `json:"my"`
 	Status    string   `json:"status"`
+	// other channels that posted the same opportunity (their posts are merged into this one, dupes.go)
+	AlsoIn []AlsoIn `json:"also_in"`
 
 	// sort keys of the row, for the cursor
-	hot     float64
-	score   int
-	created time.Time
-	ownerID int64
+	hot       float64
+	score     int
+	created   time.Time
+	ownerID   int64
+	channelID int64
+}
+
+// authorKey identifies the author of a post for the per-page diversity rule ("" = unknown, never limited).
+func (p Post) authorKey() string {
+	switch {
+	case p.channelID != 0:
+		return "c" + strconv.FormatInt(p.channelID, 10)
+	case p.ownerID != 0:
+		return "u" + strconv.FormatInt(p.ownerID, 10)
+	}
+	return ""
 }
 
 // UserName is shown for an account without a name.
@@ -101,7 +116,30 @@ const UserName = "Студент"
 // the Almaty date of that moment. hot = (score + 1 + deadline boost) / (age in hours + 2)^1.6: the "+1" keeps
 // posts nobody reacted to in order of age instead of all at zero; a channel post whose deadline is within 14 days
 // gets +3.
-const postColumns = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.link_title, p.source_url, p.deadline::text,
+const postColumns = postBase + hotRank + ` as hot`
+
+// postColumnsScaled is postColumns with the hot rank of the common feed: divided by how active the post's author
+// and topic were in the 30 days before the snapshot (Lemmy's «Scaled» sort: rank / log(1 + monthly activity)),
+// so one very active channel or topic does not crowd the others. Needs the activity joins of scaledFrom.
+const postColumnsScaled = postBase + `(` + hotRank + `) / (ln(1 + greatest(coalesce(act_c.n, act_u.n, 0), 1)::float8) / ln(2.0)
+		* ln(1 + greatest(coalesce(act_t.n, 0), 1)::float8) / ln(2.0)) as hot`
+
+// scaledWith counts the published, shown posts of the 30 days up to the snapshot ($2) per channel, student and
+// topic; scaledFrom joins them to the post.
+const scaledWith = `with act as (select channel_id, user_id, topic_id from social_posts
+		where status = 'published' and dup_of is null
+		  and created_at > $2::timestamptz - interval '30 days' and created_at <= $2::timestamptz),
+	act_c as (select channel_id, count(*) as n from act where channel_id is not null group by 1),
+	act_u as (select user_id, count(*) as n from act where user_id is not null group by 1),
+	act_t as (select topic_id, count(*) as n from act group by 1) `
+
+const scaledFrom = ` left join act_c on act_c.channel_id = p.channel_id left join act_u on act_u.user_id = p.user_id
+	left join act_t on act_t.topic_id = p.topic_id `
+
+const hotRank = `(p.score + 1 + case when p.kind = 'channel' and p.deadline between $3::date and $3::date + 14 then 3 else 0 end)::float8
+		/ power(greatest(extract(epoch from ($2::timestamptz - p.created_at)) / 3600.0, 0) + 2, 1.6)`
+
+const postBase = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.link_title, p.source_url, p.deadline::text,
 	p.created_at, p.status, p.up, p.down, p.likes, p.comments, p.score,
 	t.slug, t.title_kk, t.title_ru,
 	c.name, c.handle, c.avatar_url,
@@ -109,8 +147,7 @@ const postColumns = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url,
 	coalesce((select r.value from social_reactions r where r.post_id = p.id and r.user_id = $1 and r.kind = 'vote'), 0),
 	exists (select 1 from social_reactions r where r.post_id = p.id and r.user_id = $1 and r.kind = 'like'),
 	exists (select 1 from social_reactions r where r.post_id = p.id and r.user_id = $1 and r.kind = 'save'),
-	(p.score + 1 + case when p.kind = 'channel' and p.deadline between $3::date and $3::date + 14 then 3 else 0 end)::float8
-		/ power(greatest(extract(epoch from ($2::timestamptz - p.created_at)) / 3600.0, 0) + 2, 1.6) as hot`
+	coalesce(p.channel_id, 0), `
 
 const postFrom = ` from social_posts p
 	join social_topics t on t.id = p.topic_id
@@ -128,7 +165,7 @@ func scanPost(row pgx.Row, viewer int64) (Post, error) {
 		&p.created, &p.Status, &p.Counts.Up, &p.Counts.Down, &p.Counts.Likes, &p.Counts.Comments, &p.score,
 		&p.Topic.Slug, &p.Topic.TitleKK, &p.Topic.TitleRU,
 		&chName, &chHandle, &chAvatar, &userName, &verified,
-		&p.My.Vote, &p.My.Liked, &p.My.Saved, &p.hot)
+		&p.My.Vote, &p.My.Liked, &p.My.Saved, &p.channelID, &p.hot)
 	if err != nil {
 		return p, err
 	}
@@ -205,6 +242,9 @@ func loadPost(ctx context.Context, tx pgx.Tx, id string, viewer int64) (Post, er
 	if err := attachImages(ctx, tx, one); err != nil {
 		return p, err
 	}
+	if err := attachAlso(ctx, tx, one); err != nil {
+		return p, err
+	}
 	return one[0], nil
 }
 
@@ -228,7 +268,7 @@ func listTopics(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select t.slug, t.title_kk, t.title_ru, t.icon,
 				exists (select 1 from social_topic_follows f where f.topic_id = t.id and f.user_id = $1),
-				(select count(*) from social_posts p where p.topic_id = t.id and p.status = 'published')
+				(select count(*) from social_posts p where p.topic_id = t.id and p.status = 'published' and p.dup_of is null)
 			from social_topics t order by t.position, t.id`, userID(u))
 		if err != nil {
 			return err
@@ -282,16 +322,44 @@ type cursorPos struct {
 }
 
 // cursor is the opaque position after the last row of a page. T is the snapshot time of a hot listing: every page
-// ranks posts as of that moment, so the order does not shift while the student scrolls. The common feed (Mix) reads
-// two streams, the posts of every topic but lifehacks and the lifehacks (L), each from its own position: a lifehack
-// held back by the 25% share of a page stays the next one of its stream, so nothing is skipped or repeated. An empty
-// ID (only in Mix) or a nil L means «from the start».
+// ranks posts as of that moment, so the order does not shift while the student scrolls.
+//
+// The common feed (Mix) reads two streams, the posts of every topic but lifehacks and the lifehacks (L), each
+// from its own frontier: the last row up to which every row was shown. A page may take a row from further down a
+// stream (the per-page diversity rule passes over a channel that already has two posts in the window); those rows
+// are carried as A (others) and B (lifehacks), short ids of rows shown beyond the frontier, so the rows passed
+// over come first on the next page and nothing is skipped or repeated. An empty ID (only in Mix) or a nil L means
+// «from the start».
 type cursor struct {
 	Sort string `json:"s"`
 	T    int64  `json:"t,omitempty"` // unix microseconds
 	cursorPos
 	Mix bool       `json:"m,omitempty"`
 	L   *cursorPos `json:"l,omitempty"`
+	A   []string   `json:"a,omitempty"`
+	B   []string   `json:"b,omitempty"`
+}
+
+// maxAhead is the most rows of one stream a page may show beyond its frontier (bounds the cursor). Once a stream
+// has that many, the diversity rule gives way for it: its next row in order is taken.
+const maxAhead = 20
+
+// shortID is the 22-character form of a uuid in the cursor; longID reads it back.
+func shortID(id string) string {
+	b, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
+	if err != nil || len(b) != 16 {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func longID(s string) (string, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil || len(b) != 16 {
+		return "", false
+	}
+	h := hex.EncodeToString(b)
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], true
 }
 
 func encodeCursor(c cursor) string {
@@ -304,7 +372,7 @@ func decodeCursor(s, sort string) (*cursor, bool) {
 		return nil, true
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(raw) > 400 {
+	if err != nil || len(raw) > 2000 {
 		return nil, false
 	}
 	var c cursor
@@ -316,6 +384,16 @@ func decodeCursor(s, sort string) (*cursor, bool) {
 	}
 	if c.L != nil && (!c.Mix || !reUUID.MatchString(c.L.ID)) {
 		return nil, false
+	}
+	if (len(c.A) > 0 || len(c.B) > 0) && !c.Mix || len(c.A) > maxAhead || len(c.B) > maxAhead {
+		return nil, false
+	}
+	for _, list := range [][]string{c.A, c.B} {
+		for _, v := range list {
+			if _, ok := longID(v); !ok {
+				return nil, false
+			}
+		}
 	}
 	// a cursor is client input: times outside a sane range would overflow timestamptz (a 500), not page
 	lo, hi := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro(), time.Now().Add(24*time.Hour).UnixMicro()
@@ -353,6 +431,13 @@ const (
 	capShare = 4 // at most 1 in 4 posts of a page
 )
 
+// Diversity of the common feed: at most diversityMax posts of one author (channel or student) in any diversityWindow
+// consecutive posts of a page, while posts of other authors are at hand.
+const (
+	diversityWindow = 10
+	diversityMax    = 2
+)
+
 // before reports whether a comes before b in the order of the sort (the ORDER BY of the feed query).
 func before(sort string, a, b Post) bool {
 	switch sort {
@@ -375,24 +460,135 @@ func before(sort string, a, b Post) bool {
 	return a.ID > b.ID // uuid order = order of the canonical lower-case text
 }
 
-// mixPage takes up to limit posts from two ordered streams in their common order, with at most limit/capShare of
-// the capped stream while the other one still has posts (once it is used up the capped posts fill the page).
-// others and capped hold up to limit+1 rows each, so «not all taken» means there is a next page.
-func mixPage(sort string, others, capped []Post, limit int) (page []Post, lastO, lastC *Post, more bool) {
-	i, j, taken := 0, 0, 0
-	page = []Post{}
-	for len(page) < limit && (i < len(others) || j < len(capped)) {
-		if j < len(capped) && (i >= len(others) || (taken < limit/capShare && before(sort, capped[j], others[i]))) {
-			page, lastC, taken, j = append(page, capped[j]), &capped[j], taken+1, j+1
-			continue
+// stream is one ordered listing of the common feed, read from its frontier.
+type stream struct {
+	rows   []Post          // the rows after the frontier, in order
+	shown  map[string]bool // rows shown beyond the frontier on earlier pages (the cursor's A / B)
+	capped bool            // the lifehacks: at most limit/capShare of a page while the other stream has rows
+	taken  map[string]bool // rows taken by this page
+}
+
+func (s *stream) done(id string) bool { return s.shown[id] || s.taken[id] }
+
+// remaining reports whether the stream still has a row nobody saw.
+func (s *stream) remaining() bool {
+	for _, p := range s.rows {
+		if !s.done(p.ID) {
+			return true
 		}
-		if i < len(others) {
-			page, lastO, i = append(page, others[i]), &others[i], i+1
-			continue
-		}
-		break
 	}
-	return page, lastO, lastC, i < len(others) || j < len(capped)
+	return false
+}
+
+// ahead counts the seen rows after the first unseen one: the cursor's list once the page ends.
+func (s *stream) ahead() int {
+	n, open := 0, false
+	for _, p := range s.rows {
+		switch {
+		case !s.done(p.ID):
+			open = true
+		case open:
+			n++
+		}
+	}
+	return n
+}
+
+// frontier is the last row up to which every row was seen (nil: none) and the seen rows after it, as short ids.
+func (s *stream) frontier() (last *Post, ahead []string) {
+	open := false
+	for i, p := range s.rows {
+		switch {
+		case !s.done(p.ID):
+			open = true
+		case open:
+			ahead = append(ahead, shortID(p.ID))
+		default:
+			last = &s.rows[i]
+		}
+	}
+	return last, ahead
+}
+
+// diverse reports whether p may follow the page: fewer than diversityMax posts of its author in the last
+// diversityWindow-1 posts.
+func diverse(page []Post, p Post) bool {
+	k := p.authorKey()
+	if k == "" {
+		return true
+	}
+	n := 0
+	for _, q := range page[max(0, len(page)-(diversityWindow-1)):] {
+		if q.authorKey() == k {
+			n++
+		}
+	}
+	return n < diversityMax
+}
+
+// mixPage takes up to limit posts from the streams in their common order, under two rules: at most limit/capShare
+// posts of a capped stream while another stream still has rows, and the diversity rule, which passes over a post
+// for the next one of the same stream (within maxAhead rows beyond the frontier). When no post passes, the
+// diversity rule gives way (the next post in order is taken); the cap does not. Each stream should hold
+// limit + maxAhead + 1 rows (or all there are), so «a row left unseen» means there is a next page.
+func mixPage(sort string, streams []*stream, limit int) (page []Post, more bool) {
+	page = []Post{}
+	capped := 0
+	for _, s := range streams {
+		s.taken = map[string]bool{}
+	}
+	others := func(self *stream) bool {
+		for _, s := range streams {
+			if s != self && !s.capped && s.remaining() {
+				return true
+			}
+		}
+		return false
+	}
+	for len(page) < limit {
+		var best *Post
+		var from *stream
+		for strict := true; best == nil; strict = false {
+			for _, s := range streams {
+				if s.capped && capped >= limit/capShare && others(s) {
+					continue
+				}
+				head, full := true, s.ahead() >= maxAhead
+				for i := range s.rows {
+					p := &s.rows[i]
+					if s.done(p.ID) {
+						continue
+					}
+					if !head && full {
+						break
+					}
+					head = false
+					if strict && !diverse(page, *p) {
+						continue
+					}
+					if best == nil || before(sort, *p, *best) {
+						best, from = p, s
+					}
+					break
+				}
+			}
+			if !strict {
+				break
+			}
+		}
+		if best == nil {
+			break
+		}
+		from.taken[best.ID] = true
+		page = append(page, *best)
+		if from.capped {
+			capped++
+		}
+	}
+	for _, s := range streams {
+		more = more || s.remaining()
+	}
+	return page, more
 }
 
 func posOf(sort string, p Post) cursorPos {
@@ -447,9 +643,13 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		args := []any{viewer, now, almatyDate(now)}
 		arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
-		// own pending posts stay in the author's feed, marked by their status
-		where := []string{"(p.status = 'published' or (p.status = 'pending' and p.user_id = $1 and $1 <> 0))"}
-		common := false // the common feed: every topic, lifehacks capped
+		// own pending posts stay in the author's feed, marked by their status; a merged duplicate is shown through
+		// its first post (also_in); a muted author's posts are not shown to the student who muted them
+		where := []string{"(p.status = 'published' or (p.status = 'pending' and p.user_id = $1 and $1 <> 0))", "p.dup_of is null"}
+		if viewer != 0 {
+			where = append(where, mutedClause)
+		}
+		common := false // the common feed: every topic, lifehacks capped, scaled hot rank, diversity
 		switch topic {
 		case "all":
 			common = true
@@ -492,7 +692,11 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			if extra != "" {
 				w = append(append([]string{}, where...), extra)
 			}
-			inner := `select ` + postColumns + `, p.id as pid` + postFrom + ` where ` + strings.Join(w, " and ")
+			cols, with, from := postColumns, "", postFrom
+			if common && sort == "hot" {
+				cols, with, from = postColumnsScaled, scaledWith, postFrom+scaledFrom
+			}
+			inner := `select ` + cols + `, p.id as pid` + from + ` where ` + strings.Join(w, " and ")
 			var after, order string
 			switch sort {
 			case "new":
@@ -511,7 +715,7 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 					after = fmt.Sprintf("(hot, pid) < (%s::float8, %s::uuid)", arg(pos.Hot), arg(pos.ID))
 				}
 			}
-			sql := `select * from (` + inner + `) q`
+			sql := with + `select * from (` + inner + `) q`
 			if after != "" {
 				sql += ` where ` + after
 			}
@@ -552,27 +756,41 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		} else {
 			c.Mix = true
 			var posO, posC *cursorPos
+			shownO, shownC := map[string]bool{}, map[string]bool{}
 			if cur != nil {
 				c.cursorPos, c.L = cur.cursorPos, cur.L
 				posO, posC = &cur.cursorPos, cur.L
+				for _, v := range cur.A {
+					id, _ := longID(v)
+					shownO[id] = true
+				}
+				for _, v := range cur.B {
+					id, _ := longID(v)
+					shownC[id] = true
+				}
 			}
-			others, err := fetch("t.slug <> '"+capTopic+"'", posO, limit+1)
+			n := limit + maxAhead + 1
+			rowsO, err := fetch("t.slug <> '"+capTopic+"'", posO, n)
 			if err != nil {
 				return err
 			}
-			capped, err := fetch("t.slug = '"+capTopic+"'", posC, limit+1)
+			rowsC, err := fetch("t.slug = '"+capTopic+"'", posC, n)
 			if err != nil {
 				return err
 			}
-			var lastO, lastC *Post
-			posts, lastO, lastC, more = mixPage(sort, others, capped, limit)
+			o := &stream{rows: rowsO, shown: shownO}
+			l := &stream{rows: rowsC, shown: shownC, capped: true}
+			posts, more = mixPage(sort, []*stream{o, l}, limit)
+			lastO, aheadO := o.frontier()
 			if lastO != nil {
 				c.cursorPos = posOf(sort, *lastO)
 			}
+			lastC, aheadC := l.frontier()
 			if lastC != nil {
-				l := posOf(sort, *lastC)
-				c.L = &l
+				p := posOf(sort, *lastC)
+				c.L = &p
 			}
+			c.A, c.B = aheadO, aheadC
 		}
 		if more {
 			c.Sort = sort
@@ -582,7 +800,10 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			s := encodeCursor(c)
 			next = &s
 		}
-		return attachImages(ctx, tx, posts)
+		if err := attachImages(ctx, tx, posts); err != nil {
+			return err
+		}
+		return attachAlso(ctx, tx, posts)
 	})
 	if respond(w, r, "feed", err) {
 		return

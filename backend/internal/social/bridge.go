@@ -3,6 +3,7 @@ package social
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -169,15 +170,23 @@ func MirrorFeed(ctx context.Context, tx pgx.Tx) (MirrorReport, error) {
 		if _, err := time.Parse(time.DateOnly, r.Deadline); err == nil {
 			deadline = r.Deadline
 		}
-		tag, err := tx.Exec(ctx, `insert into social_posts (kind, channel_id, topic_id, title, body, link_url, link_title, source_url, source_key, deadline, created_at)
+		var id string
+		err = tx.QueryRow(ctx, `insert into social_posts (kind, channel_id, topic_id, title, body, link_url, link_title, source_url, source_key, deadline, created_at)
 			values ('channel', $1, $2, nullif($3, ''), $4, nullif($5, ''), nullif($6, ''), nullif($7, ''), $8, nullif($9, '')::date, $10)
-			on conflict (source_key) do nothing`,
+			on conflict (source_key) do nothing returning id::text`,
 			ch, topics[TopicOf(r.Category)], title, body, link, clip(strings.TrimSpace(r.Organizer), 200), source,
-			"feed:"+strconv.FormatInt(it.id, 10), deadline, it.at)
+			"feed:"+strconv.FormatInt(it.id, 10), deadline, it.at).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			return rep, err
 		}
-		rep.Added += int(tag.RowsAffected())
+		// the same opportunity from another channel is merged into the first post (dupes.go)
+		if err := linkDup(ctx, tx, id); err != nil {
+			return rep, err
+		}
+		rep.Added++
 	}
 	tag, err := tx.Exec(ctx, `update social_posts p set status = 'removed', hold_reason = null
 		from feed_items i where p.source_key = 'feed:' || i.id::text and i.status = 'rejected' and p.status <> 'removed'`)
