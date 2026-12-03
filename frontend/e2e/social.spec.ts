@@ -108,9 +108,10 @@ test('social feed, «votes» variant: menu entry, cards, optimistic ▲, topic c
   await expect(card.getByRole('button', { name: t('Сақталғаннан алу', 'Убрать из сохранённых') })).toHaveAttribute('aria-pressed', 'true');
   await fits(page);
 
-  // the next cursor page comes in at the end of the list
-  await page.getByRole('button', { name: t('Тағы көрсету', 'Показать ещё') }).scrollIntoViewIfNeeded();
+  // the next cursor page comes in at the end of the list (on a short list it loads as soon as the end is near)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(page.getByText('Екінші беттегі жазба')).toBeVisible();
+  await expect(page.getByRole('button', { name: t('Тағы көрсету', 'Показать ещё') })).toHaveCount(0);
   expect(calls.some(c => c.path.includes('cursor=c2'))).toBe(true);
 
   // a topic chip filters, and its bar follows the topic

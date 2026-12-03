@@ -16,7 +16,8 @@ async function signedIn(page: Page, lang: Lang, features: Record<string, boolean
 test('grades: RK → admission rating, «what do I need», exam → final and letter, absences, GPA fill — no network', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const api: string[] = [];
-  page.on('request', r => { const p = new URL(r.url()).pathname; if (p.startsWith('/api/') && !/^\/api\/(config|content|me|events|analytics|client-errors)$/.test(p)) api.push(p); });
+  // the menus' «is the social feed on» probe (GET /api/social/topics, lib/social-api.ts) carries nothing of the student's
+  page.on('request', r => { const p = new URL(r.url()).pathname; if (p.startsWith('/api/') && !/^\/api\/(config|content|me|events|analytics|client-errors|social\/topics)$/.test(p)) api.push(p); });
   await onboard(page, lang);
   await page.goto('/grades');
   await page.getByLabel(t('Пән қосу', 'Добавить предмет')).fill('Экология негіздері');
