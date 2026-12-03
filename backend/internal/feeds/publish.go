@@ -293,7 +293,11 @@ func approve(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
 	_, err = tx.Exec(ctx, `update feed_items set status = 'published', published_at = now(), auto = false, data = $2::jsonb,
 			category = $3, title_norm = $4, canonical_url = $5, deadline = nullif($6, '')::date, event_date = nullif($7, '')::date
 		where id = $1`, id, string(raw), str("category"), NormTitle(title), URLKey(str("apply_url")), str("deadline"), str("event_date"))
-	return err
+	if err != nil {
+		return err
+	}
+	runChangeHooks(ctx, tx)
+	return nil
 }
 
 func reject(ctx context.Context, tx pgx.Tx, s moderation.Submission) error {
@@ -384,6 +388,9 @@ func Unpublish(ctx context.Context, tx pgx.Tx, id, actor int64) error {
 	if tag.RowsAffected() == 0 {
 		return pgx.ErrNoRows
 	}
-	_, err = tx.Exec(ctx, `insert into audit_log (actor_id, action, meta) values ($1, 'feed_unpublish', jsonb_build_object('feed_item', $2::bigint))`, actor, id)
-	return err
+	if _, err = tx.Exec(ctx, `insert into audit_log (actor_id, action, meta) values ($1, 'feed_unpublish', jsonb_build_object('feed_item', $2::bigint))`, actor, id); err != nil {
+		return err
+	}
+	runChangeHooks(ctx, tx)
+	return nil
 }
