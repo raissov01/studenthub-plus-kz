@@ -23,12 +23,19 @@
 | `roadmap_item_done` | `item` |
 | `telegram_open` | `in_telegram` |
 | `feedback` | `score` (1–5), `missing` (≤500 таңба, міндетті емес) |
+| `social_feed_view` | `variant` (`votes` / `likes`), `topic`, `sort` |
+| `social_post_open` | `variant`, `id` (жазба id-і; мәтіні ЕШҚАШАН) |
+| `social_react` | `variant`, `kind` (`vote` / `like` / `save`) |
+| `social_comment`, `social_post_create` | `variant` |
+| `social_dwell` | `variant`, `ms` (0–3 600 000) |
 
 **Университет көрсеткіштері (FEATURE_DEANDASH қосулы кезде ғана):** аккаунтпен кірген студент `timetable_view`, `task_done`
 не `deadline_saved` жіберсе, сервер `user_planning_days`-ке тек (user_id, Алматы күні) жазады — оқиға аты, қасиеттері, құрылғы
 id-і жоқ (`user_active_days` сияқты). `analytics_events` бұрынғыдай анонимді қалады. Толығы: [DEANDASH.md](./DEANDASH.md).
 
 **Ешқашан жиналмайды:** аты, GPA, телефон, email, AI-чат мәтіні. Тест (`backend/internal/analytics/analytics_test.go`) соны тексереді: аты/GPA/телефон/чат мәтіні жіберілсе де, базаға түспейді.
+
+`social_*` оқиғалары әлеуметтік лентаның реакция эксперименті үшін ([SOCIAL.md](./SOCIAL.md)); қорытындысы: `GET /api/admin/social/experiment`.
 
 ## Бөлісу және амбассадорлар
 - «Бөлісу» сілтемесіне `?ref=share` қосылады. Бірінші кірісте ол есте сақталады да, URL-ден бірден тазаланады.
