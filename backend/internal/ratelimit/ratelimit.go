@@ -30,6 +30,21 @@ func Allow(ctx context.Context, key string, limit int, window time.Duration) (bo
 	return hits <= limit, retry
 }
 
+// Used is how many hits key has in the current window, without counting one.
+func Used(ctx context.Context, key string, window time.Duration) int {
+	start := time.Now().Truncate(window)
+	if p, err := db.Pool(ctx); err == nil {
+		var hits int
+		err = p.QueryRow(ctx, `select coalesce(sum(hits), 0)::int from rate_limits where key = $1 and window_start = $2`, key, start).Scan(&hits)
+		if err == nil {
+			return hits
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return mem[key+"|"+start.Format(time.RFC3339)]
+}
+
 var (
 	mu  sync.Mutex
 	mem = map[string]int{}

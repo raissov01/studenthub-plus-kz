@@ -2,6 +2,11 @@
    Drafted by tools/i18n-translate.mjs, reviewed by hand; the test src/lib/i18n/en.test.ts fails on a missing key.
    {0} {1} … are the holes of a template string; {0|day|days} picks the word form for the count in hole 0. */
 export const EN: Record<string, string> = {
+  "Алғашқы жазбалар модератор тексергеннен кейін шығады.": "The first posts appear after a moderator checks them.",
+  "Бүгін қалды: {0} / {1} пост": "Left today: {0} / {1} posts",
+  "Жаңа аккаунтта сілтеме мен сурет жоқ. Ашылады: {0} күннен және {1} пікір жариялағаннан кейін.": "New accounts cannot add links or images. They unlock in {0} days and after {1} published comments.",
+  "Жеке деректер, қорлау, жарнама жоқ. Кейбір жазбалар модерациядан кейін шығады.": "No personal data, insults or ads. Some posts appear after moderation.",
+  "Модератор жазбаңызды өшіргендіктен {0} күн ішінде сілтеме мен сурет қосуға болмайды.": "A moderator removed your post, so links and images are off for {0} more days.",
   "Тізім жүктелмеді.": "The list did not load.",
   "Тізімді жаңарту мүмкін болмады. Соңғы жаңарту: {0}.": "Could not refresh the list. Last updated: {0}.",
   "{0} сұрақ. Әр жауаптан кейін дұрыс жауабы мен түсіндірмесін көресіз.": "{0} questions. After each answer, see the correct option and explanation.",

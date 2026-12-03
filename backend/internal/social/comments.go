@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
@@ -178,6 +177,15 @@ func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	ctx := r.Context()
+	trust, err := trustOf(ctx, u)
+	if respond(w, r, "trust", err) {
+		return
+	}
+	lim := limitsOf(trust)
+	if !lim.Links && hasLink(body) {
+		fail(w, r, lockedCode(trust), http.StatusForbidden)
+		return
+	}
 	status, hold := StatusPublished, ""
 	if Flagged(body) {
 		status, hold = StatusPending, "filter"
@@ -193,14 +201,14 @@ func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		notFound(w, r)
 		return
 	}
-	if !dailyAllowed(ctx, "comment", u.ID, config.Int("SOCIAL_COMMENTS_PER_DAY", 60)) {
+	if !dailyAllowed(ctx, "comment", u.ID, lim.CommentsPerDay) {
 		fail(w, r, "daily_limit", http.StatusTooManyRequests)
 		return
 	}
 	var c Comment
 	// One transaction: the post row is locked, so its status cannot change between the check and the insert and
 	// the comment counter (trigger) sees every earlier comment.
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var parent *string
 		depth := 0
 		var postStatus string
@@ -285,11 +293,8 @@ func deleteComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if status == StatusRemoved {
 			return nil
 		}
-		if !mine {
-			if _, err := tx.Exec(ctx, `insert into audit_log (actor_id, action, meta) values ($1, 'social_decision',
-				jsonb_build_object('target', 'comment', 'id', $2::text, 'action', 'remove'))`, u.ID, id); err != nil {
-				return err
-			}
+		if !mine { // a moderator's removal keeps the row: it is the record that drops the author's trust level
+			return setStatus(ctx, tx, "comment", id, StatusRemoved, u.ID)
 		}
 		return removeComment(ctx, tx, id)
 	})
