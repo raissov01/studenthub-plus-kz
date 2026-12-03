@@ -295,6 +295,10 @@ func stepWork(ctx context.Context, s Settings, w *workRow) ([]OutMsg, time.Durat
 			msg = tr(lang, "Жұмысты жасау сәтсіз аяқталды. Дәл осындай тапсырысты қайта берсең, қайта төлемейсің.", "Не получилось сделать работу. Закажи такую же ещё раз, платить повторно не нужно.", "The work could not be made. Order the same again and you will not pay twice.")
 		}
 		return say(fmt.Sprintf(tr(lang, "Тапсырыс №%d: ", "Заказ №%d: ", "Order #%d: "), n) + clipRunes(msg, 600)), time.Hour
+	case "cancelled":
+		// Closed at the engine before it was paid (terminal, like «expired»).
+		w.to(workFailed)
+		return say(fmt.Sprintf(tr(lang, "Тапсырыс №%d тоқтатылған. Керек болса қайта тапсырыс бер.", "Заказ №%d отменён. Если нужно, оформи заказ заново.", "Order #%d is cancelled. Order again if you still need it."), n)), time.Hour
 	case "expired":
 		w.to(workFailed)
 		msg := strings.TrimSpace(st.Message)

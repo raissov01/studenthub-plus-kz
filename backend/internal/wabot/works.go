@@ -472,8 +472,9 @@ func workAdvance(ctx context.Context, s Settings, chat string, w *workRow, lang 
 
 // workConfirm creates the order after the student's own yes to the shown quote.
 func workConfirm(ctx context.Context, s Settings, chat string, w *workRow, lang string) ([]Reply, string) {
-	st, err := Works.Create(ctx, WorkOrder{User: worksUser(s, chat), Kind: w.Kind, Topic: w.Topic, Size: w.Size, Lang: w.Lang,
-		Photos: w.Photos, Key: w.ID + ":" + strconv.Itoa(w.Price)})
+	user := worksUser(s, chat)
+	st, err := Works.Create(ctx, WorkOrder{User: user, Kind: w.Kind, Topic: w.Topic, Size: w.Size, Lang: w.Lang,
+		Photos: w.Photos, Key: w.ID + ":" + strconv.Itoa(w.Price), Price: w.Price})
 	var refused *WorksError
 	if errors.As(err, &refused) && refused.Code == "refund_limit" {
 		// Several works in a row failed and were refunded: no further tries until a person has looked.
@@ -481,19 +482,35 @@ func workConfirm(ctx context.Context, s Settings, chat string, w *workRow, lang 
 			"Твои последние заказы не получились, и деньги вернулись на баланс. Мы выясняем причину, поэтому новый заказ можно оформить через сутки. Баланс сохранится.",
 			"Your last orders failed and were refunded to your balance. We are checking why, so a new order is possible in a day. Your balance is kept.")), "New paid-work orders are paused for a day after repeated failures."
 	}
-	if err != nil || st.OrderID == 0 {
-		log.Printf("wabot: works order unavailable")
-		return text(tr(lang, "Тапсырысты қазір тіркей алмадым. Сәл кейін «иә» деп қайта жаз.", "Не получилось оформить заказ. Напиши «да» ещё раз чуть позже.", "I could not place the order. Write «yes» again a little later.")), "The order was not created."
+	changed := 0
+	switch {
+	case errors.As(err, &refused) && refused.Code == "price_changed":
+		// The engine created nothing: the price is no longer the one the student approved.
+		if p, qerr := Works.Quote(ctx, w.Kind, w.Size, w.Photos); qerr == nil && p > 0 && p != w.Price {
+			changed = p
+		}
+	case err == nil && st.OrderID != 0 && st.Price != w.Price:
+		// An order exists at a price the student did not approve, paid or not: it must not go on. Cancelling
+		// releases the balance it holds (the engine keeps an order that is already in work; expected_price_kzt
+		// above is what prevents that case).
+		if cerr := Works.Cancel(ctx, st.OrderID, user); cerr != nil {
+			log.Printf("wabot: works cancel not delivered")
+		}
+		changed = st.Price
 	}
-	paid := st.Status != workAwaiting
-	if !paid && st.Price != w.Price {
-		// The price changed after the quote: the student approved another number, so ask again.
-		w.Price = st.Price
+	if changed > 0 {
+		// The student approved another number, so ask again.
+		w.Price = changed
 		if err := storeWork(ctx, s, chat, w, time.Hour); err != nil {
 			return text(workUnavailable(lang)), "The order draft could not be saved."
 		}
 		return text(tr(lang, "Баға өзгеріпті.", "Цена изменилась.", "The price has changed.") + "\n" + workQuoteText(w, lang, 0)), "The price changed; the new quote was shown."
 	}
+	if err != nil || st.OrderID == 0 || st.Price != w.Price {
+		log.Printf("wabot: works order unavailable")
+		return text(tr(lang, "Тапсырысты қазір тіркей алмадым. Сәл кейін «иә» деп қайта жаз.", "Не получилось оформить заказ. Напиши «да» ещё раз чуть позже.", "I could not place the order. Write «yes» again a little later.")), "The order was not created."
+	}
+	paid := st.Status != workAwaiting
 	w.OrderID = st.OrderID
 	if paid {
 		// Covered by the balance of an earlier refunded order: nothing to pay.

@@ -30,6 +30,8 @@ type WorkOrder struct {
 	Lang   string `json:"language"`
 	Photos bool   `json:"photos"`
 	Key    string `json:"idempotency_key"`
+	// Price is the quote the student approved: the engine creates nothing at another price («price_changed»).
+	Price int `json:"expected_price_kzt"`
 }
 
 // WorkFile is one result file; Token downloads it for a few minutes.

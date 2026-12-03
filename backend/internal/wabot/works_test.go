@@ -434,7 +434,12 @@ func TestWorksPriceChangeAsksAgain(t *testing.T) {
 	s, f := worksEnv(t)
 	who := nextChat(false)
 	quoted(t, s, who)
-	f.create = func(WorkOrder) (WorkStatus, error) {
+	// the price rose after the quote: the engine refuses to create at the old one and creates nothing
+	f.price = func(string, int, bool) int { return 1300 }
+	f.create = func(o WorkOrder) (WorkStatus, error) {
+		if o.Price != 1300 {
+			return WorkStatus{}, &WorksError{Code: "price_changed", Status: 409}
+		}
 		return WorkStatus{OrderID: 50, Status: "awaiting_payment", Price: 1300, Due: 1300}, nil
 	}
 	useModel(t, failStep())
@@ -442,12 +447,51 @@ func TestWorksPriceChangeAsksAgain(t *testing.T) {
 	if !strings.Contains(out, "Баға өзгеріпті") || !strings.Contains(out, "1 300 ₸") || strings.Contains(out, "Kaspi") {
 		t.Fatalf("changed price: %q", out)
 	}
-	if w := openWork(t, s, who); w.Phase != workQuoted || w.OrderID != 0 {
-		t.Fatalf("phase: %+v", w)
+	if w := openWork(t, s, who); w.Phase != workQuoted || w.OrderID != 0 || f.created[0].Price != 1150 || len(f.cancels) != 0 {
+		t.Fatalf("phase: %+v sent price %d", w, f.created[0].Price)
 	}
 	out = tell(t, s, who, "c-2", "иә")
-	if !strings.Contains(out, "№50") || f.created[0].Key == f.created[1].Key {
+	if !strings.Contains(out, "№50") || f.created[0].Key == f.created[1].Key || f.created[1].Price != 1300 {
 		t.Fatalf("second yes: %q keys=%q/%q", out, f.created[0].Key, f.created[1].Key)
+	}
+}
+
+func TestWorksOrderAtAnUnapprovedPriceIsCancelledPaidOrNot(t *testing.T) {
+	for _, status := range []string{"awaiting_payment", "paid"} {
+		s, f := worksEnv(t)
+		who := nextChat(false)
+		quoted(t, s, who)
+		// an engine that created the order anyway, at another price; «paid» = the balance covered it at once
+		f.create = func(WorkOrder) (WorkStatus, error) {
+			return WorkStatus{OrderID: 50, Status: status, Price: 1300, Due: 1300}, nil
+		}
+		useModel(t, failStep())
+		out := tell(t, s, who, "u-"+status, "иә")
+		if !strings.Contains(out, "Баға өзгеріпті") || !strings.Contains(out, "1 300 ₸") || strings.Contains(out, "қабылданды") {
+			t.Fatalf("%s: %q", status, out)
+		}
+		w := openWork(t, s, who)
+		if w.Phase != workQuoted || w.OrderID != 0 || w.Price != 1300 {
+			t.Fatalf("%s: the order went on: %+v", status, w)
+		}
+		if want := "50:" + worksUser(s, who); len(f.cancels) != 1 || f.cancels[0] != want {
+			t.Fatalf("%s: the orphan order was not cancelled: %v", status, f.cancels)
+		}
+	}
+}
+
+func TestWorksOrderCancelledAtTheEngineIsTerminal(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "w-1")
+	f.status = WorkStatus{OrderID: 41, Status: "cancelled"}
+	stepDue(t, s)
+	polls := len(f.receipts) + f.statuses
+	stepDue(t, s)
+	box := workOutbox(t, s, who)
+	if len(box) != 1 || !strings.Contains(box[0].Text, "№41 тоқтатылған") || openWork(t, s, who) != nil || len(f.receipts)+f.statuses != polls {
+		t.Fatalf("cancelled: %+v", box)
 	}
 }
 
@@ -576,7 +620,7 @@ func TestWorksRejectedRefundedAndCreditPaidOrders(t *testing.T) {
 	who = nextChat(false)
 	quoted(t, s, who)
 	f.create = func(WorkOrder) (WorkStatus, error) {
-		return WorkStatus{OrderID: 77, Status: "paid", Price: 0, PaidWith: "credits"}, nil
+		return WorkStatus{OrderID: 77, Status: "paid", Price: 1150, PaidWith: "balance"}, nil
 	}
 	useModel(t, failStep())
 	out := tell(t, s, who, "x-5", "иә")
