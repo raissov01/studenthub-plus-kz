@@ -364,6 +364,7 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into social_reactions(user_id,post_id,kind,value) select $1,id,'vote',1 from social_posts where user_id=$2`, uid, other)
 		exec(`insert into social_reports(reporter_id,post_id,reason) select $1,id,'spam' from social_posts where user_id=$2`, uid, other)
 		exec(`insert into social_topic_follows(user_id,topic_id) select $1,id from social_topics where slug='grants'`, uid)
+		exec(`insert into social_notify_last(user_id,post_id,sent_at) select $1,id,now() from social_posts where user_id=$2`, uid, other)
 		return nil
 	})
 	if err != nil {
