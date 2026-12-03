@@ -1,0 +1,12 @@
+{
+  "channels": [
+    { "handle": "studygrants", "name": "StudyGrants", "avatar_url": null },
+    { "handle": "@KatuNews", "name": "ҚАТУ жаңалықтары", "avatar_url": "https://example.org/katu.png" }
+  ],
+  "posts": [
+    { "channel": "studygrants", "topic": "grants", "title": "Мысал грант", "body": "Толық қаржыландырылатын магистратура гранты туралы мысал жазба.", "source_url": "https://t.me/studygrants/7673", "link_url": "https://example.org/apply", "deadline": "2027-01-10", "created_at": "2026-11-20" },
+    { "channel": "katunews", "topic": "katu", "title": "", "body": "Кітапхана сенбі күні де ашық.", "source_url": null, "link_url": null, "deadline": null, "created_at": "2026-11-21T09:30:00+05:00" },
+    { "channel": "nobody", "topic": "grants", "title": "x", "body": "Белгісіз арна.", "source_url": null, "link_url": null, "deadline": null, "created_at": "2026-11-20" },
+    { "channel": "studygrants", "topic": "nope", "title": "x", "body": "Белгісіз тақырып.", "source_url": null, "link_url": null, "deadline": null, "created_at": "2026-11-20" }
+  ]
+}

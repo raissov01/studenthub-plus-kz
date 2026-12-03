@@ -1,0 +1,284 @@
+package social
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+)
+
+// MaxDepth is the deepest level of a comment thread (0 = a comment on the post).
+const MaxDepth = 3
+
+const commentMax = 2000
+
+type CommentCounts struct {
+	Up    int `json:"up"`
+	Down  int `json:"down"`
+	Likes int `json:"likes"`
+}
+
+type CommentMy struct {
+	Vote     int  `json:"vote"`
+	Liked    bool `json:"liked"`
+	IsAuthor bool `json:"is_author"`
+}
+
+type Comment struct {
+	ID        string        `json:"id"`
+	PostID    string        `json:"post_id"`
+	ParentID  *string       `json:"parent_id"`
+	Depth     int           `json:"depth"`
+	Author    Author        `json:"author"`
+	Body      string        `json:"body"`
+	CreatedAt string        `json:"created_at"`
+	Counts    CommentCounts `json:"counts"`
+	My        CommentMy     `json:"my"`
+	Status    string        `json:"status"`
+}
+
+// commentColumns: $1 is the viewer (0 = visitor).
+const commentColumns = `c.id::text, c.post_id::text, c.parent_id::text, c.depth, c.user_id, c.body, c.created_at, c.status,
+	c.up, c.down, c.likes, u.name, coalesce(u.university_verified_at is not null, false),
+	coalesce((select r.value from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'vote'), 0),
+	exists (select 1 from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'like')`
+
+// scanComment builds the comment as the viewer may see it: the text and the author of a comment that is not
+// published are shown only to its author and the moderators; everyone else gets the «[deleted]» placeholder that
+// keeps the thread's shape.
+func scanComment(row pgx.Row, viewer int64, mod bool) (Comment, error) {
+	var c Comment
+	var owner *int64
+	var name *string
+	var verified bool
+	var at time.Time
+	if err := row.Scan(&c.ID, &c.PostID, &c.ParentID, &c.Depth, &owner, &c.Body, &at, &c.Status,
+		&c.Counts.Up, &c.Counts.Down, &c.Counts.Likes, &name, &verified, &c.My.Vote, &c.My.Liked); err != nil {
+		return c, err
+	}
+	c.CreatedAt = at.UTC().Format(time.RFC3339)
+	c.My.IsAuthor = viewer != 0 && owner != nil && *owner == viewer
+	n := strings.TrimSpace(deref(name))
+	if n == "" {
+		n = UserName
+	}
+	c.Author = Author{Type: "user", Name: n, Verified: verified}
+	hidden := c.Status == StatusRemoved || (c.Status == StatusPending && !c.My.IsAuthor && !mod)
+	if owner == nil || hidden {
+		c.Author = Author{Type: "user", Name: Deleted}
+	}
+	if hidden {
+		c.Body = Deleted
+	}
+	return c, nil
+}
+
+func loadComment(ctx context.Context, tx pgx.Tx, id string, viewer int64) (Comment, error) {
+	return scanComment(tx.QueryRow(ctx, `select `+commentColumns+` from social_comments c left join users u on u.id = c.user_id
+		where c.id = $2::uuid`, viewer, id), viewer, false)
+}
+
+// listComments: GET /api/social/posts/{id}/comments?sort=top|new — a flat list; the client builds the tree. A
+// comment that is not published is listed only for its author or when it has replies (as a placeholder).
+func listComments(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	id, ok := pathUUID(r, "id")
+	if !ok {
+		notFound(w, r)
+		return
+	}
+	order := "c.score desc, c.created_at, c.id"
+	switch r.URL.Query().Get("sort") {
+	case "", "top":
+	case "new":
+		order = "c.created_at desc, c.id"
+	default:
+		bad(w, r)
+		return
+	}
+	ctx := r.Context()
+	viewer := userID(u)
+	comments := []Comment{}
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		p, err := loadPost(ctx, tx, id, viewer)
+		if err != nil {
+			return err
+		}
+		if !visible(p, u) {
+			return pgx.ErrNoRows
+		}
+		rows, err := tx.Query(ctx, `select `+commentColumns+` from social_comments c left join users u on u.id = c.user_id
+			where c.post_id = $2::uuid and (c.status = 'published'
+				or (c.status = 'pending' and c.user_id = $1 and $1 <> 0)
+				or exists (select 1 from social_comments k where k.parent_id = c.id))
+			order by `+order+` limit 1000`, viewer, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			c, err := scanComment(rows, viewer, false)
+			if err != nil {
+				return err
+			}
+			comments = append(comments, c)
+		}
+		return rows.Err()
+	})
+	if respond(w, r, "comments", err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"comments": comments, "reaction_variant": variant(w, r, u)})
+}
+
+type commentInput struct {
+	Body     string `json:"body"`
+	ParentID string `json:"parent_id"`
+}
+
+// createComment: POST /api/social/posts/{id}/comments. A reply to a comment at the deepest level becomes its
+// sibling (attached to the same parent), so depth never exceeds MaxDepth.
+func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	postID, ok := pathUUID(r, "id")
+	var in commentInput
+	if err := httpx.Decode(r, &in, 16<<10); err != nil {
+		bad(w, r)
+		return
+	}
+	if !ok {
+		notFound(w, r)
+		return
+	}
+	if u.NeedsConsent() {
+		fail(w, r, "consent_required", http.StatusForbidden)
+		return
+	}
+	body, okBody := cleanText(in.Body, 1, commentMax)
+	if !okBody {
+		fail(w, r, "bad_text", http.StatusBadRequest)
+		return
+	}
+	in.ParentID = strings.ToLower(in.ParentID)
+	if in.ParentID != "" && !reUUID.MatchString(in.ParentID) {
+		bad(w, r)
+		return
+	}
+	ctx := r.Context()
+	// existence first, so a wrong id does not spend the daily budget
+	var parent *string
+	depth := 0
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var status string
+		if err := tx.QueryRow(ctx, `select status from social_posts where id = $1::uuid`, postID).Scan(&status); err != nil {
+			return err
+		}
+		if status != StatusPublished {
+			return pgx.ErrNoRows
+		}
+		if in.ParentID == "" {
+			return nil
+		}
+		var pDepth int
+		var pParent *string
+		var pStatus string
+		err := tx.QueryRow(ctx, `select depth, parent_id::text, status from social_comments where id = $1::uuid and post_id = $2::uuid`,
+			in.ParentID, postID).Scan(&pDepth, &pParent, &pStatus)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && pStatus != StatusPublished) {
+			return pgx.ErrNoRows
+		}
+		if err != nil {
+			return err
+		}
+		if pDepth >= MaxDepth {
+			parent, depth = pParent, MaxDepth
+		} else {
+			parent, depth = &in.ParentID, pDepth+1
+		}
+		return nil
+	})
+	if respond(w, r, "comment target", err) {
+		return
+	}
+	if !dailyAllowed(ctx, "comment", u.ID, config.Int("SOCIAL_COMMENTS_PER_DAY", 60)) {
+		fail(w, r, "daily_limit", http.StatusTooManyRequests)
+		return
+	}
+	status, hold := StatusPublished, ""
+	if Flagged(body) {
+		status, hold = StatusPending, "filter"
+	}
+	var c Comment
+	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		var id string
+		if err := tx.QueryRow(ctx, `insert into social_comments (post_id, parent_id, user_id, depth, body, status, hold_reason)
+			values ($1::uuid, $2::uuid, $3, $4, $5, $6, nullif($7, '')) returning id::text`,
+			postID, parent, u.ID, depth, body, status, hold).Scan(&id); err != nil {
+			return err
+		}
+		var err error
+		c, err = loadComment(ctx, tx, id, u.ID)
+		return err
+	})
+	if respond(w, r, "create comment", err) {
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{"comment": c})
+}
+
+// removeComment deletes a comment, or keeps it as «[deleted]» when it has replies.
+func removeComment(ctx context.Context, tx pgx.Tx, id string) error {
+	var replies bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from social_comments where parent_id = $1::uuid)`, id).Scan(&replies); err != nil {
+		return err
+	}
+	if replies {
+		_, err := tx.Exec(ctx, `update social_comments set body = $2, status = 'removed', hold_reason = null where id = $1::uuid`, id, Deleted)
+		return err
+	}
+	_, err := tx.Exec(ctx, `delete from social_comments where id = $1::uuid`, id)
+	return err
+}
+
+// deleteComment: DELETE /api/social/comments/{id} (the author or a moderator).
+func deleteComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	id, ok := pathUUID(r, "id")
+	if !ok {
+		notFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var owner *int64
+		var status string
+		if err := tx.QueryRow(ctx, `select user_id, status from social_comments where id = $1::uuid for update`, id).Scan(&owner, &status); err != nil {
+			return err
+		}
+		mine := owner != nil && *owner == u.ID
+		if !mine && !isMod(u) {
+			if status == StatusPublished {
+				return refuse("forbidden", http.StatusForbidden)
+			}
+			return pgx.ErrNoRows
+		}
+		if status == StatusRemoved {
+			return nil
+		}
+		if !mine {
+			if _, err := tx.Exec(ctx, `insert into audit_log (actor_id, action, meta) values ($1, 'social_decision',
+				jsonb_build_object('target', 'comment', 'id', $2::text, 'action', 'remove'))`, u.ID, id); err != nil {
+				return err
+			}
+		}
+		return removeComment(ctx, tx, id)
+	})
+	if respond(w, r, "delete comment", err) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
