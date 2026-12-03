@@ -3,7 +3,6 @@
 import { useDesktop } from '@/lib/desktop';
 import { DeskDetail, DeskPage } from '@/components/desk';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LANDING_KEY } from '@/features/landing/gate';
 import { useSearchParams } from 'next/navigation';
 import { ProfileChecklist, ProgressRows } from '@/components/views/profile-steps';
 import { MeConsole, MeHub } from '@/components/views/hub';
@@ -255,13 +254,12 @@ function LangSeg() {
 
 export function Onboarding() {
   const { tt, closeSheet, openSheet } = useApp();
-  // the landing already asked for the language (its own switcher): do not ask a second time
-  const [langAsked] = useState(() => { try { return window.localStorage.getItem(LANDING_KEY) === '1'; } catch { return false; } });
+
   // shown once: opening it counts as seen, so closing or putting it off never brings it back on another page
   useEffect(() => { if (!getState().onboarded) update(s => { s.onboarded = true; }); }, []);
   return (
     <>
-      {langAsked ? null : <LangSeg />}
+      <LangSeg />
       <h1>{tt('Қош келдіңіз!', 'Добро пожаловать!')}</h1>
       <p className="small muted">{tt('Институт пен курсты көрсетсеңіз, жұмыс, тағылымдама, курстар мен жеңілдіктерді соған қарай іріктейміз. Бәрі міндетті емес, кейін профильден өзгертуге болады. Аккаунтпен кірсеңіз, топ бойынша ресми сабақ кестесі де шығады.', 'Укажите институт и курс — подберём работу, стажировки, курсы и скидки под вас. Всё необязательно, потом можно изменить в профиле. Если войдёте в аккаунт, появится и официальное расписание вашей группы.')}</p>
       <form className="form" id="obForm" onSubmit={e => {
@@ -271,7 +269,7 @@ export function Onboarding() {
         track('onboarding_complete', { faculty: p.spec, course: p.course, city: p.city });
       }}>
         <ProfileFields compact blank />
-        <button className="btn" type="submit">{tt('Сақтау', 'Сохранить')}</button>
+        <button className="btn" type="submit">{tt('Бастау', 'Начать')}</button>
         <button className="link-btn ob-later" type="button" onClick={closeSheet}>{tt('Кейінірек', 'Позже')}</button>
       </form>
       {/* an account carries the official timetable and the profile to another device: say so where the profile is first asked */}

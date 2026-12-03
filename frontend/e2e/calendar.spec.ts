@@ -274,7 +274,7 @@ test('year view: 12 months with marked days, a month opens in the month view; th
 test('tab bar: four tabs; «Күнтізбе» lives in «Оқу»; notifications open from the header bell on every tab, the profile from the avatar', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
-  const tabs = page.getByRole('navigation', { name: 'SIVA' });
+  const tabs = page.getByRole('navigation', { name: t('Негізгі мәзір', 'Главное меню') });
   await expect(tabs.getByRole('button')).toHaveText([t('Бүгін', 'Сегодня'), t('Оқу', 'Учёба'), t('ЖИ', 'ИИ'), t('Барлығы', 'Все')]);
   await expect(tabs.getByRole('button', { name: t('Хабарлар', 'Уведомления') })).toHaveCount(0);
   const bell = page.locator('#mine-btn');

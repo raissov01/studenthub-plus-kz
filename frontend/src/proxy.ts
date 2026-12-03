@@ -7,7 +7,10 @@ import { isKnownPath } from '@/lib/routes';
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (isKnownPath(pathname)) return NextResponse.next();
-  return NextResponse.rewrite(new URL('/_not-found-page', req.url));
+  // a clone of the request URL: the same origin, so Next rewrites inside the app instead of proxying to another host
+  const url = req.nextUrl.clone();
+  url.pathname = '/_not-found-page';
+  return NextResponse.rewrite(url, { status: 404 });
 }
 
 // not the API, the framework's files, or anything with an extension (robots.txt, sitemap.xml, sw.js, manifest, icons)

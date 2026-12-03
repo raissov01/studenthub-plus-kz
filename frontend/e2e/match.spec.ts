@@ -25,7 +25,7 @@ test('the empty matcher waits for the feed and offers a keyboard-accessible link
   const main = page.getByRole('main');
   const heading = main.getByRole('heading', { name: label(lang, 'Әзірге вакансия жоқ', 'Вакансий пока нет') });
   try {
-    await expect(main.getByRole('status', { name: 'Жүктелуде / Загрузка' })).toBeVisible();
+    await expect(main.getByRole('status', { name: label(lang, 'Жүктелуде', 'Загрузка') })).toBeVisible();
     await expect(heading).toHaveCount(0);
   } finally {
     pending.resolve();

@@ -23,7 +23,7 @@ async function allOn(page: Page) {
 test('four tabs: Бүгін · Оқу · ЖИ · Барлығы, aria-current, focus order; the «Оқу» tiles; the profile behind the avatar', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
-  const bar = page.getByRole('navigation', { name: 'SIVA' });
+  const bar = page.getByRole('navigation', { name: t('Негізгі мәзір', 'Главное меню') });
   const names = [t('Бүгін', 'Сегодня'), t('Оқу', 'Учёба'), t('ЖИ', 'ИИ'), t('Барлығы', 'Все')];
   await expect(bar.getByRole('button')).toHaveText(names);
   await expect(bar.getByRole('button', { name: names[0], exact: true })).toHaveAttribute('aria-current', 'page');
@@ -67,7 +67,7 @@ test('four tabs: Бүгін · Оқу · ЖИ · Барлығы, aria-current, f
 test('«Барлығы»: search filters the services, pins (edit mode, kept on the device), recents, category pages with «Тағы»', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
-  const bar = page.getByRole('navigation', { name: 'SIVA' });
+  const bar = page.getByRole('navigation', { name: t('Негізгі мәзір', 'Главное меню') });
   await openTab(page, 'all');
   await expect(page.locator('#title')).toHaveText(t('Барлық қызметтер', 'Все сервисы'));
   await expect(page.locator('#back')).toBeHidden();
