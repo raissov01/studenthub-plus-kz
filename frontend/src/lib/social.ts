@@ -1,0 +1,306 @@
+/* «Студент ағыны» (the Reddit + Threads style social feed, docs/api/social.md) on the client: the API shapes and the pure
+   logic the screens use — the comment tree, the optimistic reaction reducer, the reaction model of each A/B variant
+   («votes» ▲▼ like Reddit, «likes» ♥ like Threads), the feed query, link detection, relative time, the deadline badge
+   and the composer's checks (the server decides; these only warn before sending). Pure: no React, no fetch. */
+
+/* ---------- API shapes (docs/api/social.md) ---------- */
+
+export type ReactionVariant = 'votes' | 'likes';
+export type FeedTopic = 'all' | 'following' | (string & {});
+export type FeedSort = 'hot' | 'new' | 'top';
+export type FeedPeriod = 'day' | 'week' | 'month' | 'all';
+export type CommentSort = 'top' | 'new';
+export type Vote = -1 | 0 | 1;
+export type ReportReason = 'spam' | 'abuse' | 'wrong' | 'other';
+
+export interface SocialTopic { slug: string; title_kk: string; title_ru: string; icon: string; followed: boolean; post_count: number }
+export interface SocialTopicRef { slug: string; title_kk: string; title_ru: string }
+export interface SocialAuthor { type: 'channel' | 'user'; name: string; handle: string | null; avatar_url: string | null; verified: boolean }
+export interface SocialImage { url: string; w: number; h: number }
+export interface SocialLink { url: string; title: string; domain: string }
+export interface PostCounts { up: number; down: number; likes: number; comments: number }
+export interface PostMy { vote: Vote; liked: boolean; saved: boolean; is_author: boolean }
+export type ItemStatus = 'published' | 'pending' | 'removed';
+export interface SocialPost {
+  id: string; kind: 'channel' | 'student'; author: SocialAuthor; topic: SocialTopicRef; title: string | null; body: string;
+  images: SocialImage[]; link: SocialLink | null; source_url: string | null; deadline: string | null; created_at: string;
+  counts: PostCounts; my: PostMy; status: ItemStatus;
+}
+export interface CommentCounts { up: number; down: number; likes: number }
+export interface CommentMy { vote: Vote; liked: boolean; is_author: boolean }
+export interface SocialComment {
+  id: string; post_id: string; parent_id: string | null; depth: number; author: SocialAuthor; body: string; created_at: string;
+  counts: CommentCounts; my: CommentMy; status: ItemStatus;
+}
+export interface FeedPage { posts: SocialPost[]; next_cursor: string | null; reaction_variant: ReactionVariant }
+/** GET /posts/{id} and the comments list carry the viewer's variant too (a deep link has no feed answer) */
+export interface PostAnswer { post: SocialPost; reaction_variant: ReactionVariant }
+export interface CommentsAnswer { comments: SocialComment[]; reaction_variant: ReactionVariant }
+/** POST /posts answers 201 with the post only */
+export interface CreatedPost { post: SocialPost }
+export interface ReactAnswer<C, M> { counts: C; my: M }
+export interface UploadedImage { id: string; url: string; w: number; h: number }
+export interface NewPost { topic: string; title?: string; body: string; link_url?: string; image_ids?: string[] }
+
+export const isVariant = (v: unknown): v is ReactionVariant => v === 'votes' || v === 'likes';
+
+/* ---------- limits (the server's; docs/api/social.md) ---------- */
+
+export const SOCIAL_LIMITS = { bodyMin: 10, body: 4000, title: 200, link: 500, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 500, depth: 3, deadlineDays: 30 };
+
+/* ---------- feed query ---------- */
+
+export interface FeedQuery { topic: FeedTopic; sort: FeedSort; period: FeedPeriod; cursor?: string | null; limit?: number }
+/** /api/social/feed?… — the period only rides with «top» */
+export function feedPath(q: FeedQuery): string {
+  const p = new URLSearchParams();
+  p.set('topic', q.topic || 'all');
+  p.set('sort', q.sort);
+  if (q.sort === 'top') p.set('period', q.period);
+  if (q.cursor) p.set('cursor', q.cursor);
+  p.set('limit', String(q.limit ?? 20));
+  return '/api/social/feed?' + p.toString();
+}
+
+/** posts of the next page that are not on the list yet (a cursor page may overlap after new posts arrive) */
+export function mergePage(list: SocialPost[], page: SocialPost[]): SocialPost[] {
+  const seen = new Set(list.map(p => p.id));
+  return [...list, ...page.filter(p => !seen.has(p.id))];
+}
+
+/* ---------- reactions ---------- */
+
+/** what the reaction control of a variant shows: the score with the student's vote, or the hearts with «liked» */
+export type ReactionView = { kind: 'votes'; score: number; vote: Vote } | { kind: 'likes'; likes: number; liked: boolean };
+export function reactionView(variant: ReactionVariant, counts: { up: number; down: number; likes: number }, my: { vote: Vote; liked: boolean }): ReactionView {
+  return variant === 'votes' ? { kind: 'votes', score: counts.up - counts.down, vote: my.vote } : { kind: 'likes', likes: counts.likes, liked: my.liked };
+}
+
+/** ▲ on an up-vote (or ▼ on a down-vote) takes the vote back; otherwise it becomes that vote */
+export const nextVote = (current: Vote, pressed: 1 | -1): Vote => (current === pressed ? 0 : pressed);
+
+export type ReactAction = { type: 'vote'; value: Vote } | { type: 'like'; liked: boolean } | { type: 'save'; saved: boolean };
+interface Reactable { counts: { up: number; down: number; likes: number }; my: { vote: Vote; liked: boolean; saved?: boolean } }
+
+/** the optimistic answer to a reaction: counts and «my» move at once; the server's answer replaces them, an error puts
+    the previous state back. Pure, so a double tap or a late answer cannot push a count below zero. */
+export function reactReducer<T extends Reactable>(s: T, a: ReactAction): T {
+  const c = { ...s.counts }, my = { ...s.my };
+  if (a.type === 'vote') {
+    if (my.vote === a.value) return s;
+    if (my.vote === 1) c.up = Math.max(0, c.up - 1);
+    if (my.vote === -1) c.down = Math.max(0, c.down - 1);
+    if (a.value === 1) c.up += 1;
+    if (a.value === -1) c.down += 1;
+    my.vote = a.value;
+  } else if (a.type === 'like') {
+    if (my.liked === a.liked) return s;
+    c.likes = Math.max(0, c.likes + (a.liked ? 1 : -1));
+    my.liked = a.liked;
+  } else {
+    if (my.saved === undefined || my.saved === a.saved) return s;
+    my.saved = a.saved;
+  }
+  return { ...s, counts: c, my };
+}
+
+/** Serializes the requests of one reaction target (per kind: vote / like / save): while one is in flight only the latest
+    intent is remembered and sent after it, so the server ends in the state of the last tap. `snap` is whatever the caller
+    needs to put back (taken when the kind went from idle to busy); a failure drops the remembered intent. `last` tells
+    whether the answer belongs to the newest tap, i.e. may be applied over the optimistic state. */
+export function createReactQueue<A extends { type: string }, R, S>(
+  send: (a: A) => Promise<R>,
+  on: { done: (a: A, r: R, last: boolean) => void; fail: (a: A, e: unknown, snap: S) => void },
+) {
+  const st = new Map<string, { busy: boolean; next?: A; snap?: S }>();
+  const run = async (a: A, s: { busy: boolean; next?: A; snap?: S }): Promise<void> => {
+    for (let cur: A | undefined = a; cur; ) {
+      let r: R;
+      try { r = await send(cur); } catch (e) { s.next = undefined; s.busy = false; on.fail(cur, e, s.snap as S); return; }
+      const n: A | undefined = s.next;
+      s.next = undefined;
+      on.done(cur, r, !n);
+      cur = n;
+    }
+    s.busy = false;
+  };
+  return (a: A, snap: S): void => {
+    let s = st.get(a.type);
+    if (!s) { s = { busy: false }; st.set(a.type, s); }
+    if (s.busy) { s.next = a; return; }
+    s.busy = true;
+    s.snap = snap;
+    void run(a, s);
+  };
+}
+
+/** the server's counts and «my» over an item (the reply of /vote, /like, /save) */
+export function withReaction<T extends { counts: object; my: object }>(s: T, r: { counts: Partial<T['counts']>; my: Partial<T['my']> }): T {
+  return { ...s, counts: { ...s.counts, ...r.counts }, my: { ...s.my, ...r.my } };
+}
+
+/* ---------- comment tree ---------- */
+
+export interface CommentNode { c: SocialComment; depth: number; children: CommentNode[] }
+
+/** The thread from the flat list (server order kept among siblings). Depth is counted on the client and capped at 3: a
+    deeper reply hangs under its depth-3 ancestor, as the server attaches it. A reply whose parent is missing (or a loop)
+    becomes a top-level comment, so nothing the server sent is lost. */
+export function buildTree(list: SocialComment[], maxDepth = SOCIAL_LIMITS.depth): CommentNode[] {
+  const byId = new Map(list.map(c => [c.id, c]));
+  const nodes = new Map<string, CommentNode>();
+  const roots: CommentNode[] = [];
+  // the chain of ancestors that exist; a loop or a missing parent ends it
+  const chain = (c: SocialComment): SocialComment[] => {
+    const out: SocialComment[] = [];
+    const seen = new Set([c.id]);
+    let p = c.parent_id ? byId.get(c.parent_id) : undefined;
+    while (p && !seen.has(p.id)) { out.unshift(p); seen.add(p.id); p = p.parent_id ? byId.get(p.parent_id) : undefined; }
+    // a loop: the chain does not reach a root, so the comment is a root itself
+    if (p) return [];
+    return out;
+  };
+  for (const c of list) {
+    const anc = chain(c);
+    const depth = Math.min(anc.length, maxDepth);
+    nodes.set(c.id, { c, depth, children: [] });
+  }
+  for (const c of list) {
+    const node = nodes.get(c.id)!;
+    const anc = chain(c);
+    if (!anc.length) { roots.push(node); continue; }
+    // the nearest ancestor that still has room for children
+    const parent = anc[Math.min(anc.length, maxDepth) - 1];
+    nodes.get(parent.id)!.children.push(node);
+  }
+  return roots;
+}
+
+/** every reply under a node (for «N жауап» on a collapsed thread) */
+export const countReplies = (n: CommentNode): number => n.children.reduce((s, x) => s + 1 + countReplies(x), 0);
+
+/** a comment the server soft-deleted («[deleted]» kept because it has replies) or removed */
+export const isDeletedComment = (c: SocialComment) => c.status === 'removed' || c.body === '[deleted]';
+
+/* ---------- text ---------- */
+
+export type Segment = { t: 'text'; v: string } | { t: 'link'; v: string; href: string };
+const LINK_RE = /\b(?:https?:\/\/|www\.|t\.me\/)[^\s<>"]+/gi;
+const TRAIL = '.,!?;:\'"»)]';
+const count = (s: string, ch: string) => s.split(ch).length - 1;
+/** plain text with its links cut out (http(s)://, www., t.me/); trailing punctuation stays text, except a closing
+    bracket whose opening one is inside the URL: (see https://x.kz/a_(b)) */
+export function splitLinks(text: string): Segment[] {
+  const out: Segment[] = [];
+  let last = 0;
+  for (const m of text.matchAll(LINK_RE)) {
+    let raw = m[0];
+    const start = m.index ?? 0;
+    while (raw && TRAIL.includes(raw[raw.length - 1])) {
+      const ch = raw[raw.length - 1];
+      if (ch === ')' && count(raw, '(') >= count(raw, ')')) break;
+      if (ch === ']' && count(raw, '[') >= count(raw, ']')) break;
+      raw = raw.slice(0, -1);
+    }
+    if (!raw || /^(https?:\/\/|www\.|t\.me\/)$/i.test(raw)) continue;
+    const href = safeHref(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+    if (!href) continue;
+    if (start > last) out.push({ t: 'text', v: text.slice(last, start) });
+    out.push({ t: 'link', v: raw, href });
+    last = start + raw.length;
+  }
+  if (last < text.length) out.push({ t: 'text', v: text.slice(last) });
+  return out;
+}
+
+/** a link from the API or a post that may be opened: http(s) with a host, otherwise null (javascript:, data:, junk) */
+export function safeHref(u: string | null | undefined): string | null {
+  if (!u || !/^https?:\/\//i.test(u)) return null;
+  try { const x = new URL(u); return (x.protocol === 'https:' || x.protocol === 'http:') && x.hostname ? u : null; } catch { return null; }
+}
+
+/** rel of every link a student or a channel wrote */
+export const UGC_REL = 'noopener noreferrer nofollow ugc';
+
+/** a long body is clamped on the card with «толығырақ» */
+export const needsClamp = (body: string, chars = 280, lines = 6) => Array.from(body).length > chars || body.split('\n').length > lines;
+
+/** «t.me/studygrants/7673» from the source link (attribution under a channel post) */
+export const shortUrl = (u: string) => u.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+
+/** an image or avatar is shown only from our own origin (the page's CSP allows img-src 'self'); others are left out */
+export function ownMedia(url: string | null | undefined, origin = ''): string | null {
+  if (!url) return null;
+  if (url.startsWith('/') && !/^\/[\/\\]/.test(url)) return url;
+  if (origin && url.startsWith(origin + '/')) return url;
+  return null;
+}
+
+/* ---------- time ---------- */
+
+export type RelTime = { unit: 'now' } | { unit: 'min' | 'h' | 'd'; n: number } | { unit: 'date'; date: Date };
+/** «қазір», «5 мин», «3 сағ», «2 күн», then the date (a week and older) */
+export function relTime(iso: string, now = Date.now()): RelTime {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return { unit: 'now' };
+  const s = Math.max(0, Math.floor((now - t) / 1000));
+  if (s < 60) return { unit: 'now' };
+  if (s < 3600) return { unit: 'min', n: Math.floor(s / 60) };
+  if (s < 86_400) return { unit: 'h', n: Math.floor(s / 3600) };
+  if (s < 7 * 86_400) return { unit: 'd', n: Math.floor(s / 86_400) };
+  return { unit: 'date', date: new Date(t) };
+}
+
+/** today in Asia/Almaty, YYYY-MM-DD */
+export const almatyYmd = (now = Date.now()) => new Date(now + 5 * 3600_000).toISOString().slice(0, 10);
+
+/** days to a deadline when it is within 30 days (0 = today); null when it passed, is further away or is not a date */
+export function deadlineDays(ymd: string | null, today = almatyYmd()): number | null {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const d = Math.round((Date.parse(ymd + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86_400_000);
+  return d >= 0 && d <= SOCIAL_LIMITS.deadlineDays ? d : null;
+}
+
+/* ---------- composer ---------- */
+
+export interface PostDraft { topic: string; title: string; body: string; link: string }
+export type DraftIssue = 'topic' | 'title' | 'body_short' | 'body_long' | 'link' | 'images' | 'uploading';
+
+function safeEncodedLength(v: string): number {
+  try { return encodeURI(v).length; } catch { return Infinity; } // a lone surrogate cannot be encoded
+}
+const len = (s: string) => Array.from(s.trim()).length;
+/** an optional link: http(s) with a host */
+export function linkOk(s: string): boolean {
+  const v = s.trim();
+  if (!v) return true;
+  // the server stores the percent-encoded form (Cyrillic ~3x) in a 500-char column, so the limit is on that
+  if (!/^https?:\/\//i.test(v) || safeEncodedLength(v) > SOCIAL_LIMITS.link) return false;
+  try { return !!new URL(v).hostname.includes('.'); } catch { return false; }
+}
+
+/** what keeps the draft from being sent ([] = ready) */
+export function draftIssues(d: PostDraft, images = 0, uploading = 0): DraftIssue[] {
+  const out: DraftIssue[] = [];
+  if (!d.topic) out.push('topic');
+  if (len(d.title) > SOCIAL_LIMITS.title) out.push('title');
+  const n = len(d.body);
+  if (n < SOCIAL_LIMITS.bodyMin) out.push('body_short');
+  if (n > SOCIAL_LIMITS.body) out.push('body_long');
+  if (!linkOk(d.link)) out.push('link');
+  if (images > SOCIAL_LIMITS.images) out.push('images');
+  if (uploading > 0) out.push('uploading');
+  return out;
+}
+
+/** the POST /api/social/posts body: optional fields only when filled */
+export function draftBody(d: PostDraft, imageIds: string[]): NewPost {
+  const b: NewPost = { topic: d.topic, body: d.body.trim() };
+  if (d.title.trim()) b.title = d.title.trim();
+  if (d.link.trim()) b.link_url = d.link.trim();
+  if (imageIds.length) b.image_ids = imageIds.slice(0, SOCIAL_LIMITS.images);
+  return b;
+}
+
+/** an image the upload endpoint takes: jpeg/png/webp up to 5 MB (larger ones are shrunk in the browser first) */
+export const imageTypeOk = (type: string) => /^image\/(jpeg|png|webp)$/.test(type);

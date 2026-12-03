@@ -80,7 +80,12 @@ func sniff(b []byte) string {
 // side. Decoding to pixels and encoding anew drops every metadata block — EXIF (with GPS),
 // XMP, ICC, comments — because none of them survive into the new file.
 func Process(ctx context.Context, data []byte) (out []byte, w, h int, err error) {
-	if int64(len(data)) > maxUpload() {
+	return ProcessMax(ctx, data, maxUpload())
+}
+
+// ProcessMax is Process with the caller's own upload size limit (the social feed accepts 5 MB).
+func ProcessMax(ctx context.Context, data []byte, maxBytes int64) (out []byte, w, h int, err error) {
+	if int64(len(data)) > maxBytes {
 		return nil, 0, 0, errTooLarge
 	}
 	kind := sniff(data)

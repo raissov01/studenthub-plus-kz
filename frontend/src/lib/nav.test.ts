@@ -16,7 +16,7 @@ const FULL: SectionData = {
 
 const ALL_ON: NavCtx = {
   features: Object.fromEntries(Object.keys(CONFIG.features).map(k => [k, true])) as Record<FeatureName, boolean>,
-  sections: FULL, signedIn: true, console: true, platonus: true,
+  sections: FULL, signedIn: true, console: true, platonus: true, social: true,
 };
 const ALL_OFF: NavCtx = { features: {}, sections: { ...FULL, clubs: false, market: false } };
 
@@ -83,7 +83,7 @@ test('the category lists: academic first, rarely used ones in «Тағы»; «О
   for (const h of ['opportunities', 'campus-life'] as const) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
   assert.deepEqual(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary, ['grants', 'internships', 'events', 'jobs', 'courses', 'applications']);
   assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
-  assert.deepEqual(ids('campus-life'), { primary: ['services', 'map', 'clubs', 'campus', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
+  assert.deepEqual(ids('campus-life'), { primary: ['services', 'map', 'clubs', 'campus', 'social', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
   // «Мен»: Platonus only while the server offers it to a signed-in account; «Хабарламалар» lives here (and the bell)
   assert.deepEqual(ids('profile'), { primary: ['edit', 'platonus', 'portfolio', 'saved', 'notif', 'settings', 'privacy'], more: [], console: ['admin'] });
   assert.ok(!ids('profile', { ...ALL_ON, platonus: false }).primary.includes('platonus'));
@@ -320,7 +320,7 @@ test('menu cleanup 2026-11-27: every old module id, view and URL resolves to its
   }
   // visible entries per hub (every switch on, signed in, a full feed)
   const n = (h: Parameters<typeof hubMenu>[0]) => { const m = hubMenu(h, ALL_ON); return m.primary.length + m.more.length; };
-  assert.deepEqual(HUB_IDS.map(n), [13, 11, 11, 7]);
+  assert.deepEqual(HUB_IDS.map(n), [13, 11, 12, 7]);
   // old pins and recents are cleaned to the new ids, once
   assert.deepEqual(cleanIds(['assignments', 'calendar', 'roadmap', 'nope', 'docs', 'certificates'], 8), ['calendar', 'journey', 'certificates']);
 });
@@ -337,4 +337,14 @@ test('signed-out Platonus link: the account-only tab asks for sign-in, nothing e
   // after signing in the same URL lands on the tab
   assert.equal(pickPageTab(grades, 'grades', 'platonus', env({ signedIn: true, platonus: true })), 'platonus');
   assert.equal(pickPageTab(grades, 'grades', 'platonus', env({ signedIn: false, platonus: true })), 'grades');
+});
+
+test('«Студент ағыны» shows only after /api/social answered 200 (it has no config switch)', () => {
+  const ids = (c: NavCtx) => hubMenu('campus-life', c).primary.map(x => x.id);
+  assert.ok(ids(ALL_ON).includes('social'));
+  assert.ok(!ids({ ...ALL_ON, social: false }).includes('social'));
+  assert.ok(!searchModules('Студент ағыны', { ...ALL_ON, social: undefined }).some(x => x.id === 'social'));
+  assert.equal(moduleTab('feed'), 'all');
+  assert.equal(pathOf('feed:3f2a'), '/feed?id=3f2a');
+  assert.equal(viewOfPath('/feed'), 'feed');
 });

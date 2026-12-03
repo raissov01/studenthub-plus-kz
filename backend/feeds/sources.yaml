@@ -521,3 +521,115 @@ sources:
     enabled: false
     relevant: true
     note: Many fully funded summits of uneven quality; off by default, enable if the queue wants more.
+
+  # ---------- Proposed 2026-12-03 (admin enables) ----------
+
+  - id: tg-we-project
+    kind: tg_public
+    handle: we_project
+    name: Creative Asia (we_project)
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Stipends, internships, summer programs; 8 posts kept in the 2026-12-03 screening."
+
+  - id: tg-freetasks
+    kind: tg_public
+    handle: freetasks
+    name: "Freetasks: relocation, remote work, internships"
+    lang: ru
+    category: internship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Scholarships, research programs and internships; 6 kept."
+
+  - id: tg-nst-itsme
+    kind: tg_public
+    handle: nst_itsme
+    name: "Nst.itsme: study abroad"
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Study-abroad scholarships and summer programs (Italy, Korea, China, UAE); 10 kept."
+
+  - id: tg-startup-course-com
+    kind: tg_public
+    handle: startup_course_com
+    name: "Startup-course.com: opportunities"
+    lang: ru
+    category: startup
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Hackathons, competitions, startup programs; 6 kept. Mixed feed, queue review needed."
+
+  - id: tg-pasha-harvard
+    kind: tg_public
+    handle: pasha_harvard
+    name: Postupaem v SShA (pashagarvard)
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. US admission, essay contests, summer schools (YYGS etc.); 6 kept."
+
+  - id: tg-amaltapeducation
+    kind: tg_public
+    handle: amaltapeducation
+    name: AMALTAP
+    lang: ru
+    category: conference
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Funded youth summits and debate championships; 5 kept."
+
+  - id: tg-asselibadulla
+    kind: tg_public
+    handle: asselibadulla
+    name: Study abroad with Assel
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Funded programs in Japan/Asia, international opportunities; 3 kept."
+
+  - id: tg-scholars-compass
+    kind: tg_public
+    handle: scholars_compass
+    name: "Scholars' Compass"
+    lang: ru
+    category: competition
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Student competitions and research programs (Infomatrix-Asia, Lumiere); 3 kept."
+
+  - id: tg-worldabroad
+    kind: tg_public
+    handle: worldabroad
+    name: WorldAbroad
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Scholarships for master/PhD abroad, Erasmus Mundus; 2 kept."
+
+  - id: tg-admission-mentor
+    kind: tg_public
+    handle: admission_mentor
+    name: College Counselor Channel
+    lang: ru
+    category: scholarship
+    scope: international
+    trust: medium
+    enabled: false
+    note: "Found via account subscription 2026-12-03. Scholarship webinars and programs for KZ students; 2 kept."

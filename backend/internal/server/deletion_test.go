@@ -353,6 +353,17 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		// «Қате бар» on the campus map: an own report whose approved correction stays (unlinked)
 		cr := id(`insert into campus_map_reports(user_id,target,target_name,reason) values ($1,'b1','Бас корпус','name') returning id`, uid)
 		exec(`insert into campus_map_fixes(target,patch,report_id) values ('b1','{"note":"fixture"}',$1)`, cr)
+		// social feed: an own post with an image, a comment that another student answered (it stays as «[deleted]»
+		// without its author), a comment nobody answered, a reaction, a report and a followed topic
+		exec(`insert into social_posts(kind,user_id,topic_id,body) values ('student',$1,(select id from social_topics where slug='general'),'Fixture social post'),
+    ('student',$2,(select id from social_topics where slug='qa'),'Control social post')`, uid, other)
+		exec(`insert into social_images(user_id,post_id,name,w,h,bytes) select $1,id,repeat('5',32)||'.jpg',10,10,100 from social_posts where user_id=$1`, uid)
+		exec(`insert into social_comments(post_id,user_id,body) select id,$1,'Fixture comment with a reply' from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_comments(post_id,parent_id,user_id,depth,body) select post_id,id,$2,1,'Control reply' from social_comments where user_id=$1`, uid, other)
+		exec(`insert into social_comments(post_id,user_id,body) select id,$1,'Fixture comment without replies' from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_reactions(user_id,post_id,kind,value) select $1,id,'vote',1 from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_reports(reporter_id,post_id,reason) select $1,id,'spam' from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_topic_follows(user_id,topic_id) select $1,id from social_topics where slug='grants'`, uid)
 		return nil
 	})
 	if err != nil {
@@ -446,6 +457,15 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 	}
 	if launchCount(t, `select count(*) from reports where target_kind='subject_review_tip' and reporter_id=$1`, other) != 0 {
 		t.Error("reports on the deleted student's subject review tip survived")
+	}
+	if launchCount(t, `select count(*) from social_comments where user_id is null and body='[deleted]' and status='removed'`) != 1 {
+		t.Error("the deleted student's answered comment did not stay as a placeholder")
+	}
+	if launchCount(t, `select count(*) from social_comments where body like 'Fixture comment%'`) != 0 {
+		t.Error("the deleted student's comment text survived")
+	}
+	if launchCount(t, `select count(*) from social_posts where user_id=$1 and up=0 and comments=1`, other) != 1 {
+		t.Error("social counters did not follow the deleted student's vote and comments")
 	}
 	if launchCount(t, `select count(*) from reminders where user_id=$1`, other) != 1 {
 		t.Fatal("another user's data removed")

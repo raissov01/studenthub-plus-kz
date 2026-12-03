@@ -22,6 +22,10 @@ func speechAbusive(text string) bool { return speechProfane(text, true) }
 // are ambiguous (хрен, бок, даун) are left to the spoken check.
 func speechAbusiveText(text string) bool { return speechProfane(text, false) }
 
+// Profane reports an obscenity of the core lexicon (Kazakh, Russian, English; disguises folded). Other modules use
+// it to hold student text for moderation (internal/social).
+func Profane(text string) bool { return speechAbusiveText(text) }
+
 func speechProfane(text string, spoken bool) bool {
 	if speechLexicon(text, spoken) {
 		return true

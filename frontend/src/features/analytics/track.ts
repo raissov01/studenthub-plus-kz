@@ -5,7 +5,9 @@
 export type EventName =
   | "visit" | "onboarding_complete" | "opportunity_view" | "job_view" | "share_click"
   | "deadline_saved" | "ai_message_sent" | "roadmap_item_done" | "telegram_open" | "feedback"
-  | "task_done" | "timetable_view";
+  | "task_done" | "timetable_view"
+  // «Студент ағыны» (docs/api/social.md): each with the A/B reaction variant
+  | "social_feed_view" | "social_post_open" | "social_react" | "social_comment" | "social_post_create" | "social_dwell";
 type Props = Record<string, string | number | boolean>;
 
 const ID_KEY = "studenthub.anon";

@@ -210,6 +210,10 @@ func (c *Collector) Run(ctx context.Context) (Report, error) {
 	}); err != nil {
 		return rep, fmt.Errorf("expire: %w", err)
 	}
+	// followers of the published set (the social feed mirrors it); a failure is logged, never fails the run
+	if err := db.Tx(ctx, func(tx pgx.Tx) error { runChangeHooks(ctx, tx); return nil }); err != nil {
+		c.logf("feeds: change hooks: %v", err)
+	}
 	if c.Channel != "" {
 		if err := c.postChannel(ctx, &rep); err != nil {
 			rep.Errors = append(rep.Errors, "channel: "+err.Error())

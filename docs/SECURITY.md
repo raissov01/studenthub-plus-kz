@@ -137,6 +137,9 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/quiz/homework/{id}` | homework owner (RLS) | yes | yes | quiz+quizhw |
 | DELETE | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
 | DELETE | `/api/reader/books/{file}/annotations/{id}` | signed-in (own row, RLS) | yes (+ 600/user/hour) | yes | reader |
+| DELETE | `/api/social/comments/{id}` | signed-in (author or moderator) | yes | yes | social_feed |
+| DELETE | `/api/social/posts/{id}` | signed-in (author: deleted with its comments and images; moderator: marked removed, audited) | yes | yes | social_feed |
+| DELETE | `/api/social/topics/{slug}/follow` | signed-in | yes | yes | social_feed |
 | DELETE | `/api/staff/surveys/{id}` | university_staff (bound university), admin; draft or closed | yes | yes | surveys |
 | DELETE | `/api/subject-reviews` | signed-in (own review only; its queue item and reports go too) | yes | yes | subject_reviews |
 | DELETE | `/api/university/posts/{id}` | university_staff (bound university) | yes | yes | b2b |
@@ -175,6 +178,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/print/shops` | admin | no | no (no input) | print |
 | GET | `/api/admin/queue` | admin, moderator (admin_grants; role-granting kinds admin only) | no | yes | — |
 | GET | `/api/admin/reports` | admin, moderator (admin_grants) | no | yes | — |
+| GET | `/api/admin/social/experiment` | admin | no | yes | social_feed |
+| GET | `/api/admin/social/queue` | admin, moderator (admin_grants) | no | no (no input) | social_feed |
 | GET | `/api/admin/summary` | admin | no | no (no input) | — |
 | GET | `/api/admin/system` | admin; process, pool and catalog statistics only, no query texts | no | no (no input) | — |
 | GET | `/api/admin/university-staff` | admin | no | no (no input) | b2b |
@@ -352,6 +357,11 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/roommates/listings/{id}` | signed-in (strict gender rule applied) | no | yes | roommates |
 | GET | `/api/roommates/me` | signed-in | no | no (no input) | roommates |
 | GET | `/api/roommates/requests` | signed-in | no | no (no input) | roommates |
+| GET | `/api/social/feed` | anonymous (published posts; own pending posts and own reactions when signed in; no account ids or contacts) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/images/{name}` | anonymous (image of a published post); uploader or moderator otherwise | SOCIAL_IMAGE_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/posts/{id}` | anonymous (published; a pending post: its author and moderators; a removed one: moderators) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/posts/{id}/comments` | anonymous (published comments; own pending ones when signed in; hidden ones only as a «[deleted]» placeholder) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/topics` | anonymous (own follows when signed in) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/staff/feedback` | university_staff (assigned recipients), admin; never an anonymous sender | no | yes | feedback |
 | GET | `/api/staff/feedback/{id}` | university_staff (assigned recipient), admin | no | yes | feedback |
 | GET | `/api/staff/surveys` | university_staff (bound university), admin | no | no (no input) | surveys |
@@ -450,6 +460,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/reports/dismiss` | admin, moderator (admin_grants) | yes | yes | — |
 | POST | `/api/admin/role` | admin | yes | yes | — |
 | POST | `/api/admin/roommates/moderate` | admin, moderator (admin_grants) | yes | yes | roommates |
+| POST | `/api/admin/social/{target}/{id}/decision` | admin, moderator (admin_grants) | yes | yes | social_feed |
 | POST | `/api/admin/university-staff` | admin | yes | yes | b2b |
 | POST | `/api/admin/users/{id}/block` | admin (reason required, audited; not self, not an admin) | yes | yes | — |
 | POST | `/api/admin/users/{id}/delete` | admin (reason + DELETE confirmation, audited; the DELETE /api/me code path; not self, not an admin) | yes | yes | — |
@@ -654,6 +665,16 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/roommates/listings/{id}/close` | signed-in | yes | yes | roommates |
 | POST | `/api/roommates/listings/{id}/requests` | signed-in | yes | yes | roommates |
 | POST | `/api/roommates/requests/{id}/decide` | signed-in | yes | yes | roommates |
+| POST | `/api/social/comments/{id}/like` | signed-in (published comments) | yes | yes | social_feed |
+| POST | `/api/social/comments/{id}/vote` | signed-in (published comments) | yes | yes | social_feed |
+| POST | `/api/social/images` | signed-in (consented); magic-byte check, re-encoded JPEG without metadata, 5 MB | yes (+ SOCIAL_IMAGES_PER_HOUR per student) | yes | social_feed |
+| POST | `/api/social/posts` | signed-in (consented); text caught by the profanity / threat filters is held for moderation | yes (+ SOCIAL_POSTS_PER_DAY per student) | yes | social_feed |
+| POST | `/api/social/posts/{id}/comments` | signed-in (consented); filtered like posts | yes (+ SOCIAL_COMMENTS_PER_DAY per student) | yes | social_feed |
+| POST | `/api/social/posts/{id}/like` | signed-in (published posts) | yes | yes | social_feed |
+| POST | `/api/social/posts/{id}/save` | signed-in (published posts) | yes | yes | social_feed |
+| POST | `/api/social/posts/{id}/vote` | signed-in (published posts) | yes | yes | social_feed |
+| POST | `/api/social/report` | signed-in (not the author); SOCIAL_REPORTS_HIDE distinct reporters hide the item | yes (+ SOCIAL_REPORTS_PER_DAY per student) | yes | social_feed |
+| POST | `/api/social/topics/{slug}/follow` | signed-in | yes | yes | social_feed |
 | POST | `/api/staff/feedback/{id}/reply` | university_staff (assigned recipient), admin | yes | yes | feedback |
 | POST | `/api/staff/feedback/{id}/status` | university_staff (assigned recipient), admin | yes | yes | feedback |
 | POST | `/api/staff/surveys` | university_staff (bound university), admin | yes | yes | surveys |

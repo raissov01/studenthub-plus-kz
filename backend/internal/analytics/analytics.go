@@ -32,6 +32,7 @@ var (
 	intRange = func(lo, hi float64) func(any) bool {
 		return func(v any) bool { f, ok := v.(float64); return ok && f == float64(int(f)) && f >= lo && f <= hi }
 	}
+	isVariant  = func(v any) bool { s, ok := v.(string); return ok && (s == "votes" || s == "likes") }
 	isFeedback = func(v any) bool { s, ok := v.(string); return ok && len([]rune(s)) <= 500 }
 )
 
@@ -54,6 +55,14 @@ var Events = map[string]map[string]func(any) bool{
 	"quiz_created":     {"source": isKey, "questions": intRange(1, 200)},
 	"quiz_played":      {"mode": isKey, "questions": intRange(1, 200), "percent": intRange(0, 100)},
 	"quiz_live_hosted": {"players": intRange(0, 500), "questions": intRange(1, 200)},
+	// social feed (FEATURE_SOCIAL_FEED, docs/SOCIAL.md): the reaction experiment. variant is "votes" or "likes";
+	// never a post's text, only its id
+	"social_feed_view":   {"variant": isVariant, "topic": isKey, "sort": isKey},
+	"social_post_open":   {"variant": isVariant, "id": isID},
+	"social_react":       {"variant": isVariant, "kind": isKey},
+	"social_comment":     {"variant": isVariant},
+	"social_post_create": {"variant": isVariant},
+	"social_dwell":       {"variant": isVariant, "ms": intRange(0, 3_600_000)},
 }
 
 type event struct {

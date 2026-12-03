@@ -50,6 +50,11 @@ export const test = base.extend<{ lang: E2ELang }>({
         else if (path === '/api/me/lesson-reminders') json = { enabled: true, minutes: 15, choices: [10, 15, 30], ownCount: 0, ownSyncedAt: null };
         // the campus map's moderators' corrections (lib/campus-map.ts applyFixes); none unless a spec says so
         else if (path === '/api/campus-map/fixes') json = { fixes: [] };
+        // «Студент ағыны» (docs/api/social.md) is off unless a spec says so: the API answers 404, the entry stays hidden
+        else if (path.startsWith('/api/social/')) {
+          await route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'not found' } } });
+          return;
+        }
         else {
           failures.push(`Unmocked API request: ${route.request().method()} ${path}`);
           await route.fulfill({ status: 501, json: { error: { code: 'unmocked' } } });

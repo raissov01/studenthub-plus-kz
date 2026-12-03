@@ -1,0 +1,163 @@
+# SIVA Social Feed — API contract (v1)
+
+Reddit + Threads style feed. Shared by agent-social-be (Go) and agent-social-fe (Next.js).
+Feature flag: `FEATURE_SOCIAL_FEED` (backend env, default off). When off, every endpoint returns 404.
+While on but in "preview" (`SOCIAL_FEED_PREVIEW_USERS` = comma list of user ids, optional), only those users get 200.
+
+All JSON, under `/api/social`. Auth = existing session (same as other modules). Anonymous may READ (GET) when flag on; writes need login.
+Errors: existing httpx error shape. Rate limits via existing `ratelimit` package.
+
+## Topics
+`GET /api/social/topics` → `{ "topics": [Topic] }`
+Topic = `{ "slug": "grants", "title_kk": "Гранттар", "title_ru": "Гранты", "icon": "award", "followed": bool, "post_count": int }`
+Seed topics (slug): `grants` (гранттар, стипендия, мобильдік), `internships` (тағылымдама, жұмыс), `events` (іс-шара, хакатон, конкурс, олимпиада),
+`exams` (IELTS/SAT/NUET/TOEFL), `ubt` (ҰБТ/ЕНТ), `materials` (кітаптар, файлдар), `lifehacks` (арзан, жеңілдік, лайфхак), `katu` (ҚАТУ жаңалықтары), `qa` (сұрақ-жауап), `general` (жалпы).
+`POST /api/social/topics/{slug}/follow`, `DELETE /api/social/topics/{slug}/follow` → `{ "followed": bool }`
+
+## Feed
+`GET /api/social/feed?topic=<slug|all|following>&sort=<hot|new|top>&period=<day|week|month|all>&cursor=<opaque>&limit=20`
+→ `{ "posts": [Post], "next_cursor": string|null, "reaction_variant": "votes"|"likes" }`
+- `topic=all` (default) = common feed; `following` = followed topics (falls back to all if none).
+- hot = Reddit-like: score = (up - down + likes + 2*comments) decayed by age (gravity 1.6, hours+2). Channel posts with a deadline within 14 days get a small boost.
+
+Post = {
+  "id": string (uuid),
+  "kind": "channel" | "student",
+  "author": { "type": "channel"|"user", "name": string, "handle": string|null, "avatar_url": string|null, "verified": bool },
+  "topic": { "slug", "title_kk", "title_ru" },
+  "title": string|null,            // optional headline (channel posts usually have one)
+  "body": string,                  // plain text, max 4000; links auto-detected client-side
+  "images": [ { "url", "w", "h" } ],  // 0..4
+  "link": { "url", "title", "domain" } | null,
+  "source_url": string|null,       // original t.me link for channel posts (attribution)
+  "deadline": "YYYY-MM-DD"|null,
+  "created_at": RFC3339,
+  "counts": { "up": int, "down": int, "likes": int, "comments": int },
+  "my": { "vote": -1|0|1, "liked": bool, "saved": bool, "is_author": bool },
+  "status": "published"|"pending"|"removed"   // authors see their own pending posts
+}
+
+`GET /api/social/posts/{id}` → `{ "post": Post }`
+`POST /api/social/posts` (login) body `{ "topic": slug, "title"?: string, "body": string, "link_url"?: string, "image_ids"?: [string] }`
+→ `{ "post": Post }` (status `pending` if moderation flags it, otherwise `published`). Limits: 5 posts/day/user, body 10..4000 chars.
+`DELETE /api/social/posts/{id}` (author or admin) → 204
+Images: reuse the existing upload/safemedia flow; if none fits, `POST /api/social/images` multipart `file` → `{ "id", "url", "w", "h" }` (jpeg/png/webp, ≤5 MB).
+
+## Reactions
+`POST /api/social/posts/{id}/vote` body `{ "value": -1|0|1 }` → `{ "counts": {...}, "my": {...} }`
+`POST /api/social/posts/{id}/like` body `{ "liked": bool }` → same
+`POST /api/social/posts/{id}/save` body `{ "saved": bool }` → same
+Same for comments: `POST /api/social/comments/{id}/vote`, `/like`.
+
+## Comments (threaded, depth ≤ 3; deeper replies attach to depth-3 parent)
+`GET /api/social/posts/{id}/comments?sort=<top|new>` → `{ "comments": [Comment] }` (flat list, client builds tree by parent_id)
+Comment = { "id", "post_id", "parent_id": string|null, "depth": 0..3, "author": {...as above, type "user"}, "body", "created_at",
+  "counts": { "up","down","likes" }, "my": { "vote","liked","is_author" }, "status": "published"|"pending"|"removed" }
+`POST /api/social/posts/{id}/comments` (login) body `{ "body": string (1..2000), "parent_id"?: string }` → `{ "comment": Comment }`. Limit 60/day/user.
+`DELETE /api/social/comments/{id}` (author/admin) → 204 (soft delete: body becomes "[deleted]" if it has replies)
+
+## Reports / moderation
+`POST /api/social/report` body `{ "target": "post"|"comment", "id": string, "reason": "spam"|"abuse"|"wrong"|"other", "note"?: string }` → 204
+3 distinct reports → auto-hide (status pending) until admin review.
+Admin: `GET /api/admin/social/queue`, `POST /api/admin/social/{target}/{id}/decision` body `{ "action": "publish"|"remove" }`.
+
+## A/B reaction experiment
+Each user (or anonymous device id cookie) is deterministically assigned `reaction_variant` = "votes" (▲▼, Reddit) or "likes" (♥, Threads),
+hash(user_id or device id) % 2; override via env `SOCIAL_REACTION_VARIANT=votes|likes|ab` (default `ab`).
+Backend stores both kinds; the UI shows only the user's variant. Analytics events (existing analytics module):
+`social_feed_view`, `social_post_open`, `social_react` {kind}, `social_comment`, `social_post_create`, `social_dwell` {ms}, each with `variant`.
+Admin summary: `GET /api/admin/social/experiment` → per variant: users, reactions/user, comments/user, posts/user, D1/D7 return rate, avg dwell.
+
+## Channel posts bridge
+Every published opportunity/announcement from the existing feeds pipeline (`feed_posts` → published content) is mirrored as a `kind=channel` post
+(author = the source channel, topic mapped from category: grant/scholarship/mobility/exchange/research → grants; internship/job → internships;
+hackathon/competition/olympiad/conference/summit/event/volunteer/camp/summer → events; course → materials; other → general). Idempotent by source id.
+Also an importer for curated seed JSON: `backend/data/social_seed.json` (see below), run via `go run ./cmd/social-seed`.
+
+## Seed file format — backend/data/social_seed.json
+{ "channels": [ { "handle": "studygrants", "name": "StudyGrants", "avatar_url": null } ],
+  "posts": [ { "channel": "studygrants", "topic": "grants", "title": "...", "body": "...", "source_url": "https://t.me/studygrants/7673",
+               "link_url": null, "deadline": "2027-01-10"|null, "created_at": "2026-11-20" } ] }
+
+## Deviations
+
+Notes from the backend implementation (`backend/internal/social`). Paths and field names above are unchanged; this
+section lists what the contract left open and the few places where the closest sane option was taken.
+
+1. **Feature switch and preview.** The switch is `social_feed` in `GET /api/config` → `features.social_feed`. It is
+   `true` for everyone while `FEATURE_SOCIAL_FEED` is on, also during a preview: `SOCIAL_FEED_PREVIEW_USERS` is checked
+   per request, so a client that is not on the list sees `features.social_feed = true` and still gets 404 from every
+   `/api/social/*` route. Treat a 404 from `GET /api/social/topics` as «feed hidden».
+2. **Ids.** Post, comment and image ids are UUIDs. User ids in `SOCIAL_FEED_PREVIEW_USERS` are the numeric `users.id`.
+3. **Status codes.** `POST /posts`, `POST /posts/{id}/comments` and `POST /images` answer `201` (the body is as
+   specified). Daily limits answer `429` with code `daily_limit`; the per-minute budgets answer `429 rate_limited`.
+   An id that is not a UUID or does not exist is `404`.
+4. **Consent.** Creating a post, a comment or an image needs the account's data-processing consent, as every other
+   student-to-student module does: `403 consent_required` otherwise. Reactions, follows and reports do not.
+5. **Author of a student post.** `name` is the account's name («Студент» when empty), `handle` and `avatar_url` are
+   always `null` (accounts have no public handle or avatar), `verified` is «the university confirmed the student».
+   A channel author is always `verified: true`; its `handle` is the Telegram username, `null` for a site.
+6. **`link`.** The server never fetches the page. `title` is the organizer for a mirrored opportunity and the domain
+   otherwise; `domain` is the host without `www.`.
+7. **Hot rank.** `(up - down + likes + 2*comments + 1 + boost) / (age_hours + 2)^1.6`, boost = 3 for a channel post
+   whose deadline is today … today + 14 days. The `+1` is added so that posts without reactions are ordered by age
+   instead of all being 0. The rank is computed when the feed is read; the first page fixes a snapshot time that
+   travels in the cursor, so later pages rank as of the same moment.
+8. **Cursors** are bound to the `sort` they came from: a cursor used with another `sort`, or one that does not
+   decode to a sane position, is `400`. `limit` is 1…50
+   (larger values are capped at 50). `period` applies to `sort=top` only.
+9. **Pending items.** An author's own pending post stays in their feed and in `GET /posts/{id}` with
+   `status: "pending"`; nobody else sees it (404), and it accepts no reactions or comments until published.
+   A removed post is `404` for everyone but moderators.
+10. **Comment depth.** A reply to a depth-3 comment is stored at depth 3 with `parent_id` = the parent of the comment
+    it answers (it becomes that comment's sibling), so `depth` and the tree built from `parent_id` always agree.
+    A parent must be a published comment of the same post (`404` otherwise).
+11. **Comment list.** `sort` defaults to `top`. A comment that is not published is listed only (a) to its author
+    while pending, with its real text, or (b) when it has replies, as a placeholder: `body: "[deleted]"`,
+    `author.name: "[deleted]"`, its real `status` (`removed` or `pending`).
+12. **Deleting.** An author's `DELETE /posts/{id}` deletes the post with its comments, reactions and image files; a
+    moderator's marks it `removed` (the author's later `DELETE` of such a post is a `204` that changes nothing).
+    `DELETE /comments/{id}` deletes the comment, or keeps it as `[deleted]`
+    (`status: "removed"`) when it has replies.
+13. **Images.** `POST /api/social/images` (multipart field `file`) → `{id, url, w, h}`; the image is re-encoded as
+    JPEG (max side 1280 px, metadata dropped). `url` is `/api/social/images/<name>.jpg`, public once its post is
+    published (`Cache-Control: public, max-age=300`). Image reads have their own rate budget, separate from the
+    JSON reads. An image belongs to one post; uploads never attached are removed after a day. 20 uploads per hour.
+14. **Reports.** One report per student and item (repeats are accepted and ignored), `note` ≤ 500 characters,
+    20 reports a day. Reporting your own item is `400 own_item`. After a moderator's decision the earlier reports no
+    longer count towards the next auto-hide.
+15. **Admin.** `GET /api/admin/social/queue` → `{ "items": [ { "target": "post"|"comment", "id", "post_id", "title",
+    "body", "author", "author_user_id", "hold_reason": "filter"|"reports", "reports": int,
+    "reasons": { "spam": 2, … }, "notes": [string], "created_at" } ] }` (oldest first). The decision answers
+    `{ "status": "published"|"removed" }` and works on an item in any status, except that a comment kept only as
+    the `[deleted]` placeholder cannot be published (`409 deleted`). Queue and decision are open to admins
+    and moderators (`admin_grants`); the experiment summary to admins only.
+16. **Reaction variant.** `reaction_variant` is also returned by `GET /posts/{id}` and `GET /posts/{id}/comments`
+    (a deep link has no feed response). A signed-out visitor is assigned by the HttpOnly cookie `siva_sdev`, which
+    the server sets on the first read; after signing in the assignment follows the account, so the variant may
+    change once. Both reaction kinds are accepted from every user, whatever their variant.
+17. **Analytics events** go through the existing `POST /api/events` (the client sends them). Accepted properties:
+    `social_feed_view {variant, topic, sort}`, `social_post_open {variant, id}`, `social_react {variant, kind}`,
+    `social_comment {variant}`, `social_post_create {variant}`, `social_dwell {variant, ms}` (`ms` 0…3 600 000).
+    `variant` must be `votes` or `likes`; anything else is dropped by the whitelist.
+18. **Experiment summary.** `GET /api/admin/social/experiment?days=30` → `{ "mode": "ab"|"votes"|"likes", "days",
+    "variants": { "votes": Stats, "likes": Stats } }`, Stats = `{ users, reactions, comments, posts,
+    reactions_per_user, comments_per_user, posts_per_user, d1_eligible, d1_returned, d1_rate, d7_eligible,
+    d7_returned, d7_rate, avg_dwell_ms }`. It is computed from the analytics events, so a «user» is a device id.
+19. **Bridge.** Categories the contract does not list: `practice` → `internships`; `startup` and anything unknown →
+    `general`. The post's title and body are the Kazakh title and summary of the item (Russian when the Kazakh one
+    is empty). An item taken down in the pipeline (`rejected`) removes its post; an expired item keeps it. An item
+    whose original link already has a channel post (the curated seed) is not mirrored again.
+20. **Seed.** `created_at` is a date (stored as 12:00 Asia/Almaty) or an RFC 3339 time. A post with an unknown
+    channel or topic, a body outside 1…4000 characters or a bad link is skipped and reported, the rest is imported.
+    Re-running refreshes the text of already imported posts and keeps their reactions and comments.
+21. **Table names** carry the `social_` prefix: `social_topics`, `social_topic_follows`, `social_channels`,
+    `social_posts`, `social_comments`, `social_reactions`, `social_reports`, `social_images`.
+22. **Common feed balance.** In the common feed (`topic=all`, and `topic=following` without follows) the `lifehacks`
+    topic is held to at most a quarter of each page (`limit / 4`, rounded down) while posts of other topics remain;
+    the held-back lifehacks come on later pages, and once the other topics are used up they fill the pages. The
+    cursor of the common feed carries two positions (other topics, lifehacks), so paging still shows every post once;
+    it is `400` on a topic listing and the other way round. `topic=lifehacks` is not capped.
+23. **Link length.** `link_url` must be http(s) with a host; the limit (500 characters) is checked on the normalized,
+    percent-encoded form that is stored (Cyrillic grows about 3x), so a long `kk.wikipedia.org` link is `400 bad_link`.
+    The frontend checks `encodeURI(url).length <= 500`. A feed cursor whose score is outside int32 is `400`.
