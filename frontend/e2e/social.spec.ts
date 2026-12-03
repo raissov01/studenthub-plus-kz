@@ -198,7 +198,7 @@ test('social composer: topic, body length and link are checked; a flagged post s
   await dialog.getByLabel(t('Тақырып', 'Тема'), { exact: true }).selectOption('qa');
   await dialog.getByLabel(t('Мәтін', 'Текст'), { exact: true }).fill('Қысқа');
   await dialog.getByLabel(t('Сілтеме (міндетті емес)', 'Ссылка (необязательно)')).fill('daad.de');
-  await expect(dialog.getByText(t('Сілтеме https:// деп басталуы керек', 'Ссылка должна начинаться с https://'))).toBeVisible();
+  await expect(dialog.getByText(t('Сілтеме https:// деп басталып, кодталған түрі 500 таңбадан аспауы керек (кирилл әріптері ұзартады)', 'Ссылка должна начинаться с https://, а в закодированном виде быть не длиннее 500 символов (кириллица удлиняет)'))).toBeVisible();
   await publish.click();
   expect(calls.some(c => c.method === 'POST' && c.path === '/api/social/posts')).toBe(false);
 
