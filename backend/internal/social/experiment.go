@@ -38,7 +38,8 @@ func ratio(a, b int) float64 {
 }
 
 // experiment: GET /api/admin/social/experiment?days=30 → {mode, days, variants: {votes, likes}}. The cohort is
-// the devices whose first social event falls in the window (Almaty days); D1 / D7 = came back to the feed exactly
+// the devices whose first social event falls in the window (Almaty days; events are read from 7 days before the
+// window, so a device silent for longer than that before it counts as new); D1 / D7 = came back to the feed exactly
 // 1 / 7 days after that first day, among the devices old enough to have had the chance.
 func experiment(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 	days := 30
@@ -55,22 +56,28 @@ func experiment(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 with today as (select (now() at time zone 'Asia/Almaty')::date as d),
-ev as (select anon_id, name, day, props->>'variant' as variant, props from analytics_events
-        where name like 'social\_%' and props->>'variant' in ('votes', 'likes')),
+ev as (select anon_id, name, day, props->>'variant' as variant, props from analytics_events, today
+        where name like 'social\_%' and props->>'variant' in ('votes', 'likes') and day >= today.d - $1::int - 7),
 cohort as (select variant, anon_id, min(day) as first_day from ev group by variant, anon_id
-           having min(day) > (select d from today) - $1::int)
-select c.variant,
-  count(*),
-  coalesce(sum((select count(*) from ev e where e.variant = c.variant and e.anon_id = c.anon_id and e.name = 'social_react')), 0),
-  coalesce(sum((select count(*) from ev e where e.variant = c.variant and e.anon_id = c.anon_id and e.name = 'social_comment')), 0),
-  coalesce(sum((select count(*) from ev e where e.variant = c.variant and e.anon_id = c.anon_id and e.name = 'social_post_create')), 0),
-  count(*) filter (where c.first_day + 1 <= (select d from today)),
-  count(*) filter (where exists (select 1 from ev e where e.variant = c.variant and e.anon_id = c.anon_id and e.day = c.first_day + 1)),
-  count(*) filter (where c.first_day + 7 <= (select d from today)),
-  count(*) filter (where exists (select 1 from ev e where e.variant = c.variant and e.anon_id = c.anon_id and e.day = c.first_day + 7)),
-  coalesce((select avg((e.props->>'ms')::numeric) from ev e join cohort k on k.variant = e.variant and k.anon_id = e.anon_id
-             where e.variant = c.variant and e.name = 'social_dwell' and e.props ? 'ms'), 0)::float8
-from cohort c group by c.variant`, days)
+           having min(day) > (select d from today) - $1::int),
+per as (select e.variant, e.anon_id, c.first_day,
+          count(*) filter (where e.name = 'social_react') as reactions,
+          count(*) filter (where e.name = 'social_comment') as comments,
+          count(*) filter (where e.name = 'social_post_create') as posts,
+          bool_or(e.day = c.first_day + 1) as d1,
+          bool_or(e.day = c.first_day + 7) as d7,
+          coalesce(sum((e.props->>'ms')::numeric) filter (where e.name = 'social_dwell' and e.props ? 'ms'), 0) as dwell_ms,
+          count(*) filter (where e.name = 'social_dwell' and e.props ? 'ms') as dwells
+        from ev e join cohort c on c.variant = e.variant and c.anon_id = e.anon_id
+        group by e.variant, e.anon_id, c.first_day)
+select variant,
+  count(*), coalesce(sum(reactions), 0), coalesce(sum(comments), 0), coalesce(sum(posts), 0),
+  count(*) filter (where first_day + 1 <= (select d from today)),
+  count(*) filter (where d1),
+  count(*) filter (where first_day + 7 <= (select d from today)),
+  count(*) filter (where d7),
+  coalesce(sum(dwell_ms) / nullif(sum(dwells), 0), 0)::float8
+from per group by variant`, days)
 		if err != nil {
 			return err
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -298,6 +299,16 @@ func decodeCursor(s, sort string) (*cursor, bool) {
 	}
 	var c cursor
 	if json.Unmarshal(raw, &c) != nil || c.Sort != sort || !reUUID.MatchString(c.ID) {
+		return nil, false
+	}
+	// a cursor is client input: times outside a sane range would overflow timestamptz (a 500), not page
+	lo, hi := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro(), time.Now().Add(24*time.Hour).UnixMicro()
+	for _, v := range []int64{c.T, c.At} {
+		if v != 0 && (v < lo || v > hi) {
+			return nil, false
+		}
+	}
+	if math.IsNaN(c.Hot) || math.IsInf(c.Hot, 0) {
 		return nil, false
 	}
 	return &c, true

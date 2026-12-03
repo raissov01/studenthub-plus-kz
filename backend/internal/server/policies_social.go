@@ -3,7 +3,7 @@ package server
 // Security review of internal/social (the social feed, FEATURE_SOCIAL_FEED), merged into routePolicies. While
 // SOCIAL_FEED_PREVIEW_USERS is set, every /api/social route answers 404 to anyone outside that list.
 func init() {
-	const read = "SOCIAL_READS_PER_MIN per IP"
+	const read = "SOCIAL_READS_PER_MIN per account (per IP for a visitor)"
 	for k, v := range map[string]RoutePolicy{
 		"GET /api/social/topics":                        {"anonymous (own follows when signed in)", read, "no (no input)", "social_feed"},
 		"POST /api/social/topics/{slug}/follow":         {"signed-in", "yes", "yes", "social_feed"},
@@ -13,7 +13,7 @@ func init() {
 		"POST /api/social/posts":                        {"signed-in (consented); text caught by the profanity / threat filters is held for moderation", "yes (+ SOCIAL_POSTS_PER_DAY per student)", "yes", "social_feed"},
 		"DELETE /api/social/posts/{id}":                 {"signed-in (author: deleted with its comments and images; moderator: marked removed, audited)", "yes", "yes", "social_feed"},
 		"POST /api/social/images":                       {"signed-in (consented); magic-byte check, re-encoded JPEG without metadata, 5 MB", "yes (+ SOCIAL_IMAGES_PER_HOUR per student)", "yes", "social_feed"},
-		"GET /api/social/images/{name}":                 {"anonymous (image of a published post); uploader or moderator otherwise", read, "yes", "social_feed"},
+		"GET /api/social/images/{name}":                 {"anonymous (image of a published post); uploader or moderator otherwise", "SOCIAL_IMAGE_READS_PER_MIN per account (per IP for a visitor)", "yes", "social_feed"},
 		"POST /api/social/posts/{id}/vote":              {"signed-in (published posts)", "yes", "yes", "social_feed"},
 		"POST /api/social/posts/{id}/like":              {"signed-in (published posts)", "yes", "yes", "social_feed"},
 		"POST /api/social/posts/{id}/save":              {"signed-in (published posts)", "yes", "yes", "social_feed"},

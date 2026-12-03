@@ -79,6 +79,7 @@ func topicIDs(ctx context.Context, tx pgx.Tx) (map[string]int, error) {
 type MirrorReport struct {
 	Added   int // new channel posts
 	Removed int // posts whose item was taken down
+	Skipped int // items whose original post was already in the feed (remembered in social_bridge_skips)
 }
 
 // MirrorFeed copies every published item of the opportunity pipeline (feed_items) that has no post yet into the
@@ -95,6 +96,7 @@ func MirrorFeed(ctx context.Context, tx pgx.Tx) (MirrorReport, error) {
 		from feed_items i join feed_sources s on s.id = i.source_id
 		where i.status = 'published'
 		  and not exists (select 1 from social_posts p where p.source_key = 'feed:' || i.id::text)
+		  and not exists (select 1 from social_bridge_skips k where k.feed_item_id = i.id)
 		order by i.id desc limit 500`)
 	if err != nil {
 		return rep, err
@@ -119,15 +121,26 @@ func MirrorFeed(ctx context.Context, tx pgx.Tx) (MirrorReport, error) {
 	if err := rows.Err(); err != nil {
 		return rep, err
 	}
+	// skip remembers an item that will not be mirrored, so the next pass does not select it again
+	skip := func(id int64, reason string) error {
+		_, err := tx.Exec(ctx, `insert into social_bridge_skips (feed_item_id, reason) values ($1, $2) on conflict do nothing`, id, reason)
+		return err
+	}
 	for _, it := range items {
 		var r feeds.Result
 		if err := json.Unmarshal(it.data, &r); err != nil {
 			log.Printf("social: feed item %d: %v", it.id, err)
+			if err := skip(it.id, "bad data"); err != nil {
+				return rep, err
+			}
 			continue
 		}
 		title := clip(strings.TrimSpace(firstNonEmpty(r.TitleKK, r.TitleRU)), titleMax)
 		body := clip(strings.TrimSpace(firstNonEmpty(r.SummaryKK, r.SummaryRU, title)), bodyMax)
 		if body == "" {
+			if err := skip(it.id, "no text"); err != nil {
+				return rep, err
+			}
 			continue
 		}
 		source, _ := cleanLink(r.SourceURL)
@@ -141,6 +154,10 @@ func MirrorFeed(ctx context.Context, tx pgx.Tx) (MirrorReport, error) {
 				return rep, err
 			}
 			if dup {
+				if err := skip(it.id, "original post already in the feed"); err != nil {
+					return rep, err
+				}
+				rep.Skipped++
 				continue
 			}
 		}

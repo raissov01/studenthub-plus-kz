@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -72,7 +73,9 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	seen := map[string]bool{}
-	for _, id := range in.ImageIDs {
+	for i, id := range in.ImageIDs {
+		id = strings.ToLower(id)
+		in.ImageIDs[i] = id
 		if !reUUID.MatchString(id) || seen[id] {
 			fail(w, r, "bad_image", http.StatusBadRequest)
 			return
@@ -146,6 +149,8 @@ func deletePost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		mine := owner != nil && *owner == u.ID
 		switch {
+		case mine && status == StatusRemoved: // a moderator's removal is the record of the decision: it stays
+			return nil
 		case mine:
 			rows, err := tx.Query(ctx, `select name from social_images where post_id = $1::uuid`, id)
 			if err != nil {
@@ -330,7 +335,8 @@ func serveImage(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	h.Set("Content-Type", "image/jpeg")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	if public {
-		h.Set("Cache-Control", "public, max-age=3600")
+		// short: a moderator's removal of the post must take the image away within minutes
+		h.Set("Cache-Control", "public, max-age=300")
 	} else {
 		h.Set("Cache-Control", "private, no-store")
 	}
@@ -356,8 +362,9 @@ func pruneLooseImages(ctx context.Context, tx pgx.Tx) error {
 // ---------- account deletion and export ----------
 
 func registerAccountHooks() {
-	// Before the account row goes: the student's image files, and their comments. A comment with replies stays as
-	// «[deleted]» (its author becomes null through the foreign key); the others are deleted.
+	// Before the account row goes: the student's image files, and their comments. A comment with someone else's
+	// comment anywhere below it stays as «[deleted]» (its author becomes null through the foreign key), so nobody
+	// else's reply is lost; the others are deleted.
 	me.RegisterDeleteHook(func(ctx context.Context, tx pgx.Tx, userID int64) error {
 		rows, err := tx.Query(ctx, `select name from social_images where user_id = $1`, userID)
 		if err != nil {
@@ -375,9 +382,13 @@ func registerAccountHooks() {
 				return fmt.Errorf("delete social image: %w", err)
 			}
 		}
-		if _, err := tx.Exec(ctx, `update social_comments c set body = $2, status = 'removed', hold_reason = null
+		if _, err := tx.Exec(ctx, `with recursive below as (
+				select c.id as root, k.id, k.user_id from social_comments c join social_comments k on k.parent_id = c.id where c.user_id = $1
+				union all
+				select b.root, k.id, k.user_id from below b join social_comments k on k.parent_id = b.id)
+			update social_comments c set body = $2, status = 'removed', hold_reason = null
 			where c.user_id = $1 and (c.status = 'removed'
-				or exists (select 1 from social_comments k where k.parent_id = c.id and k.user_id is distinct from $1))`, userID, Deleted); err != nil {
+				or c.id in (select root from below where user_id is distinct from $1))`, userID, Deleted); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `delete from social_comments c where c.user_id = $1 and c.status <> 'removed'`, userID)

@@ -84,7 +84,11 @@ func ImportSeed(ctx context.Context, raw []byte) (SeedReport, error) {
 			if handle == "" || strings.TrimSpace(c.Name) == "" {
 				return fmt.Errorf("social seed: a channel needs a handle and a name (%q)", c.Handle)
 			}
-			id, err := ensureChannel(ctx, tx, channelKey(handle, ""), handle, c.Name, c.AvatarURL, "", true)
+			var avatar *string // only an http(s) link is kept
+			if a, ok := cleanLink(deref(c.AvatarURL)); ok && a != "" {
+				avatar = &a
+			}
+			id, err := ensureChannel(ctx, tx, channelKey(handle, ""), handle, c.Name, avatar, "", true)
 			if err != nil {
 				return err
 			}

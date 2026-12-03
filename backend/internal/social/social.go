@@ -82,7 +82,7 @@ func Routes(mux httpx.Router) {
 	h("POST /api/social/posts", write(createPost))
 	h("DELETE /api/social/posts/{id}", write(deletePost))
 	h("POST /api/social/images", write(uploadImage))
-	h("GET /api/social/images/{name}", read(serveImage))
+	h("GET /api/social/images/{name}", readBudget("soc:i:", "SOCIAL_IMAGE_READS_PER_MIN", 3000, serveImage))
 
 	h("POST /api/social/posts/{id}/vote", write(reactPost(kindVote)))
 	h("POST /api/social/posts/{id}/like", write(reactPost(kindLike)))
@@ -124,16 +124,27 @@ func allowed(u *auth.User) bool {
 	return list == nil || (u != nil && list[u.ID])
 }
 
-// read is a GET anyone may call: the signed-in user (nil for a visitor) is passed along. Reads share a per-IP
-// budget (SOCIAL_READS_PER_MIN, 240 by default).
+// read is a GET anyone may call: the signed-in user (nil for a visitor) is passed along. Reads have a per-minute
+// budget (SOCIAL_READS_PER_MIN, 240 by default) per account, or per IP for a visitor: a campus behind one NAT
+// address must not share one budget among its signed-in students.
 func read(fn func(http.ResponseWriter, *http.Request, *auth.User)) http.HandlerFunc {
+	return readBudget("soc:r:", "SOCIAL_READS_PER_MIN", 240, fn)
+}
+
+// readBudget is read with its own counter. Images have a separate, generous one (SOCIAL_IMAGE_READS_PER_MIN, 3000):
+// one feed page is up to 80 image requests, which would spend the JSON budget in a few pages.
+func readBudget(prefix, env string, def int, fn func(http.ResponseWriter, *http.Request, *auth.User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r, u := auth.Touch(w, r)
 		if !allowed(u) {
 			notFound(w, r)
 			return
 		}
-		if ok, retry := ratelimit.Allow(r.Context(), "soc:r:"+httpx.ClientIP(r), config.Int("SOCIAL_READS_PER_MIN", 240), time.Minute); !ok {
+		key := prefix + "ip:" + httpx.ClientIP(r)
+		if u != nil {
+			key = prefix + "u:" + strconv.FormatInt(u.ID, 10)
+		}
+		if ok, retry := ratelimit.Allow(r.Context(), key, config.Int(env, def), time.Minute); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
 			return
@@ -142,15 +153,21 @@ func read(fn func(http.ResponseWriter, *http.Request, *auth.User)) http.HandlerF
 	}
 }
 
-// write is a signed-in, origin-checked, rate-limited mutation.
+// write is a signed-in, origin-checked, rate-limited mutation. The preview list is checked first, so someone
+// outside it gets the 404 of a missing route whatever the session and the origin (never a 401 or 403 that would
+// tell the feed exists).
 func write(fn auth.Handler) http.HandlerFunc {
-	return auth.Write(auth.Need(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
-		if !allowed(u) {
-			notFound(w, r)
-			return
+	inner := auth.Write(auth.Need(fn))
+	return func(w http.ResponseWriter, r *http.Request) {
+		if previewUsers() != nil {
+			var u *auth.User
+			if r, u = auth.Touch(w, r); !allowed(u) {
+				notFound(w, r)
+				return
+			}
 		}
-		fn(w, r, u)
-	}))
+		inner(w, r)
+	}
 }
 
 // dailyAllowed counts one more action of the user in a 24-hour window.
@@ -171,6 +188,7 @@ var msgs = map[string]httpx.Msg{
 	"daily_limit":      {KK: "Бүгінгі шекке жеттіңіз. Ертең жалғастырыңыз.", RU: "Достигнут дневной лимит. Продолжите завтра."},
 	"own_item":         {KK: "Өз жазбаңызға шағым жасалмайды.", RU: "На свою запись пожаловаться нельзя."},
 	"image_too_large":  {KK: "Сурет тым үлкен (ең көбі 5 МБ).", RU: "Изображение слишком большое (максимум 5 МБ)."},
+	"deleted":          {KK: "Өшірілген пікір қайта жарияланбайды.", RU: "Удалённый комментарий нельзя опубликовать снова."},
 	"image_invalid":    {KK: "Суретті қабылдау мүмкін болмады (JPEG, PNG не WebP, 5 МБ дейін).", RU: "Изображение не принято (JPEG, PNG или WebP, до 5 МБ)."},
 	"forbidden":        httpx.MsgForbid,
 	"not_found":        httpx.MsgNotFound,

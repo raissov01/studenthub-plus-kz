@@ -3,6 +3,7 @@ package social
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,6 +42,7 @@ func report(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		bad(w, r)
 		return
 	}
+	in.ID = strings.ToLower(in.ID)
 	if !reUUID.MatchString(in.ID) {
 		notFound(w, r)
 		return
@@ -215,7 +217,19 @@ func decide(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		status = StatusRemoved
 	}
 	ctx := r.Context()
-	err := db.Tx(ctx, func(tx pgx.Tx) error { return setStatus(ctx, tx, target, id, status, u.ID) })
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if target == "comment" && status == StatusPublished {
+			// a deleted comment kept only as the «[deleted]» placeholder of its thread has no text to publish
+			var body string
+			if err := tx.QueryRow(ctx, `select body from social_comments where id = $1::uuid for update`, id).Scan(&body); err != nil {
+				return err
+			}
+			if body == Deleted {
+				return refuse("deleted", http.StatusConflict)
+			}
+		}
+		return setStatus(ctx, tx, target, id, status, u.ID)
+	})
 	if respond(w, r, "decision", err) {
 		return
 	}
