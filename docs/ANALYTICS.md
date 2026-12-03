@@ -26,7 +26,7 @@
 | `social_feed_view` | `variant` (`votes` / `likes`), `topic`, `sort` |
 | `social_post_open` | `variant`, `id` (жазба id-і; мәтіні ЕШҚАШАН) |
 | `social_react` | `variant`, `kind` (`vote` / `like` / `save`) |
-| `social_comment`, `social_post_create` | `variant` |
+| `social_comment`, `social_post_create`, `social_poll_vote` | `variant` |
 | `social_dwell` | `variant`, `ms` (0–3 600 000) |
 
 **Университет көрсеткіштері (FEATURE_DEANDASH қосулы кезде ғана):** аккаунтпен кірген студент `timetable_view`, `task_done`

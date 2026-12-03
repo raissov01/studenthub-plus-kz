@@ -130,6 +130,8 @@ type QueueItem struct {
 	Reasons    map[string]int `json:"reasons"`
 	Notes      []string       `json:"notes"`
 	CreatedAt  string         `json:"created_at"`
+	// the options of a held post's poll (they pass the text filter too); omitted when the post has none
+	PollOptions []string `json:"poll_options,omitempty"`
 }
 
 // queue: GET /api/admin/social/queue → {items}: every pending post and comment, oldest first, with its open reports.
@@ -193,6 +195,15 @@ func queue(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 			rr.Close()
 			if err := rr.Err(); err != nil {
 				return err
+			}
+			if it.Target == "post" {
+				po, err := tx.Query(ctx, `select text from social_poll_options where post_id = $1::uuid order by position`, it.ID)
+				if err != nil {
+					return err
+				}
+				if it.PollOptions, err = pgx.CollectRows(po, pgx.RowTo[string]); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

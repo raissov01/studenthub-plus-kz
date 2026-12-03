@@ -8,7 +8,7 @@ import { useConfigState } from '@/lib/config';
 import { track } from '@/features/analytics/track';
 import {
   feedPath, isVariant, type CommentCounts, type CreatedPost, type CommentMy, type CommentSort, type CommentsAnswer, type FeedPage, type FeedQuery, type NewPost,
-  type PostAnswer, type PostCounts, type PostMy, type ReactAnswer, type ReactionVariant, type ReportReason, type SocialComment, type SocialTopic,
+  type PollAnswer, type PostAnswer, type PostCounts, type PostMy, type ReactAnswer, type ReactionVariant, type ReportReason, type SocialComment, type SocialTopic,
   type MuteTarget, type SocialMe, type SocialMute, type UploadedImage, type Vote,
 } from '@/lib/social';
 
@@ -33,6 +33,7 @@ export const socialApi = {
   vote: (id: string, value: Vote, lang: Lang) => post<PostReact>(`/api/social/posts/${enc(id)}/vote`, { value }, lang),
   like: (id: string, liked: boolean, lang: Lang) => post<PostReact>(`/api/social/posts/${enc(id)}/like`, { liked }, lang),
   save: (id: string, saved: boolean, lang: Lang) => post<PostReact>(`/api/social/posts/${enc(id)}/save`, { saved }, lang),
+  pollVote: (id: string, optionId: number, lang: Lang) => post<PollAnswer>(`/api/social/posts/${enc(id)}/poll`, { option_id: optionId }, lang),
   comments: (postId: string, sort: CommentSort, lang: Lang) => api<CommentsAnswer>(`/api/social/posts/${enc(postId)}/comments?sort=${sort}`, { lang }),
   comment: (postId: string, body: string, parentId: string | null, lang: Lang) =>
     post<{ comment: SocialComment }>(`/api/social/posts/${enc(postId)}/comments`, parentId ? { body, parent_id: parentId } : { body }, lang),
@@ -84,6 +85,7 @@ export interface SocialEventProps {
   social_react: { kind: string };
   social_comment: Record<string, never>;
   social_post_create: Record<string, never>;
+  social_poll_vote: Record<string, never>;
   social_dwell: { ms: number };
 }
 export type SocialEvent = keyof SocialEventProps;

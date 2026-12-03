@@ -35,11 +35,12 @@ const (
 )
 
 type postInput struct {
-	Topic    string   `json:"topic"`
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	LinkURL  string   `json:"link_url"`
-	ImageIDs []string `json:"image_ids"`
+	Topic    string     `json:"topic"`
+	Title    string     `json:"title"`
+	Body     string     `json:"body"`
+	LinkURL  string     `json:"link_url"`
+	ImageIDs []string   `json:"image_ids"`
+	Poll     *pollInput `json:"poll"`
 }
 
 // createPost: POST /api/social/posts. The post is published at once unless the text filter flags it (pending).
@@ -82,6 +83,14 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		seen[id] = true
 	}
+	var pollOptions []string
+	var pollLen int
+	if in.Poll != nil {
+		if pollOptions, pollLen, ok = in.Poll.clean(); !ok {
+			fail(w, r, "bad_poll", http.StatusBadRequest)
+			return
+		}
+	}
 	ctx := r.Context()
 	trust, err := trustOf(ctx, u)
 	if respond(w, r, "trust", err) {
@@ -109,7 +118,8 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	status, hold := StatusPublished, ""
-	if Flagged(title + "\n" + body) {
+	// the poll's options pass the same filters as the text
+	if Flagged(title + "\n" + body + "\n" + strings.Join(pollOptions, "\n")) {
 		status, hold = StatusPending, "filter"
 	} else if trust.Pending {
 		status, hold = StatusPending, "trust"
@@ -121,6 +131,11 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			values ('student', $1, $2, nullif($3, ''), $4, nullif($5, ''), $6, nullif($7, '')) returning id::text`,
 			u.ID, topicID, title, body, link, status, hold).Scan(&id); err != nil {
 			return err
+		}
+		if pollOptions != nil {
+			if err := insertPoll(ctx, tx, id, pollOptions, pollLen); err != nil {
+				return err
+			}
 		}
 		for i, img := range in.ImageIDs {
 			tag, err := tx.Exec(ctx, `update social_images set post_id = $1::uuid, position = $2
@@ -414,7 +429,8 @@ func registerAccountHooks() {
 		"socialImages":       "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
 		"socialNotifyLast":   "select post_id, sent_at from social_notify_last where user_id = app_user_id() order by sent_at",
 		// another student's account id is not the exporter's data: only whether a mute is of a student
-		"socialMutes": "select id, channel_id, muted_user_id is not null as muted_student, created_at from social_mutes where user_id = app_user_id() order by created_at",
+		"socialMutes":     "select id, channel_id, muted_user_id is not null as muted_student, created_at from social_mutes where user_id = app_user_id() order by created_at",
+		"socialPollVotes": "select * from social_poll_votes where user_id = app_user_id() order by created_at",
 	} {
 		me.RegisterExport(section, func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) { return me.Rows(ctx, tx, q) })
 	}

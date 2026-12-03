@@ -18,7 +18,7 @@ Seed topics (slug): `grants` (гранттар, стипендия, мобиль
 `GET /api/social/feed?topic=<slug|all|following>&sort=<hot|new|top>&period=<day|week|month|all>&cursor=<opaque>&limit=20`
 → `{ "posts": [Post], "next_cursor": string|null, "reaction_variant": "votes"|"likes" }`
 - `topic=all` (default) = common feed; `following` = followed topics (falls back to all if none).
-- hot = Reddit-like: score = (up - down + likes + 2*comments) decayed by age (gravity 1.6, hours+2). Channel posts with a deadline within 14 days get a small boost.
+- hot = Reddit-like: score = (up - down + likes + 2*comments) decayed by age (gravity 1.6, hours+2). Channel posts with a deadline within 14 days get a small boost. Poll votes add 0.5 each, at most 20 of them (+10), also inside the scaled rank.
   In the common feed the rank is scaled by the activity of the author and the topic, and a page holds at most 2 posts of one author per 10 (Deviation 25).
 - Posts of authors the viewer muted and merged duplicates are never listed (Deviations 26, 27).
 
@@ -37,11 +37,12 @@ Post = {
   "counts": { "up": int, "down": int, "likes": int, "comments": int },
   "my": { "vote": -1|0|1, "liked": bool, "saved": bool, "is_author": bool },
   "status": "published"|"pending"|"removed",  // authors see their own pending posts
-  "also_in": [ { "name": string, "handle": string|null, "url": string|null } ]  // other channels with the same post (Deviation 27)
+  "also_in": [ { "name": string, "handle": string|null, "url": string|null } ],  // other channels with the same post (Deviation 27)
+  "poll": Poll | null              // see Polls
 }
 
 `GET /api/social/posts/{id}` → `{ "post": Post }`
-`POST /api/social/posts` (login) body `{ "topic": slug, "title"?: string, "body": string, "link_url"?: string, "image_ids"?: [string] }`
+`POST /api/social/posts` (login) body `{ "topic": slug, "title"?: string, "body": string, "link_url"?: string, "image_ids"?: [string], "poll"?: { "options": [string], "days"?: 1|3|7 } }`
 → `{ "post": Post }` (status `pending` if moderation flags it, otherwise `published`). Limits: 5 posts/day/user, body 10..4000 chars.
 `GET /api/social/me` (login) → trust level, see Deviation 24.
 `DELETE /api/social/posts/{id}` (author or admin) → 204
@@ -52,6 +53,21 @@ Images: reuse the existing upload/safemedia flow; if none fits, `POST /api/socia
 `POST /api/social/posts/{id}/like` body `{ "liked": bool }` → same
 `POST /api/social/posts/{id}/save` body `{ "saved": bool }` → same
 Same for comments: `POST /api/social/comments/{id}/vote`, `/like`.
+
+## Polls
+A student post may carry one single-choice poll (Threads style): 2–4 options of 1..80 characters each, open 1, 3 or 7 days
+(`days` defaults to 3). The options pass the same text filters as the post: a flagged option holds the whole post as pending.
+Poll = {
+  "options": [ { "id": int, "text": string, "votes": int|null } ],
+  "total": int|null,               // votes and total are null while hidden (see below)
+  "closes_at": RFC3339,
+  "closed": bool,
+  "my_choice": int|null            // the option id the viewer voted for
+}
+Results (`votes`, `total`) are visible after the viewer voted, to the post's author always, and to everyone once the poll is closed.
+`POST /api/social/posts/{id}/poll` (login) body `{ "option_id": int }` → `{ "poll": Poll }` (with the results). One vote per student,
+final (no change, no retraction). Errors: `400 bad_option` (not an option of this poll), `409 already_voted`, `409 poll_closed`,
+`404` (no such post, a post without a poll, or a post that is not published). Analytics: `social_poll_vote` {variant}.
 
 ## Comments (threaded, depth ≤ 3; deeper replies attach to depth-3 parent)
 `GET /api/social/posts/{id}/comments?sort=<top|new>` → `{ "comments": [Comment] }` (flat list, client builds tree by parent_id)
@@ -109,8 +125,9 @@ section lists what the contract left open and the few places where the closest s
    A channel author is always `verified: true`; its `handle` is the Telegram username, `null` for a site.
 6. **`link`.** The server never fetches the page. `title` is the organizer for a mirrored opportunity and the domain
    otherwise; `domain` is the host without `www.`.
-7. **Hot rank.** `(up - down + likes + 2*comments + 1 + boost) / (age_hours + 2)^1.6`, boost = 3 for a channel post
-   whose deadline is today … today + 14 days. The `+1` is added so that posts without reactions are ordered by age
+7. **Hot rank.** `(up - down + likes + 2*comments + 1 + boost + 0.5 * min(poll_votes, 20)) / (age_hours + 2)^1.6`,
+   boost = 3 for a channel post whose deadline is today … today + 14 days. Poll votes count in `hot` only, not in `score`
+   (so not in `top`). The `+1` is added so that posts without reactions are ordered by age
    instead of all being 0. The rank is computed when the feed is read; the first page fixes a snapshot time that
    travels in the cursor, so later pages rank as of the same moment.
 8. **Cursors** are bound to the `sort` they came from: a cursor used with another `sort`, or one that does not
@@ -148,7 +165,8 @@ section lists what the contract left open and the few places where the closest s
     change once. Both reaction kinds are accepted from every user, whatever their variant.
 17. **Analytics events** go through the existing `POST /api/events` (the client sends them). Accepted properties:
     `social_feed_view {variant, topic, sort}`, `social_post_open {variant, id}`, `social_react {variant, kind}`,
-    `social_comment {variant}`, `social_post_create {variant}`, `social_dwell {variant, ms}` (`ms` 0…3 600 000).
+    `social_comment {variant}`, `social_post_create {variant}`, `social_dwell {variant, ms}` (`ms` 0…3 600 000),
+    `social_poll_vote {variant}`.
     `variant` must be `votes` or `likes`; anything else is dropped by the whitelist.
 18. **Experiment summary.** `GET /api/admin/social/experiment?days=30` → `{ "mode": "ab"|"votes"|"likes", "days",
     "variants": { "votes": Stats, "likes": Stats } }`, Stats = `{ users, reactions, comments, posts,
@@ -215,3 +233,13 @@ section lists what the contract left open and the few places where the closest s
     otherwise and for student posts. Student posts are never merged. Posts from before the fingerprints are processed
     by the daily cron and by `cmd/social-seed` (oldest first, so the oldest post of a group is the one shown). If the
     first post is deleted, its duplicates lose `dup_of` and are listed again.
+28. **Polls.** Stored in `social_polls` (one per post; `closes_at`, `total`), `social_poll_options` (`position` 0–3, `votes`)
+    and `social_poll_votes` (one row per poll and student). Counters are kept by a trigger from the vote rows, so an
+    account deletion takes its votes out. `closes_at` = creation time + `days`, also for a post held for moderation.
+    An option is trimmed and folded to one line (line breaks and runs of spaces become one space); two options equal
+    ignoring case, fewer than 2 or more than 4 options, an empty or longer than 80 characters option, or `days` other
+    than 1/3/7 is `400 bad_poll`, checked before the daily post budget is spent. `option_id` is the numeric option id.
+    The author may vote too (the UI does not offer it: the author already sees the results). Channel posts have no
+    polls. A held post's options are listed to moderators as `poll_options` in `GET /api/admin/social/queue`. A poll is part of
+    its post: TL0 limits, mutes (a muted author's poll post leaves the feeds) and the scaled hot rank (the vote
+    bonus counts inside it) apply as to any post.

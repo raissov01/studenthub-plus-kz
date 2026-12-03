@@ -361,3 +361,65 @@ test('social: hide a channel with undo, the hidden list, a merged post, a muted 
   await thread.getByRole('button', { name: t('Көрсету', 'Показать'), exact: true }).click();
   await expect(thread.getByText('Жасырылған студенттің пікірі')).toBeVisible();
 });
+
+test('social poll: a radio group (arrow keys) and a final vote show the results; a closed poll shows the final ones; the composer adds a poll', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes');
+  const opts = (votes: (number | null)[]) => ['Таңертең', 'Кешке', 'Түнде'].map((text, i) => ({ id: i + 1, text, votes: votes[i] }));
+  const open = { ...P2(), id: 'p4', body: 'Кітапханаға қай уақытта барған ыңғайлы?',
+    poll: { options: opts([null, null, null]), total: null, closes_at: new Date(Date.now() + 3 * 86_400_000 + 3_600_000).toISOString(), closed: false, my_choice: null } };
+  const closed = { ...P2(), id: 'p5', body: 'Жатақхана ма, пәтер ме?',
+    poll: { options: [{ id: 7, text: 'Жатақхана', votes: 3 }, { id: 8, text: 'Пәтер', votes: 1 }], total: 4, closes_at: ago(60), closed: true, my_choice: null } };
+  await page.route(u => u.pathname === '/api/social/feed', route => route.fulfill({ json: { posts: [open, closed], next_cursor: null, reaction_variant: 'votes' } }));
+  const votes: unknown[] = [];
+  await page.route('**/api/social/posts/p4/poll', route => {
+    votes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { poll: { ...open.poll, options: opts([1, 2, 0]), total: 3, my_choice: 2 } } });
+  });
+  await onboard(page, lang);
+  await page.goto('/feed');
+
+  const card = page.locator('article.sf-card').filter({ hasText: 'Кітапханаға қай уақытта барған ыңғайлы?' });
+  const group = card.getByRole('group', { name: t('Сауалнама', 'Опрос') });
+  await expect(group.getByRole('radio')).toHaveCount(3);
+  await expect(card.getByText('%')).toHaveCount(0);
+  const vote = card.getByRole('button', { name: t('Дауыс беру', 'Проголосовать'), exact: true });
+  await expect(vote).toBeDisabled();
+  await group.getByRole('radio', { name: 'Таңертең' }).check();
+  await page.keyboard.press('ArrowDown');
+  await expect(group.getByRole('radio', { name: 'Кешке' })).toBeChecked();
+  await vote.click();
+  await expect(card.getByText('67%')).toBeVisible();
+  await expect(card.getByText(t('3 дауыс', 'Голосов: 3'))).toBeVisible();
+  await expect(card.getByRole('radio')).toHaveCount(0);
+  await expect(card.locator('.sf-poll-row.mine')).toContainText('Кешке');
+  expect(votes).toEqual([{ option_id: 2 }]);
+
+  const done = page.locator('article.sf-card').filter({ hasText: 'Жатақхана ма, пәтер ме?' });
+  await expect(done.getByText('75%')).toBeVisible();
+  await expect(done.locator('.sf-poll-done')).toHaveText(t('Аяқталды', 'Завершён'));
+  await expect(done.getByRole('radio')).toHaveCount(0);
+  await fits(page);
+
+  // the composer: «Сауалнама қосу», options with add / remove, the duration
+  await page.getByRole('button', { name: t('Пост жазу', 'Написать пост') }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(t('Тақырып', 'Тема'), { exact: true }).selectOption('qa');
+  await dialog.getByLabel(t('Мәтін', 'Текст'), { exact: true }).fill('Сессияға қалай дайындаласыздар?');
+  await dialog.getByRole('button', { name: t('Сауалнама қосу', 'Добавить опрос') }).click();
+  await expect(dialog.getByLabel(t('1-нұсқа', 'Вариант 1'), { exact: true })).toBeFocused();
+  await dialog.getByLabel(t('1-нұсқа', 'Вариант 1'), { exact: true }).fill('Топпен');
+  await dialog.getByRole('button', { name: t('Жариялау', 'Опубликовать') }).click();
+  await expect(dialog.getByText(t('Кемінде екі нұсқа жазыңыз', 'Заполните хотя бы два варианта'))).toBeVisible();
+  await dialog.getByLabel(t('2-нұсқа', 'Вариант 2'), { exact: true }).fill('Жалғыз');
+  await dialog.getByRole('button', { name: t('Нұсқа қосу', 'Добавить вариант') }).click();
+  await dialog.getByLabel(t('3-нұсқа', 'Вариант 3'), { exact: true }).fill('Мүлде дайындалмаймын');
+  await dialog.getByRole('button', { name: t('3-нұсқаны алып тастау', 'Убрать вариант 3') }).click();
+  await expect(dialog.getByLabel(t('3-нұсқа', 'Вариант 3'), { exact: true })).toHaveCount(0);
+  await dialog.getByLabel(t('Ұзақтығы', 'Длительность')).selectOption('7');
+  await dialog.getByRole('button', { name: t('Жариялау', 'Опубликовать') }).click();
+  await expect(dialog.getByRole('heading', { name: t('Жазба модерацияда', 'Запись на модерации') })).toBeVisible();
+  expect(calls.find(c => c.method === 'POST' && c.path === '/api/social/posts')?.body).toEqual({
+    topic: 'qa', body: 'Сессияға қалай дайындаласыздар?', poll: { options: ['Топпен', 'Жалғыз'], days: 7 },
+  });
+});

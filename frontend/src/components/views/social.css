@@ -65,6 +65,34 @@ button.sf-topic { cursor: pointer; }
 .sf-act-t { font-weight: 500; }
 .sf-sentinel { height: 1px; }
 
+/* poll: flat result bars (a solid tint behind the text), a native radio group to vote */
+.sf-poll { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.sf-poll-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sf-poll-row { position: relative; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: var(--r-sm); background: var(--surface); overflow: hidden; min-width: 0; }
+.sf-poll-bar { position: absolute; inset: 0 auto 0 0; background: var(--surface-2); border-right: 1px solid var(--line); }
+.sf-poll-row.lead .sf-poll-bar { background: var(--primary-soft); }
+.sf-poll-row.mine { border-color: var(--primary); }
+.sf-poll-text, .sf-poll-pct { position: relative; }
+.sf-poll-text { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.sf-poll-row.mine .sf-poll-text { font-weight: 600; color: var(--primary); }
+.sf-poll-pct { font-weight: 600; font-size: var(--fs-sm); }
+.sf-poll-meta { display: flex; gap: 6px; align-items: center; margin: 0; }
+.sf-poll-done { font-weight: 600; color: var(--text); }
+.sf-poll-set { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sf-poll-opt { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); overflow-wrap: anywhere; }
+.sf-poll-opt:has(input:checked) { border-color: var(--primary); }
+.sf-poll-opt:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 1px; }
+.sf-poll-set:disabled .sf-poll-opt { cursor: default; }
+.sf-poll-foot { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.sf-poll-btn { min-height: 40px; padding: 8px 14px; }
+.sf-poll-edit { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sf-poll-edit legend { padding: 0 4px; font-weight: 600; }
+.sf-poll-in { display: flex; gap: 6px; align-items: center; }
+.sf-poll-in .input { flex: 1; min-width: 0; }
+.sf-poll-add, .sf-poll-toggle { align-self: flex-start; min-height: 40px; padding: 8px 12px; }
+.sf-poll-off { align-self: flex-start; min-height: 32px; padding: 2px 0; font-size: var(--fs-sm); }
+
 /* sheets: the menu, the report and the composer */
 .sf-menu { display: flex; flex-direction: column; gap: 4px; }
 .sf-menu .row { border-radius: var(--r-sm); }

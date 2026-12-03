@@ -21,12 +21,18 @@ export interface SocialLink { url: string; title: string; domain: string }
 export interface PostCounts { up: number; down: number; likes: number; comments: number }
 export interface PostMy { vote: Vote; liked: boolean; saved: boolean; is_author: boolean }
 export type ItemStatus = 'published' | 'pending' | 'removed';
+/** votes and total are null while the viewer may not see the results (not voted, not the author, still open) */
+export interface PollOption { id: number; text: string; votes: number | null }
+export interface SocialPoll { options: PollOption[]; total: number | null; closes_at: string; closed: boolean; my_choice: number | null }
+export type PollDays = 1 | 3 | 7;
 export interface SocialPost {
   id: string; kind: 'channel' | 'student'; author: SocialAuthor; topic: SocialTopicRef; title: string | null; body: string;
   images: SocialImage[]; link: SocialLink | null; source_url: string | null; deadline: string | null; created_at: string;
   counts: PostCounts; my: PostMy; status: ItemStatus;
   /** other channels that posted the same opportunity; their posts are merged into this one (Deviation 27) */
   also_in?: SocialAlsoIn[];
+  /** null (or missing on an older server) when the post has no poll */
+  poll?: SocialPoll | null;
 }
 export interface SocialAlsoIn { name: string; handle: string | null; url: string | null }
 export interface CommentCounts { up: number; down: number; likes: number }
@@ -49,7 +55,9 @@ export interface CommentsAnswer { comments: SocialComment[]; reaction_variant: R
 export interface CreatedPost { post: SocialPost }
 export interface ReactAnswer<C, M> { counts: C; my: M }
 export interface UploadedImage { id: string; url: string; w: number; h: number }
-export interface NewPost { topic: string; title?: string; body: string; link_url?: string; image_ids?: string[] }
+export interface NewPost { topic: string; title?: string; body: string; link_url?: string; image_ids?: string[]; poll?: { options: string[]; days: PollDays } }
+/** POST /posts/{id}/poll answers the poll as the voter now sees it (with the results) */
+export interface PollAnswer { poll: SocialPoll }
 
 /** GET /api/social/me: the viewer's trust level (docs/SOCIAL.md), what it allows today and what the next level needs */
 export interface SocialLimits { posts_per_day: number; comments_per_day: number; posts_left: number; comments_left: number; links: boolean; images: boolean }
@@ -68,7 +76,12 @@ export const isVariant = (v: unknown): v is ReactionVariant => v === 'votes' || 
 
 /* ---------- limits (the server's; docs/api/social.md) ---------- */
 
-export const SOCIAL_LIMITS = { bodyMin: 10, body: 4000, title: 200, link: 500, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 500, depth: 3, deadlineDays: 30 };
+export const SOCIAL_LIMITS = {
+  bodyMin: 10, body: 4000, title: 200, link: 500, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 500, depth: 3, deadlineDays: 30,
+  pollMin: 2, pollMax: 4, pollOption: 80,
+};
+export const POLL_DAYS: PollDays[] = [1, 3, 7];
+export const POLL_DEFAULT_DAYS: PollDays = 3;
 
 /* ---------- feed query ---------- */
 
@@ -308,8 +321,9 @@ export function deadlineDays(ymd: string | null, today = almatyYmd()): number | 
 
 /* ---------- composer ---------- */
 
-export interface PostDraft { topic: string; title: string; body: string; link: string }
-export type DraftIssue = 'topic' | 'title' | 'body_short' | 'body_long' | 'link' | 'images' | 'uploading';
+/** the poll fields are optional: a draft saved before polls existed has none (and a stored draft is not trusted) */
+export interface PostDraft { topic: string; title: string; body: string; link: string; poll?: boolean; options?: string[]; days?: number }
+export type DraftIssue = 'topic' | 'title' | 'body_short' | 'body_long' | 'link' | 'images' | 'uploading' | 'poll_few' | 'poll_long' | 'poll_dup';
 
 function safeEncodedLength(v: string): number {
   try { return encodeURI(v).length; } catch { return Infinity; } // a lone surrogate cannot be encoded
@@ -335,8 +349,30 @@ export function draftIssues(d: PostDraft, images = 0, uploading = 0): DraftIssue
   if (!linkOk(d.link)) out.push('link');
   if (images > SOCIAL_LIMITS.images) out.push('images');
   if (uploading > 0) out.push('uploading');
+  if (d.poll) {
+    const opts = pollOptions(d);
+    if (opts.length < SOCIAL_LIMITS.pollMin) out.push('poll_few');
+    if (opts.some(o => Array.from(o).length > SOCIAL_LIMITS.pollOption)) out.push('poll_long');
+    if (new Set(opts.map(o => o.toLowerCase())).size < opts.length) out.push('poll_dup');
+  }
   return out;
 }
+
+/** the poll's filled options of a draft, one line each (empty inputs are left out, as the server folds line breaks) */
+export function pollOptions(d: PostDraft): string[] {
+  const raw = Array.isArray(d.options) ? d.options : [];
+  return raw.filter((o): o is string => typeof o === 'string').map(o => o.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, SOCIAL_LIMITS.pollMax);
+}
+
+/** the inputs the composer shows: at least two, at most four (a stored draft may hold anything) */
+export function pollInputs(d: PostDraft): string[] {
+  const raw = (Array.isArray(d.options) ? d.options : []).map(o => (typeof o === 'string' ? o : '')).slice(0, SOCIAL_LIMITS.pollMax);
+  while (raw.length < SOCIAL_LIMITS.pollMin) raw.push('');
+  return raw;
+}
+
+/** the duration of a draft's poll: 1, 3 or 7 days, 3 otherwise */
+export const pollDays = (d: PostDraft): PollDays => (POLL_DAYS.includes(d.days as PollDays) ? (d.days as PollDays) : POLL_DEFAULT_DAYS);
 
 /** the POST /api/social/posts body: optional fields only when filled */
 export function draftBody(d: PostDraft, imageIds: string[]): NewPost {
@@ -344,7 +380,37 @@ export function draftBody(d: PostDraft, imageIds: string[]): NewPost {
   if (d.title.trim()) b.title = d.title.trim();
   if (d.link.trim()) b.link_url = d.link.trim();
   if (imageIds.length) b.image_ids = imageIds.slice(0, SOCIAL_LIMITS.images);
+  if (d.poll) b.poll = { options: pollOptions(d), days: pollDays(d) };
   return b;
+}
+
+/* ---------- polls ---------- */
+
+export interface PollRow { id: number; text: string; votes: number; pct: number; mine: boolean; lead: boolean }
+/** what a poll shows: the results (once the server sends the counts) or the choice; percents are whole numbers of
+    the total (0 when nobody voted), the leading options are marked once there are votes */
+export type PollView =
+  | { kind: 'results'; rows: PollRow[]; total: number; closed: boolean }
+  | { kind: 'choose'; options: PollOption[] };
+export function pollView(p: SocialPoll): PollView {
+  if (p.total === null || p.options.some(o => o.votes === null)) return { kind: 'choose', options: p.options };
+  const total = Math.max(0, p.total);
+  const top = Math.max(0, ...p.options.map(o => o.votes ?? 0));
+  const rows = p.options.map(o => {
+    const votes = Math.max(0, o.votes ?? 0);
+    return { id: o.id, text: o.text, votes, pct: total ? Math.round((votes * 100) / total) : 0, mine: p.my_choice === o.id, lead: top > 0 && votes === top };
+  });
+  return { kind: 'results', rows, total, closed: p.closed };
+}
+
+/** the time a poll still runs: null once it closed (by the flag or the clock) */
+export function pollLeft(p: SocialPoll, now = Date.now()): { unit: 'd' | 'h' | 'min'; n: number } | null {
+  const t = Date.parse(p.closes_at);
+  if (p.closed || !Number.isFinite(t) || t <= now) return null;
+  const min = Math.ceil((t - now) / 60_000);
+  if (min < 60) return { unit: 'min', n: min };
+  if (min < 24 * 60) return { unit: 'h', n: Math.floor(min / 60) };
+  return { unit: 'd', n: Math.floor(min / (24 * 60)) };
 }
 
 /** an image the upload endpoint takes: jpeg/png/webp up to 5 MB (larger ones are shrunk in the browser first) */

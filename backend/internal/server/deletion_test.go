@@ -366,6 +366,10 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into social_topic_follows(user_id,topic_id) select $1,id from social_topics where slug='grants'`, uid)
 		exec(`insert into social_notify_last(user_id,post_id,sent_at) select $1,id,now() from social_posts where user_id=$2`, uid, other)
 		exec(`insert into social_mutes(user_id,muted_user_id) values ($1,$2),($2,$1)`, uid, other)
+		// a poll on the other student's post with the deleted student's vote (its counters follow the deletion)
+		exec(`insert into social_polls(post_id,closes_at) select id,now()+interval '3 days' from social_posts where user_id=$1`, other)
+		exec(`insert into social_poll_options(post_id,position,text) select id,0,'Fixture option' from social_posts where user_id=$1`, other)
+		exec(`insert into social_poll_votes(post_id,user_id,option_id) select o.post_id,$1,o.id from social_poll_options o join social_posts s on s.id=o.post_id where s.user_id=$2`, uid, other)
 		return nil
 	})
 	if err != nil {
@@ -468,6 +472,10 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 	}
 	if launchCount(t, `select count(*) from social_posts where user_id=$1 and up=0 and comments=1`, other) != 1 {
 		t.Error("social counters did not follow the deleted student's vote and comments")
+	}
+	if launchCount(t, `select count(*) from social_polls p join social_posts s on s.id=p.post_id join social_poll_options o on o.post_id=p.post_id
+		where s.user_id=$1 and p.total=0 and o.votes=0`, other) != 1 {
+		t.Error("poll counters did not follow the deleted student's vote")
 	}
 	if launchCount(t, `select count(*) from reminders where user_id=$1`, other) != 1 {
 		t.Fatal("another user's data removed")

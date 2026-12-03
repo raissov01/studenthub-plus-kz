@@ -92,6 +92,7 @@ func Routes(mux httpx.Router) {
 	h("POST /api/social/posts/{id}/vote", write(reactPost(kindVote)))
 	h("POST /api/social/posts/{id}/like", write(reactPost(kindLike)))
 	h("POST /api/social/posts/{id}/save", write(reactPost(kindSave)))
+	h("POST /api/social/posts/{id}/poll", write(votePoll))
 	h("POST /api/social/comments/{id}/vote", write(reactComment(kindVote)))
 	h("POST /api/social/comments/{id}/like", write(reactComment(kindLike)))
 
@@ -204,6 +205,10 @@ var msgs = map[string]httpx.Msg{
 		RU: "Модератор удалил вашу запись, поэтому 7 дней нельзя добавлять ссылки и изображения."},
 	"image_invalid": {KK: "Суретті қабылдау мүмкін болмады (JPEG, PNG не WebP, 5 МБ дейін).", RU: "Изображение не принято (JPEG, PNG или WebP, до 5 МБ)."},
 	"mute_limit":    {KK: "Жасырылғандар тізімі толды (500). Біреуін қайтарып, қайталаңыз.", RU: "Список скрытых заполнен (500). Верните кого-нибудь и повторите."},
+	"bad_poll":      {KK: "Сауалнамада 2–4 әртүрлі нұсқа (әрқайсысы 80 таңбаға дейін) және 1, 3 не 7 күн болсын.", RU: "В опросе 2–4 разных варианта (каждый до 80 символов) и срок 1, 3 или 7 дней."},
+	"bad_option":    {KK: "Мұндай жауап нұсқасы жоқ.", RU: "Такого варианта ответа нет."},
+	"already_voted": {KK: "Сіз бұл сауалнамада дауыс бердіңіз.", RU: "Вы уже проголосовали в этом опросе."},
+	"poll_closed":   {KK: "Сауалнама аяқталды.", RU: "Опрос завершён."},
 	"forbidden":     httpx.MsgForbid,
 	"not_found":     httpx.MsgNotFound,
 }

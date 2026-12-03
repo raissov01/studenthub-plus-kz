@@ -16,6 +16,7 @@ import { ConsentSheet } from '@/components/views/account';
 import { useQueryId } from '@/components/views/subjects';
 import { DraftNote } from '@/components/draft-note';
 import { useDraft } from '@/lib/draft';
+import { useAccount } from '@/lib/account';
 import { shrinkPhoto } from '@/lib/market';
 import { pathOf } from '@/lib/routes';
 import { withShareRef, track } from '@/features/analytics/track';
@@ -25,6 +26,7 @@ import {
 import {
   alsoInLinks, anchoredComment, commentDomId, buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
   createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withoutAuthor, withReaction,
+  pollDays, pollInputs, pollLeft, pollView, POLL_DAYS, type PollDays,
   type CommentNode, type MuteTarget, type SocialMute, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   trustLock, type ReportReason, type SocialAuthor, type SocialComment, type SocialMe, type SocialPost, type SocialTopic, type SocialTopicRef,
 } from '@/lib/social';
@@ -46,7 +48,7 @@ const postUrl = (id: string) => withShareRef(origin() + pathOf('feed:' + id));
 type Tt = (kk: string, ru: string) => string;
 
 /** what a write failure says: consent opens the app's consent sheet, the daily limits are named per action */
-type Action = 'post' | 'comment' | 'report' | 'image' | 'react';
+type Action = 'post' | 'comment' | 'report' | 'image' | 'react' | 'poll';
 function useSocialFail() {
   const { tt, openSheet } = useApp();
   return useCallback((e: unknown, what: Action, fallback = '') => {
@@ -156,6 +158,86 @@ function Deadline({ ymd }: { ymd: string | null }) {
     <span className={`badge sf-deadline${d <= 3 ? ' soon' : ''}`}>
       <Icon n="clock" s={12} /> {d === 0 ? tt(`Мерзімі бүгін, ${date}`, `Срок сегодня, ${date}`) : tt(`Мерзімі ${date}, ${d} күн қалды`, `Срок ${date}, осталось ${d} дн.`)}
     </span>
+  );
+}
+
+/* ---------- poll ---------- */
+
+/** A post's poll. Results (bars with percents and the total) once the server sends the counts: after the viewer voted,
+    to the author, and to everyone after it closed. Before that a signed-in student picks one option (a native radio
+    group: arrows move, space picks) and sends it with «Дауыс беру»; the vote is final, as on Threads. A visitor sees
+    the options and «Дауыс беру үшін кіріңіз». A post that is not published takes no votes. */
+function PollBlock({ post, patch, variant }: { post: SocialPost; patch: Patch<SocialPost>; variant: ReactionVariant | null }) {
+  const { tt, lang, toast } = useApp();
+  const acc = useAccount();
+  const need = useNeedAccount();
+  const fail = useSocialFail();
+  const [pick, setPick] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const poll = post.poll;
+  if (!poll || !Array.isArray(poll.options) || !poll.options.length) return null;
+  const v = pollView(poll);
+  const left = pollLeft(poll);
+  const name = `sfPoll-${post.id}`;
+  const status = !left ? tt('Аяқталды', 'Завершён')
+    : left.unit === 'd' ? tt(`${left.n} күн қалды`, `Осталось ${left.n} дн.`)
+      : left.unit === 'h' ? tt(`${left.n} сағ қалды`, `Осталось ${left.n} ч`)
+        : tt(`${left.n} мин қалды`, `Осталось ${left.n} мин`);
+  if (v.kind === 'results') {
+    return (
+      <section className="sf-poll" aria-label={tt('Сауалнама нәтижесі', 'Результаты опроса')}>
+        <ul className="sf-poll-rows">
+          {v.rows.map(r => (
+            <li key={r.id} className={`sf-poll-row${r.mine ? ' mine' : ''}${r.lead ? ' lead' : ''}`}>
+              <span className="sf-poll-bar" style={{ width: `${r.pct}%` }} aria-hidden="true" />
+              <span className="sf-poll-text">
+                {r.mine ? <Icon n="check" s={14} /> : null}
+                <span>{r.text}</span>
+                {r.mine ? <span className="visually-hidden">{tt('(сіздің таңдауыңыз)', '(ваш выбор)')}</span> : null}
+              </span>
+              <span className="sf-poll-pct num">{r.pct}%</span>
+            </li>
+          ))}
+        </ul>
+        <p className="tiny muted sf-poll-meta">
+          <span className="num">{tt(`${v.total} дауыс`, `Голосов: ${v.total}`)}</span>
+          <span aria-hidden="true">·</span>
+          {v.closed || !left ? <b className="sf-poll-done">{tt('Аяқталды', 'Завершён')}</b> : <span>{status}</span>}
+        </p>
+      </section>
+    );
+  }
+  const open = post.status === 'published' && !!left;
+  const signedIn = !!acc.user;
+  const send = async () => {
+    if (pick === null || busy || !need()) return;
+    setBusy(true);
+    try {
+      const r = await socialApi.pollVote(post.id, pick, lang);
+      if (r && r.poll) patch(p => ({ ...p, poll: r.poll }));
+      trackSocial('social_poll_vote', variant, {});
+    } catch (e) {
+      toast(fail(e, 'poll'));
+    } finally { setBusy(false); }
+  };
+  return (
+    <form className="sf-poll" onSubmit={e => { e.preventDefault(); void send(); }}>
+      <fieldset className="sf-poll-set" disabled={!open || !signedIn || busy}>
+        <legend className="visually-hidden">{tt('Сауалнама', 'Опрос')}</legend>
+        {poll.options.map(o => (
+          <label key={o.id} className="check sf-poll-opt">
+            <input type="radio" name={name} value={o.id} checked={pick === o.id} onChange={() => setPick(o.id)} />
+            <span>{o.text}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="sf-poll-foot">
+        <span className="tiny muted">{status}</span>
+        {!open ? null : signedIn
+          ? <button className="btn secondary sf-poll-btn" type="submit" disabled={pick === null || busy}>{busy ? tt('Жіберілуде…', 'Отправка…') : tt('Дауыс беру', 'Проголосовать')}</button>
+          : <button className="btn secondary sf-poll-btn" type="button" onClick={() => need()}>{tt('Дауыс беру үшін кіріңіз', 'Войдите, чтобы проголосовать')}</button>}
+      </div>
+    </form>
   );
 }
 
@@ -398,6 +480,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
         : <h2 id={headId} className="sf-title"><ViewLink to={'feed:' + post.id}>{titleText}</ViewLink></h2>) : null}
       <Body text={post.body} clamp={!detail} />
       <Images post={post} />
+      <PollBlock post={post} patch={patch} variant={variant} />
       {post.link && linkHref ? (
         <a className="sf-linkcard" href={linkHref} target="_blank" rel={UGC_REL}>
           <span className="sf-linkcard-main"><span className="tiny muted">{post.link.domain || shortUrl(linkHref)}</span><b>{post.link.title || shortUrl(linkHref)}</b></span>
@@ -631,7 +714,7 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
   const { tt, lang, toast, closeSheet } = useApp();
   const topicTitle = useTopicTitle();
   const fail = useSocialFail();
-  const blank: PostDraft = { topic, title: '', body: '', link: '' };
+  const blank: PostDraft = { topic, title: '', body: '', link: '', poll: false, options: ['', ''], days: 3 };
   const [d, setD] = useState<PostDraft>(blank);
   const [pics, setPics] = useState<Pic[]>([]);
   const [up, setUp] = useState(0);
@@ -649,8 +732,12 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
   useEffect(() => () => picsRef.current.forEach(p => URL.revokeObjectURL(p.preview)), []);
   const set = (p: Partial<PostDraft>) => setD(x => ({ ...x, ...p }));
   const issues = draftIssues(d, pics.length, up);
-  const show = (k: string) => issues.includes(k as never) && (tried || (k === 'link' && !!d.link.trim()) || (k === 'body_long') || (k === 'title'));
+  const show = (k: string) => issues.includes(k as never) && (tried || (k === 'link' && !!d.link.trim()) || (k === 'body_long') || (k === 'title') || (k === 'poll_long') || (k === 'poll_dup'));
   const n = Array.from(d.body.trim()).length;
+  const opts = pollInputs(d);
+  const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+  const setOpt = (i: number, v: string) => set({ options: opts.map((o, j) => (j === i ? v : o)) });
+  const dayLabel = (n: PollDays) => (n === 1 ? tt('1 күн', '1 день') : n === 3 ? tt('3 күн', '3 дня') : tt('7 күн', '7 дней'));
 
   const pick = async (files: FileList | null) => {
     if (!files) return;
@@ -729,6 +816,40 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="visually-hidden" onChange={e => void pick(e.target.files)} /></label>
           ) : null}
         </div></div>
+      {d.poll ? (
+        <fieldset className="sf-poll-edit">
+          <legend>{tt('Сауалнама', 'Опрос')}</legend>
+          {opts.map((o, i) => (
+            <div key={i} className="sf-poll-in">
+              <label className="visually-hidden" htmlFor={`sfOpt${i}`}>{tt(`${i + 1}-нұсқа`, `Вариант ${i + 1}`)}</label>
+              <input className="input" id={`sfOpt${i}`} value={o} maxLength={SOCIAL_LIMITS.pollOption + 20} placeholder={tt(`${i + 1}-нұсқа`, `Вариант ${i + 1}`)}
+                onChange={e => setOpt(i, e.target.value)} aria-invalid={Array.from(o.trim()).length > SOCIAL_LIMITS.pollOption} />
+              {opts.length > SOCIAL_LIMITS.pollMin ? (
+                <button type="button" className="sf-act" aria-label={tt(`${i + 1}-нұсқаны алып тастау`, `Убрать вариант ${i + 1}`)}
+                  onClick={() => { set({ options: opts.filter((_, j) => j !== i) }); focusLater(`sfOpt${Math.max(0, i - 1)}`); }}><Icon n="x" s={16} /></button>
+              ) : null}
+            </div>
+          ))}
+          {opts.length < SOCIAL_LIMITS.pollMax ? (
+            <button type="button" className="btn ghost sf-poll-add" onClick={() => { set({ options: [...opts, ''] }); focusLater(`sfOpt${opts.length}`); }}>
+              <Icon n="plus" s={16} /> {tt('Нұсқа қосу', 'Добавить вариант')}
+            </button>
+          ) : null}
+          <div className="field"><label htmlFor="sfPollDays">{tt('Ұзақтығы', 'Длительность')}</label>
+            <select className="input" id="sfPollDays" value={pollDays(d)} onChange={e => set({ days: Number(e.target.value) })}>
+              {POLL_DAYS.map(k => <option key={k} value={k}>{dayLabel(k)}</option>)}
+            </select></div>
+          {show('poll_few') ? <span className="small urgent" role="alert">{tt('Кемінде екі нұсқа жазыңыз', 'Заполните хотя бы два варианта')}</span> : null}
+          {show('poll_long') ? <span className="small urgent" role="alert">{tt(`Әр нұсқа ${SOCIAL_LIMITS.pollOption} таңбадан аспасын`, `Каждый вариант не длиннее ${SOCIAL_LIMITS.pollOption} символов`)}</span> : null}
+          {show('poll_dup') ? <span className="small urgent" role="alert">{tt('Нұсқалар қайталанбасын', 'Варианты не должны повторяться')}</span> : null}
+          <p className="tiny muted">{tt('Әр студент бір рет дауыс береді, дауысты өзгертуге болмайды. Нәтижені дауыс бергендер мен сіз көресіз.', 'Каждый студент голосует один раз, без изменения голоса. Результаты видят проголосовавшие и вы.')}</p>
+          <button type="button" className="link-btn sf-poll-off" onClick={() => { set({ poll: false }); focusLater('sfPollToggle'); }}>{tt('Сауалнаманы алып тастау', 'Убрать опрос')}</button>
+        </fieldset>
+      ) : (
+        <button type="button" id="sfPollToggle" className="btn ghost sf-poll-toggle" onClick={() => { set({ poll: true }); focusLater('sfOpt0'); }}>
+          <Icon n="chart" s={18} /> {tt('Сауалнама қосу', 'Добавить опрос')}
+        </button>
+      )}
       <p className="tiny muted">{tt('Жеке деректер, қорлау, жарнама жоқ. Кейбір жазбалар модерациядан кейін шығады.', 'Без личных данных, оскорблений и рекламы. Некоторые записи выходят после модерации.')}</p>
       {me ? (
         <p className="small sf-quota" role="status">{tt(`Бүгін қалды: ${me.limits.posts_left} / ${me.limits.posts_per_day} пост`, `Сегодня осталось: ${me.limits.posts_left} из ${me.limits.posts_per_day} постов`)}

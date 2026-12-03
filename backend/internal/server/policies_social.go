@@ -18,6 +18,7 @@ func init() {
 		"POST /api/social/posts/{id}/vote":              {"signed-in (published posts)", "yes", "yes", "social_feed"},
 		"POST /api/social/posts/{id}/like":              {"signed-in (published posts)", "yes", "yes", "social_feed"},
 		"POST /api/social/posts/{id}/save":              {"signed-in (published posts)", "yes", "yes", "social_feed"},
+		"POST /api/social/posts/{id}/poll":              {"signed-in (published posts, one final vote)", "yes", "yes", "social_feed"},
 		"POST /api/social/comments/{id}/vote":           {"signed-in (published comments)", "yes", "yes", "social_feed"},
 		"POST /api/social/comments/{id}/like":           {"signed-in (published comments)", "yes", "yes", "social_feed"},
 		"GET /api/social/posts/{id}/comments":           {"anonymous (published comments; own pending ones when signed in; hidden ones only as a «[deleted]» placeholder)", read, "yes", "social_feed"},

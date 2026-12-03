@@ -87,6 +87,7 @@ type Post struct {
 	Status    string   `json:"status"`
 	// other channels that posted the same opportunity (their posts are merged into this one, dupes.go)
 	AlsoIn []AlsoIn `json:"also_in"`
+	Poll   *Poll    `json:"poll"`
 
 	// sort keys of the row, for the cursor
 	hot       float64
@@ -115,7 +116,8 @@ const UserName = "Студент"
 // postColumns selects one feed row; $1 is the viewer (0 = visitor), $2 the snapshot time of the hot rank and $3
 // the Almaty date of that moment. hot = (score + 1 + deadline boost) / (age in hours + 2)^1.6: the "+1" keeps
 // posts nobody reacted to in order of age instead of all at zero; a channel post whose deadline is within 14 days
-// gets +3.
+// gets +3. A poll vote is a light engagement: +0.5 each, for at most pollHotCap votes (+10); the bonus is part
+// of hotRank, so it also counts inside the scaled rank of the common feed.
 const postColumns = postBase + hotRank + ` as hot`
 
 // postColumnsScaled is postColumns with the hot rank of the common feed: divided by how active the post's author
@@ -136,7 +138,8 @@ const scaledWith = `with act as (select channel_id, user_id, topic_id from socia
 const scaledFrom = ` left join act_c on act_c.channel_id = p.channel_id left join act_u on act_u.user_id = p.user_id
 	left join act_t on act_t.topic_id = p.topic_id `
 
-const hotRank = `(p.score + 1 + case when p.kind = 'channel' and p.deadline between $3::date and $3::date + 14 then 3 else 0 end)::float8
+const hotRank = `(p.score + 1 + case when p.kind = 'channel' and p.deadline between $3::date and $3::date + 14 then 3 else 0 end
+		+ least(coalesce(pl.total, 0), ` + pollHotCap + `) * 0.5)::float8
 		/ power(greatest(extract(epoch from ($2::timestamptz - p.created_at)) / 3600.0, 0) + 2, 1.6)`
 
 const postBase = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.link_title, p.source_url, p.deadline::text,
@@ -152,7 +155,11 @@ const postBase = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.
 const postFrom = ` from social_posts p
 	join social_topics t on t.id = p.topic_id
 	left join social_channels c on c.id = p.channel_id
-	left join users u on u.id = p.user_id `
+	left join users u on u.id = p.user_id
+	left join social_polls pl on pl.post_id = p.id `
+
+// pollHotCap is the number of poll votes that count towards the hot rank (0.5 each).
+const pollHotCap = "20"
 
 func almatyDate(t time.Time) string { return t.UTC().Add(5 * time.Hour).Format(time.DateOnly) }
 
@@ -243,6 +250,9 @@ func loadPost(ctx context.Context, tx pgx.Tx, id string, viewer int64) (Post, er
 		return p, err
 	}
 	if err := attachAlso(ctx, tx, one); err != nil {
+		return p, err
+	}
+	if err := attachPolls(ctx, tx, one, viewer); err != nil {
 		return p, err
 	}
 	return one[0], nil
@@ -803,7 +813,10 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if err := attachImages(ctx, tx, posts); err != nil {
 			return err
 		}
-		return attachAlso(ctx, tx, posts)
+		if err := attachAlso(ctx, tx, posts); err != nil {
+			return err
+		}
+		return attachPolls(ctx, tx, posts, viewer)
 	})
 	if respond(w, r, "feed", err) {
 		return
