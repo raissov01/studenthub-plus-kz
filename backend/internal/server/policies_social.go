@@ -6,6 +6,7 @@ func init() {
 	const read = "SOCIAL_READS_PER_MIN per account (per IP for a visitor)"
 	for k, v := range map[string]RoutePolicy{
 		"GET /api/social/topics":                        {"anonymous (own follows when signed in)", read, "no (no input)", "social_feed"},
+		"GET /api/social/me":                            {"signed-in (own trust level, limits and hint only)", "SOCIAL_READS_PER_MIN per account", "no (no input)", "social_feed"},
 		"POST /api/social/topics/{slug}/follow":         {"signed-in", "yes", "yes", "social_feed"},
 		"DELETE /api/social/topics/{slug}/follow":       {"signed-in", "yes", "yes", "social_feed"},
 		"GET /api/social/feed":                          {"anonymous (published posts; own pending posts and own reactions when signed in; no account ids or contacts)", read, "yes", "social_feed"},

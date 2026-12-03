@@ -359,6 +359,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/roommates/requests` | signed-in | no | no (no input) | roommates |
 | GET | `/api/social/feed` | anonymous (published posts; own pending posts and own reactions when signed in; no account ids or contacts) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/images/{name}` | anonymous (image of a published post); uploader or moderator otherwise | SOCIAL_IMAGE_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/me` | signed-in (own trust level, limits and hint only) | SOCIAL_READS_PER_MIN per account | no (no input) | social_feed |
 | GET | `/api/social/posts/{id}` | anonymous (published; a pending post: its author and moderators; a removed one: moderators) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/posts/{id}/comments` | anonymous (published comments; own pending ones when signed in; hidden ones only as a «[deleted]» placeholder) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/topics` | anonymous (own follows when signed in) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
