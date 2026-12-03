@@ -15,9 +15,12 @@ import (
 //
 //	GET    /api/me/platonus  -> {connected, status, university, loginMask, connectedAt, lastCheckedAt}
 //	DELETE /api/me/platonus  -> forgets the stored session
+//
+// DELETE is not behind the switches or the key: it only deletes the caller's own row (the encrypted session and
+// password) and calls nobody, so a student can remove stored credentials while the bridge is switched off.
 func platonusImportRoutes(mux httpx.Router) {
 	mux.HandleFunc("GET /api/me/platonus", platonusImportOnly(Need(platonusKeyed(platonusStatus))))
-	mux.HandleFunc("DELETE /api/me/platonus", platonusImportOnly(Write(Need(platonusKeyed(platonusDisconnect)))))
+	mux.HandleFunc("DELETE /api/me/platonus", Write(Need(platonusDisconnect)))
 }
 
 // platonusImportOnly: 404 like an unknown route while the login bridge or the import switch is off.
