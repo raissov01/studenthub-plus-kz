@@ -6,7 +6,8 @@
 /* ---------- API shapes (docs/api/social.md) ---------- */
 
 export type ReactionVariant = 'votes' | 'likes';
-export type FeedTopic = 'all' | 'following' | (string & {});
+/** 'foryou' = «Сен үшін», the personalized tab (FEATURE_SOCIAL_REC): the server orders it, `sort` does not apply */
+export type FeedTopic = 'all' | 'following' | 'foryou' | (string & {});
 export type FeedSort = 'hot' | 'new' | 'top';
 export type FeedPeriod = 'day' | 'week' | 'month' | 'all';
 export type CommentSort = 'top' | 'new';
@@ -25,14 +26,20 @@ export interface SocialPost {
   id: string; kind: 'channel' | 'student'; author: SocialAuthor; topic: SocialTopicRef; title: string | null; body: string;
   images: SocialImage[]; link: SocialLink | null; source_url: string | null; deadline: string | null; created_at: string;
   counts: PostCounts; my: PostMy; status: ItemStatus;
+  /** «Неге көрсетілді»: only on a post of the personalized tab, and only when there is a true reason */
+  why?: PostWhy | null;
 }
+/** one of the 11 explanation codes with its sentence (the part after «Неге көрсетілді:») */
+export interface PostWhy { code: string; text_kk: string; text_ru: string }
 export interface CommentCounts { up: number; down: number; likes: number }
 export interface CommentMy { vote: Vote; liked: boolean; is_author: boolean }
 export interface SocialComment {
   id: string; post_id: string; parent_id: string | null; depth: number; author: SocialAuthor; body: string; created_at: string;
   counts: CommentCounts; my: CommentMy; status: ItemStatus;
 }
-export interface FeedPage { posts: SocialPost[]; next_cursor: string | null; reaction_variant: ReactionVariant }
+/** `personalized` and `session_id` come with topic=foryou: false = the plain hot feed (a visitor, or personalization
+    switched off); the session id is what the impressions of this ranking are logged under */
+export interface FeedPage { posts: SocialPost[]; next_cursor: string | null; reaction_variant: ReactionVariant; personalized?: boolean; session_id?: string }
 /** GET /posts/{id} and the comments list carry the viewer's variant too (a deep link has no feed answer) */
 export interface PostAnswer { post: SocialPost; reaction_variant: ReactionVariant }
 export interface CommentsAnswer { comments: SocialComment[]; reaction_variant: ReactionVariant }
@@ -55,8 +62,10 @@ export interface FeedQuery { topic: FeedTopic; sort: FeedSort; period: FeedPerio
 export function feedPath(q: FeedQuery): string {
   const p = new URLSearchParams();
   p.set('topic', q.topic || 'all');
-  p.set('sort', q.sort);
-  if (q.sort === 'top') p.set('period', q.period);
+  if (q.topic !== 'foryou') {
+    p.set('sort', q.sort);
+    if (q.sort === 'top') p.set('period', q.period);
+  }
   if (q.cursor) p.set('cursor', q.cursor);
   p.set('limit', String(q.limit ?? 20));
   return '/api/social/feed?' + p.toString();
@@ -66,6 +75,102 @@ export function feedPath(q: FeedQuery): string {
 export function mergePage(list: SocialPost[], page: SocialPost[]): SocialPost[] {
   const seen = new Set(list.map(p => p.id));
   return [...list, ...page.filter(p => !seen.has(p.id))];
+}
+
+/* ---------- «Сен үшін»: the reason line and the impression log ---------- */
+
+/** English of each explanation code (the server writes Kazakh and Russian; the card already names the topic) */
+const WHY_EN: Record<string, string> = {
+  follow_topic: 'you follow this topic',
+  affinity_topic: 'you often engage with posts on this topic',
+  affinity_author: 'you often engage with posts from this author',
+  opp_faculty: 'an opportunity for your faculty',
+  opp_deadline: 'the application deadline is close',
+  cohort_fac: 'actively read in your faculty',
+  cohort_course: 'popular among students of your year',
+  uni_trend: 'popular among students of your university',
+  popular: 'widely read',
+  explore_new: 'a new post — be one of the first to see it',
+  explore_topic: 'a topic new to you. Not for you? Mark it «Not interested»',
+};
+/** the sentence of a reason in the UI language ('' when there is none to show) */
+export function whyText(why: PostWhy | null | undefined, lang: string): string {
+  if (!why || typeof why.code !== 'string') return '';
+  if (lang === 'kk') return why.text_kk || '';
+  if (lang === 'en') return WHY_EN[why.code] || why.text_ru || '';
+  return why.text_ru || '';
+}
+
+export interface ImpressionItem { post_id: string; dwell_ms: number; opened: boolean }
+interface Seen { since: number | null; visible: boolean; unsent: number; total: number; sent: number; reported: boolean; opened: boolean; openedSent: boolean }
+
+/** What the feed logs for the personalized tab (POST /api/social/impressions): a post counts once it was on screen for
+    `minMs` in all (or was opened); every batch carries the time it stayed visible since the previous batch, at most
+    `maxMs` per post over the session. Pure: the caller tells when a card enters or leaves the viewport, when the page
+    is hidden, and asks for a batch on a timer and on pagehide. */
+export class ImpressionTracker {
+  private posts = new Map<string, Seen>();
+  private paused = false;
+  constructor(private opts: { now?: () => number; minMs?: number; maxMs?: number; batch?: number } = {}) {}
+  private now() { return (this.opts.now ?? Date.now)(); }
+  private get(id: string): Seen {
+    let s = this.posts.get(id);
+    if (!s) { s = { since: null, visible: false, unsent: 0, total: 0, sent: 0, reported: false, opened: false, openedSent: false }; this.posts.set(id, s); }
+    return s;
+  }
+  private settle(s: Seen, t: number) {
+    if (s.since === null) return;
+    const d = Math.max(0, t - s.since);
+    s.unsent += d; s.total += d;
+    s.since = t;
+  }
+  /** the card is at least half visible */
+  show(id: string) {
+    const s = this.get(id);
+    s.visible = true;
+    if (s.since === null && !this.paused) s.since = this.now();
+  }
+  /** the card left the viewport (or was removed) */
+  hide(id: string) {
+    const s = this.posts.get(id);
+    if (!s) return;
+    this.settle(s, this.now());
+    s.visible = false; s.since = null;
+  }
+  /** «толығырақ», the post page or its link was opened from the card */
+  open(id: string) { this.get(id).opened = true; }
+  /** the page went to the background: clocks stop, what was visible is remembered */
+  pause() {
+    if (this.paused) return;
+    const t = this.now();
+    for (const s of this.posts.values()) { this.settle(s, t); s.since = null; }
+    this.paused = true;
+  }
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    const t = this.now();
+    for (const s of this.posts.values()) if (s.visible) s.since = t;
+  }
+  /** the next batch (at most `batch` posts; the rest wait for the following one). A post that has not been visible for
+      `minMs` yet keeps its time until it has. */
+  flush(): ImpressionItem[] {
+    const t = this.now(), min = this.opts.minMs ?? 1000, max = this.opts.maxMs ?? 60_000, cap = this.opts.batch ?? 50;
+    const out: ImpressionItem[] = [];
+    for (const [id, s] of this.posts) {
+      if (out.length >= cap) break;
+      this.settle(s, t);
+      const open = s.opened && !s.openedSent;
+      if (s.total < min && !s.opened) continue;
+      const dwell = Math.min(Math.round(s.unsent), Math.max(0, max - s.sent));
+      // after the first report a post is sent again only with more time on screen or a new «opened»
+      if (s.reported && dwell <= 0 && !open) { s.unsent = 0; continue; }
+      out.push({ post_id: id, dwell_ms: dwell, opened: s.opened });
+      s.reported = true; s.sent += dwell; s.unsent = 0;
+      if (s.opened) s.openedSent = true;
+    }
+    return out;
+  }
 }
 
 /* ---------- reactions ---------- */

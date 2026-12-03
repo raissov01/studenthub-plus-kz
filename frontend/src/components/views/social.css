@@ -101,3 +101,9 @@ button.sf-topic { cursor: pointer; }
   .sf-toggle { margin-left: 0; }
   .sf-children { margin-left: 4px; padding-left: 8px; }
 }
+
+/* «Сен үшін»: the reason line, a post marked «Қызық емес», the note of the switched-off personalization */
+.sf-why { margin: 0; }
+.sf-hidden { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.sf-recoff { margin: 0; }
+.sf-recoff a { color: var(--primary); }

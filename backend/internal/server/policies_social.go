@@ -27,7 +27,7 @@ func init() {
 		"POST /api/social/impressions":                  {"signed-in (own impressions only; position, source and reason come from the server's feed session; nothing stored with personalization off)", "yes (+ SOCIAL_IMPRESSIONS_PER_MIN per student)", "yes", "social_feed"},
 		"POST /api/social/posts/{id}/hide":              {"signed-in (published posts; «not interested» for the own personalized tab)", "yes", "yes", "social_feed"},
 		"DELETE /api/social/posts/{id}/hide":            {"signed-in (own mark)", "yes", "yes", "social_feed"},
-		"GET /api/social/settings":                      {"signed-in (own personalization switch)", "no", "no (no input)", "social_feed"},
+		"GET /api/social/settings":                      {"signed-in (own personalization switch)", read, "no (no input)", "social_feed"},
 		"PUT /api/social/settings":                      {"signed-in (own switch; off deletes own impressions, affinities and feed sessions)", "yes", "yes", "social_feed"},
 		"GET /api/cron/social-rec":                      {"cron (CRON_SECRET)", "no", "no (no input)", "social_feed"},
 		"GET /api/admin/social/queue":                   {"admin, moderator (admin_grants)", "no", "no (no input)", "social_feed"},

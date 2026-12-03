@@ -103,7 +103,7 @@ func Routes(mux httpx.Router) {
 	h("POST /api/social/impressions", write(logImpressions))
 	h("POST /api/social/posts/{id}/hide", write(hidePost(true)))
 	h("DELETE /api/social/posts/{id}/hide", write(hidePost(false)))
-	h("GET /api/social/settings", auth.Need(needAllowed(getRecSettings)))
+	h("GET /api/social/settings", read(signedIn(getRecSettings)))
 	h("PUT /api/social/settings", write(putRecSettings))
 	h("GET /api/cron/social-rec", rollupCron)
 
@@ -164,11 +164,11 @@ func readBudget(prefix, env string, def int, fn func(http.ResponseWriter, *http.
 	}
 }
 
-// needAllowed hides a signed-in route from accounts outside the preview list (404, as read does).
-func needAllowed(fn auth.Handler) auth.Handler {
+// signedIn is a read that needs an account (after read's preview check, so the feed stays hidden from outsiders).
+func signedIn(fn auth.Handler) func(http.ResponseWriter, *http.Request, *auth.User) {
 	return func(w http.ResponseWriter, r *http.Request, u *auth.User) {
-		if !allowed(u) {
-			notFound(w, r)
+		if u == nil {
+			httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
 			return
 		}
 		fn(w, r, u)

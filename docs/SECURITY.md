@@ -363,7 +363,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/social/images/{name}` | anonymous (image of a published post); uploader or moderator otherwise | SOCIAL_IMAGE_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/posts/{id}` | anonymous (published; a pending post: its author and moderators; a removed one: moderators) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/posts/{id}/comments` | anonymous (published comments; own pending ones when signed in; hidden ones only as a «[deleted]» placeholder) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
-| GET | `/api/social/settings` | signed-in (own personalization switch) | no | no (no input) | social_feed |
+| GET | `/api/social/settings` | signed-in (own personalization switch) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/social/topics` | anonymous (own follows when signed in) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/staff/feedback` | university_staff (assigned recipients), admin; never an anonymous sender | no | yes | feedback |
 | GET | `/api/staff/feedback/{id}` | university_staff (assigned recipient), admin | no | yes | feedback |
