@@ -671,6 +671,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/social/posts` | signed-in (consented); text caught by the profanity / threat filters is held for moderation | yes (+ SOCIAL_POSTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/comments` | signed-in (consented); filtered like posts | yes (+ SOCIAL_COMMENTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/like` | signed-in (published posts) | yes | yes | social_feed |
+| POST | `/api/social/posts/{id}/poll` | signed-in (published posts, one final vote) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/save` | signed-in (published posts) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/vote` | signed-in (published posts) | yes | yes | social_feed |
 | POST | `/api/social/report` | signed-in (not the author); SOCIAL_REPORTS_HIDE distinct reporters hide the item | yes (+ SOCIAL_REPORTS_PER_DAY per student) | yes | social_feed |
