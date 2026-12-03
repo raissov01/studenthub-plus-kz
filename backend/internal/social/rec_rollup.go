@@ -73,15 +73,21 @@ func Rollup(ctx context.Context, tx pgx.Tx, now time.Time) (RollupReport, error)
 		return err
 	}
 
-	// 1. engaged: opened, read, or the student reacted (like, save, ▲) or commented — also on rows shown earlier
+	// 1. engaged: opened, read, or the student reacted (like, save, ▲) or commented. Two passes over an index each:
+	// impressions touched lately, and earlier impressions of a post the student has just reacted to
+	const isEngaged = `(i.opened or ` + dwellEnough + `
+		or exists (select 1 from social_reactions r where r.user_id = i.user_id and r.post_id = i.post_id and r.value = 1)
+		or exists (select 1 from social_comments c where c.user_id = i.user_id and c.post_id = i.post_id))`
+	if err := exec(&rep.Engaged, `update social_impressions i set engaged = true from social_posts p
+		where p.id = i.post_id and not i.engaged and i.updated_at > $1 and `+isEngaged, look); err != nil {
+		return rep, err
+	}
 	if err := exec(&rep.Engaged, `update social_impressions i set engaged = true
-		from social_posts p
-		where p.id = i.post_id and not i.engaged and i.seen_at > $1::timestamptz - interval '14 days'
-		  and (i.updated_at > $2 or exists (select 1 from social_reactions r where r.user_id = i.user_id and r.post_id = i.post_id and r.created_at > $2)
-		       or exists (select 1 from social_comments c where c.user_id = i.user_id and c.post_id = i.post_id and c.created_at > $2))
-		  and (i.opened or `+dwellEnough+`
-		       or exists (select 1 from social_reactions r where r.user_id = i.user_id and r.post_id = i.post_id and (r.kind in ('like', 'save') or r.value = 1))
-		       or exists (select 1 from social_comments c where c.user_id = i.user_id and c.post_id = i.post_id))`, now, look); err != nil {
+		from social_posts p,
+		     (select user_id, post_id from social_reactions where post_id is not null and value = 1 and created_at > $1
+		      union select user_id, post_id from social_comments where user_id is not null and created_at > $1) x
+		where p.id = i.post_id and i.user_id = x.user_id and i.post_id = x.post_id and not i.engaged
+		  and i.seen_at > $2::timestamptz - interval '14 days'`, look, now); err != nil {
 		return rep, err
 	}
 

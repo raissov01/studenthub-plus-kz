@@ -530,3 +530,23 @@ func TestRollupCron(t *testing.T) {
 		t.Fatalf("switch off: %d", w.Code)
 	}
 }
+
+func TestRollupMarksAnEarlierImpressionEngaged(t *testing.T) {
+	recReset(t)
+	author, reader := recStudent(t, "eng", 4), recStudent(t, "agro", 2)
+	p := recInsert(t, author, "qa", "Кеше көрілген, бүгін ұнаған жазба", 72*time.Hour)
+	exec(t, `insert into social_impressions (user_id, post_id, session_id, dwell_ms, seen_at, updated_at)
+		values ($1, $2::uuid, gen_random_uuid(), 300, now() - interval '2 days', now() - interval '2 days')`, reader, p)
+	rollup(t)
+	if scalar[bool](t, `select engaged from social_impressions where user_id = $1`, reader) {
+		t.Fatal("a scroll-past is engaged")
+	}
+	want(t, do(t, "POST", "/api/social/posts/"+p+"/save", reader, M{"saved": true}), 200)
+	rollup(t)
+	if !scalar[bool](t, `select engaged from social_impressions where user_id = $1`, reader) {
+		t.Fatal("the save did not mark the earlier impression")
+	}
+	if v, e := scalar[int](t, `select viewers from social_post_stats where post_id = $1::uuid`, p), scalar[int](t, `select engaged from social_post_stats where post_id = $1::uuid`, p); v != 1 || e != 1 {
+		t.Fatalf("stats %d/%d", v, e)
+	}
+}
