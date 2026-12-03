@@ -334,7 +334,7 @@ test('social «Сен үшін»: the first tab with a reason line and no sort b
   await page.getByRole('button', { name: t('Қызық емес', 'Не интересно') }).click();
   await expect(second).toHaveCount(0);
   await expect.poll(() => calls.some(c => c.method === 'POST' && c.path === '/api/social/posts/p2/hide')).toBe(true);
-  await page.getByRole('button', { name: t('Қайтару', 'Вернуть') }).click();
+  await page.getByRole('button', { name: t('Қайтару', 'Вернуть'), exact: true }).click();
   await expect(second).toBeVisible();
   expect(calls.some(c => c.method === 'DELETE' && c.path === '/api/social/posts/p2/hide')).toBe(true);
 
