@@ -21,7 +21,7 @@
   Pending items are **not expired after 72 hours**. Paused digest recipients also keep
   their inbox items; `/resume` makes the queue eligible for rechecking.
 - All categories are switchable: `deadlines`, `digest`, `events`, `mentors`, `market`,
-  `jobs`, `community`, `moderation`, `groups`, `grades` («Жаңа баға», Platonus; ../PUSH.md). A disabled category is inbox-only. Every queued item
+  `jobs`, `community`, `moderation`, `groups`, `grades` («Жаңа баға», Platonus; ../PUSH.md), `social` (social feed replies, on by default; ../SOCIAL.md). A disabled category is inbox-only (except `social`: nothing at all). Every queued item
   is rechecked before reservation, so disabling a category also cancels pending delivery.
 - **Channels: Web Push first, the bot as fallback** (`FEATURE_WEBPUSH`, [../PUSH.md](../PUSH.md)). An account
   with a browser subscription gets the reservation delivered as a push; when no push service
@@ -109,7 +109,7 @@ Existing cookie/Bearer authentication, `auth.Write` Origin/rate-limit checks, an
 `GET /api/me/notifications` (signed in):
 
 ```json
-{"prefs":{"categories":{"deadlines":true,"digest":true,"events":true,"mentors":true,"market":true,"jobs":true,"community":true,"moderation":true,"groups":true,"grades":true},"quietHours":{"enabled":true,"start":"22:00","end":"08:00","timezone":"Asia/Almaty"},"dailyCap":3,"locked":[]}}
+{"prefs":{"categories":{"deadlines":true,"digest":true,"events":true,"mentors":true,"market":true,"jobs":true,"community":true,"moderation":true,"groups":true,"grades":true,"social":true},"quietHours":{"enabled":true,"start":"22:00","end":"08:00","timezone":"Asia/Almaty"},"dailyCap":3,"locked":[]}}
 ```
 
 `PUT /api/me/notifications` accepts any subset and returns the complete new preferences:

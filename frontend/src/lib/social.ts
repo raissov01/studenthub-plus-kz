@@ -304,3 +304,13 @@ export function draftBody(d: PostDraft, imageIds: string[]): NewPost {
 
 /** an image the upload endpoint takes: jpeg/png/webp up to 5 MB (larger ones are shrunk in the browser first) */
 export const imageTypeOk = (type: string) => /^image\/(jpeg|png|webp)$/.test(type);
+
+/* ---------- comment anchors ---------- */
+
+/** the element id of a comment, the #c-<id> of the reply notification's link (/feed?id=<post>#c-<comment>) */
+export const commentDomId = (id: string) => 'c-' + id;
+/** the comment id a location hash points at, or null (anything but #c-<uuid>) */
+export function anchoredComment(hash: string | null | undefined): string | null {
+  const m = /^#c-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash ?? '');
+  return m ? m[1].toLowerCase() : null;
+}

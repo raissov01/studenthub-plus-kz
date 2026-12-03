@@ -233,5 +233,8 @@ func decide(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if respond(w, r, "decision", err) {
 		return
 	}
+	if target == "comment" && status == StatusPublished {
+		afterPublish(ctx, id) // once per comment (notified_at): a comment held by reports and published again is quiet
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": status})
 }

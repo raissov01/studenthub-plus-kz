@@ -21,7 +21,7 @@ import {
   isOff, rememberVariant, setProbeTopics, socialApi, trackSocial, useSocial, useVariant,
 } from '@/lib/social-api';
 import {
-  buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
+  anchoredComment, commentDomId, buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
   createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withReaction,
   type CommentNode, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   type ReportReason, type SocialAuthor, type SocialComment, type SocialPost, type SocialTopic, type SocialTopicRef,
@@ -708,6 +708,24 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
     trackSocial('social_comment', variant, {});
   }, [onCount, variant]);
   const reload = () => setRev(x => x + 1);
+  // the reply notification's link /feed?id=<post>#c-<comment>: once the list is in, that comment is scrolled to and
+  // marked (once per page; a comment that is gone or hidden is simply not found)
+  const [hl, setHl] = useState<string | null>(null);
+  const anchored = useRef(false);
+  useEffect(() => {
+    if (anchored.current || !cur || cur.err) return;
+    anchored.current = true;
+    const id = anchoredComment(window.location.hash);
+    if (!id || !cur.items.some(c => c.id === id)) return;
+    const raf = requestAnimationFrame(() => {
+      const el = document.getElementById(commentDomId(id));
+      if (!el) return;
+      el.scrollIntoView({ block: 'center' });
+      el.focus({ preventScroll: true });
+      setHl(id);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [cur]);
   // a deleted published comment leaves the post's counter (a «[deleted]» placeholder kept for its replies too)
   const removed = (c: SocialComment) => { if (c.status === 'published') onCount(-1); reload(); };
   return (
@@ -719,7 +737,7 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
       </div>
       {post.status === 'published' ? <CommentBox postId={post.id} parentId={null} onDone={added} root /> : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={reload} /> : tree.length ? (
-        <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} />)}</div>
+        <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} hl={hl} />)}</div>
       ) : <p className="small muted">{tt('Әзірге пікір жоқ. Бірінші болып жазыңыз.', 'Пока нет комментариев. Напишите первым.')}</p>}
     </section>
   );
@@ -755,9 +773,9 @@ function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: stri
   );
 }
 
-function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
+function CommentItem({ n, post, variant, patch, onAdded, onRemoved, hl }: {
   n: CommentNode; post: SocialPost; variant: ReactionVariant | null; patch: (id: string, f: (c: SocialComment) => SocialComment) => void;
-  onAdded: (c: SocialComment) => void; onRemoved: (c: SocialComment) => void;
+  onAdded: (c: SocialComment) => void; onRemoved: (c: SocialComment) => void; hl: string | null;
 }) {
   const { tt, lang, toast, openSheet } = useApp();
   const need = useNeedAccount();
@@ -798,7 +816,7 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
   const closeReply = () => { setReplying(false); requestAnimationFrame(() => replyBtn.current?.focus()); };
   return (
     <div className={`sf-comment d${n.depth}`}>
-      <article aria-label={tt(`${c.author.name} пікірі`, `Комментарий: ${c.author.name}`)}>
+      <article id={commentDomId(c.id)} tabIndex={-1} className={hl === c.id ? 'sf-hl' : undefined} aria-label={tt(`${c.author.name} пікірі`, `Комментарий: ${c.author.name}`)}>
         <header className="sf-chead">
           <Avatar a={c.author} small />
           <AuthorName a={c.author} />
@@ -825,7 +843,7 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
           <button type="button" className="link-btn sf-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>
             {open ? tt(`Жауаптарды жасыру (${replies})`, `Скрыть ответы (${replies})`) : tt(`${replies} жауапты көрсету`, `Показать ответы (${replies})`)}
           </button>
-          {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onRemoved={onRemoved} />)}</div> : null}
+          {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onRemoved={onRemoved} hl={hl} />)}</div> : null}
         </>
       ) : null}
     </div>

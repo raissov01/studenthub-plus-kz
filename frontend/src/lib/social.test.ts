@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
+  anchoredComment, commentDomId, buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
   reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialPost,
 } from './social';
 
@@ -202,4 +202,12 @@ test('react queue: a failure drops the remembered intent and hands back the snap
   q({ type: 'vote', value: 0 }, 9); // idle again: sends
   await new Promise(r => setTimeout(r, 0));
   assert.deepEqual(sent, [1, 0]);
+});
+
+test('comment anchors: the notification link #c-<uuid> names one comment, anything else none', () => {
+  const id = '0b5c3a52-1f7e-4b8e-9c1a-2d3e4f5a6b7c';
+  assert.equal(commentDomId(id), 'c-' + id);
+  assert.equal(anchoredComment('#' + commentDomId(id)), id);
+  assert.equal(anchoredComment('#C-' + id.toUpperCase()), id);
+  for (const h of ['', '#', '#c-', '#c-123', '#page=12', '#/feed', 'c-' + id, '#c-' + id + 'x', null, undefined]) assert.equal(anchoredComment(h), null, String(h));
 });

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 )
 
 // Category says what a message is about; students switch categories on and off.
@@ -26,6 +27,9 @@ const (
 	CatModeration Category = "moderation" // decisions about submissions and reports
 	CatGroups     Category = "groups"     // study group: class changes and starosta announcements (internal/groups)
 	CatGrades     Category = "grades"     // «Жаңа баға»: a new mark in the Platonus gradebook (internal/platonus/live)
+	// CatSocial: «Студент ағыны: жауаптар», a reply to the student's comment or a comment on their post in the social
+	// feed (internal/social). On by default (switched off in the settings); shown only while FEATURE_SOCIAL_FEED is on.
+	CatSocial Category = "social"
 	// CatCafe: café pre-order updates (internal/cafe). Transactional and never switchable: only Order sends it,
 	// for an order the student placed (accepted, ready) or to the café's own staff (a new order).
 	CatCafe Category = "cafe"
@@ -38,7 +42,22 @@ const (
 func (c Category) transactional() bool { return c == CatCafe || c == CatPrint }
 
 // Categories lists every switchable category in display order.
-var Categories = []Category{CatDeadlines, CatDigest, CatEvents, CatMentors, CatMarket, CatJobs, CatCommunity, CatModeration, CatGroups, CatGrades}
+var Categories = []Category{CatDeadlines, CatDigest, CatEvents, CatMentors, CatMarket, CatJobs, CatCommunity, CatModeration, CatGroups, CatGrades, CatSocial}
+
+// optIn categories are off until the student asks for them (Defaults).
+func (c Category) optIn() bool { return c == CatDigest }
+
+// Shown lists the categories a settings screen offers: CatSocial only while the social feed is on.
+func Shown() []Category {
+	out := make([]Category, 0, len(Categories))
+	for _, c := range Categories {
+		if c == CatSocial && !features.Enabled("social_feed") {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
 
 func (c Category) valid() bool {
 	if c.transactional() {
@@ -69,11 +88,12 @@ const (
 )
 
 // Defaults: everything on except the «new opportunities» digest (it is a mass mailing the student has to ask for:
-// the weekly digest switch, or an alert on a saved search), quiet 22:00–08:00 Asia/Almaty, at most 3 messages a day.
+// the weekly digest switch, or an alert on a saved search). The social feed's replies (CatSocial) are on: a reply is a
+// personal answer, not a mailing. Quiet 22:00–08:00 Asia/Almaty, at most 3 messages a day.
 func Defaults() Prefs {
 	on := map[Category]bool{}
 	for _, c := range Categories {
-		on[c] = c != CatDigest
+		on[c] = !c.optIn()
 	}
 	return Prefs{On: on, QuietEnabled: true, QuietStart: DefaultQuietStart, QuietEnd: DefaultQuietEnd, DailyCap: DefaultDailyCap}
 }
@@ -143,15 +163,15 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-const prefsColumns = `deadlines, digest, events, mentors, market, jobs, community, moderation, groups, grades, quiet_enabled,
+const prefsColumns = `deadlines, digest, events, mentors, market, jobs, community, moderation, groups, grades, social, quiet_enabled,
 	to_char(quiet_start, 'HH24:MI'), to_char(quiet_end, 'HH24:MI'), daily_cap`
 
 func scanPrefs(row pgx.Row) (Prefs, error) {
 	p := Defaults()
-	var on [10]bool
+	var on [11]bool
 	var qs, qe string
 	var cap int16
-	err := row.Scan(&on[0], &on[1], &on[2], &on[3], &on[4], &on[5], &on[6], &on[7], &on[8], &on[9], &p.QuietEnabled, &qs, &qe, &cap)
+	err := row.Scan(&on[0], &on[1], &on[2], &on[3], &on[4], &on[5], &on[6], &on[7], &on[8], &on[9], &on[10], &p.QuietEnabled, &qs, &qe, &cap)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Defaults(), nil
 	}
@@ -176,14 +196,14 @@ func LoadPrefs(ctx context.Context, q Querier, userID int64) (Prefs, error) {
 // SavePrefs writes the full preference row.
 func SavePrefs(ctx context.Context, q Querier, userID int64, p Prefs) error {
 	_, err := q.Exec(ctx, `insert into notify_prefs (user_id, deadlines, digest, events, mentors, market, jobs, community, moderation,
-			groups, grades, quiet_enabled, quiet_start, quiet_end, daily_cap, updated_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::time, $14::time, $15, now())
+			groups, grades, social, quiet_enabled, quiet_start, quiet_end, daily_cap, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::time, $15::time, $16, now())
 		on conflict (user_id) do update set deadlines = excluded.deadlines, digest = excluded.digest,
-			events = excluded.events, mentors = excluded.mentors, market = excluded.market, jobs = excluded.jobs, community = excluded.community, moderation = excluded.moderation, groups = excluded.groups, grades = excluded.grades,
+			events = excluded.events, mentors = excluded.mentors, market = excluded.market, jobs = excluded.jobs, community = excluded.community, moderation = excluded.moderation, groups = excluded.groups, grades = excluded.grades, social = excluded.social,
 			quiet_enabled = excluded.quiet_enabled, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end,
 			daily_cap = excluded.daily_cap, updated_at = now()`,
 		userID, p.Allows(CatDeadlines), p.Allows(CatDigest), p.Allows(CatEvents), p.Allows(CatMentors),
-		p.Allows(CatMarket), p.Allows(CatJobs), p.Allows(CatCommunity), p.Allows(CatModeration), p.Allows(CatGroups), p.Allows(CatGrades), p.QuietEnabled, Clock(p.QuietStart), Clock(p.QuietEnd), p.DailyCap)
+		p.Allows(CatMarket), p.Allows(CatJobs), p.Allows(CatCommunity), p.Allows(CatModeration), p.Allows(CatGroups), p.Allows(CatGrades), p.Allows(CatSocial), p.QuietEnabled, Clock(p.QuietStart), Clock(p.QuietEnd), p.DailyCap)
 	return err
 }
 
