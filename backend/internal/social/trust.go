@@ -113,11 +113,13 @@ func reportWeight(t Trust) int {
 	return 1
 }
 
+// trustSQL: a merged duplicate (dup_of) is never counted as activity: only channel posts are merged today, and the
+// guard keeps one opportunity from counting twice should student posts ever be merged.
 const trustSQL = `
 select extract(epoch from now() - u.created_at)::float8,
        u.university_verified_at is not null,
        (select count(*) from social_comments where user_id = u.id and status = 'published'),
-       (select count(*) from social_posts where user_id = u.id and kind = 'student' and status = 'published'),
+       (select count(*) from social_posts where user_id = u.id and kind = 'student' and status = 'published' and dup_of is null),
        (select count(*) from social_posts where user_id = u.id and kind = 'student'),
        (select count(*) from social_reactions r
           left join social_posts p on p.id = r.post_id

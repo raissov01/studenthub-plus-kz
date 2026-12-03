@@ -9,7 +9,7 @@ import { track } from '@/features/analytics/track';
 import {
   feedPath, isVariant, type CommentCounts, type CreatedPost, type CommentMy, type CommentSort, type CommentsAnswer, type FeedPage, type FeedQuery, type NewPost,
   type PostAnswer, type PostCounts, type PostMy, type ReactAnswer, type ReactionVariant, type ReportReason, type SocialComment, type SocialTopic,
-  type SocialMe, type UploadedImage, type Vote,
+  type MuteTarget, type SocialMe, type SocialMute, type UploadedImage, type Vote,
 } from '@/lib/social';
 
 export type * from '@/lib/social';
@@ -41,6 +41,9 @@ export const socialApi = {
   commentLike: (id: string, liked: boolean, lang: Lang) => post<CommentReact>(`/api/social/comments/${enc(id)}/like`, { liked }, lang),
   report: (target: 'post' | 'comment', id: string, reason: ReportReason, note: string, lang: Lang) =>
     post<void>('/api/social/report', note ? { target, id, reason, note } : { target, id, reason }, lang),
+  mutes: (lang: Lang) => api<{ mutes: SocialMute[] }>('/api/social/mutes', { lang }),
+  mute: (target: MuteTarget, lang: Lang) => post<{ mute: SocialMute }>('/api/social/mutes', target, lang),
+  unmute: (id: string, lang: Lang) => api<void>('/api/social/mutes', { method: 'DELETE', body: { id }, lang }),
   upload: (file: Blob, name: string, lang: Lang) => {
     const fd = new FormData();
     fd.append('file', file, name);

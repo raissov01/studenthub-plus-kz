@@ -219,6 +219,47 @@ func TestReplyNotifyThrottle(t *testing.T) {
 	}
 }
 
+func TestReplyNotifyMutedReplierIsSilent(t *testing.T) {
+	a, b, c := newUser(t, "student"), newUser(t, "student"), newUser(t, "student")
+	t.Cleanup(func() { notifyNow = time.Now })
+	p := post(t, a, "qa", "Жасырылған студенттің жауабы хабарланбайды")
+	first := comment(t, b, p, "", "жасырылғанға дейінгі пікір")
+	if n := len(notesFor(a)); n != 1 {
+		t.Fatalf("before the mute: %d", n)
+	}
+	// a hides b by the comment; the window is cleared so only the mute can keep the next ones quiet
+	want(t, do(t, "POST", "/api/social/mutes", a, M{"comment_id": first["id"]}), 201)
+	exec(t, `delete from social_notify_last where user_id = $1`, a)
+	comment(t, b, p, "", "жасырылған студенттің пікірі")
+	mine := comment(t, a, p, "", "автордың пікірі")
+	comment(t, b, p, mine["id"].(string), "жасырылған студенттің жауабы")
+	if n := len(notesFor(a)); n != 1 || inbox(t, a) != 1 {
+		t.Fatalf("muted replier notified: %d notes, %d inbox", n, inbox(t, a))
+	}
+	if n := scalar[int](t, `select count(*) from social_notify_last where user_id = $1`, a); n != 0 {
+		t.Fatalf("muted replier claimed the window: %d", n)
+	}
+	// someone else still gets through, and the aggregated count leaves the muted student's replies out
+	comment(t, c, p, mine["id"].(string), "басқа студенттің жауабы")
+	got := notesFor(a)
+	if len(got) != 2 || !strings.Contains(got[1].text, "пікіріңізге жауап берді") {
+		t.Fatalf("other replier: %v", got)
+	}
+	notifyNow = func() time.Time { return time.Now().Add(NotifyWindow + time.Minute) }
+	comment(t, b, p, "", "тағы жасырылған пікір")
+	comment(t, c, p, "", "басқа студенттің екінші пікірі")
+	got = notesFor(a)
+	// since the last notification: the muted «тағы…» and c's comment; only c's counts (one reply, not «2 жаңа жауап»)
+	if len(got) != 3 || !strings.Contains(got[2].text, "постыңызға пікір қалдырды") {
+		t.Fatalf("aggregated count with a muted replier: %v", got)
+	}
+	// b is not muted the other way round: a's reply to b reaches b
+	comment(t, a, p, first["id"].(string), "жасырған студенттің жауабы")
+	if n := len(notesFor(b)); n != 1 {
+		t.Fatalf("the muter's reply to the muted student: %d", n)
+	}
+}
+
 func TestReplyNotifyFollowsTheFeedSwitch(t *testing.T) {
 	a, b := newUser(t, "student"), newUser(t, "student")
 	p := post(t, a, "qa", "Лента өшкенде хабар жоқ")

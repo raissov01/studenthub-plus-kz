@@ -19,6 +19,8 @@ Seed topics (slug): `grants` (гранттар, стипендия, мобиль
 → `{ "posts": [Post], "next_cursor": string|null, "reaction_variant": "votes"|"likes" }`
 - `topic=all` (default) = common feed; `following` = followed topics (falls back to all if none).
 - hot = Reddit-like: score = (up - down + likes + 2*comments) decayed by age (gravity 1.6, hours+2). Channel posts with a deadline within 14 days get a small boost.
+  In the common feed the rank is scaled by the activity of the author and the topic, and a page holds at most 2 posts of one author per 10 (Deviation 25).
+- Posts of authors the viewer muted and merged duplicates are never listed (Deviations 26, 27).
 
 Post = {
   "id": string (uuid),
@@ -34,13 +36,14 @@ Post = {
   "created_at": RFC3339,
   "counts": { "up": int, "down": int, "likes": int, "comments": int },
   "my": { "vote": -1|0|1, "liked": bool, "saved": bool, "is_author": bool },
-  "status": "published"|"pending"|"removed"   // authors see their own pending posts
+  "status": "published"|"pending"|"removed",  // authors see their own pending posts
+  "also_in": [ { "name": string, "handle": string|null, "url": string|null } ]  // other channels with the same post (Deviation 27)
 }
 
 `GET /api/social/posts/{id}` → `{ "post": Post }`
 `POST /api/social/posts` (login) body `{ "topic": slug, "title"?: string, "body": string, "link_url"?: string, "image_ids"?: [string] }`
 → `{ "post": Post }` (status `pending` if moderation flags it, otherwise `published`). Limits: 5 posts/day/user, body 10..4000 chars.
-`GET /api/social/me` (login) → trust level, see Deviations 24.
+`GET /api/social/me` (login) → trust level, see Deviation 24.
 `DELETE /api/social/posts/{id}` (author or admin) → 204
 Images: reuse the existing upload/safemedia flow; if none fits, `POST /api/social/images` multipart `file` → `{ "id", "url", "w", "h" }` (jpeg/png/webp, ≤5 MB).
 
@@ -53,7 +56,8 @@ Same for comments: `POST /api/social/comments/{id}/vote`, `/like`.
 ## Comments (threaded, depth ≤ 3; deeper replies attach to depth-3 parent)
 `GET /api/social/posts/{id}/comments?sort=<top|new>` → `{ "comments": [Comment] }` (flat list, client builds tree by parent_id)
 Comment = { "id", "post_id", "parent_id": string|null, "depth": 0..3, "author": {...as above, type "user"}, "body", "created_at",
-  "counts": { "up","down","likes" }, "my": { "vote","liked","is_author" }, "status": "published"|"pending"|"removed" }
+  "counts": { "up","down","likes" }, "my": { "vote","liked","is_author" }, "status": "published"|"pending"|"removed",
+  "muted": bool }   // the viewer muted this student: the client collapses it (Deviation 26)
 `POST /api/social/posts/{id}/comments` (login) body `{ "body": string (1..2000), "parent_id"?: string }` → `{ "comment": Comment }`. Limit 60/day/user.
 `DELETE /api/social/comments/{id}` (author/admin) → 204 (soft delete: body becomes "[deleted]" if it has replies)
 
@@ -61,6 +65,11 @@ Comment = { "id", "post_id", "parent_id": string|null, "depth": 0..3, "author": 
 `POST /api/social/report` body `{ "target": "post"|"comment", "id": string, "reason": "spam"|"abuse"|"wrong"|"other", "note"?: string }` → 204
 3 distinct reports → auto-hide (status pending) until admin review.
 Admin: `GET /api/admin/social/queue`, `POST /api/admin/social/{target}/{id}/decision` body `{ "action": "publish"|"remove" }`.
+
+## Mutes (login)
+`GET /api/social/mutes` → `{ "mutes": [Mute] }`, Mute = `{ "id": string, "type": "channel"|"user", "name", "handle": string|null, "avatar_url": string|null, "created_at" }`
+`POST /api/social/mutes` body `{ "post_id": string }` or `{ "comment_id": string }` → `201 { "mute": Mute }` (hides the author of that item)
+`DELETE /api/social/mutes` body `{ "id": string }` → 204
 
 ## A/B reaction experiment
 Each user (or anonymous device id cookie) is deterministically assigned `reaction_variant` = "votes" (▲▼, Reddit) or "likes" (♥, Threads),
@@ -158,7 +167,7 @@ section lists what the contract left open and the few places where the closest s
     topic is held to at most a quarter of each page (`limit / 4`, rounded down) while posts of other topics remain;
     the held-back lifehacks come on later pages, and once the other topics are used up they fill the pages. The
     cursor of the common feed carries two positions (other topics, lifehacks), so paging still shows every post once;
-    it is `400` on a topic listing and the other way round. `topic=lifehacks` is not capped.
+    it is `400` on a topic listing and the other way round. `topic=lifehacks` is not capped. See also 24.
 23. **Link length.** `link_url` must be http(s) with a host; the limit (500 characters) is checked on the normalized,
     percent-encoded form that is stored (Cyrillic grows about 3x), so a long `kk.wikipedia.org` link is `400 bad_link`.
     The frontend checks `encodeURI(url).length <= 500`. A feed cursor whose score is outside int32 is `400`.
@@ -175,3 +184,34 @@ section lists what the contract left open and the few places where the closest s
     (`403 trust_demoted` during a demotion) before any budget is spent. A TL2 member's report counts 2 toward
     `SOCIAL_REPORTS_HIDE`. A moderator's `DELETE /comments/{id}` now keeps the row as `removed` (like the decision
     endpoint), because the row is the record of the removal.
+25. **Scaled hot and diversity (common feed).** In the common feed (`topic=all`, and `topic=following` without
+    follows) `sort=hot` ranks by `hot / (log2(1 + a) * log2(1 + t))`, where `a` is the number of shown posts of the
+    post's author (channel or student) and `t` of its topic in the 30 days up to the snapshot time (Lemmy's «Scaled»
+    sort; a quiet author in a quiet topic keeps its plain rank). Topic listings and `topic=following` with follows
+    keep the plain hot rank. In every sort of the common feed, a page holds at most 2 posts of one author in any 10
+    consecutive posts while posts of other authors are at hand; the passed-over posts come first on the next page.
+    The lifehacks share of Deviation 22 still applies. To keep «every post once», the cursor of the common feed also
+    carries up to 20 short ids per stream (`a`, `b`) of posts shown ahead of the stream's position; a list that is
+    malformed or longer, or one on a topic listing, is `400`. When a stream already has 20 such posts, the diversity
+    rule gives way for it (the next post in order comes). The cursor is at most 2000 bytes before base64.
+26. **Mutes.** A student mutes the author of a post or a comment: `POST /api/social/mutes {post_id | comment_id}`
+    (exactly one; no account id is ever sent or returned for a student). Muting again answers the same mute (`201`).
+    Your own item is `400 own_item`; an item that is not published, a removed one, or a `[deleted]` comment is `404`;
+    at most 500 mutes (`400 mute_limit`). The muted author's posts leave every feed of that student (common, topic,
+    following), a post is still reachable by its link. Comments are listed with `muted: true` (text kept, the client
+    collapses them as «Жасырылған пайдаланушы»); a visitor never sees `muted: true`. `GET /mutes` without a session is
+    `401`; `DELETE /mutes {id}` removes only the caller's mute and answers `204` also for an unknown id; an `id` that is
+    not a number is `400`. Mutes go with either account (cascade) and are part of «my data» (`socialMutes`, without the
+    other student's id). A muted channel's post stays hidden even when other channels posted the same opportunity.
+    A muted student's comment does not notify the student who muted them (reply notifications, docs/SOCIAL.md) and
+    is not counted in the aggregated «N new replies».
+27. **Duplicates.** Channel posts (bridge and seed) get fingerprints when inserted: the link without scheme, `www.`,
+    fragment, `utm_*` and other tracking parameters (a site's front page, `t.me` links and link shorteners do not
+    count); the normalized title with the deadline (a title without a deadline needs 5 words); a 64-bit simhash of a
+    body of 120+ characters (two bodies within 3 bits match, posts within 45 days of each other). A post that matches
+    a visible channel post on any of them, with no conflicting deadline, gets `dup_of` = that post and is not listed
+    in any feed or in the topics' `post_count`; `GET /posts/{id}` still answers it. The first post carries `also_in`:
+    one entry per other channel of its published duplicates (`url` = the duplicate's `source_url`, else its link), `[]`
+    otherwise and for student posts. Student posts are never merged. Posts from before the fingerprints are processed
+    by the daily cron and by `cmd/social-seed` (oldest first, so the oldest post of a group is the one shown). If the
+    first post is deleted, its duplicates lose `dup_of` and are listed again.

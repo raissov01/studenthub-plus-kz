@@ -413,6 +413,8 @@ func registerAccountHooks() {
 		"socialReports":      "select * from social_reports where reporter_id = app_user_id() order by id",
 		"socialImages":       "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
 		"socialNotifyLast":   "select post_id, sent_at from social_notify_last where user_id = app_user_id() order by sent_at",
+		// another student's account id is not the exporter's data: only whether a mute is of a student
+		"socialMutes": "select id, channel_id, muted_user_id is not null as muted_student, created_at from social_mutes where user_id = app_user_id() order by created_at",
 	} {
 		me.RegisterExport(section, func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) { return me.Rows(ctx, tx, q) })
 	}

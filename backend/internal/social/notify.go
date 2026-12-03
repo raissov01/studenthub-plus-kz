@@ -22,7 +22,8 @@ import (
 // moderator), the author of the comment it answers hears about it; a top-level comment on a student post goes to the
 // post's author. Channel posts have no author to tell; nobody hears about their own comment; one comment notifies a
 // student at most once. The category «social» is on by default; once the student turns it off nothing is
-// written (no inbox row, no push, no bot message). Per (student, post) at most one notification an hour; the next
+// written (no inbox row, no push, no bot message). A reply from a student the recipient muted is not told about and
+// not counted. Per (student, post) at most one notification an hour; the next
 // one says how many replies arrived since the last.
 
 var (
@@ -90,7 +91,7 @@ func notifyComment(ctx context.Context, commentID string) error {
 			}
 		}
 		// a reply: the parent comment's author; a top-level comment: the student post's author. distinct on: one
-		// recipient gets one notification per comment.
+		// recipient gets one notification per comment. A student who muted the replier hears nothing about it.
 		rows, err := tx.Query(ctx, `select distinct on (x.user_id) x.user_id, coalesce(u.lang, 'kk'),
 				exists (select 1 from social_posts p where p.id = $1::uuid and p.kind = 'student' and p.user_id = x.user_id)
 			from (
@@ -101,6 +102,7 @@ func notifyComment(ctx context.Context, commentID string) error {
 			join users u on u.id = x.user_id and u.deleted_at is null
 			join social_posts p on p.id = $1::uuid and p.status = 'published'
 			where x.user_id is distinct from $3::bigint
+			  and not exists (select 1 from social_mutes m where m.user_id = x.user_id and m.muted_user_id = $3::bigint)
 			order by x.user_id`, postID, parentID, author)
 		if err != nil {
 			return err
@@ -150,6 +152,7 @@ func notifyOne(ctx context.Context, rc recipient, postID, commentID string, top 
 		// every reply to the student since the last notification (the throttled ones and this one)
 		if err := db.QueryRow(ctx, `select count(*) from social_comments c
 			where c.post_id = $1::uuid and c.status = 'published' and c.created_at > $3 and c.user_id is distinct from $2
+			  and not exists (select 1 from social_mutes m where m.user_id = $2 and m.muted_user_id = c.user_id)
 			  and ((c.parent_id is null and exists (select 1 from social_posts p where p.id = c.post_id and p.kind = 'student' and p.user_id = $2))
 			    or c.parent_id in (select k.id from social_comments k where k.post_id = $1::uuid and k.user_id = $2))`,
 			postID, rc.id, *last).Scan(&count); err != nil {

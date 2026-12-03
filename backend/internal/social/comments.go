@@ -41,13 +41,16 @@ type Comment struct {
 	Counts    CommentCounts `json:"counts"`
 	My        CommentMy     `json:"my"`
 	Status    string        `json:"status"`
+	// the viewer muted this student: the client collapses the comment («Жасырылған пайдаланушы»), the text is kept
+	Muted bool `json:"muted"`
 }
 
 // commentColumns: $1 is the viewer (0 = visitor).
 const commentColumns = `c.id::text, c.post_id::text, c.parent_id::text, c.depth, c.user_id, c.body, c.created_at, c.status,
 	c.up, c.down, c.likes, u.name, coalesce(u.university_verified_at is not null, false),
 	coalesce((select r.value from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'vote'), 0),
-	exists (select 1 from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'like')`
+	exists (select 1 from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'like'),
+	exists (select 1 from social_mutes m where m.user_id = $1 and m.muted_user_id = c.user_id)`
 
 // scanComment builds the comment as the viewer may see it: the text and the author of a comment that is not
 // published are shown only to its author and the moderators; everyone else gets the «[deleted]» placeholder that
@@ -59,7 +62,7 @@ func scanComment(row pgx.Row, viewer int64, mod bool) (Comment, error) {
 	var verified bool
 	var at time.Time
 	if err := row.Scan(&c.ID, &c.PostID, &c.ParentID, &c.Depth, &owner, &c.Body, &at, &c.Status,
-		&c.Counts.Up, &c.Counts.Down, &c.Counts.Likes, &name, &verified, &c.My.Vote, &c.My.Liked); err != nil {
+		&c.Counts.Up, &c.Counts.Down, &c.Counts.Likes, &name, &verified, &c.My.Vote, &c.My.Liked, &c.Muted); err != nil {
 		return c, err
 	}
 	c.CreatedAt = at.UTC().Format(time.RFC3339)
@@ -76,6 +79,7 @@ func scanComment(row pgx.Row, viewer int64, mod bool) (Comment, error) {
 	if hidden {
 		c.Body = Deleted
 	}
+	c.Muted = c.Muted && !hidden && owner != nil
 	return c, nil
 }
 

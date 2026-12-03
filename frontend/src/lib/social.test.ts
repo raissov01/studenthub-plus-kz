@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  anchoredComment, commentDomId, buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
+  alsoInLinks, anchoredComment, commentDomId, sameAuthor, withoutAuthor, buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
   reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, trustLock, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialMe, type SocialPost,
 } from './social';
 
@@ -224,4 +224,28 @@ test('trust lock: a new account is told what unlocks links and images, TL1+ and 
   assert.equal(trustLock(null), null);
   assert.equal(trustLock(me({ trust_level: 1, limits: { posts_per_day: 5, comments_per_day: 60, posts_left: 5, comments_left: 60, links: true, images: true }, next_level_hint: null })), null);
   assert.deepEqual(trustLock(me({ next_level_hint: null })), { demoted: false, days: 0, comments: 0 });
+});
+
+test('mute: a channel leaves the list by name and handle, a student only with the post itself', () => {
+  const ch = { type: 'channel' as const, name: 'StudyGrants', handle: 'studygrants', avatar_url: null, verified: true };
+  const a = post({ id: 'a', kind: 'channel', author: ch });
+  const b = post({ id: 'b', kind: 'channel', author: ch });
+  const other = post({ id: 'c', kind: 'channel', author: { ...ch, name: 'Other', handle: 'other' } });
+  const s1 = post({ id: 's1' }), s2 = post({ id: 's2' });
+  assert.ok(sameAuthor(a, b));
+  assert.ok(!sameAuthor(a, other));
+  assert.ok(!sameAuthor(s1, s2), 'students have no public id: same name is not the same author');
+  assert.deepEqual(withoutAuthor([a, other, b, s1, s2], a).map(p => p.id), ['c', 's1', 's2']);
+  assert.deepEqual(withoutAuthor([a, s1, s2], s1).map(p => p.id), ['a', 's2']);
+});
+
+test('also_in: one entry per channel name, unsafe links dropped, missing field is empty', () => {
+  assert.deepEqual(alsoInLinks(post()), []);
+  const p = post({ also_in: [
+    { name: 'Channel B', handle: 'b', url: 'https://t.me/b/1' },
+    { name: 'Channel B', handle: 'b', url: 'https://t.me/b/2' },
+    { name: '', handle: 'c', url: 'javascript:alert(1)' },
+    { name: ' ', handle: null, url: null },
+  ] });
+  assert.deepEqual(alsoInLinks(p), [{ name: 'Channel B', href: 'https://t.me/b/1' }, { name: 'c', href: null }]);
 });

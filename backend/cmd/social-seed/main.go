@@ -33,5 +33,5 @@ func main() {
 	for _, s := range rep.Skipped {
 		log.Printf("skipped: %s", s)
 	}
-	log.Printf("social seed: %d channels, %d posts added, %d updated, %d skipped", rep.Channels, rep.Added, rep.Updated, len(rep.Skipped))
+	log.Printf("social seed: %d channels, %d posts added, %d updated, %d skipped, %d older posts fingerprinted", rep.Channels, rep.Added, rep.Updated, len(rep.Skipped), rep.Fingerprinted)
 }

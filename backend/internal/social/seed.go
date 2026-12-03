@@ -42,6 +42,8 @@ type SeedReport struct {
 	Added    int
 	Updated  int
 	Skipped  []string
+	// Fingerprinted counts the older channel posts that got their duplicate fingerprints in this run
+	Fingerprinted int
 }
 
 // seedTime accepts a date (midday Almaty, so the post lands on that day everywhere) or an RFC 3339 time.
@@ -141,12 +143,17 @@ func ImportSeed(ctx context.Context, raw []byte) (SeedReport, error) {
 				}
 			}
 			var inserted bool
+			var id string
 			err := tx.QueryRow(ctx, `insert into social_posts (kind, channel_id, topic_id, title, body, link_url, source_url, source_key, deadline, created_at)
 				values ('channel', $1, $2, nullif($3, ''), $4, nullif($5, ''), nullif($6, ''), $7, nullif($8, '')::date, $9)
 				on conflict (source_key) do update set channel_id = excluded.channel_id, topic_id = excluded.topic_id,
 					title = excluded.title, body = excluded.body, link_url = excluded.link_url, deadline = excluded.deadline
-				returning (xmax = 0)`, ch, topic, title, body, link, source, key, deadline, at).Scan(&inserted)
+				returning (xmax = 0), id::text`, ch, topic, title, body, link, source, key, deadline, at).Scan(&inserted, &id)
 			if err != nil {
+				return err
+			}
+			// fingerprints follow the text; a new post that another channel already brought is merged into it
+			if err := linkDup(ctx, tx, id); err != nil {
 				return err
 			}
 			if inserted {
@@ -155,7 +162,9 @@ func ImportSeed(ctx context.Context, raw []byte) (SeedReport, error) {
 				rep.Updated++
 			}
 		}
-		return nil
+		// channel posts from before the fingerprints (the first run after the migration)
+		rep.Fingerprinted, err = Dedupe(ctx, tx)
+		return err
 	})
 	return rep, err
 }
