@@ -13,7 +13,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -ldflags "-s -w" -o /out/server ./cmd/server && \
     go build -ldflags "-s -w" -o /out/migrate ./cmd/migrate && \
     go build -ldflags "-s -w" -o /out/feeds-collect ./cmd/feeds-collect && \
-    go build -ldflags "-s -w" -o /out/notebook-ingest ./cmd/notebook-ingest
+    go build -ldflags "-s -w" -o /out/notebook-ingest ./cmd/notebook-ingest && \
+    go build -ldflags "-s -w" -o /out/social-seed ./cmd/social-seed
 
 FROM alpine:3.20
 # ca-certificates: Telegram, OpenAI, Resend, Google Sheets over https; tzdata: Asia/Almaty reminders;
@@ -22,9 +23,9 @@ FROM alpine:3.20
 # its own PDF parser and skips OCR)
 RUN apk add --no-cache ca-certificates tzdata poppler-utils && \
     addgroup -S -g 10001 studenthub && adduser -S -D -H -u 10001 -G studenthub studenthub && \
-    mkdir -p /app/uploads/market /app/uploads/quiz /app/uploads/certs && chown -R studenthub:studenthub /app/uploads
+    mkdir -p /app/uploads/market /app/uploads/quiz /app/uploads/certs /app/uploads/social && chown -R studenthub:studenthub /app/uploads
 WORKDIR /app
-COPY --from=builder /out/server /out/migrate /out/feeds-collect /out/notebook-ingest ./
+COPY --from=builder /out/server /out/migrate /out/feeds-collect /out/notebook-ingest /out/social-seed ./
 COPY migrations ./migrations
 COPY data ./data
 # opportunity feed registry (docs/feeds.md); feeds-collect runs as a one-off container from the host timer

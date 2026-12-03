@@ -33,6 +33,8 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/feeds/telegram/mtproto"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/feeds/web"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	// the social feed mirrors newly published items at the end of a run (feeds.OnChange), when FEATURE_SOCIAL_FEED is on
+	_ "github.com/raissov01/studenthub-plus-kz/backend/internal/social"
 )
 
 func main() {
