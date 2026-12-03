@@ -9,7 +9,7 @@ import { BUILDINGS, CITY_SITES, DIR_L, ENTR, GEO, KIND_L, NEAR_CATS, NEARBY, PIN
 import { CAMPUS_LL, distTxt, entrPx, geoToPx, inPlan, mapSearch, metresBetween, nearOnMapCount, onCampus, siteLinks, walkMin, type Me } from '@/lib/campus';
 import { IC } from '@/lib/icons';
 import { CommunityReport } from '@/components/views/ambassador';
-import { useFeature } from '@/components/views/common';
+import { ContentLangNote, useFeature } from '@/components/views/common';
 import type { GLProps } from '@/components/views/campus-gl';
 import { api } from '@/lib/account';
 import { useConfig } from '@/lib/config';
@@ -482,6 +482,7 @@ export function MapView({ tab }: { tab: 'campus' | 'near' }) {
   return (
     <>
       {tabs}
+      <ContentLangNote />
       <div className="search"><Icon n="search" s={18} /><input className="input" id="mapQ" type="search" aria-label={tt('Картадан іздеу', 'Поиск по карте')} placeholder={tt('Корпус, техфак, асхана не аудитория (4-214)', 'Корпус, техфак, столовая или аудитория (4-214)')} value={ui.mapQ} onChange={e => setUi({ mapQ: e.target.value, mapSel: null })} autoComplete="off" /></div>
       <div className="chips">{([['study', tt('Оқу корпустары', 'Учебные корпуса')], ['dorm', tt('Жатақханалар', 'Общежития')], ['other', tt('Басқа', 'Другое')]] as const).map(([k, l]) => (
         <button key={k} className={`chip legend lg-${k}`} type="button" onClick={() => setUi({ mapQ: tp(KIND_L[k]), mapSel: null })}><i></i>{l}</button>

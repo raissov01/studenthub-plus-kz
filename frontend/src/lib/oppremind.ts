@@ -1,6 +1,6 @@
-/* «Дедлайнды еске сал»: the one switch that makes an opportunity's deadline matter to the student.
+/* «Мерзімді еске сал»: the one switch that makes an opportunity's deadline matter to the student.
    Only an opportunity the student switched on (AppState.remind[id]) shows its deadline in the calendar, on the home
-   strips «Жақын дедлайндар» / «Осы апта», and is reminded about (push, inbox, Telegram) — saving an item («Сақтау») does
+   strips «Жақын мерзімдер» / «Осы апта», and is reminded about (push, inbox, Telegram) — saving an item («Сақтау») does
    none of that. The switch lives on the device; for a signed-in student the server keeps a copy (backend
    internal/oppremind, PUT/DELETE /api/me/opp-reminders/{id}) that its daily job reads, so the device and the server
    agree. Pure helpers first (tested in oppremind.test.ts), the network part below. */
@@ -18,7 +18,7 @@ export const remindedIds = (remind: Record<string, boolean> | undefined): string
 export const isReminded = (remind: Record<string, boolean> | undefined, id: string): boolean => !!remind?.[id];
 
 /** does a catalogue item belong in the calendar and the home strips: only when the student asked for it. `key` is the
-    calendar key ('opp:<id>', 'job:<id>', 'event:<id>'); an opportunity needs its «Дедлайнды еске сал» switch or a pin
+    calendar key ('opp:<id>', 'job:<id>', 'event:<id>'); an opportunity needs its «Мерзімді еске сал» switch or a pin
     («Күнтізбеге қосу»), a vacancy or an event needs the pin. Saving (♥ / «Сақтау») is neither. */
 export function catalogueVisible(key: string, remind: Record<string, boolean> | undefined, pinned: boolean): boolean {
   if (pinned) return true;

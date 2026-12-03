@@ -19,6 +19,31 @@ export function NotFound() {
   return <Empty icon="search" action={<button className="btn secondary" type="button" onClick={() => go('home')}>{tt('Басты бетке', 'На главную')}</button>}><span role="heading" aria-level={1}>{tt('Мұндай бет жоқ.', 'Такой страницы нет.')}</span></Empty>;
 }
 
+/** English UI, Russian or Kazakh content: the feed and the campus data are written by their sources in those languages (an English
+    original is shown when the item has one, lib/i18n lt()); the note says so once on the screens full of such text */
+export function ContentLangNote() {
+  const { lang, tt } = useApp();
+  if (lang !== 'en') return null;
+  return <p className="tiny muted content-lang-note">{tt('Мазмұнның көбі орысша не қазақша, түпнұсқасы ағылшынша болса, сол көрсетіледі.', 'Содержимое в основном на русском или казахском; английский оригинал показан, если он есть.')}</p>;
+}
+
+/** a link to an opportunity that is past its deadline or was removed (app/opportunity/[id]): said plainly, with the sections to look in */
+export function OppGone() {
+  const { tt, go } = useApp();
+  return (
+    <Empty icon="calendar" action={
+      <>
+        <button className="btn" type="button" onClick={() => go('opps:grants')}>{tt('Гранттар мен стипендиялар', 'Гранты и стипендии')}</button>
+        <button className="btn secondary" type="button" onClick={() => go('opps:intern')}>{tt('Тағылымдама', 'Стажировки')}</button>
+        <button className="btn secondary" type="button" onClick={() => go('opportunities')}>{tt('Барлық мүмкіндіктер', 'Все возможности')}</button>
+      </>
+    }>
+      <span role="heading" aria-level={1}>{tt('Мерзімі өтті', 'Срок истёк')}</span>
+      <br />{tt('Бұл мүмкіндіктің өтінім мерзімі аяқталды немесе ол жойылды. Ұқсасын төменнен іздеңіз.', 'Срок подачи по этой возможности истёк, либо её удалили. Поищите похожие ниже.')}
+    </Empty>
+  );
+}
+
 export function Loading() {
   const { tt } = useApp();
   return <p className="muted small" role="status">{tt('Жүктеліп жатыр…', 'Загрузка…')}</p>;

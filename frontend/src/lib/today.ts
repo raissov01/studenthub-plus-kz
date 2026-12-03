@@ -1,6 +1,6 @@
 /* «Бүгін» (the home tab): which dated items it shows. Owner rule: only what is the student's own — own tasks, exams,
    classes, application follow-ups, the group's dated announcements — plus the catalogue items (opportunities, jobs,
-   events) the student explicitly asked to be reminded of («Дедлайнды еске сал» or «Күнтізбеге қосу»). Never the whole
+   events) the student explicitly asked to be reminded of («Мерзімді еске сал» or «Күнтізбеге қосу»). Never the whole
    catalogue. The calendar items already apply that rule (components/views/calendar.tsx calItems with lib/oppremind.ts
    catalogueVisible), so the default `reminded` lets every catalogue item that reaches here through; a caller with an
    unfiltered list passes its own. Pure: no React, tested in today.test.ts. */

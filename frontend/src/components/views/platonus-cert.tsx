@@ -1,5 +1,5 @@
 'use client';
-/* «Справка алу»: a KATU «справка по месту требования» through the student's Platonus account (backend
+/* «Анықтама алу»: a KATU «справка по месту требования» through the student's Platonus account (backend
    internal/platonus/live/cert.go). The student types where it goes, picks the place from the CATO search and the
    languages, reviews a summary and confirms: nothing leaves before «Растау» (POST … confirm:true). KATU issues it
    itself in about two minutes: the list is polled every 10 s for at most 3 minutes, then «Дайын» + «PDF жүктеу».
@@ -290,7 +290,7 @@ export function CertForm(props: {
   );
 }
 
-/** «Справка алу» on the Platonus screen: the button, the form and the list with statuses */
+/** «Анықтама алу» on the Platonus screen: the button, the form and the list with statuses */
 export function CertificateSection({ service, start, onServiceDone }: { service?: PltService | null; start?: boolean; onServiceDone?: () => void } = {}) {
   const { tt, toast } = useApp();
   const c = useCertList(true);
@@ -312,7 +312,7 @@ export function CertificateSection({ service, start, onServiceDone }: { service?
         <div className="card">
           <p className="small">{tt('Platonus арқылы «по месту требования» анықтамасын алыңыз: ҚАТУ оны бірнеше минутта береді.', 'Получите справку «по месту требования» через Platonus: КАТУ выдаёт её за несколько минут.')}</p>
           <CertDisclaimer />
-          <button className="btn" type="button" id="certStart" onClick={() => setOpen(true)}><Icon n="plus" s={18} /> {tt('Справка алу', 'Получить справку')}</button>
+          <button className="btn" type="button" id="certStart" onClick={() => setOpen(true)}><Icon n="plus" s={18} /> {tt('Анықтама алу', 'Получить справку')}</button>
         </div>
       )}
       {c.err && !c.list ? <ErrorLine err={c.err.message} /> : null}

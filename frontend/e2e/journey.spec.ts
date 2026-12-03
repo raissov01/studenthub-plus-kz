@@ -1,4 +1,4 @@
-/* «Студенттік жол» (/journey, /journey/<key>), the home «Сенің кезеңің» block (FEATURE_JOURNEY), «Шетелде магистратура»
+/* «Студенттік жол» (/journey, /journey/<key>), the home «Сіздің кезеңіңіз» block (FEATURE_JOURNEY), «Шетелде магистратура»
    (/masters) and «Шетелде тағылымдама» (/grad-internships): kk and ru at 390 px, and the laptop width (1440 px).
    Screenshots go to E2E_SHOTS (when set). The checks read the data files, so they hold when the data is replaced. */
 import type { Page } from '@playwright/test';

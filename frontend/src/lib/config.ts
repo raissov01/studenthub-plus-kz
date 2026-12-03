@@ -90,7 +90,7 @@ export interface Config {
     deandash?: boolean;
     /** «Сен үшін / Для тебя»: one ranked feed on top of the opportunities hub, academic first (FEATURE_FEED, off by default; lib/feed.ts) */
     feed?: boolean;
-    /** «Сенің кезеңің»: the current stage of «Студенттік жол» on the home screen (FEATURE_JOURNEY, on by default) */
+    /** «Сіздің кезеңіңіз»: the current stage of «Студенттік жол» on the home screen (FEATURE_JOURNEY, on by default) */
     journey?: boolean;
     /** «Қателерді карточкаға»: a quiz result's wrong answers become one FSRS deck per quiz (FEATURE_MISTAKECARDS, off by default; docs/MISTAKECARDS.md) */
     mistakecards?: boolean;

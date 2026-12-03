@@ -154,7 +154,7 @@ test('«Бүгін»: 2×4 grid, 2×2 actions, the day block (reminded deadlines
   // switched off by its flag is left out (e2e: FEATURE_CLUBS off)
   await expect.poll(async () => page.locator('#homePins .svc').evaluateAll(els => els.map(e => e.getAttribute('data-mod'))))
     .toEqual(['timetable', 'grades', 'tools', 'certificates', 'grants', 'internships', 'courses']);
-  await expect(page.locator('#homeActions .home-act')).toHaveText([t('ЖИ-ден сұра', 'Спроси ИИ'), t('GPA симулятор', 'Симулятор GPA'), t('Справка алу', 'Получить справку'), 'Platonus']);
+  await expect(page.locator('#homeActions .home-act')).toHaveText([t('ЖИ-ден сұра', 'Спроси ИИ'), t('GPA симулятор', 'Симулятор GPA'), t('Анықтама алу', 'Получить справку'), 'Platonus']);
   await expect(page.locator('#homePins [data-mod="tools"] .svc-label')).toHaveText(t('Оқу құралы', 'Инструменты'));
   await expect(page.locator('#homeActions .home-act')).toHaveCount(4);
   // no «Барлық қызметтер» row above the grid: the «Барлығы» tab is the way to all of them

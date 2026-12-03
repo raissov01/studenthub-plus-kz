@@ -36,8 +36,12 @@ export function roleLabel(r: Role | string, tt: (kk: string, ru: string) => stri
 
 /* ---------- sign in ---------- */
 function LoginWidget({ bot, onUser }: { bot: string; onUser: (u: Record<string, unknown>) => void }) {
-  const { S } = useApp();
+  const { S, tt } = useApp();
   const box = useRef<HTMLDivElement>(null);
+  // the widget is a third-party script that a blocked or slow network never delivers: no button within 6 s is a failure
+  // the student can see and retry (otherwise an empty gap stays under the «tap the button below» line)
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const cb = useRef(onUser);
   useEffect(() => { cb.current = onUser; }, [onUser]);
   useEffect(() => {
@@ -54,10 +58,23 @@ function LoginWidget({ bot, onUser }: { bot: string; onUser: (u: Record<string, 
     s.setAttribute('data-userpic', 'false');
     if (S.lang !== 'kk') s.setAttribute('data-lang', S.lang); // the widget has no Kazakh
     s.setAttribute('data-onauth', 'onTelegramAuth(user)');
+    setFailed(false);
+    s.onerror = () => setFailed(true);
     el.appendChild(s);
-    return () => { el.innerHTML = ''; delete window.onTelegramAuth; };
-  }, [bot, S.lang]);
-  return <div className="tg-login" ref={box} />;
+    const timer = setTimeout(() => { if (!el.querySelector('iframe')) setFailed(true); }, 6000);
+    return () => { clearTimeout(timer); el.innerHTML = ''; delete window.onTelegramAuth; };
+  }, [bot, S.lang, attempt]);
+  return (
+    <>
+      <div className="tg-login" ref={box} hidden={failed} />
+      {failed ? (
+        <div className="note" role="alert">
+          <p className="small">{tt('Telegram батырмасы жүктелмеді (желі немесе блок). Қайта көріңіз немесе төмендегі басқа тәсілмен кіріңіз.', 'Кнопка Telegram не загрузилась (сеть или блокировка). Попробуйте снова или войдите другим способом ниже.')}</p>
+          <button className="btn secondary" type="button" onClick={() => setAttempt(a => a + 1)}><Icon n="sync" s={18} /> {tt('Қайта көру', 'Попробовать снова')}</button>
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 /** Telegram sign-in (widget or Mini App button). Used by the sign-in sheet and, while signed in by email, to link

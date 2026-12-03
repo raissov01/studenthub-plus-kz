@@ -68,7 +68,7 @@ test('home: with no timetable «Бүгін» says it does not know, never «free
   const row = page.locator('#homeToday #todayEmpty');
   await expect(row).toContainText(t('Бүгінгі сабақтар белгісіз', 'Пары на сегодня неизвестны'));
   await expect(page.locator('#homeToday')).not.toContainText(t('Бүгін бос', 'Сегодня свободно'));
-  await expect(page.locator('#homeStage')).toContainText(t('Курсың белгісіз', 'Курс не указан'));
+  await expect(page.locator('#homeStage')).toContainText(t('Курсыңыз белгісіз', 'Курс не указан'));
   await expect(page.locator('#homeStage')).not.toContainText(/1 курс|1-курс/);
 });
 

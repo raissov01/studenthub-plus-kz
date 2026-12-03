@@ -495,7 +495,7 @@ test('«Сабақтар» layer: off in the month grid by default, on in the we
   await fits(page);
 });
 
-test('calendar and home show an opportunity only after «Дедлайнды еске сал»; saving alone does not', async ({ page, lang }) => {
+test('calendar and home show an opportunity only after «Мерзімді еске сал»; saving alone does not', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const oppTitle = t('Зерттеу тағылымдамасы', 'Исследовательская стажировка');
   await onboard(page, lang);
@@ -513,7 +513,7 @@ test('calendar and home show an opportunity only after «Дедлайнды ес
   await page.goto('/');
   await expect(page.locator('#homeToday').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
 
-  // «Дедлайнды еске сал»: now it is on home and survives a reload
+  // «Мерзімді еске сал»: now it is on home and survives a reload
   await page.goto('/opportunity/e2e-intern');
   await page.locator('#oppRemind').click();
   await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'true');

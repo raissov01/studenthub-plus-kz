@@ -29,7 +29,7 @@ export function FeedBadge({ o }: { o: Feedable }) {
   const { tt } = useApp();
   if (!isFeed(o)) return null;
   return <span className="badge b-line feed-badge" title={tt('ЖИ қорытындысы, түпнұсқасын тексеріңіз', 'Краткое изложение ИИ, проверьте оригинал')}>
-    <Icon n="spark" s={12} /> {tt('Автоматты жиналды', 'Собрано автоматически')} · {o.feed.source_name}</span>;
+    <Icon n="spark" s={12} /><span className="fb-txt">{tt('Автоматты жиналды', 'Собрано автоматически')} · {o.feed.source_name}</span></span>;
 }
 
 /** the source block of a feed opportunity: AI note, original post, application link and the facts the post states */
