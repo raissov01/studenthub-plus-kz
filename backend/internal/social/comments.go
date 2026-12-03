@@ -85,6 +85,14 @@ func loadComment(ctx context.Context, tx pgx.Tx, id string, viewer int64) (Comme
 		where c.id = $2::uuid`, viewer, id), viewer, false)
 }
 
+// wilsonOrder ranks comments by the lower bound of the Wilson score interval (95%, z = 1.96) of the share of
+// positive reactions, as Reddit's «Best» does: an ▲/♥ counts as positive, a ▼ as negative. Unlike raw up - down it
+// does not let an early comment with 1 like outrank one with 40 up and 10 down. Ties: more reactions, then older.
+const wilsonOrder = `(case when (c.up + c.down + c.likes) = 0 then 0 else
+		(((c.up + c.likes) + 1.9208) / (c.up + c.down + c.likes)::float8
+		 - 1.96 * sqrt(((c.up + c.likes) * c.down)::float8 / (c.up + c.down + c.likes) + 0.9604) / (c.up + c.down + c.likes))
+		/ (1 + 3.8416 / (c.up + c.down + c.likes)) end) desc, (c.up + c.down + c.likes) desc, c.created_at, c.id`
+
 // listComments: GET /api/social/posts/{id}/comments?sort=top|new — a flat list; the client builds the tree. A
 // comment that is not published is listed only for its author or when it has replies (as a placeholder).
 func listComments(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -93,9 +101,9 @@ func listComments(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		notFound(w, r)
 		return
 	}
-	order := "c.score desc, c.created_at, c.id"
+	order := wilsonOrder
 	switch r.URL.Query().Get("sort") {
-	case "", "top":
+	case "", "top", "best":
 	case "new":
 		order = "c.created_at desc, c.id"
 	default:
