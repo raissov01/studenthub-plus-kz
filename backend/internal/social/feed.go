@@ -273,15 +273,25 @@ func followTopic(follow bool) auth.Handler {
 
 // ---------- feed ----------
 
-// cursor is the opaque position after the last row of a page. T is the snapshot time of a hot listing: every page
-// ranks posts as of that moment, so the order does not shift while the student scrolls.
-type cursor struct {
-	Sort  string  `json:"s"`
-	T     int64   `json:"t,omitempty"` // unix microseconds
+// cursorPos is the sort key of the last row a page showed.
+type cursorPos struct {
 	Hot   float64 `json:"h,omitempty"`
 	Score int     `json:"v,omitempty"`
 	At    int64   `json:"c,omitempty"` // created_at, unix microseconds
 	ID    string  `json:"id"`
+}
+
+// cursor is the opaque position after the last row of a page. T is the snapshot time of a hot listing: every page
+// ranks posts as of that moment, so the order does not shift while the student scrolls. The common feed (Mix) reads
+// two streams, the posts of every topic but lifehacks and the lifehacks (L), each from its own position: a lifehack
+// held back by the 25% share of a page stays the next one of its stream, so nothing is skipped or repeated. An empty
+// ID (only in Mix) or a nil L means «from the start».
+type cursor struct {
+	Sort string `json:"s"`
+	T    int64  `json:"t,omitempty"` // unix microseconds
+	cursorPos
+	Mix bool       `json:"m,omitempty"`
+	L   *cursorPos `json:"l,omitempty"`
 }
 
 func encodeCursor(c cursor) string {
@@ -294,24 +304,96 @@ func decodeCursor(s, sort string) (*cursor, bool) {
 		return nil, true
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(raw) > 300 {
+	if err != nil || len(raw) > 400 {
 		return nil, false
 	}
 	var c cursor
-	if json.Unmarshal(raw, &c) != nil || c.Sort != sort || !reUUID.MatchString(c.ID) {
+	if json.Unmarshal(raw, &c) != nil || c.Sort != sort {
+		return nil, false
+	}
+	if !(c.ID == "" && c.Mix) && !reUUID.MatchString(c.ID) {
+		return nil, false
+	}
+	if c.L != nil && (!c.Mix || !reUUID.MatchString(c.L.ID)) {
 		return nil, false
 	}
 	// a cursor is client input: times outside a sane range would overflow timestamptz (a 500), not page
 	lo, hi := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro(), time.Now().Add(24*time.Hour).UnixMicro()
-	for _, v := range []int64{c.T, c.At} {
+	times, hots := []int64{c.T, c.At}, []float64{c.Hot}
+	if c.L != nil {
+		times, hots = append(times, c.L.At), append(hots, c.L.Hot)
+	}
+	for _, v := range times {
 		if v != 0 && (v < lo || v > hi) {
 			return nil, false
 		}
 	}
-	if math.IsNaN(c.Hot) || math.IsInf(c.Hot, 0) {
-		return nil, false
+	for _, v := range hots {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, false
+		}
 	}
 	return &c, true
+}
+
+// capTopic is the topic held to at most capShare of each page of the common feed: the seed has more lifehacks than
+// everything else together, and the common feed should not read as a lifehack channel. topic=lifehacks is unaffected.
+const (
+	capTopic = "lifehacks"
+	capShare = 4 // at most 1 in 4 posts of a page
+)
+
+// before reports whether a comes before b in the order of the sort (the ORDER BY of the feed query).
+func before(sort string, a, b Post) bool {
+	switch sort {
+	case "new":
+		if !a.created.Equal(b.created) {
+			return a.created.After(b.created)
+		}
+	case "top":
+		if a.score != b.score {
+			return a.score > b.score
+		}
+		if !a.created.Equal(b.created) {
+			return a.created.After(b.created)
+		}
+	default:
+		if a.hot != b.hot {
+			return a.hot > b.hot
+		}
+	}
+	return a.ID > b.ID // uuid order = order of the canonical lower-case text
+}
+
+// mixPage takes up to limit posts from two ordered streams in their common order, with at most limit/capShare of
+// the capped stream while the other one still has posts (once it is used up the capped posts fill the page).
+// others and capped hold up to limit+1 rows each, so «not all taken» means there is a next page.
+func mixPage(sort string, others, capped []Post, limit int) (page []Post, lastO, lastC *Post, more bool) {
+	i, j, taken := 0, 0, 0
+	page = []Post{}
+	for len(page) < limit && (i < len(others) || j < len(capped)) {
+		if j < len(capped) && (i >= len(others) || (taken < limit/capShare && before(sort, capped[j], others[i]))) {
+			page, lastC, taken, j = append(page, capped[j]), &capped[j], taken+1, j+1
+			continue
+		}
+		if i < len(others) {
+			page, lastO, i = append(page, others[i]), &others[i], i+1
+			continue
+		}
+		break
+	}
+	return page, lastO, lastC, i < len(others) || j < len(capped)
+}
+
+func posOf(sort string, p Post) cursorPos {
+	c := cursorPos{ID: p.ID, At: p.created.UnixMicro()}
+	switch sort {
+	case "hot":
+		c.Hot, c.At = p.hot, 0
+	case "top":
+		c.Score = p.score
+	}
+	return c
 }
 
 var periods = map[string]string{"day": "1 day", "week": "7 days", "month": "30 days", "all": ""}
@@ -351,13 +433,16 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 
 	posts := []Post{}
+	var next *string
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		args := []any{viewer, now, almatyDate(now)}
 		arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
 		// own pending posts stay in the author's feed, marked by their status
 		where := []string{"(p.status = 'published' or (p.status = 'pending' and p.user_id = $1 and $1 <> 0))"}
+		common := false // the common feed: every topic, lifehacks capped
 		switch topic {
 		case "all":
+			common = true
 		case "following":
 			var follows bool
 			if viewer != 0 {
@@ -365,8 +450,10 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 					return err
 				}
 			}
-			if follows { // no follows (or a visitor): the common feed
+			if follows {
 				where = append(where, "p.topic_id in (select topic_id from social_topic_follows where user_id = $1)")
+			} else { // no follows (or a visitor): the common feed
+				common = true
 			}
 		default:
 			var id int
@@ -379,68 +466,116 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			}
 			where = append(where, "p.topic_id = "+arg(id))
 		}
+		// a cursor belongs to the kind of listing it came from
+		if cur != nil && cur.Mix != common {
+			return refuse("bad_request", http.StatusBadRequest)
+		}
 		if sort == "top" && interval != "" {
 			where = append(where, "p.created_at >= "+arg(now)+"::timestamptz - "+arg(interval)+"::interval")
 		}
-		inner := `select ` + postColumns + `, p.id as pid` + postFrom + ` where ` + strings.Join(where, " and ")
-		var after, order string
-		switch sort {
-		case "new":
-			order = "created_at desc, pid desc"
-			if cur != nil {
-				after = fmt.Sprintf("(created_at, pid) < (%s::timestamptz, %s::uuid)", arg(time.UnixMicro(cur.At)), arg(cur.ID))
+		base := args
+
+		// fetch reads up to n rows of the listing after pos (nil or an empty id: from the start), with one more condition
+		fetch := func(extra string, pos *cursorPos, n int) ([]Post, error) {
+			args = append([]any{}, base...)
+			w := where
+			if extra != "" {
+				w = append(append([]string{}, where...), extra)
 			}
-		case "top":
-			order = "score desc, created_at desc, pid desc"
-			if cur != nil {
-				after = fmt.Sprintf("(score, created_at, pid) < (%s::int, %s::timestamptz, %s::uuid)", arg(cur.Score), arg(time.UnixMicro(cur.At)), arg(cur.ID))
+			inner := `select ` + postColumns + `, p.id as pid` + postFrom + ` where ` + strings.Join(w, " and ")
+			var after, order string
+			switch sort {
+			case "new":
+				order = "created_at desc, pid desc"
+				if pos != nil && pos.ID != "" {
+					after = fmt.Sprintf("(created_at, pid) < (%s::timestamptz, %s::uuid)", arg(time.UnixMicro(pos.At)), arg(pos.ID))
+				}
+			case "top":
+				order = "score desc, created_at desc, pid desc"
+				if pos != nil && pos.ID != "" {
+					after = fmt.Sprintf("(score, created_at, pid) < (%s::int, %s::timestamptz, %s::uuid)", arg(pos.Score), arg(time.UnixMicro(pos.At)), arg(pos.ID))
+				}
+			default:
+				order = "hot desc, pid desc"
+				if pos != nil && pos.ID != "" {
+					after = fmt.Sprintf("(hot, pid) < (%s::float8, %s::uuid)", arg(pos.Hot), arg(pos.ID))
+				}
 			}
-		default:
-			order = "hot desc, pid desc"
-			if cur != nil {
-				after = fmt.Sprintf("(hot, pid) < (%s::float8, %s::uuid)", arg(cur.Hot), arg(cur.ID))
+			sql := `select * from (` + inner + `) q`
+			if after != "" {
+				sql += ` where ` + after
 			}
-		}
-		sql := `select * from (` + inner + `) q`
-		if after != "" {
-			sql += ` where ` + after
-		}
-		sql += ` order by ` + order + ` limit ` + strconv.Itoa(limit+1)
-		rows, err := tx.Query(ctx, sql, args...)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var pid string
-			p, err := scanPost(rowWith{rows, &pid}, viewer)
+			sql += ` order by ` + order + ` limit ` + strconv.Itoa(n)
+			rows, err := tx.Query(ctx, sql, args...)
 			if err != nil {
-				rows.Close()
+				return nil, err
+			}
+			defer rows.Close()
+			out := []Post{}
+			for rows.Next() {
+				var pid string
+				p, err := scanPost(rowWith{rows, &pid}, viewer)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, p)
+			}
+			return out, rows.Err()
+		}
+
+		var c cursor
+		more := false
+		if !common {
+			var pos *cursorPos
+			if cur != nil {
+				pos = &cur.cursorPos
+			}
+			rows, err := fetch("", pos, limit+1)
+			if err != nil {
 				return err
 			}
-			posts = append(posts, p)
+			if more = len(rows) > limit; more {
+				rows = rows[:limit]
+				c.cursorPos = posOf(sort, rows[limit-1])
+			}
+			posts = rows
+		} else {
+			c.Mix = true
+			var posO, posC *cursorPos
+			if cur != nil {
+				c.cursorPos, c.L = cur.cursorPos, cur.L
+				posO, posC = &cur.cursorPos, cur.L
+			}
+			others, err := fetch("t.slug <> '"+capTopic+"'", posO, limit+1)
+			if err != nil {
+				return err
+			}
+			capped, err := fetch("t.slug = '"+capTopic+"'", posC, limit+1)
+			if err != nil {
+				return err
+			}
+			var lastO, lastC *Post
+			posts, lastO, lastC, more = mixPage(sort, others, capped, limit)
+			if lastO != nil {
+				c.cursorPos = posOf(sort, *lastO)
+			}
+			if lastC != nil {
+				l := posOf(sort, *lastC)
+				c.L = &l
+			}
 		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
+		if more {
+			c.Sort = sort
+			if sort == "hot" {
+				c.T = now.UnixMicro()
+			}
+			s := encodeCursor(c)
+			next = &s
 		}
 		return attachImages(ctx, tx, posts)
 	})
 	if respond(w, r, "feed", err) {
 		return
-	}
-	var next *string
-	if len(posts) > limit {
-		posts = posts[:limit]
-		last := posts[limit-1]
-		c := cursor{Sort: sort, ID: last.ID, At: last.created.UnixMicro()}
-		switch sort {
-		case "hot":
-			c.T, c.Hot, c.At = now.UnixMicro(), last.hot, 0
-		case "top":
-			c.Score = last.score
-		}
-		s := encodeCursor(c)
-		next = &s
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"posts": posts, "next_cursor": next, "reaction_variant": variant(w, r, u)})
 }

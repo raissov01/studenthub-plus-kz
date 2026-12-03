@@ -153,3 +153,8 @@ section lists what the contract left open and the few places where the closest s
     Re-running refreshes the text of already imported posts and keeps their reactions and comments.
 21. **Table names** carry the `social_` prefix: `social_topics`, `social_topic_follows`, `social_channels`,
     `social_posts`, `social_comments`, `social_reactions`, `social_reports`, `social_images`.
+22. **Common feed balance.** In the common feed (`topic=all`, and `topic=following` without follows) the `lifehacks`
+    topic is held to at most a quarter of each page (`limit / 4`, rounded down) while posts of other topics remain;
+    the held-back lifehacks come on later pages, and once the other topics are used up they fill the pages. The
+    cursor of the common feed carries two positions (other topics, lifehacks), so paging still shows every post once;
+    it is `400` on a topic listing and the other way round. `topic=lifehacks` is not capped.
