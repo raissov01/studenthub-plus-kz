@@ -57,7 +57,7 @@ test.describe('console Ctrl/⌘K', () => {
 });
 
 test('unknown path: the neutral 404 screen, no onboarding sheet over it, <main> is not a live region', async ({ page, lang }) => {
-  await page.goto('/no-such-page-xyz'); // streamed after the shell: the framework answers 200 and the page says noindex (seo.spec.ts)
+  await page.goto('/no-such-page-xyz'); // a real 404 with noindex (src/proxy.ts, seo.spec.ts)
   await expect(page.getByRole('heading', { level: 1, name: label(lang, 'Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
   await page.waitForTimeout(3000);
   await expect(page.getByRole('dialog')).toHaveCount(0);
