@@ -112,6 +112,12 @@ func expireWorks(ctx context.Context, s Settings) {
 				"Заказ №%d слишком затянулся, я перестал его ждать. Оплата не пропадёт: если работа не будет сделана, сумма вернётся на баланс и зачтётся в следующий заказ. Напиши позже «что с моим заказом», и я проверю ещё раз.",
 				"Order #%d took too long and I stopped waiting for it. Your payment is not lost: if the work is not made, the amount returns to your balance and counts towards the next order. Write «what happened to my order» later and I will check again."), n)
 		}
+		if w.Phase == workAwaiting && worksOn() {
+			// Best effort: the engine closes an unpaid order by itself later.
+			if err := Works.Cancel(ctx, w.OrderID, worksUser(s, w.Chat)); err != nil {
+				log.Printf("wabot: works cancel not delivered")
+			}
+		}
 		w.to(workFailed)
 		err := db.Tx(ctx, func(tx pgx.Tx) error {
 			if err := enqueueIn(ctx, tx, s, []OutMsg{{privateKind: "work", Chat: w.Chat, Text: msg}}); err != nil {

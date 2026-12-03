@@ -16,6 +16,7 @@ import (
 type fakeWorks struct {
 	created  []WorkOrder
 	receipts []string // "<order>:<user>:<file name>:<bytes>"
+	cancels  []string // "<order>:<user>"
 	statuses int
 	status   WorkStatus
 	price    func(kind string, size int, photos bool) int
@@ -62,6 +63,10 @@ func (f *fakeWorks) Receipt(_ context.Context, id int64, user, name string, data
 func (f *fakeWorks) Status(context.Context, int64, string) (WorkStatus, error) {
 	f.statuses++
 	return f.status, f.statusEr
+}
+func (f *fakeWorks) Cancel(_ context.Context, id int64, user string) error {
+	f.cancels = append(f.cancels, fmt.Sprintf("%d:%s", id, user))
+	return nil
 }
 func (f *fakeWorks) File(_ context.Context, token string, limit int64) ([]byte, error) {
 	data, ok := f.files[token]
@@ -752,8 +757,29 @@ func TestWorksOrderThatRunsOutOfTimeIsClosedWithAMessage(t *testing.T) {
 			t.Fatalf("%s: closed row %+v %v", name, old, err)
 		}
 	}
-	if len(f.created) != 4 {
-		t.Fatalf("orders: %d", len(f.created))
+	// the two that never got a receipt were cancelled at the engine (the balance they held returns)
+	if len(f.created) != 4 || len(f.cancels) != 2 {
+		t.Fatalf("orders: %d cancels: %v", len(f.created), f.cancels)
+	}
+}
+
+func TestWorksCancelOfAnUnpaidOrderReachesTheEngine(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	quoted(t, s, who)
+	useModel(t, failStep())
+	tell(t, s, who, "z-0", "жоқ")
+	if len(f.cancels) != 0 {
+		t.Fatalf("a quote has no order to cancel: %v", f.cancels)
+	}
+	who = nextChat(false)
+	ordered(t, s, who)
+	useModel(t, failStep())
+	if out := tell(t, s, who, "z-1", "жоқ"); !strings.Contains(out, "тоқтатылды") || openWork(t, s, who) != nil {
+		t.Fatalf("cancel: %q", out)
+	}
+	if want := "41:" + worksUser(s, who); len(f.cancels) != 1 || f.cancels[0] != want {
+		t.Fatalf("engine cancel: %v", f.cancels)
 	}
 }
 

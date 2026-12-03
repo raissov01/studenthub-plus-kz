@@ -524,6 +524,12 @@ func workCancel(ctx context.Context, s Settings, chat string, w *workRow, lang s
 	if w.Phase == workAwaiting {
 		note = " " + tr(lang, "Ақша аударып қойған болсаң, қайта тапсырыс беріп, чекті жібер.", "Если деньги уже переведены, оформи заказ заново и пришли чек.", "If you already transferred the money, order again and send the receipt.")
 	}
+	if w.Phase == workAwaiting && w.OrderID != 0 {
+		// Best effort: the engine closes an unpaid order by itself later (and returns the balance it holds).
+		if err := Works.Cancel(ctx, w.OrderID, worksUser(s, chat)); err != nil {
+			log.Printf("wabot: works cancel not delivered")
+		}
+	}
 	w.Phase = workCanceled
 	if err := storeWork(ctx, s, chat, w, time.Hour); err != nil {
 		return text(workUnavailable(lang)), "The order could not be cancelled."

@@ -71,6 +71,8 @@ type WorksAPI interface {
 	Create(ctx context.Context, o WorkOrder) (WorkStatus, error)
 	Receipt(ctx context.Context, orderID int64, user, fileName string, data []byte) (WorkStatus, error)
 	Status(ctx context.Context, orderID int64, user string) (WorkStatus, error)
+	// Cancel closes an order that still waits for its receipt, so the balance it holds returns at once.
+	Cancel(ctx context.Context, orderID int64, user string) error
 	File(ctx context.Context, token string, limit int64) ([]byte, error)
 }
 
@@ -165,6 +167,11 @@ func (g gylymAPI) Status(ctx context.Context, orderID int64, user string) (WorkS
 	// A finished order may convert its PDF copy on the first read: allow for it.
 	err := g.json(ctx, 90*time.Second, http.MethodGet, fmt.Sprintf("/orders/%d?wa_user=%s", orderID, url.QueryEscape(user)), nil, &out)
 	return out, err
+}
+
+func (g gylymAPI) Cancel(ctx context.Context, orderID int64, user string) error {
+	var out WorkStatus
+	return g.json(ctx, 10*time.Second, http.MethodPost, fmt.Sprintf("/orders/%d/cancel?wa_user=%s", orderID, url.QueryEscape(user)), nil, &out)
 }
 
 func (g gylymAPI) Receipt(ctx context.Context, orderID int64, user, fileName string, data []byte) (WorkStatus, error) {
