@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
   reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialPost,
+  pollDays, pollInputs, pollLeft, pollOptions, pollView, type SocialPoll,
 } from './social';
 
 const author = { type: 'user' as const, name: 'Аружан', handle: null, avatar_url: null, verified: false };
@@ -202,4 +203,55 @@ test('react queue: a failure drops the remembered intent and hands back the snap
   q({ type: 'vote', value: 0 }, 9); // idle again: sends
   await new Promise(r => setTimeout(r, 0));
   assert.deepEqual(sent, [1, 0]);
+});
+
+/* ---------- polls ---------- */
+
+const poll = (over: Partial<SocialPoll> = {}): SocialPoll => ({
+  options: [{ id: 1, text: 'Таңертең', votes: null }, { id: 2, text: 'Кешке', votes: null }], total: null,
+  closes_at: '2026-12-04T12:00:00Z', closed: false, my_choice: null, ...over,
+});
+
+test('pollView: the choice while counts are hidden, then bars with whole percents, the voter\'s option and the leaders', () => {
+  assert.deepEqual(pollView(poll()), { kind: 'choose', options: poll().options });
+  const v = pollView(poll({ total: 3, my_choice: 2, options: [{ id: 1, text: 'А', votes: 1 }, { id: 2, text: 'Б', votes: 2 }, { id: 3, text: 'В', votes: 0 }] }));
+  assert.equal(v.kind, 'results');
+  if (v.kind !== 'results') return;
+  assert.deepEqual(v.rows.map(r => [r.pct, r.mine, r.lead]), [[33, false, false], [67, true, true], [0, false, false]]);
+  assert.equal(v.total, 3);
+  // nobody voted yet (the author's view): 0% everywhere and no leader
+  const empty = pollView(poll({ total: 0, options: [{ id: 1, text: 'А', votes: 0 }, { id: 2, text: 'Б', votes: 0 }] }));
+  assert.ok(empty.kind === 'results' && empty.rows.every(r => r.pct === 0 && !r.lead));
+  // a tie: both lead
+  const tie = pollView(poll({ total: 2, options: [{ id: 1, text: 'А', votes: 1 }, { id: 2, text: 'Б', votes: 1 }] }));
+  assert.ok(tie.kind === 'results' && tie.rows.every(r => r.lead && r.pct === 50));
+});
+
+test('pollLeft: days, hours, minutes; null once closed by the flag or the clock', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  assert.deepEqual(pollLeft(poll({ closes_at: '2026-12-04T12:00:00Z' }), now), { unit: 'd', n: 3 });
+  assert.deepEqual(pollLeft(poll({ closes_at: '2026-12-01T17:30:00Z' }), now), { unit: 'h', n: 5 });
+  assert.deepEqual(pollLeft(poll({ closes_at: '2026-12-01T12:00:30Z' }), now), { unit: 'min', n: 1 });
+  assert.equal(pollLeft(poll({ closes_at: '2026-12-01T11:59:00Z' }), now), null);
+  assert.equal(pollLeft(poll({ closed: true }), now), null);
+  assert.equal(pollLeft(poll({ closes_at: 'junk' }), now), null);
+});
+
+test('composer poll: checks, the request body, and a stored draft of any shape', () => {
+  const d = { topic: 'qa', title: '', body: 'Қашан кездесеміз, достар?', link: '' };
+  assert.deepEqual(draftIssues({ ...d, poll: true, options: ['Дүйсенбі', '  '] }), ['poll_few']);
+  assert.deepEqual(draftIssues({ ...d, poll: true, options: ['Дүйсенбі', 'а'.repeat(81)] }), ['poll_long']);
+  assert.deepEqual(draftIssues({ ...d, poll: true, options: ['Сейсенбі', 'сейсенбі '] }), ['poll_dup']);
+  assert.deepEqual(draftIssues({ ...d, poll: false, options: [] }), []);
+  assert.deepEqual(draftBody({ ...d, poll: true, options: [' Дүйсенбі\nкеші ', '', 'Жұма'], days: 7 }, []),
+    { topic: 'qa', body: 'Қашан кездесеміз, достар?', poll: { options: ['Дүйсенбі кеші', 'Жұма'], days: 7 } });
+  assert.deepEqual(draftBody({ ...d, poll: true, options: ['А', 'Б'], days: 5 }, []).poll, { options: ['А', 'Б'], days: 3 });
+  assert.equal(draftBody({ ...d, poll: false, options: ['А', 'Б'] }, []).poll, undefined);
+  // a draft saved before polls, or tampered with: two inputs, never more than four, only strings
+  assert.deepEqual(pollInputs(d), ['', '']);
+  assert.deepEqual(pollInputs({ ...d, options: ['1', '2', '3', '4', '5'] }), ['1', '2', '3', '4']);
+  assert.deepEqual(pollInputs({ ...d, options: [7 as unknown as string, 'x'] }), ['', 'x']);
+  assert.deepEqual(pollOptions({ ...d, options: 'junk' as unknown as string[] }), []);
+  assert.equal(pollDays({ ...d, days: 1 }), 1);
+  assert.equal(pollDays(d), 3);
 });
