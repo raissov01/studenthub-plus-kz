@@ -53,10 +53,6 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         <script dangerouslySetInnerHTML={{ __html: bootScript }} />
         {/* first visit on «/»: to the public landing /welcome before anything is painted (features/landing/gate.ts) */}
         <script dangerouslySetInnerHTML={{ __html: landingGateScript }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font -- kept from the legacy page (Fira Sans Extra Condensed) */}
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Extra+Condensed:wght@500;600;700&display=swap" />
       </head>
       <body>
         <AppRoot>{children}</AppRoot>

@@ -34,10 +34,10 @@ const csp = [
   // www.desmos.com: the Desmos graphing calculator of the SAT Math exam simulator (components/sim/desmos.tsx); the
   // script is requested only when a student opens the calculator in a SAT Math module
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org https://www.desmos.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.desmos.com",
-  "font-src 'self' https://fonts.gstatic.com https://www.desmos.com",
+  "style-src 'self' 'unsafe-inline' https://www.desmos.com",
+  "font-src 'self' https://www.desmos.com",
   "img-src 'self' data: blob: https://telegram.org https://oauth.telegram.org https://www.desmos.com",
-  `connect-src 'self' ${siteWs}${devWs} https://fonts.googleapis.com https://fonts.gstatic.com https://www.desmos.com ${mapOrigins}`,
+  `connect-src 'self' ${siteWs}${devWs} https://www.desmos.com ${mapOrigins}`,
   // blob: = the in-app certificate viewer (a PDF the student picked or downloaded with the session, typed application/pdf)
   "frame-src https://telegram.org https://oauth.telegram.org blob:",
   "worker-src 'self' blob:",
@@ -59,6 +59,7 @@ const buildTime = String(Date.now());
 const nextConfig: NextConfig = {
   // a self-contained server (node server.js) for the web image, docker/frontend.Dockerfile
   output: "standalone",
+  poweredByHeader: false,
   // next/image is not used (plain <img>: blob: URLs and API photos), so the image optimizer and its sharp binaries
   // (~37 MB) stay out of the image
   images: { unoptimized: true },
