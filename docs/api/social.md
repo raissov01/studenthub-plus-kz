@@ -103,7 +103,8 @@ section lists what the contract left open and the few places where the closest s
    whose deadline is today … today + 14 days. The `+1` is added so that posts without reactions are ordered by age
    instead of all being 0. The rank is computed when the feed is read; the first page fixes a snapshot time that
    travels in the cursor, so later pages rank as of the same moment.
-8. **Cursors** are bound to the `sort` they came from: a cursor used with another `sort` is `400`. `limit` is 1…50
+8. **Cursors** are bound to the `sort` they came from: a cursor used with another `sort`, or one that does not
+   decode to a sane position, is `400`. `limit` is 1…50
    (larger values are capped at 50). `period` applies to `sort=top` only.
 9. **Pending items.** An author's own pending post stays in their feed and in `GET /posts/{id}` with
    `status: "pending"`; nobody else sees it (404), and it accepts no reactions or comments until published.
@@ -115,22 +116,26 @@ section lists what the contract left open and the few places where the closest s
     while pending, with its real text, or (b) when it has replies, as a placeholder: `body: "[deleted]"`,
     `author.name: "[deleted]"`, its real `status` (`removed` or `pending`).
 12. **Deleting.** An author's `DELETE /posts/{id}` deletes the post with its comments, reactions and image files; a
-    moderator's marks it `removed`. `DELETE /comments/{id}` deletes the comment, or keeps it as `[deleted]`
+    moderator's marks it `removed` (the author's later `DELETE` of such a post is a `204` that changes nothing).
+    `DELETE /comments/{id}` deletes the comment, or keeps it as `[deleted]`
     (`status: "removed"`) when it has replies.
 13. **Images.** `POST /api/social/images` (multipart field `file`) → `{id, url, w, h}`; the image is re-encoded as
     JPEG (max side 1280 px, metadata dropped). `url` is `/api/social/images/<name>.jpg`, public once its post is
-    published. An image belongs to one post; uploads never attached are removed after a day. 20 uploads per hour.
+    published (`Cache-Control: public, max-age=300`). Image reads have their own rate budget, separate from the
+    JSON reads. An image belongs to one post; uploads never attached are removed after a day. 20 uploads per hour.
 14. **Reports.** One report per student and item (repeats are accepted and ignored), `note` ≤ 500 characters,
     20 reports a day. Reporting your own item is `400 own_item`. After a moderator's decision the earlier reports no
     longer count towards the next auto-hide.
 15. **Admin.** `GET /api/admin/social/queue` → `{ "items": [ { "target": "post"|"comment", "id", "post_id", "title",
     "body", "author", "author_user_id", "hold_reason": "filter"|"reports", "reports": int,
     "reasons": { "spam": 2, … }, "notes": [string], "created_at" } ] }` (oldest first). The decision answers
-    `{ "status": "published"|"removed" }` and works on an item in any status. Queue and decision are open to admins
+    `{ "status": "published"|"removed" }` and works on an item in any status, except that a comment kept only as
+    the `[deleted]` placeholder cannot be published (`409 deleted`). Queue and decision are open to admins
     and moderators (`admin_grants`); the experiment summary to admins only.
 16. **Reaction variant.** `reaction_variant` is also returned by `GET /posts/{id}` and `GET /posts/{id}/comments`
     (a deep link has no feed response). A signed-out visitor is assigned by the HttpOnly cookie `siva_sdev`, which
-    the server sets on the first read. Both reaction kinds are accepted from every user, whatever their variant.
+    the server sets on the first read; after signing in the assignment follows the account, so the variant may
+    change once. Both reaction kinds are accepted from every user, whatever their variant.
 17. **Analytics events** go through the existing `POST /api/events` (the client sends them). Accepted properties:
     `social_feed_view {variant, topic, sort}`, `social_post_open {variant, id}`, `social_react {variant, kind}`,
     `social_comment {variant}`, `social_post_create {variant}`, `social_dwell {variant, ms}` (`ms` 0…3 600 000).
