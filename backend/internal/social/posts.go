@@ -401,6 +401,7 @@ func registerAccountHooks() {
 		"socialTopicFollows": "select * from social_topic_follows where user_id = app_user_id() order by created_at",
 		"socialReports":      "select * from social_reports where reporter_id = app_user_id() order by id",
 		"socialImages":       "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
+		"socialNotifyLast":   "select post_id, sent_at from social_notify_last where user_id = app_user_id() order by sent_at",
 	} {
 		me.RegisterExport(section, func(ctx context.Context, tx pgx.Tx, _ int64) (any, error) { return me.Rows(ctx, tx, q) })
 	}

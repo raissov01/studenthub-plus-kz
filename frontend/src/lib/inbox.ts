@@ -5,7 +5,7 @@ import type { IconName } from './icons';
 import { locale } from '@/lib/i18n';
 import type { Lang } from '@/lib/types';
 
-export type InboxCategory = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups';
+export type InboxCategory = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups' | 'social';
 export interface InboxItem {
   id: number;
   category: InboxCategory | string;
@@ -43,6 +43,7 @@ const CATS: Record<InboxCategory, { kk: string; ru: string; icon: IconName; tone
   community: { kk: 'Қауымдастық', ru: 'Сообщество', icon: 'users', tone: 4 },
   moderation: { kk: 'Модерация', ru: 'Модерация', icon: 'shield', tone: 3 },
   groups: { kk: 'Топ', ru: 'Группа', icon: 'users', tone: 1 },
+  social: { kk: 'Студент ағыны', ru: 'Лента', icon: 'chat', tone: 2 },
 };
 /** label, icon and colour of a category; an unknown one (a newer server) reads as a plain notice */
 export function inboxCategory(c: string, tt: TT): { label: string; icon: IconName; tone: number } {

@@ -2670,6 +2670,8 @@ export const EN: Record<string, string> = {
   "Мерзім": "Deadline",
   "Мерзім бітуге жақын. Жалғастырасың ба?": "Deadline is near. Continue?",
   "Мерзім еске салулары": "Deadline reminders",
+  "Студент ағыны: жауаптар": "Student feed: replies",
+  "Пікіріңізге жауап не постыңызға пікір келгенде. Бір постқа сағатына бір хабарлама": "When someone replies to your comment or comments on your post. At most one notification per post per hour",
   "Мерзім және қала": "Deadline and city",
   "Мерзім: ": "Deadline: ",
   "Мерзімдер": "Deadlines",

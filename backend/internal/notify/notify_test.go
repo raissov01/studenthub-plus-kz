@@ -386,7 +386,7 @@ func TestPrefsAPI(t *testing.T) {
 	prefs := w.json(t)["prefs"].(map[string]any)
 	cats := prefs["categories"].(map[string]any)
 	q := prefs["quietHours"].(map[string]any)
-	if len(cats) != 10 || cats["groups"] != true || cats["grades"] != true || cats["events"] != true || cats["moderation"] != true || q["start"] != "22:00" || q["end"] != "08:00" ||
+	if len(cats) != 11 || cats["social"] != true || cats["groups"] != true || cats["grades"] != true || cats["events"] != true || cats["moderation"] != true || q["start"] != "22:00" || q["end"] != "08:00" ||
 		q["enabled"] != true || prefs["dailyCap"] != float64(3) {
 		t.Fatalf("defaults: %s", w.Body)
 	}

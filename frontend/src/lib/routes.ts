@@ -108,6 +108,8 @@ export function viewOfPath(pathname: string): string | null {
 export function viewOfLegacyHash(hash: string): string | null {
   // an in-page anchor of the current screen (the reader's #page=12), not an old #/screen link
   if (/^#[a-z]+=/i.test(hash || '')) return null;
+  // a comment anchor of the post page (/feed?id=…#c-<uuid>, the reply notification's link)
+  if (/^#c-[0-9a-f-]{36}$/i.test(hash || '')) return null;
   const path = (hash || '').replace(/^#\/?/, '').replace(/\?.*$/, '');
   if (!path) return null;
   const legacyFixed: Record<string, string> = { jobs: 'opps:jobs', internships: 'opps:intern', grants: 'opps:grants', events: 'opps:events', discounts: 'bonus' };

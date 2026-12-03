@@ -29,6 +29,7 @@ test("old URLs land on their section; the sub-tab rides in ?t= and the default t
   assert.equal(viewOfLegacyHash("#/grants"), "opps:grants");
   // an in-page anchor (the reader's citation link /read/147#page=12) is not an old screen link
   assert.equal(viewOfLegacyHash("#page=12"), null);
+  assert.equal(viewOfLegacyHash("#c-0b5c3a52-1f7e-4b8e-9c1a-2d3e4f5a6b7c"), null);
   assert.equal(viewOfLegacyHash("#/unknown"), "home");
 });
 

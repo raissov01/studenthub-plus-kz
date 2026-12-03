@@ -13,7 +13,7 @@ import { PushToggle } from '@/components/views/push';
 import { WhatsAppSettings } from '@/components/views/whatsapp';
 import { StudyAlerts } from '@/components/views/study-alerts';
 
-export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups' | 'grades';
+export type Cat = 'deadlines' | 'digest' | 'events' | 'mentors' | 'market' | 'jobs' | 'moderation' | 'community' | 'groups' | 'grades' | 'social';
 export interface NotifyPrefs {
   categories: Record<Cat, boolean>;
   quietHours: { enabled: boolean; start: string; end: string; timezone: string };
@@ -32,6 +32,7 @@ const CATS: [Cat, [string, string], [string, string]][] = [
   ['moderation', ['Модерация шешімдері', 'Решения модерации'], ['Өз өтінімдерің туралы шешімдер', 'Решения по вашим заявкам']],
   ['jobs', ['Жұмыс ұсыныстары', 'Вакансии'], ['Жұмыс берушілердің ұсыныстары', 'Предложения от работодателей']],
   ['groups', ['Топ: кесте өзгерісі', 'Группа: изменения расписания'], ['Сабақ ауысса не болмаса, старостаның хабарламалары', 'Перенос или отмена пары, объявления старосты']],
+  ['social', ['Студент ағыны: жауаптар', 'Лента: ответы'], ['Пікіріңізге жауап не постыңызға пікір келгенде. Бір постқа сағатына бір хабарлама', 'Когда ответили на ваш комментарий или прокомментировали ваш пост. Не чаще раза в час на пост']],
 ];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -125,7 +126,7 @@ function NotifySection_() {
           <StudyAlerts grades={prefs.categories.grades !== false} disabled={saving}
             onGrades={v => save({ categories: { grades: v } }, { ...prefs, categories: { ...prefs.categories, grades: v } })} />
           <div className="group">
-            {CATS.map(([k, name, sub]) => (
+            {CATS.filter(([k]) => k !== 'social' || !!cfg.features.social_feed).map(([k, name, sub]) => (
               <label key={k} className="row toggle-row">
                 <span className="row-main"><span className="row-title">{tt(...name)}</span><span className="row-sub">{tt(...sub)}</span></span>
                 <input type="checkbox" checked={!!prefs.categories[k]} disabled={saving}

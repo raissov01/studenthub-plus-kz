@@ -241,6 +241,9 @@ func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if respond(w, r, "create comment", err) {
 		return
 	}
+	if c.Status == StatusPublished {
+		afterPublish(ctx, c.ID) // committed; a held comment notifies when a moderator publishes it
+	}
 	httpx.JSON(w, http.StatusCreated, map[string]any{"comment": c})
 }
 

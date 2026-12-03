@@ -580,7 +580,7 @@ func (s *session) settingsView(p notify.Prefs) (string, [][]Button) {
 	L := s.L()
 	start, end := notify.Clock(p.QuietStart), notify.Clock(p.QuietEnd)
 	var kb [][]Button
-	for _, c := range notify.Categories {
+	for _, c := range notify.Shown() {
 		mark := "✓ "
 		if !p.Allows(c) {
 			mark = "✗ "
