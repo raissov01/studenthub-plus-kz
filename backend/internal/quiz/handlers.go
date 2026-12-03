@@ -488,6 +488,10 @@ func cloneFrom(w http.ResponseWriter, r *http.Request, u *auth.User, m *Meta, er
 		notFound(w, r)
 		return
 	}
+	if liveLocked(m, u.ID) {
+		fail(w, r, "live_running", http.StatusConflict)
+		return
+	}
 	if !needConsent(w, r, u) || !createLimit(w, r, u) {
 		return
 	}

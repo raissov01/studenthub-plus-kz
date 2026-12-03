@@ -167,6 +167,9 @@ func guestFeedback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, _ := gradeAll([]Question{q}, v.views, []AnswerIn{{QuestionID: q.ID, Answer: in.Answer}})
+		if blankAnswer(in.Answer) {
+			redact(result) // a skip scores 0 without the key
+		}
 		httpx.JSON(w, 200, map[string]any{"answer": result.Answers[0]})
 		return
 	}
@@ -202,6 +205,9 @@ func guestSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	result, _ := gradeAll(qs, v.views, in.Answers)
+	if !anyAnswered(qs, in.Answers) {
+		redact(result)
+	}
 	result.QuizTitle = v.meta.Title
 	result.Mode = "guest"
 	result.CreatedAt = time.Now()

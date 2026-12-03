@@ -63,6 +63,10 @@ func gameFeedback(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
+	if liveLocked(m, viewerID(r)) {
+		fail(w, r, "live_running", http.StatusConflict)
+		return
+	}
 	var result *Result
 	var eliminated []int
 	found := false
@@ -100,6 +104,11 @@ func gameFeedback(w http.ResponseWriter, r *http.Request) {
 	if in.Hint {
 		httpx.JSON(w, 200, map[string]any{"eliminated": eliminated})
 		return
+	}
+	if blankAnswer(in.Answer) {
+		// a skip or a time-out (the game sends null) scores 0 without the key: a blank answer must not be a way to
+		// read the key without trying (audit 2026-12-04 M4)
+		redact(result)
 	}
 	httpx.JSON(w, 200, map[string]any{"answer": result.Answers[0]})
 }

@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
 // AnswerIn is one submitted answer. Only the selection is read: any "isCorrect", "score" or
@@ -123,6 +125,48 @@ func gradeAll(qs []Question, views map[int64]json.RawMessage, answers []AnswerIn
 	return res, nil
 }
 
+// blankAnswer: nothing was answered (missing, null, "", [] or {}).
+func blankAnswer(raw json.RawMessage) bool {
+	switch strings.TrimSpace(string(raw)) {
+	case "", "null", `""`, "[]", "{}":
+		return true
+	}
+	return false
+}
+
+// anyAnswered: at least one of qs has a non-blank answer in answers.
+func anyAnswered(qs []Question, answers []AnswerIn) bool {
+	ids := make(map[int64]bool, len(qs))
+	for _, q := range qs {
+		ids[q.ID] = true
+	}
+	for _, a := range answers {
+		if ids[a.QuestionID] && !blankAnswer(a.Answer) {
+			return true
+		}
+	}
+	return false
+}
+
+// redact drops what would give the answers away (keys, explanations, source quotes): an empty submission learns only
+// its score of 0, so `{"answers":[]}` is not a way to download a quiz's answer key (audit 2026-12-04 M4).
+func redact(res *Result) {
+	for i := range res.Answers {
+		a := &res.Answers[i]
+		a.Correct, a.Explanation, a.SourceQuote, a.SourcePage, a.SourceFile = nil, "", "", 0, ""
+	}
+}
+
+// liveLocked: a live game of the quiz is open (lobby or running) and the viewer is not the quiz's owner. While it is,
+// nothing that reveals the answer key (practice submit, per-question feedback, copying the quiz) is served, or a
+// player could look the answers up during the game (audit 2026-12-04 M4).
+func liveLocked(m *Meta, viewer int64) bool {
+	if m.IsMine || (viewer != 0 && viewer == m.OwnerID) {
+		return false
+	}
+	return liveOpen(m.ID)
+}
+
 func loadViews(ctx context.Context, tx pgx.Tx, quizID int64) (map[int64]json.RawMessage, error) {
 	rows, err := tx.Query(ctx, `select id, data from quiz_questions where quiz_id = $1`, quizID)
 	if err != nil {
@@ -170,6 +214,10 @@ func submit(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.RetryOf != 0 && u == nil {
 		httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
+		return
+	}
+	if liveLocked(m, uid) {
+		fail(w, r, "live_running", http.StatusConflict)
 		return
 	}
 	var res *Result
@@ -226,11 +274,18 @@ func submit(w http.ResponseWriter, r *http.Request) {
 		if in.RetryOf != 0 {
 			res.Mode, res.RetryOf = "retry", &in.RetryOf
 		}
-		if _, err := tx.Exec(ctx, `update quizzes set plays = plays + 1 where id = $1`, id); err != nil {
-			return err
+		if !anyAnswered(qs, in.Answers) {
+			redact(res) // not stored, not counted
+			return nil
 		}
 		if u == nil {
 			return nil
+		}
+		// plays: signed-in players only, once per player and quiz a day (a guest loop no longer inflates «popular»)
+		if ok, _ := ratelimit.Allow(ctx, "quiz:play:"+strconv.FormatInt(id, 10)+":"+strconv.FormatInt(uid, 10), 1, 24*time.Hour); ok {
+			if _, err := tx.Exec(ctx, `update quizzes set plays = plays + 1 where id = $1`, id); err != nil {
+				return err
+			}
 		}
 		var aid int64
 		var retry *int64
