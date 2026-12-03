@@ -1097,3 +1097,79 @@ func pendingCodeFor(t *testing.T, s Settings, digits string) (string, string) {
 	t.Fatal("no login code for the number in the outbox")
 	return "", ""
 }
+
+// Audit 2026-12-04 M6: anonymous code requests are capped per number a day, per IP an hour and a day, and the codes
+// actually sent service-wide a day, so a list of student numbers cannot make the bot spam them.
+func TestLoginRequestCaps(t *testing.T) {
+	s := signupEnv(t)
+	ctx := context.Background()
+	clearOutbox(t)
+	chat := nextChat(false)
+	signUp(t, s, chat, "Дана")
+	digits := strings.TrimSuffix(chat, privateSuffix)
+	hourKey := "wa:login:req:" + s.HashHex("loginphone", loginChat(digits))
+	// per number: 3 an hour, LoginRequestsPerNumberDay a day even when the hours pass
+	allowed := 0
+	for hour := 0; hour < 4; hour++ {
+		for i := 0; i < 3; i++ {
+			if RequestLoginCode(ctx, s, digits) == nil {
+				allowed++
+			}
+		}
+		resetLimit(ctx, hourKey)
+	}
+	if allowed != LoginRequestsPerNumberDay {
+		t.Fatalf("requests allowed in a day: %d, want %d", allowed, LoginRequestsPerNumberDay)
+	}
+
+	// service-wide: once the day's codes are sent, a registered number gets none (and the answer is the same)
+	t.Setenv("WA_LOGIN_CODES_PER_DAY", "1")
+	resetLimit(ctx, "wa:login:sent:all")
+	clearOutbox(t)
+	a, b := nextChat(false), nextChat(false)
+	signUp(t, s, a, "Ерасыл")
+	signUp(t, s, b, "Мейір")
+	ad, bd := strings.TrimSuffix(a, privateSuffix), strings.TrimSuffix(b, privateSuffix)
+	if err := RequestLoginCode(ctx, s, ad); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequestLoginCode(ctx, s, bd); err != nil {
+		t.Fatalf("a capped request must answer like any other: %v", err)
+	}
+	if _, code := pendingCodeFor(t, s, ad); code == "" {
+		t.Fatal("the first code was not sent")
+	}
+	for _, m := range deliverable(ctx, s) {
+		if m.Chat == loginChat(bd) {
+			t.Fatal("a code was sent over the daily cap")
+		}
+	}
+
+	// per IP: an hour and a day
+	mux := http.NewServeMux()
+	Routes(mux)
+	req := func(ip string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/whatsapp/request", strings.NewReader(`{"phone":"+77777`+pad(chatSeq + 50)[:6]+`"}`))
+		r.Header.Set("Origin", "http://localhost")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Real-Ip", ip)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := 0; i < loginRequestsPerIPHour; i++ {
+		allow(ctx, "wa:login:ip:203.0.113.5", loginRequestsPerIPHour, time.Hour)
+	}
+	if c := req("203.0.113.5"); c != 429 {
+		t.Fatalf("per-IP hour cap: %d", c)
+	}
+	for i := 0; i < loginRequestsPerIPDay; i++ {
+		allow(ctx, "wa:login:ipday:203.0.113.6", loginRequestsPerIPDay, 24*time.Hour)
+	}
+	if c := req("203.0.113.6"); c != 429 {
+		t.Fatalf("per-IP day cap: %d", c)
+	}
+	if c := req("203.0.113.7"); c != 200 {
+		t.Fatalf("another IP: %d", c)
+	}
+}
