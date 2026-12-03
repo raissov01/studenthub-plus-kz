@@ -117,6 +117,26 @@ func TestConfigSampleShops(t *testing.T) {
 	}
 }
 
+// socialWrite: the social feed's write kill switch, on unless SOCIAL_WRITE_ENABLED=false (the composer hides)
+func TestConfigSocialWrite(t *testing.T) {
+	read := func() bool {
+		var out struct{ SocialWrite *bool }
+		w := get(server.Handler(), "/api/config")
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.SocialWrite == nil {
+			t.Fatalf("config: %s", w.Body)
+		}
+		return *out.SocialWrite
+	}
+	t.Setenv("SOCIAL_WRITE_ENABLED", "")
+	if !read() {
+		t.Fatal("writes off by default")
+	}
+	t.Setenv("SOCIAL_WRITE_ENABLED", "false")
+	if read() {
+		t.Fatal("SOCIAL_WRITE_ENABLED=false ignored")
+	}
+}
+
 func TestMapSatellite(t *testing.T) {
 	t.Setenv("MAP_SATELLITE_TILES", "")
 	if features.MapSatellite() != nil {

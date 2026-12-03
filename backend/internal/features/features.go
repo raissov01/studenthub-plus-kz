@@ -89,6 +89,9 @@ func Routes(mux httpx.Router) {
 			// the WhatsApp bot's own public contact number (students message it): only while FEATURE_WHATSAPP is on and
 			// WA_BOT_NUMBER is set in prod env (never committed); "" otherwise. The wa.me button reads config.botNumber.
 			"botNumber": whatsAppNumber(),
+			// the social feed's write kill switch (SOCIAL_WRITE_ENABLED, default true; docs/SOCIAL.md): false hides the
+			// composer and the reaction buttons, reading stays (internal/social answers 503 writes_paused)
+			"socialWrite": config.Bool("SOCIAL_WRITE_ENABLED", true),
 		})
 	})
 }

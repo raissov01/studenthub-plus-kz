@@ -180,6 +180,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/print/shops` | admin | no | no (no input) | print |
 | GET | `/api/admin/queue` | admin, moderator (admin_grants; role-granting kinds admin only) | no | yes | — |
 | GET | `/api/admin/reports` | admin, moderator (admin_grants) | no | yes | — |
+| GET | `/api/admin/social/appeals` | admin | no | no (no input) | social_feed |
 | GET | `/api/admin/social/experiment` | admin | no | yes | social_feed |
 | GET | `/api/admin/social/queue` | admin, moderator (admin_grants) | no | no (no input) | social_feed |
 | GET | `/api/admin/summary` | admin | no | no (no input) | — |
@@ -466,7 +467,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/reports/dismiss` | admin, moderator (admin_grants) | yes | yes | — |
 | POST | `/api/admin/role` | admin | yes | yes | — |
 | POST | `/api/admin/roommates/moderate` | admin, moderator (admin_grants) | yes | yes | roommates |
-| POST | `/api/admin/social/{target}/{id}/decision` | admin, moderator (admin_grants) | yes | yes | social_feed |
+| POST | `/api/admin/social/appeals/{id}/decision` | admin (not on an own item) | yes | yes | social_feed |
+| POST | `/api/admin/social/{target}/{id}/decision` | admin, moderator (admin_grants); not on an own item (own_submission); an admin's removal only by an admin | yes | yes | social_feed |
 | POST | `/api/admin/university-staff` | admin | yes | yes | b2b |
 | POST | `/api/admin/users/{id}/block` | admin (reason required, audited; not self, not an admin) | yes | yes | — |
 | POST | `/api/admin/users/{id}/delete` | admin (reason + DELETE confirmation, audited; the DELETE /api/me code path; not self, not an admin) | yes | yes | — |
@@ -671,19 +673,20 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/roommates/listings/{id}/close` | signed-in | yes | yes | roommates |
 | POST | `/api/roommates/listings/{id}/requests` | signed-in | yes | yes | roommates |
 | POST | `/api/roommates/requests/{id}/decide` | signed-in | yes | yes | roommates |
+| POST | `/api/social/appeal` | signed-in (the author of an item a moderator removed or reports hid; once per item) | yes | yes | social_feed |
 | POST | `/api/social/comments/{id}/like` | signed-in (published comments) | yes | yes | social_feed |
 | POST | `/api/social/comments/{id}/vote` | signed-in (published comments) | yes | yes | social_feed |
 | POST | `/api/social/images` | signed-in (consented); magic-byte check, re-encoded JPEG without metadata, 5 MB | yes (+ SOCIAL_IMAGES_PER_HOUR per student) | yes | social_feed |
 | POST | `/api/social/impressions` | signed-in (own impressions only; position, source and reason come from the server's feed session; nothing stored with personalization off) | yes (+ SOCIAL_IMPRESSIONS_PER_MIN per student) | yes | social_feed |
 | POST | `/api/social/mutes` | signed-in; the author of a published post or comment, not your own; at most 500 per student | yes | yes | social_feed |
-| POST | `/api/social/posts` | signed-in (consented); text caught by the profanity / threat filters is held for moderation | yes (+ SOCIAL_POSTS_PER_DAY per student) | yes | social_feed |
+| POST | `/api/social/posts` | signed-in (consented); text caught by the profanity / threat / phone / ИИН filters is held for moderation; 503 while SOCIAL_WRITE_ENABLED=false | yes (+ SOCIAL_POSTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/comments` | signed-in (consented); filtered like posts | yes (+ SOCIAL_COMMENTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/hide` | signed-in (published posts; «not interested» for the own personalized tab) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/like` | signed-in (published posts) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/poll` | signed-in (published posts, one final vote) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/save` | signed-in (published posts) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/vote` | signed-in (published posts) | yes | yes | social_feed |
-| POST | `/api/social/report` | signed-in (not the author); SOCIAL_REPORTS_HIDE distinct reporters hide the item | yes (+ SOCIAL_REPORTS_PER_DAY per student) | yes | social_feed |
+| POST | `/api/social/report` | signed-in (not the author); counted reporters (account ≥ 7 days, trust-weighted) hide a student item at SOCIAL_REPORTS_HIDE, one urgent report at once; channel posts are only flagged | yes (+ SOCIAL_REPORTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/topics/{slug}/follow` | signed-in | yes | yes | social_feed |
 | POST | `/api/staff/feedback/{id}/reply` | university_staff (assigned recipient), admin | yes | yes | feedback |
 | POST | `/api/staff/feedback/{id}/status` | university_staff (assigned recipient), admin | yes | yes | feedback |
