@@ -78,9 +78,11 @@ Comment = { "id", "post_id", "parent_id": string|null, "depth": 0..3, "author": 
 `DELETE /api/social/comments/{id}` (author/admin) → 204 (soft delete: body becomes "[deleted]" if it has replies)
 
 ## Reports / moderation
-`POST /api/social/report` body `{ "target": "post"|"comment", "id": string, "reason": "spam"|"abuse"|"wrong"|"other", "note"?: string }` → 204
-3 distinct reports → auto-hide (status pending) until admin review.
-Admin: `GET /api/admin/social/queue`, `POST /api/admin/social/{target}/{id}/decision` body `{ "action": "publish"|"remove" }`.
+`POST /api/social/report` body `{ "target": "post"|"comment", "id": string, "reason": "spam"|"abuse"|"bullying"|"personal_data"|"self_harm"|"scam"|"cheating"|"wrong"|"other", "note"?: string }` → 204
+Counted reports (Deviation 30) → auto-hide (status pending) until admin review; channel posts are only flagged.
+`POST /api/social/appeal` (login, author) body `{ "target": "post"|"comment", "id": string, "note"?: string (≤500) }` → `201 { "appeal": "open" }` (Deviation 31).
+Admin: `GET /api/admin/social/queue`, `POST /api/admin/social/{target}/{id}/decision` body `{ "action": "publish"|"remove", "reason"?: <report reason> }`;
+`GET /api/admin/social/appeals`, `POST /api/admin/social/appeals/{id}/decision` body `{ "action": "reverse"|"uphold" }` (admins only).
 
 ## Mutes (login)
 `GET /api/social/mutes` → `{ "mutes": [Mute] }`, Mute = `{ "id": string, "type": "channel"|"user", "name", "handle": string|null, "avatar_url": string|null, "created_at" }`
@@ -120,12 +122,14 @@ section lists what the contract left open and the few places where the closest s
    An id that is not a UUID or does not exist is `404`.
 4. **Consent.** Creating a post, a comment or an image needs the account's data-processing consent, as every other
    student-to-student module does: `403 consent_required` otherwise. Reactions, follows and reports do not.
-5. **Author of a student post.** `name` is the account's name («Студент» when empty), `handle` and `avatar_url` are
+5. **Author of a student post.** `name` is the short form of the account's name («Аружан Т.», «Студент» when empty;
+   a visitor sees «Студент» for every student, Deviation 29), `handle` and `avatar_url` are
    always `null` (accounts have no public handle or avatar), `verified` is «the university confirmed the student».
    A channel author is always `verified: true`; its `handle` is the Telegram username, `null` for a site.
 6. **`link`.** The server never fetches the page. `title` is the organizer for a mirrored opportunity and the domain
    otherwise; `domain` is the host without `www.`.
-7. **Hot rank.** `(up - down + likes + 2*comments + 1 + boost + 0.5 * min(poll_votes, 20)) / (age_hours + 2)^1.6`,
+7. **Hot rank.** `(up - down + likes + 2*commenters + 1 + boost + 0.5 * min(poll_votes, 20)) / (age_hours + 2)^1.6`
+   (`commenters`: Deviation 33; hot reads the last 30 days only, Deviation 34),
    boost = 3 for a channel post whose deadline is today … today + 14 days. Poll votes count in `hot` only, not in `score`
    (so not in `top`). The `+1` is added so that posts without reactions are ordered by age
    instead of all being 0. The rank is computed when the feed is read; the first page fixes a snapshot time that
@@ -135,7 +139,8 @@ section lists what the contract left open and the few places where the closest s
    (larger values are capped at 50). `period` applies to `sort=top` only.
 9. **Pending items.** An author's own pending post stays in their feed and in `GET /posts/{id}` with
    `status: "pending"`; nobody else sees it (404), and it accepts no reactions or comments until published.
-   A removed post is `404` for everyone but moderators.
+   A removed post is `404` for everyone but moderators and, when a moderator removed it, its author (who sees
+   `moderation`, Deviation 31).
 10. **Comment depth.** A reply to a depth-3 comment is stored at depth 3 with `parent_id` = the parent of the comment
     it answers (it becomes that comment's sibling), so `depth` and the tree built from `parent_id` always agree.
     A parent must be a published comment of the same post (`404` otherwise).
@@ -152,10 +157,11 @@ section lists what the contract left open and the few places where the closest s
     JSON reads. An image belongs to one post; uploads never attached are removed after a day. 20 uploads per hour.
 14. **Reports.** One report per student and item (repeats are accepted and ignored), `note` ≤ 500 characters,
     20 reports a day. Reporting your own item is `400 own_item`. After a moderator's decision the earlier reports no
-    longer count towards the next auto-hide.
+    longer count towards the next auto-hide. Which reports count and the nine reasons: Deviation 30.
 15. **Admin.** `GET /api/admin/social/queue` → `{ "items": [ { "target": "post"|"comment", "id", "post_id", "title",
-    "body", "author", "author_user_id", "hold_reason": "filter"|"reports", "reports": int,
-    "reasons": { "spam": 2, … }, "notes": [string], "created_at" } ] }` (oldest first). The decision answers
+    "body", "author", "author_user_id", "hold_reason": "filter"|"reports"|"trust"|null, "urgent": bool, "flagged": bool,
+    "mod_reason": string|null, "reports": int, "reasons": { "spam": 2, … }, "notes": [string], "created_at" } ] }`
+    (urgent first, then oldest first; `flagged`: a reported channel post that stays published). The decision answers
     `{ "status": "published"|"removed" }` and works on an item in any status, except that a comment kept only as
     the `[deleted]` placeholder cannot be published (`409 deleted`). Queue and decision are open to admins
     and moderators (`admin_grants`); the experiment summary to admins only.
@@ -243,6 +249,57 @@ section lists what the contract left open and the few places where the closest s
     polls. A held post's options are listed to moderators as `poll_options` in `GET /api/admin/social/queue`. A poll is part of
     its post: TL0 limits, mutes (a muted author's poll post leaves the feeds) and the scaled hot rank (the vote
     bonus counts inside it) apply as to any post.
+29. **Author privacy** (audit M19.1). Signed-in readers see a student as `community.ShortName` of the account name
+    («Аружан Тестова» → «Аружан Т.») with `verified`; a visitor sees every student post and comment as
+    `{ "type": "user", "name": "Студент", "handle": null, "avatar_url": null, "verified": false }`. The same short name
+    is used in reply notifications and in `GET /mutes`. Channel authors are unchanged. Only the moderators' queue and
+    the admins' appeals list carry the full name.
+30. **Report reasons and counting** (audit M19.2). Nine reasons: `spam`, `abuse` (insults), `bullying` (targeted
+    harassment), `personal_data` (phone / ИИН / address), `self_harm` (self-harm or crisis), `scam` (scam or fake
+    opportunity), `cheating` (exam answers), `wrong` (wrong or outdated information), `other`. A report counts toward
+    the auto-hide only when the reporter's account is at least 7 days old (`moderation.CountedReporter`, the rule
+    of the shared report queue); a counted report weighs 1, or 2 for a TL2 member. A student item is hidden
+    (`pending`, `hold_reason: "reports"`) once the counted weight reaches `SOCIAL_REPORTS_HIDE` (3), or after one counted
+    report of an urgent reason (`bullying`, `personal_data`, `self_harm`). Uncounted reports are stored and shown in
+    the queue. A channel post (`kind=channel`) is never hidden by reports: it stays published and enters the queue
+    with `flagged: true` until a moderator decides. Reports on an item that is already pending are stored too (so the
+    queue shows an urgent reason). The reporter gets a receipt in notifications (category `moderation`: «Шағымыңыз
+    қабылданды», then the outcome once a moderator decides); the reporter's name is never shown to the author.
+31. **Moderation receipts and appeals.** When reports hide an item, or a moderator removes one (decision or
+    `DELETE`), its author gets a notification (category `moderation`) with the reason category and a link to the item
+    (`/feed?id=<post>`, `#c-<comment>` for a comment). For its author a held or moderator-removed post or comment
+    carries `"moderation": { "hold": "filter"|"reports"|"trust"|null, "reason": <reason>|null, "appeal":
+    "none"|"open"|"upheld"|"reversed", "can_appeal": bool }` (absent for everyone else and on published items); the
+    author still lists their own moderator-removed comment with its text. `POST /api/social/appeal` is allowed once
+    per item (`409 appeal_exists`), only for a moderator's removal or a hide by reports (`409 not_appealable`
+    otherwise, e.g. a filter or trust hold that is already waiting for a moderator), only by the author (`404` for
+    anyone else); `note` ≤ 500 (`400 bad_note`). Appeals work while writes are paused. Admins list open appeals at
+    `GET /api/admin/social/appeals` → `{ "items": [ { "id", "target", "item_id", "post_id", "title", "body", "status",
+    "mod_reason", "removed_by_admin", "note", "author_user_id", "author_name", "created_at" } ] }` and decide with
+    `POST /api/admin/social/appeals/{id}/decision {action}`: `reverse` publishes the item, `uphold` removes a held item
+    (a removed one stays) and marks the removal as an admin's. The author is notified either way; `audit_log` action
+    `social_appeal`. A decision's `reason` (optional, a report reason) is named in the author's removal receipt;
+    without it the item's category (the filter's or the reports') is used, else `other`.
+32. **Who decides** (audit M19.3). Nobody decides on their own item: `403 own_submission` (queue decisions and appeal
+    decisions alike). An item an admin removed (`removed_by_admin`) is published again only by an admin: a moderator
+    gets `403 admin_decision`.
+33. **Score** (audit M19.4). `score = up - down + likes + 2 * commenters`, where `commenters` is the number of distinct
+    students with a published comment on the post, the post's author excluded: an author's own replies and one
+    student's many comments no longer lift a post. `counts.comments` is still every published comment.
+34. **Feed queries and counters** (audit M19.5). `sort=hot` reads the posts of the last 30 days (older posts stay in
+    `new` and `top`). Published posts and the viewer's own pending posts are read as two branches of a `UNION ALL`, so
+    the published branch uses the partial indexes. Reaction and poll counters move by +1 / −1 in their triggers; the
+    comment counter too, and `commenters` is counted again under the post's row lock. `social_recount(post, comment)`
+    and `social_poll_recount(post)` remain as repair functions. Every path that changes a comment locks its post row
+    first (a reply and the deletion of its parent cannot deadlock, audit M19.6).
+35. **Personal data filter.** Student posts, comments and poll options with a Kazakhstan mobile number
+    (`+7 701 234 56 78`, `8 (701) 234-56-78`, `87012345678`, `7012345678`) or twelve digits in a row (an ИИН) are held
+    (`pending`, `hold_reason: "filter"`, `moderation.reason: "personal_data"`), never rejected. Poll options are checked
+    for links like the text: a TL0 account gets `403 trust_locked` for a link in an option.
+36. **Write kill switch.** `SOCIAL_WRITE_ENABLED=false` (default true): `POST /posts`, `/images`, `/posts/{id}/comments`,
+    `/posts/{id}/vote|like|poll`, `/comments/{id}/vote|like` answer `503 writes_paused` (kk/ru message, `Retry-After`)
+    for students; moderators and admins still write. Reading, reports, appeals, saves, mutes, follows, «Қызық емес»
+    and moderation work. `GET /api/config` carries `socialWrite: bool`; the client hides the composer and comment boxes.
 
 ## «Сен үшін» — the personalized tab (FEATURE_SOCIAL_REC)
 
