@@ -38,13 +38,16 @@ type WorkFile struct {
 	Token string `json:"token"`
 }
 
-// WorkStatus is the engine's view of an order: awaiting_payment, pending_admin, rejected, paid, generating, done,
-// failed or refunded.
+// WorkStatus is the engine's view of an order: awaiting_payment, pending_admin, rejected, expired, paid, generating,
+// done, failed or refunded. Price is the full price; Due is what is left to transfer by Kaspi when the balance of an
+// earlier refund covers a part.
 type WorkStatus struct {
-	OrderID int64  `json:"order_id"`
-	Status  string `json:"status"`
-	Price   int    `json:"price_kzt"`
-	Kaspi   struct {
+	OrderID  int64  `json:"order_id"`
+	Status   string `json:"status"`
+	Price    int    `json:"price_kzt"`
+	Due      int    `json:"amount_due_kzt"`
+	Rejected bool   `json:"receipt_rejected"` // awaiting_payment after a rejected receipt: another one is taken for a day
+	Kaspi    struct {
 		Name  string `json:"name"`
 		Phone string `json:"phone"`
 	} `json:"kaspi"`
@@ -84,7 +87,7 @@ func (gylymAPI) base() string {
 
 func (g gylymAPI) Ready() bool {
 	u, err := url.Parse(g.base())
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && len(config.Str("GYLYM_API_SECRET", "")) >= 16
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && len(config.Str("GYLYM_API_SECRET", "")) >= 32
 }
 
 func (g gylymAPI) do(ctx context.Context, timeout time.Duration, method, path, contentType string, body io.Reader, limit int64) ([]byte, error) {

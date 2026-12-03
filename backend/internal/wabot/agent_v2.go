@@ -168,6 +168,7 @@ type v2Turn struct {
 	senderKey  string
 	dry        bool
 	memReq     *ContextRequest // the memory scope of this turn (private)
+	asked      string          // LastAsked after this turn: the paid-work quote, when it was shown
 
 	replies   []Reply
 	summaries []string
@@ -233,7 +234,7 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 		if worksOn() && !e.materialTurn() && !e.in.Forwarded {
 			add(tool("order_work", "Order a paid, ready-made work for the student: a presentation file (kind=deck) or a referat document (kind=referat). Call it when the student wants the finished file made for them, when they answer a question of an open order draft, or change an order that is not paid yet. Pass only what the student said; leave the rest empty. The server asks for what is missing, shows the price and waits for the student's own yes: you never confirm, never create the order and never name a price. action=status reports an open order, action=cancel stops an unpaid one.",
 				map[string]any{
-					"action": pEnum("order = start or change the order (default).", "order", "status", "cancel"),
+					"action": pEnum("order = start or change the order (default); status = where the order is; resend = the file of a finished order did not arrive; cancel = stop an unpaid order.", "order", "status", "resend", "cancel"),
 					"kind":   pEnum("deck = presentation / slides; referat = a referat document; empty if the student did not say.", "", "deck", "referat"),
 					"topic":  pStr("The topic in the student's words, empty if not given."),
 					"size":   pInt("Slides (deck) or pages (referat) ONLY if the student stated the number, otherwise 0. Never invent it."),
@@ -434,6 +435,9 @@ func (e *v2Turn) runOrderWork(ctx context.Context, raw json.RawMessage) (chat.Ag
 		return chat.AgentToolResult{Output: "tool unavailable"}, nil
 	}
 	out, summary := worksTool(ctx, e.s, e.in, e.q, e.lang, a)
+	if w, err := loadWork(ctx, e.s, e.in.Chat); err == nil && w != nil && w.Phase == workQuoted {
+		e.asked = workQuoteAsked
+	}
 	e.executed++
 	e.replies = append(e.replies, out...)
 	e.summaries = append(e.summaries, summary)
@@ -914,7 +918,8 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		quizDone = quizDone || k == "quiz"
 	}
 	if !quizDone {
-		thread.LastAsked = ""
+		// e.asked: the paid-work quote is this turn's question (works.go); anything else clears it.
+		thread.LastAsked = e.asked
 	}
 	// An open journal or certificate dialog ends unless this turn continued it.
 	if sess != nil && (sess.Flow == "grades" || certOpen) {

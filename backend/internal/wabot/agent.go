@@ -176,12 +176,16 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 		grant, _ = GetTrainingConsent(ctx, s, in.Chat, consentUID)
 	}
 	// An open paid-work dialog (works.go) owns the receipt file, the student's own yes/no to the quote and a bare
-	// size number: decided by the server, never by the model.
-	if replies, summary, ok := worksTurn(ctx, s, in, q, lang, certOpen); ok {
-		if allowed, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute); !allowed {
+	// size number: decided by the server, never by the model. The rate limit is asked before anything is done.
+	permit := func() bool {
+		allowed, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute)
+		return allowed
+	}
+	if replies, summary, asked, ok := worksTurn(ctx, s, in, q, lang, thread.LastAsked, certOpen, permit); ok {
+		if len(replies) == 0 {
 			return nil, true
 		}
-		thread.LastAsked = ""
+		thread.LastAsked = asked
 		thread.record(in.ID, replies)
 		thread.add("Paid work order step.", summary)
 		if err := saveAgentThread(ctx, s, key, &thread); err != nil {

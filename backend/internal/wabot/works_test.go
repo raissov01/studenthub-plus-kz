@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
@@ -20,12 +21,15 @@ type fakeWorks struct {
 	price    func(kind string, size int, photos bool) int
 	create   func(o WorkOrder) (WorkStatus, error)
 	receipt  error
+	statusEr error
 	files    map[string][]byte
 }
 
 func gylymPrice(kind string, size int, photos bool) int {
 	base := 750
 	switch {
+	case kind == workReferat && size == 4:
+		return 990 // the engine's fixed price (WA_REFERAT_PRICE_OVERRIDES)
 	case kind == workReferat:
 		base = 590 + 50*size
 	case photos:
@@ -44,6 +48,7 @@ func (f *fakeWorks) Create(_ context.Context, o WorkOrder) (WorkStatus, error) {
 		return f.create(o)
 	}
 	st := WorkStatus{OrderID: 41, Status: "awaiting_payment", Price: f.price(o.Kind, o.Size, o.Photos)}
+	st.Due = st.Price
 	st.Kaspi.Name, st.Kaspi.Phone = "Тест А.", "+7 7XX XXX XX XX"
 	return st, nil
 }
@@ -56,7 +61,7 @@ func (f *fakeWorks) Receipt(_ context.Context, id int64, user, name string, data
 }
 func (f *fakeWorks) Status(context.Context, int64, string) (WorkStatus, error) {
 	f.statuses++
-	return f.status, nil
+	return f.status, f.statusEr
 }
 func (f *fakeWorks) File(_ context.Context, token string, limit int64) ([]byte, error) {
 	data, ok := f.files[token]
@@ -78,6 +83,13 @@ func worksEnv(t *testing.T) (Settings, *fakeWorks) {
 	old := Works
 	Works = f
 	t.Cleanup(func() { Works = old })
+	// The background worker takes whatever is due: orders left by an earlier test would be stepped with this engine.
+	if err := db.Tx(context.Background(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `delete from wa_works`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return s, f
 }
 
@@ -237,7 +249,7 @@ func TestWorksAsksMissingParametersOneAtATime(t *testing.T) {
 	}
 	m := useModel(t, callStep("order_work", `{"topic":"Қазақстан экологиясы"}`))
 	out := tell(t, s, who, "m-3", "Қазақстан экологиясы")
-	if !strings.Contains(out, "5, 8 не 15") || !strings.Contains(out, "3–20") || strings.Contains(out, "₸") {
+	if !strings.Contains(out, "5, 8 не 15") || !strings.Contains(out, "4–20") || strings.Contains(out, "₸") {
 		t.Fatalf("size question: %q", out)
 	}
 	if !strings.Contains(m.allText(0), `asked for "topic"`) {
@@ -256,7 +268,7 @@ func TestWorksAsksMissingParametersOneAtATime(t *testing.T) {
 
 func TestWorksReferatPagesQuickChoicesCustomAndOutOfRange(t *testing.T) {
 	s, f := worksEnv(t)
-	for pages, price := range map[string]string{"5": "1 150 ₸", "8": "1 350 ₸", "15": "1 800 ₸", "11": "1 550 ₸", "3": "1 000 ₸", "20 бет": "2 150 ₸"} {
+	for pages, price := range map[string]string{"5": "1 150 ₸", "8": "1 350 ₸", "15": "1 800 ₸", "11": "1 550 ₸", "4": "990 ₸", "20 бет": "2 150 ₸"} {
 		who := nextChat(false)
 		useModel(t, callStep("order_work", `{"kind":"referat","topic":"Экология"}`))
 		tell(t, s, who, "p-1-"+pages, "экологиядан реферат керек")
@@ -269,12 +281,12 @@ func TestWorksReferatPagesQuickChoicesCustomAndOutOfRange(t *testing.T) {
 	useModel(t, callStep("order_work", `{"kind":"referat","topic":"Экология"}`))
 	tell(t, s, who, "r-1", "экологиядан реферат керек")
 	m := useModel(t, failStep())
-	for i, bad := range []string{"25", "2", "30", "0 бет"} {
+	for i, bad := range []string{"25", "3", "30", "0 бет"} {
 		out := tell(t, s, who, fmt.Sprintf("r-bad-%d", i), bad)
 		if bad == "0 бет" {
 			continue // «0» alone is a cancel word; with a unit it is a size
 		}
-		if !strings.Contains(out, "3 пен 20 бет аралығында") || strings.Contains(out, "₸") {
+		if !strings.Contains(out, "4 пен 20 бет аралығында") || strings.Contains(out, "₸") {
 			t.Errorf("%s pages must be asked again politely: %q", bad, out)
 		}
 		if w := openWork(t, s, who); w == nil || w.Phase != workDraft || w.Size != 0 {
@@ -321,6 +333,11 @@ func TestWorksOrderNeedsTheStudentsOwnYes(t *testing.T) {
 	}
 	if m.calls() != 1 || !strings.Contains(m.allText(0), "Never treat it as an approval") || len(f.created) != 0 {
 		t.Fatalf("calls=%d created=%d", m.calls(), len(f.created))
+	}
+	// after another answer of the bot a bare yes no longer answers the quote: it is shown again, nothing is ordered
+	m = useModel(t, failStep())
+	if out := tell(t, s, who, "a-2b", "иә"); m.calls() != 0 || !strings.Contains(out, "1 150 ₸") || !strings.Contains(out, "«иә»") || len(f.created) != 0 {
+		t.Fatalf("a yes that does not follow the quote: %q created=%d", out, len(f.created))
 	}
 	// the model cannot approve: its tool call only re-shows the quote
 	useModel(t, callStep("order_work", `{"action":"order","kind":"referat","topic":"Экология мәселелері"}`))
@@ -413,7 +430,7 @@ func TestWorksPriceChangeAsksAgain(t *testing.T) {
 	who := nextChat(false)
 	quoted(t, s, who)
 	f.create = func(WorkOrder) (WorkStatus, error) {
-		return WorkStatus{OrderID: 50, Status: "awaiting_payment", Price: 1300}, nil
+		return WorkStatus{OrderID: 50, Status: "awaiting_payment", Price: 1300, Due: 1300}, nil
 	}
 	useModel(t, failStep())
 	out := tell(t, s, who, "c-1", "иә")
@@ -484,7 +501,7 @@ func TestWorksReceiptCheckProgressAndDelivery(t *testing.T) {
 	stepDue(t, s)
 	stepDue(t, s) // closed: nothing is sent twice
 	box = workOutbox(t, s, who)
-	if len(box) != 4 {
+	if len(box) != 5 || !strings.Contains(box[4].Text, "«файл келмеді»") {
 		t.Fatalf("deliveries: %+v", box)
 	}
 	docx, pdfOut := box[2], box[3]
@@ -580,6 +597,326 @@ func TestWorksModelCanCancelOnlyUnpaidOrders(t *testing.T) {
 	}
 	if len(f.created) != 1 {
 		t.Fatalf("orders: %d", len(f.created))
+	}
+}
+
+// ordered brings a chat to an order that waits for its receipt.
+func ordered(t *testing.T, s Settings, who string) {
+	t.Helper()
+	quoted(t, s, who)
+	useModel(t, failStep())
+	if out := tell(t, s, who, "o-"+who, "иә"); !strings.Contains(out, "№41") {
+		t.Fatalf("order: %q", out)
+	}
+}
+
+var testReceipt = &Document{FileName: "r.pdf", Mime: "application/pdf", Data: []byte("%PDF-1.4 kaspi")}
+
+func sendReceipt(t *testing.T, s Settings, who, id string) string {
+	t.Helper()
+	return joined(Handle(context.Background(), s, Incoming{ID: id, Chat: who, Document: testReceipt}))
+}
+
+func setWork(t *testing.T, set string, who string, s Settings) {
+	t.Helper()
+	if err := db.Tx(context.Background(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `update wa_works set `+set+` where chat_hash = $1`, s.HashHex("chat", who))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorksStatusRepeatsThePaymentDetails(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	// 500 ₸ of an earlier refund are counted: the rest is what the student transfers
+	f.create = func(o WorkOrder) (WorkStatus, error) {
+		st := WorkStatus{OrderID: 41, Status: "awaiting_payment", Price: 1150, Due: 650}
+		st.Kaspi.Name, st.Kaspi.Phone = "Тест А.", "+7 7XX XXX XX XX"
+		return st, nil
+	}
+	quoted(t, s, who)
+	useModel(t, failStep())
+	out := tell(t, s, who, "s-1", "иә")
+	for _, want := range []string{"№41", "500 ₸ есептелді", "дәл *650 ₸*", "+7 7XX XXX XX XX", "Тест А."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("payment instructions lack %q: %q", want, out)
+		}
+	}
+	useModel(t, callStep("order_work", `{"action":"status"}`))
+	out = tell(t, s, who, "s-2", "тапсырысым не болды, қанша аударуым керек?")
+	for _, want := range []string{"№41", "*650 ₸*", "+7 7XX XXX XX XX", "Тест А.", "чекті"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status lacks %q: %q", want, out)
+		}
+	}
+}
+
+func TestWorksRateLimitIsAskedBeforeAnythingIsDone(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	quoted(t, s, who)
+	in := Incoming{ID: "l-1", Chat: who, Sender: who, Text: "иә"}
+	asked := 0
+	r, _, _, ok := worksTurn(context.Background(), s, in, "иә", "kk", workQuoteAsked, false, func() bool { asked++; return false })
+	if !ok || len(r) != 0 || asked != 1 || len(f.created) != 0 || openWork(t, s, who).Phase != workQuoted {
+		t.Fatalf("over the limit: ok=%v replies=%d asked=%d created=%d", ok, len(r), asked, len(f.created))
+	}
+	// a message the dialog does not own never touches the limit here (the agent counts it itself)
+	if _, _, _, ok := worksTurn(context.Background(), s, in, "рахмет", "kk", workQuoteAsked, false, func() bool { asked++; return true }); ok || asked != 1 {
+		t.Fatalf("an unrelated message was taken: ok=%v asked=%d", ok, asked)
+	}
+	r, _, _, ok = worksTurn(context.Background(), s, in, "иә", "kk", workQuoteAsked, false, func() bool { return true })
+	if !ok || len(r) != 1 || len(f.created) != 1 || !strings.Contains(r[0].Text, "Kaspi") {
+		t.Fatalf("within the limit: %+v created=%d", r, len(f.created))
+	}
+}
+
+func TestWorksRejectedReceiptKeepsTheSameOrderOpenForADay(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "j-1")
+	f.status = WorkStatus{OrderID: 41, Status: "pending_admin"}
+	stepDue(t, s)
+	// the admin rejects it: the engine reopens the order
+	f.status = WorkStatus{OrderID: 41, Status: "awaiting_payment", Due: 1150, Rejected: true}
+	stepDue(t, s)
+	stepDue(t, s)
+	box := workOutbox(t, s, who)
+	last := box[len(box)-1].Text
+	for _, want := range []string{"№41", "қабылданбады", "24 сағат", "*1 150 ₸*", "+7 7XX XXX XX XX"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("rejection notice lacks %q: %q", want, last)
+		}
+	}
+	w := openWork(t, s, who)
+	if len(box) != 2 || w.Phase != workAwaiting || !w.Rejected || w.OrderID != 41 {
+		t.Fatalf("after the rejection: box=%d %+v", len(box), w)
+	}
+	var hours float64
+	if err := db.QueryRow(context.Background(), `select extract(epoch from expires_at - now()) / 3600 from wa_works where id = $1::uuid`, w.ID).Scan(&hours); err != nil || hours < 23 || hours > 24.1 {
+		t.Fatalf("the window after a rejection: %.1f h %v", hours, err)
+	}
+	// another receipt goes to the SAME order
+	if out := sendReceipt(t, s, who, "j-2"); !strings.Contains(out, "тексеріп жатырмын") {
+		t.Fatalf("second receipt: %q", out)
+	}
+	f.status = WorkStatus{OrderID: 41, Status: "paid"}
+	stepDue(t, s)
+	if len(f.receipts) != 2 || !strings.HasPrefix(f.receipts[1], "41:") || len(f.created) != 1 || openWork(t, s, who).Phase != workWorking {
+		t.Fatalf("receipts=%v created=%d", f.receipts, len(f.created))
+	}
+}
+
+func TestWorksOrderThatRunsOutOfTimeIsClosedWithAMessage(t *testing.T) {
+	s, f := worksEnv(t)
+	for name, c := range map[string]struct {
+		rejected bool
+		phase    string
+		want     string
+		late     bool
+	}{
+		"no receipt":         {false, workAwaiting, "төлем чегі келмеді", false},
+		"no second receipt":  {true, workAwaiting, "жаңа чек 24 сағат ішінде келмеді", false},
+		"check never ended":  {false, workChecking, "тым ұзаққа созылып кетті", true},
+		"work never arrived": {false, workWorking, "балансыңа қайтарылып", true},
+	} {
+		who := nextChat(false)
+		ordered(t, s, who)
+		w := openWork(t, s, who)
+		w.Phase, w.Rejected = c.phase, c.rejected
+		if err := storeWork(context.Background(), s, who, w, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		setWork(t, "expires_at = now() - interval '1 minute', next_at = now() - interval '1 minute', receipt = 'x'", who, s)
+		if err := sweepWorks(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		expireWorks(context.Background(), s)
+		expireWorks(context.Background(), s)
+		box := workOutbox(t, s, who)
+		if len(box) != 1 || !strings.Contains(box[0].Text, c.want) || !strings.Contains(box[0].Text, "№41") {
+			t.Fatalf("%s: %+v", name, box)
+		}
+		if openWork(t, s, who) != nil {
+			t.Fatalf("%s: the order stayed open", name)
+		}
+		var kept int
+		if err := db.QueryRow(context.Background(), `select count(*) from wa_works where chat_hash = $1 and receipt is not null`, s.HashHex("chat", who)).Scan(&kept); err != nil || kept != 0 {
+			t.Fatalf("%s: the receipt file outlived the order: %d %v", name, kept, err)
+		}
+		old, err := loadClosedWork(context.Background(), s, who)
+		if err != nil || (old != nil) != c.late {
+			t.Fatalf("%s: closed row %+v %v", name, old, err)
+		}
+	}
+	if len(f.created) != 4 {
+		t.Fatalf("orders: %d", len(f.created))
+	}
+}
+
+func TestWorksPollingNeverExtendsTheTimeLimit(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "t-1")
+	f.status = WorkStatus{OrderID: 41, Status: "generating"}
+	stepDue(t, s)
+	id := openWork(t, s, who).ID
+	limit := func() (v time.Time) {
+		if err := db.QueryRow(context.Background(), `select expires_at from wa_works where id = $1::uuid`, id).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	first := limit()
+	if left := time.Until(first); left < 8*time.Hour || left > 9*time.Hour+time.Minute {
+		t.Fatalf("the limit of a paid job: %v", left)
+	}
+	// the engine is unreachable, then answers «still generating»: neither moves the limit
+	f.statusEr = errors.New("works: engine unreachable")
+	stepDue(t, s)
+	f.statusEr = nil
+	stepDue(t, s)
+	stepDue(t, s)
+	if got := limit(); !got.Equal(first) {
+		t.Fatalf("polling moved the limit: %v -> %v", first, got)
+	}
+	if f.statuses < 3 {
+		t.Fatalf("polls: %d", f.statuses)
+	}
+}
+
+func TestWorksUnknownOrderEndsInsteadOfPollingForever(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "u-1")
+	f.status = WorkStatus{OrderID: 41, Status: "pending_admin"}
+	stepDue(t, s)
+	f.statusEr = &WorksError{Code: "order_not_found", Status: 404}
+	stepDue(t, s)
+	polls := f.statuses
+	stepDue(t, s)
+	box := workOutbox(t, s, who)
+	if len(box) != 2 || !strings.Contains(box[1].Text, "№41 табылмады") || openWork(t, s, who) != nil || f.statuses != polls {
+		t.Fatalf("unknown order: box=%+v polls %d -> %d", box, polls, f.statuses)
+	}
+	// a wrong secret is our fault, not the order's: it keeps waiting
+	who = nextChat(false)
+	f.statusEr = nil
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "u-2")
+	f.status = WorkStatus{OrderID: 41, Status: "pending_admin"}
+	stepDue(t, s)
+	f.statusEr = &WorksError{Code: "unauthorized", Status: 401}
+	stepDue(t, s)
+	if w := openWork(t, s, who); w == nil || w.Phase != workChecking {
+		t.Fatalf("a 401 closed the order: %+v", w)
+	}
+}
+
+func TestWorksFileThatIsNotAReceiptAsksForTheReceipt(t *testing.T) {
+	s, f := worksEnv(t)
+	for code, want := range map[string]string{"not_a_receipt": "Kaspi чегіне ұқсамайды", "receipt_rejected": "бұған дейін қабылданбаған"} {
+		who := nextChat(false)
+		ordered(t, s, who)
+		sendReceipt(t, s, who, "x-"+code)
+		f.receipt = &WorksError{Code: code, Status: 422}
+		stepDue(t, s)
+		box := workOutbox(t, s, who)
+		w := openWork(t, s, who)
+		if len(box) != 1 || !strings.Contains(box[0].Text, want) || w == nil || w.Phase != workAwaiting || w.OrderID != 41 {
+			t.Fatalf("%s: %+v %+v", code, box, w)
+		}
+		// the order is alive: the right file is taken
+		f.receipt = nil
+		f.status = WorkStatus{OrderID: 41, Status: "paid"}
+		sendReceipt(t, s, who, "x2-"+code)
+		stepDue(t, s)
+		if openWork(t, s, who).Phase != workWorking {
+			t.Fatalf("%s: the next receipt was not taken", code)
+		}
+	}
+}
+
+func TestWorksResendsTheFilesOfAFinishedOrder(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "e-1")
+	f.files["t1"] = []byte("docx-1")
+	f.status = WorkStatus{OrderID: 41, Status: "done", Files: []WorkFile{{Name: "referat_7.docx", Token: "t1"}}}
+	stepDue(t, s)
+	if box := workOutbox(t, s, who); len(box) != 2 || box[0].Document == nil {
+		t.Fatalf("first delivery: %+v", box)
+	}
+	// the outbox gave up; the student says so. Fresh tokens are fetched and the file goes out again.
+	delete(f.files, "t1")
+	f.files["t2"] = []byte("docx-2")
+	f.status.Files[0].Token = "t2"
+	m := useModel(t, callStep("order_work", `{"action":"resend"}`))
+	out := tell(t, s, who, "e-2", "файл келмеді")
+	if !strings.Contains(out, "№41-ді қайта тексеріп жатырмын") || !strings.Contains(m.allText(0), "action=resend") {
+		t.Fatalf("resend: %q", out)
+	}
+	stepDue(t, s)
+	box := workOutbox(t, s, who)
+	if len(box) != 3 || box[2].Document == nil || string(box[2].Document.Data) != "docx-2" || openWork(t, s, who) != nil {
+		t.Fatalf("second delivery: %+v", box)
+	}
+	// not without end
+	for i := 0; i < 2; i++ {
+		useModel(t, callStep("order_work", `{"action":"resend"}`))
+		tell(t, s, who, fmt.Sprintf("e-3-%d", i), "файл келмеді")
+		stepDue(t, s)
+	}
+	useModel(t, callStep("order_work", `{"action":"status"}`))
+	if out := tell(t, s, who, "e-4", "файл тағы келмеді"); !strings.Contains(out, "бірнеше рет жібердім") || len(f.created) != 1 {
+		t.Fatalf("resend limit: %q", out)
+	}
+	// an order closed by the time limit is asked about again the same way
+	who = nextChat(false)
+	ordered(t, s, who)
+	sendReceipt(t, s, who, "e-5")
+	f.status = WorkStatus{OrderID: 41, Status: "pending_admin"}
+	stepDue(t, s)
+	setWork(t, "expires_at = now() - interval '1 minute', next_at = now() - interval '1 minute'", who, s)
+	expireWorks(context.Background(), s)
+	f.status = WorkStatus{OrderID: 41, Status: "done", Files: []WorkFile{{Name: "referat_7.docx", Token: "t2"}}}
+	useModel(t, callStep("order_work", `{"action":"status"}`))
+	tell(t, s, who, "e-6", "тапсырысым не болды?")
+	stepDue(t, s)
+	box = workOutbox(t, s, who)
+	if last := box[len(box)-1]; last.Document == nil || string(last.Document.Data) != "docx-2" {
+		t.Fatalf("late order: %+v", box)
+	}
+}
+
+func TestWorksRefundLimitIsExplained(t *testing.T) {
+	s, f := worksEnv(t)
+	who := nextChat(false)
+	quoted(t, s, who)
+	f.create = func(WorkOrder) (WorkStatus, error) {
+		return WorkStatus{}, &WorksError{Code: "refund_limit", Status: 429}
+	}
+	useModel(t, failStep())
+	if out := tell(t, s, who, "f-1", "иә"); !strings.Contains(out, "бір тәуліктен кейін") || !strings.Contains(out, "Балансың сақталады") {
+		t.Fatalf("refund limit: %q", out)
+	}
+}
+
+func TestWorksEngineNeedsALongSecret(t *testing.T) {
+	t.Setenv("GYLYM_API_URL", "http://gylym-api:8080")
+	t.Setenv("GYLYM_API_SECRET", strings.Repeat("s", 31))
+	if (gylymAPI{}).Ready() {
+		t.Fatal("a 31-character secret was accepted")
+	}
+	t.Setenv("GYLYM_API_SECRET", strings.Repeat("s", 32))
+	if !(gylymAPI{}).Ready() {
+		t.Fatal("a 32-character secret was refused")
 	}
 }
 
