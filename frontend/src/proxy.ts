@@ -7,11 +7,10 @@ import { isKnownPath } from '@/lib/routes';
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (isKnownPath(pathname)) return NextResponse.next();
-  // the origin the client used (Host / X-Forwarded-Host): a rewrite to any other origin, even «localhost» for 127.0.0.1, is
-  // proxied over the network instead of being answered inside the app
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || req.nextUrl.host;
-  const proto = req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '');
-  return NextResponse.rewrite(new URL('/not-found-page', `${proto}://${host}`), { status: 404 });
+  // the request's own URL with another path: only a destination on the request's own origin is answered inside the app
+  const url = req.nextUrl.clone();
+  url.pathname = '/not-found-page';
+  return NextResponse.rewrite(url, { status: 404 });
 }
 
 // not the API, the framework's files, or anything with an extension (robots.txt, sitemap.xml, sw.js, manifest, icons)
