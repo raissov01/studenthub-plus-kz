@@ -10,7 +10,9 @@
 package reader
 
 import (
+	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"log"
@@ -37,6 +39,16 @@ const Feature = "reader"
 const (
 	// MaxPerBook caps the live marks of one student in one book.
 	MaxPerBook = 3000
+	// MaxRowsPerBook caps the stored rows (live marks and tombstones) of one student in one book, so one book's
+	// state always fits in one bounded answer.
+	MaxRowsPerBook = 2 * MaxPerBook
+	// MaxBytesPerBook caps the stored mark data of one student in one book (live marks and tombstones).
+	MaxBytesPerBook = 4 << 20
+	// MaxRowsPerUser and MaxBytesPerUser cap one student's marks over all books (disk use of one account).
+	MaxRowsPerUser  = 30000
+	MaxBytesPerUser = 16 << 20
+	// StateReaders is how many book states the server builds at once: each one is held in memory whole.
+	StateReaders = 4
 	// MaxBatch caps the upserts (and, separately, the deletions) of one sync request.
 	MaxBatch = 100
 	// MaxBody is the largest sync request body.
@@ -63,7 +75,27 @@ var (
 	msgLimit    = httpx.Msg{KK: "Бұл кітапта белгі тым көп. Біразын өшіріңіз.", RU: "В этой книге слишком много пометок. Удалите часть."}
 	msgNotFound = httpx.Msg{KK: "Белгі табылмады.", RU: "Пометка не найдена."}
 	msgBook     = httpx.Msg{KK: "Кітап табылмады.", RU: "Книга не найдена."}
+	msgQuota    = httpx.Msg{KK: "Белгілерге арналған орын толды. Біразын өшіріңіз.", RU: "Место для пометок закончилось. Удалите часть."}
 )
+
+//go:embed books.txt
+var booksTxt string
+
+// library is the set of book ids the reader accepts (books.txt, from the frontend catalogue): any other id is a 404,
+// so one account cannot spread marks over an unbounded number of made-up books.
+var library = func() map[string]bool {
+	m := map[string]bool{}
+	sc := bufio.NewScanner(strings.NewReader(booksTxt))
+	for sc.Scan() {
+		if l := strings.TrimSpace(sc.Text()); l != "" && !strings.HasPrefix(l, "#") {
+			m[l] = true
+		}
+	}
+	return m
+}()
+
+// stateSem bounds the book states built at the same time (each is assembled in memory before it is written).
+var stateSem = make(chan struct{}, StateReaders)
 
 var (
 	fileRe = regexp.MustCompile(`^[0-9]{1,12}$`)
@@ -145,7 +177,7 @@ func limited(w http.ResponseWriter, r *http.Request, key string, n int) bool {
 
 func fileOf(w http.ResponseWriter, r *http.Request) (string, bool) {
 	f := r.PathValue("file")
-	if !fileRe.MatchString(f) {
+	if !fileRe.MatchString(f) || !library[f] {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", msgBook)
 		return "", false
 	}
@@ -272,18 +304,46 @@ func clean(a Annotation) ([]byte, bool) {
 
 // ---------- handlers ----------
 
-// state: GET /api/reader/books/{file} — the student's marks in this book (with tombstones, so another device
-// drops what was deleted here) and the saved position.
+// state: GET /api/reader/books/{file}[?offset=&limit=] — the student's marks in this book (with tombstones, so
+// another device drops what was deleted here) and the saved position. A book holds at most MaxRowsPerBook rows and
+// MaxBytesPerBook of data, so the default page (MaxRowsPerBook) is the whole book; `next` is the offset of the
+// following page when there is one.
 func state(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	file, ok := fileOf(w, r)
 	if !ok {
 		return
 	}
+	q := r.URL.Query()
+	offset, limit := 0, MaxRowsPerBook
+	if s := q.Get("offset"); s != "" {
+		v, err := strconv.Atoi(s)
+		if err != nil || v < 0 || v > MaxRowsPerBook {
+			httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
+			return
+		}
+		offset = v
+	}
+	if s := q.Get("limit"); s != "" {
+		v, err := strconv.Atoi(s)
+		if err != nil || v < 1 || v > MaxRowsPerBook {
+			httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)
+			return
+		}
+		limit = v
+	}
+	ctx := r.Context()
+	select {
+	case stateSem <- struct{}{}:
+		defer func() { <-stateSem }()
+	case <-ctx.Done():
+		return
+	}
 	items := []Annotation{}
 	var prog *Progress
-	ctx := r.Context()
+	var next *int
 	err := db.WithUser(ctx, u.ID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select `+cols+` from reader_annotations where user_id = $1 and file_id = $2 order by page, created_at, id`, u.ID, file)
+		rows, err := tx.Query(ctx, `select `+cols+` from reader_annotations where user_id = $1 and file_id = $2
+			order by page, created_at, id offset $3 limit $4`, u.ID, file, offset, limit+1)
 		if err != nil {
 			return err
 		}
@@ -297,6 +357,11 @@ func state(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		if err := rows.Err(); err != nil {
 			return err
+		}
+		if len(items) > limit {
+			items = items[:limit]
+			n := offset + limit
+			next = &n
 		}
 		var p Progress
 		err = tx.QueryRow(ctx, `select file_id, page, pages, zoom, mode, updated_at from reader_progress where user_id = $1 and file_id = $2`, u.ID, file).
@@ -312,7 +377,7 @@ func state(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "state", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "progress": prog, "max": MaxPerBook})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "progress": prog, "max": MaxPerBook, "next": next})
 }
 
 type deletion struct {
@@ -369,7 +434,7 @@ func syncBatch(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if limited(w, r, "reader:sync:u:"+strconv.FormatInt(u.ID, 10), SyncPerHour) {
 		return
 	}
-	errLimit := errors.New("limit")
+	errLimit, errQuota := errors.New("limit"), errors.New("quota")
 	ids := make([]string, 0, len(seen))
 	for id := range seen {
 		ids = append(ids, id)
@@ -385,21 +450,33 @@ func syncBatch(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			and updated_at < now() - $3::int * interval '1 day'`, u.ID, file, TombstoneDays); err != nil {
 			return err
 		}
-		newIDs := make([]string, 0, len(ups))
+		newIDs, newBytes := 0, 0
 		for _, x := range ups {
 			if !x.a.Deleted {
-				newIDs = append(newIDs, x.a.ID)
+				newIDs++
 			}
+			newBytes += len(x.data)
 		}
-		if len(newIDs) > 0 {
-			// live marks after this batch: the ones stored now that this batch does not touch, plus the batch's live ones
-			var others int
-			if err := tx.QueryRow(ctx, `select count(*) from reader_annotations where user_id = $1 and file_id = $2 and not deleted
-				and not (id = any($3))`, u.ID, file, ids).Scan(&others); err != nil {
+		if len(ups) > 0 {
+			// what is stored after this batch: the rows it does not touch, plus its own upserts (tombstones included,
+			// they are rows with data too). Deletions alone never grow anything, so they always pass.
+			var live, rows, bytes, userRows, userBytes int
+			if err := tx.QueryRow(ctx, `select
+					count(*) filter (where file_id = $2 and not deleted),
+					count(*) filter (where file_id = $2),
+					coalesce(sum(octet_length(data::text)) filter (where file_id = $2), 0),
+					count(*),
+					coalesce(sum(octet_length(data::text)), 0)
+				from reader_annotations where user_id = $1 and not (file_id = $2 and id = any($3))`, u.ID, file, ids).
+				Scan(&live, &rows, &bytes, &userRows, &userBytes); err != nil {
 				return err
 			}
-			if others+len(newIDs) > MaxPerBook {
+			if live+newIDs > MaxPerBook {
 				return errLimit
+			}
+			if rows+len(ups) > MaxRowsPerBook || bytes+newBytes > MaxBytesPerBook ||
+				userRows+len(ups) > MaxRowsPerUser || userBytes+newBytes > MaxBytesPerUser {
+				return errQuota
 			}
 		}
 		for _, x := range ups {
@@ -435,6 +512,8 @@ func syncBatch(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	switch {
 	case errors.Is(err, errLimit):
 		httpx.Error(w, r, http.StatusConflict, "limit_reached", msgLimit)
+	case errors.Is(err, errQuota):
+		httpx.Error(w, r, http.StatusConflict, "quota_reached", msgQuota)
 	case err != nil:
 		fail(w, r, "sync", err)
 	default:

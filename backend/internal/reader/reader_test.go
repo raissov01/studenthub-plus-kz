@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,9 +64,9 @@ func TestClean(t *testing.T) {
 	bad := []Annotation{
 		ann("circle", `{}`),
 		ann("highlight", `{"rects":[[0.1,0.2,0.5,0.03]],"quote":""}`),
-		ann("highlight", `{"rects":[[0.9,0.2,0.5,0.03]],"quote":"x"}`),     // runs off the page
-		ann("highlight", `{"rects":[[-0.1,0.2,0.5,0.03]],"quote":"x"}`),    // negative
-		ann("highlight", `{"rects":[],"quote":"x"}`),                        // nowhere
+		ann("highlight", `{"rects":[[0.9,0.2,0.5,0.03]],"quote":"x"}`),                // runs off the page
+		ann("highlight", `{"rects":[[-0.1,0.2,0.5,0.03]],"quote":"x"}`),               // negative
+		ann("highlight", `{"rects":[],"quote":"x"}`),                                  // nowhere
 		ann("highlight", `{"rects":[[0.1,0.2,0.5,0.03]],"quote":"x","script":"<b>"}`), // unknown key
 		ann("highlight", `{"rects":[],"quote":"x","anchor":{"block":"b 1","start":0,"end":3}}`),
 		ann("highlight", `{"rects":[],"quote":"x","anchor":{"block":"b1","start":5,"end":5}}`),
@@ -348,10 +349,10 @@ func TestValidationAndLimits(t *testing.T) {
 	}
 	// progress validation
 	for name, body := range map[string]any{
-		"page 0":      map[string]any{"page": 0},
+		"page 0":       map[string]any{"page": 0},
 		"page > pages": map[string]any{"page": 10, "pages": 5},
-		"zoom":        map[string]any{"page": 1, "zoom": 9},
-		"mode":        map[string]any{"page": 1, "mode": "scroll"},
+		"zoom":         map[string]any{"page": 1, "zoom": 9},
+		"mode":         map[string]any{"page": 1, "mode": "scroll"},
 	} {
 		if w := do(t, "PUT", "/api/reader/books/131/progress", u, body); w.Code != 400 {
 			t.Errorf("progress %s: %d", name, w.Code)
@@ -360,17 +361,17 @@ func TestValidationAndLimits(t *testing.T) {
 	// the per-book cap: fill to the limit directly, then one more through the API is refused, an edit still passes
 	err := db.Tx(ctx(), func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx(), `insert into reader_annotations (user_id, file_id, id, page, kind, data, rev)
-			select $1, '132', 'fill-' || lpad(g::text, 7, '0'), 1, 'bookmark', '{"label":""}', 1 from generate_series(1, $2) g`, u, MaxPerBook)
+			select $1, '120', 'fill-' || lpad(g::text, 7, '0'), 1, 'bookmark', '{"label":""}', 1 from generate_series(1, $2) g`, u, MaxPerBook)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := do(t, "POST", "/api/reader/books/132/sync", u, map[string]any{"upserts": []any{hl("over-0000001", 1, "x")}}); w.Code != 409 || w.code() != "limit_reached" {
+	if w := do(t, "POST", "/api/reader/books/120/sync", u, map[string]any{"upserts": []any{hl("over-0000001", 1, "x")}}); w.Code != 409 || w.code() != "limit_reached" {
 		t.Fatalf("cap: %d %s", w.Code, w.Body)
 	}
 	edit := map[string]any{"id": "fill-0000001", "page": 2, "kind": "bookmark", "rev": 5, "data": map[string]any{"label": "Ch. 2"}}
-	if w := do(t, "POST", "/api/reader/books/132/sync", u, map[string]any{"upserts": []any{edit}}); w.Code != 200 {
+	if w := do(t, "POST", "/api/reader/books/120/sync", u, map[string]any{"upserts": []any{edit}}); w.Code != 200 {
 		t.Fatalf("edit at the cap: %d %s", w.Code, w.Body)
 	}
 	// the rate limit answers 429 with Retry-After
@@ -393,11 +394,169 @@ func TestConsentAndSwitch(t *testing.T) {
 		_, err := tx.Exec(ctx(), `update users set consent_at = null where id = $1`, u)
 		return err
 	})
-	if w := do(t, "POST", "/api/reader/books/1/sync", u, map[string]any{"upserts": []any{hl("cons-0000001", 1, "x")}}); w.Code != 403 {
+	if w := do(t, "POST", "/api/reader/books/121/sync", u, map[string]any{"upserts": []any{hl("cons-0000001", 1, "x")}}); w.Code != 403 {
 		t.Fatalf("no consent: %d", w.Code)
 	}
 	t.Setenv("FEATURE_READER", "off")
 	if w := do(t, "GET", "/api/reader/books", u, nil); w.Code != 404 {
 		t.Fatalf("off: %d", w.Code)
+	}
+}
+
+// TestBooksMatchCatalogue keeps books.txt equal to the hosted PDFs of the frontend catalogue (the rule of
+// frontend/src/features/reader/books.ts bookIdOf). Regenerate books.txt from the printed list when it fails.
+func TestBooksMatchCatalogue(t *testing.T) {
+	src, err := os.ReadFile("../../../frontend/src/lib/data/files-swr.ts")
+	if err != nil {
+		t.Skipf("frontend catalogue not here: %v", err)
+	}
+	want := map[string]bool{}
+	pdf := regexp.MustCompile(`(?i)^([0-9]{1,12})_[^/\\?#\s]*\.pdf$`)
+	for _, m := range regexp.MustCompile(`paths: '([^']*)'`).FindAllStringSubmatch(string(src), -1) {
+		for _, p := range strings.Split(m[1], "|") {
+			if g := pdf.FindStringSubmatch(p); g != nil {
+				want[g[1]] = true
+			}
+		}
+	}
+	if len(want) < 100 {
+		t.Fatalf("catalogue parse found only %d books", len(want))
+	}
+	var missing, extra []string
+	for id := range want {
+		if !library[id] {
+			missing = append(missing, id)
+		}
+	}
+	for id := range library {
+		if !want[id] {
+			extra = append(extra, id)
+		}
+	}
+	if len(missing)+len(extra) > 0 {
+		t.Fatalf("books.txt is out of step with files-swr.ts: missing %v, extra %v", missing, extra)
+	}
+}
+
+func TestUnknownBook(t *testing.T) {
+	u := newUser(t)
+	// a well-formed id that is not a hosted book is a 404 on every route, and nothing is stored
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/api/reader/books/999999", nil},
+		{"POST", "/api/reader/books/999999/sync", map[string]any{"upserts": []any{hl("unkn-0000001", 1, "x")}}},
+		{"PUT", "/api/reader/books/999999/progress", map[string]any{"page": 1}},
+		{"DELETE", "/api/reader/books/999999/annotations/unkn-0000001", nil},
+	} {
+		if w := do(t, c.method, c.path, u, c.body); w.Code != 404 {
+			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+	var n int
+	_ = db.Tx(ctx(), func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx(), `select (select count(*) from reader_annotations where user_id = $1) + (select count(*) from reader_progress where user_id = $1)`, u).Scan(&n)
+	})
+	if n != 0 {
+		t.Fatalf("rows for an unknown book: %d", n)
+	}
+}
+
+func bigInk(id string, rev int64, deleted bool) map[string]any {
+	pts := make([][]float64, 1400) // ~42 KB encoded, under MaxData
+	for i := range pts {
+		pts[i] = []float64{0.123456789, 0.987654321, 0.5}
+	}
+	return map[string]any{"id": id, "page": 1, "kind": "ink", "rev": rev, "deleted": deleted,
+		"data": map[string]any{"tool": "pen", "width": 0.004, "points": pts}}
+}
+
+func TestByteQuotaAndTombstones(t *testing.T) {
+	u := newUser(t)
+	// ~45 KB marks: the per-book byte quota stops the book long before the 3000-mark cap, and tombstones count too
+	// (they are rows with data, which a client could otherwise send without end)
+	sent, refused := 0, false
+	for b := 0; b < 20 && !refused; b++ {
+		var batch []any
+		for i := 0; i < 10; i++ {
+			batch = append(batch, bigInk(fmt.Sprintf("big-%03d-%04d", b, i), 1, i%2 == 1))
+		}
+		w := do(t, "POST", "/api/reader/books/131/sync", u, map[string]any{"upserts": batch})
+		switch {
+		case w.Code == 200:
+			sent += len(batch)
+		case w.Code == 409 && w.code() == "quota_reached":
+			refused = true
+		default:
+			t.Fatalf("batch %d: %d %s", b, w.Code, w.Body)
+		}
+	}
+	if !refused {
+		t.Fatal("byte quota never reached")
+	}
+	var bytes int
+	_ = db.Tx(ctx(), func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx(), `select coalesce(sum(octet_length(data::text)), 0) from reader_annotations where user_id = $1 and file_id = '131'`, u).Scan(&bytes)
+	})
+	if bytes > MaxBytesPerBook || sent == 0 {
+		t.Fatalf("stored %d bytes in %d marks (quota %d)", bytes, sent, MaxBytesPerBook)
+	}
+	// deletions still pass over the quota, and free room for new marks
+	var dels []any
+	for i := 0; i < 10; i += 2 {
+		dels = append(dels, map[string]any{"id": fmt.Sprintf("big-000-%04d", i), "rev": 5})
+	}
+	if w := do(t, "POST", "/api/reader/books/131/sync", u, map[string]any{"deletes": dels}); w.Code != 200 {
+		t.Fatalf("delete over quota: %d %s", w.Code, w.Body)
+	}
+	// another book has its own quota
+	if w := do(t, "POST", "/api/reader/books/123/sync", u, map[string]any{"upserts": []any{bigInk("other-book-01", 1, false)}}); w.Code != 200 {
+		t.Fatalf("other book: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestStatePages(t *testing.T) {
+	u := newUser(t)
+	err := db.Tx(ctx(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx(), `insert into reader_annotations (user_id, file_id, id, page, kind, data, rev, deleted)
+			select $1, '121', 'page-' || lpad(g::text, 7, '0'), 1 + g % 7, 'bookmark', '{"label":""}', 1, g % 5 = 0 from generate_series(1, 25) g`, u)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the default page is the whole book
+	w := do(t, "GET", "/api/reader/books/121", u, nil)
+	if len(items(t, w)) != 25 || w.json(t)["next"] != nil {
+		t.Fatalf("default page: %s", w.Body)
+	}
+	seen := map[string]bool{}
+	path := "/api/reader/books/121?limit=10"
+	for pages := 0; ; pages++ {
+		if pages > 5 {
+			t.Fatal("pages never end")
+		}
+		w := do(t, "GET", path, u, nil)
+		got := items(t, w)
+		if w.Code != 200 || len(got) > 10 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		for _, a := range got {
+			seen[a["id"].(string)] = true
+		}
+		next := w.json(t)["next"]
+		if next == nil {
+			break
+		}
+		path = fmt.Sprintf("/api/reader/books/121?limit=10&offset=%d", int(next.(float64)))
+	}
+	if len(seen) != 25 {
+		t.Fatalf("paged through %d of 25", len(seen))
+	}
+	for _, q := range []string{"limit=0", "limit=99999", "offset=-1", "offset=x"} {
+		if w := do(t, "GET", "/api/reader/books/121?"+q, u, nil); w.Code != 400 {
+			t.Errorf("%s: %d", q, w.Code)
+		}
 	}
 }
