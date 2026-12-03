@@ -354,60 +354,75 @@ func enqueue(ctx context.Context, s Settings, msgs []OutMsg) error {
 	if len(s.Key) != 32 {
 		return errCipher
 	}
-	return db.Tx(ctx, func(tx pgx.Tx) error {
-		for _, m := range msgs {
-			address := NormalizeChat(m.Chat)
-			if address == "" {
-				continue
-			}
-			group := strings.HasSuffix(address, "@g.us")
-			if m.privateKind == "certificate" && !reUUID.MatchString(m.certificateLinkGeneration) {
-				continue
-			}
-			switch m.privateKind {
-			case "certificate", "reminder":
-				if m.privateUserID <= 0 || group {
-					continue
-				}
-			case "":
-				if m.privateUserID != 0 || !group && (m.Document != nil || legacyPrivateNotice.MatchString(m.Text)) {
-					continue
-				}
-			default:
-				continue
-			}
-			enc, err := s.Seal(m.privateUserID, address)
-			if err != nil {
-				return err
-			}
-			var name, mime string
-			var data []byte
-			if m.Document != nil {
-				name, mime, data = m.Document.FileName, m.Document.Mime, m.Document.Data
-			}
-			if m.privateUserID != 0 {
-				// The certificate lookup or reminder calculation may have completed after
-				// unlinking. Acquire the exact binding before accepting this delivery.
-				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind,private_user_id,private_chat_hash,certificate_link_generation)
-					select $1,$2,$3,$4,$5,$6,l.user_id,l.chat_hash,nullif($9,'')::uuid from wa_links l join users u on u.id=l.user_id
-					where l.user_id=$7 and l.chat_hash=$8 and u.deleted_at is null and u.consent_at is not null
-					and not exists(select 1 from user_blocks b where b.user_id=l.user_id)
-					and ($6 <> 'reminder' or l.remind_lessons)
-					and ($6 <> 'certificate' or exists(select 1 from platonus_links p
-						where p.user_id=l.user_id and p.link_generation=nullif($9,'')::uuid))
-					for key share of l`,
-					enc, clipRunes(m.Text, 4000), name, mime, data, m.privateKind, m.privateUserID,
-					s.Hash("chat", address), m.certificateLinkGeneration)
-			} else {
-				_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind)
-					values ($1,$2,$3,$4,$5,'general')`, enc, clipRunes(m.Text, 4000), name, mime, data)
-			}
-			if err != nil {
-				return err
-			}
+	return db.Tx(ctx, func(tx pgx.Tx) error { return enqueueIn(ctx, tx, s, msgs) })
+}
+
+// enqueueIn is enqueue inside the caller's transaction (a producer that must mark its own row in the same commit).
+func enqueueIn(ctx context.Context, tx pgx.Tx, s Settings, msgs []OutMsg) error {
+	if len(s.Key) != 32 {
+		return errCipher
+	}
+	for _, m := range msgs {
+		address := NormalizeChat(m.Chat)
+		if address == "" {
+			continue
 		}
-		return nil
-	})
+		group := strings.HasSuffix(address, "@g.us")
+		if m.privateKind == "certificate" && !reUUID.MatchString(m.certificateLinkGeneration) {
+			continue
+		}
+		switch m.privateKind {
+		case "certificate", "reminder":
+			if m.privateUserID <= 0 || group {
+				continue
+			}
+		case "work":
+			// A paid work belongs to the private chat that ordered it; no account is involved.
+			if m.privateUserID != 0 || group {
+				continue
+			}
+		case "":
+			if m.privateUserID != 0 || !group && (m.Document != nil || legacyPrivateNotice.MatchString(m.Text)) {
+				continue
+			}
+		default:
+			continue
+		}
+		enc, err := s.Seal(m.privateUserID, address)
+		if err != nil {
+			return err
+		}
+		var name, mime string
+		var data []byte
+		if m.Document != nil {
+			name, mime, data = m.Document.FileName, m.Document.Mime, m.Document.Data
+		}
+		if m.privateUserID != 0 {
+			// The certificate lookup or reminder calculation may have completed after
+			// unlinking. Acquire the exact binding before accepting this delivery.
+			_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind,private_user_id,private_chat_hash,certificate_link_generation)
+				select $1,$2,$3,$4,$5,$6,l.user_id,l.chat_hash,nullif($9,'')::uuid from wa_links l join users u on u.id=l.user_id
+				where l.user_id=$7 and l.chat_hash=$8 and u.deleted_at is null and u.consent_at is not null
+				and not exists(select 1 from user_blocks b where b.user_id=l.user_id)
+				and ($6 <> 'reminder' or l.remind_lessons)
+				and ($6 <> 'certificate' or exists(select 1 from platonus_links p
+					where p.user_id=l.user_id and p.link_generation=nullif($9,'')::uuid))
+				for key share of l`,
+				enc, clipRunes(m.Text, 4000), name, mime, data, m.privateKind, m.privateUserID,
+				s.Hash("chat", address), m.certificateLinkGeneration)
+		} else {
+			kind := "general"
+			if m.privateKind == "work" {
+				kind = "work"
+			}
+			_, err = tx.Exec(ctx, `insert into wa_outbox(chat_enc,body,doc_name,doc_mime,doc_data,delivery_kind)
+				values ($1,$2,$3,$4,$5,$6)`, enc, clipRunes(m.Text, 4000), name, mime, data, kind)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // deliverable hands out what is due (new, or unacknowledged for RetryAfter); each call counts a try.

@@ -169,6 +169,7 @@ type v2Turn struct {
 	senderKey  string
 	dry        bool
 	memReq     *ContextRequest // the memory scope of this turn (private)
+	asked      string          // LastAsked after this turn: the paid-work quote, when it was shown
 
 	replies   []Reply
 	summaries []string
@@ -218,7 +219,30 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 				"action": pEnum("What to do.", "enable", "disable", "status", "reminders_on", "reminders_off", "confirm", "decline", "help"),
 				"code":   pStr("Group code for enable, empty otherwise."),
 			}, "action"), e.runGroupTimetable)
+		if worksOn() {
+			add(tool("order_work", "Someone asks for a ready-made presentation or referat to be made for them. Such orders work only in a private chat: the server tells them to write privately.",
+				map[string]any{}), func(context.Context, json.RawMessage) (chat.AgentToolResult, error) {
+				e.kinds = append(e.kinds, "order_work")
+				if e.dry {
+					return chat.AgentToolResult{Output: "(dry-run)", Final: true}, nil
+				}
+				e.replies = append(e.replies, text(workPrivateOnly(e.lang))...)
+				e.summaries = append(e.summaries, "The user was told to order in a private chat.")
+				return chat.AgentToolResult{Output: "The user was told to write privately.", Final: true}, nil
+			})
+		}
 	} else {
+		if worksOn() && !e.materialTurn() && !e.in.Forwarded {
+			add(tool("order_work", "Order a paid, ready-made work for the student: a presentation file (kind=deck) or a referat document (kind=referat). Call it when the student wants the finished file made for them, when they answer a question of an open order draft, or change an order that is not paid yet. Pass only what the student said; leave the rest empty. The server asks for what is missing, shows the price and waits for the student's own yes: you never confirm, never create the order and never name a price. action=status reports an open order, action=cancel stops an unpaid one.",
+				map[string]any{
+					"action": pEnum("order = start or change the order (default); status = where the order is; resend = the file of a finished order did not arrive; cancel = stop an unpaid order.", "order", "status", "resend", "cancel"),
+					"kind":   pEnum("deck = presentation / slides; referat = a referat document; empty if the student did not say.", "", "deck", "referat"),
+					"topic":  pStr("The topic in the student's words, empty if not given."),
+					"size":   pInt("Slides (deck) or pages (referat) ONLY if the student stated the number, otherwise 0. Never invent it."),
+					"lang":   pEnum("Language of the work, only if the student asked for one.", "", "kk", "ru", "en"),
+					"photos": pBool("Deck only: true if the student asked for photos / pictures, false if they asked for none."),
+				}), e.runOrderWork)
+		}
 		if e.personalOK() {
 			add(tool("timetable", "Show the student's OWN class timetable for today or tomorrow ONLY. For any other day (the day after tomorrow, a weekday, a date) do not call it: say honestly that you can show today and tomorrow, and point to the Timetable section of SIVA. The result is sent to the chat by the server.",
 				map[string]any{"day": pEnum("Which day.", "today", "tomorrow")}, "day"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
@@ -393,6 +417,29 @@ func (e *v2Turn) runAction(ctx context.Context, a chat.WAAction, personal bool) 
 		// Nothing was produced (for example a calculation without numbers): the model asks the user.
 		return chat.AgentToolResult{Output: "the tool produced no answer; ask the user one short clarifying question"}, nil
 	}
+	e.replies = append(e.replies, out...)
+	e.summaries = append(e.summaries, summary)
+	return chat.AgentToolResult{Output: summary, Final: true}, nil
+}
+
+// runOrderWork fills the paid-work draft (works.go). The server's reply is the answer; an order is never created here.
+func (e *v2Turn) runOrderWork(ctx context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
+	var a workArgs
+	if json.Unmarshal(raw, &a) != nil {
+		return chat.AgentToolResult{Output: "invalid arguments"}, nil
+	}
+	e.kinds = append(e.kinds, "order_work")
+	if e.dry {
+		return chat.AgentToolResult{Output: "(dry-run) executed", Final: true}, nil
+	}
+	if !worksOn() || e.group {
+		return chat.AgentToolResult{Output: "tool unavailable"}, nil
+	}
+	out, summary := worksTool(ctx, e.s, e.in, e.q, e.lang, a)
+	if w, err := loadWork(ctx, e.s, e.in.Chat); err == nil && w != nil && w.Phase == workQuoted {
+		e.asked = workQuoteAsked
+	}
+	e.executed++
 	e.replies = append(e.replies, out...)
 	e.summaries = append(e.summaries, summary)
 	return chat.AgentToolResult{Output: summary, Final: true}, nil
@@ -822,6 +869,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	case privateOn():
 		state = append(state, "The account is NOT linked: personal tools are unavailable; account_link_help explains linking. Quizzes and general help work without an account.")
 	}
+	state = append(state, worksStateLines(ctx, s, in)...)
 	if t := thread.Task; t.Kind == "quiz" {
 		state = append(state, fmt.Sprintf("Open quiz task: topic=%q total=%d parts=%d per_part=%d lang=%s source=%s waiting_for=%q. A new request on another subject replaces it.", clipRunes(t.Topic, 80), t.Total, t.Parts, t.PerPart, t.Lang, t.Source, thread.Waiting))
 	}
@@ -871,7 +919,8 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		quizDone = quizDone || k == "quiz"
 	}
 	if !quizDone {
-		thread.LastAsked = ""
+		// e.asked: the paid-work quote is this turn's question (works.go); anything else clears it.
+		thread.LastAsked = e.asked
 	}
 	// An open journal or certificate dialog ends unless this turn continued it.
 	if sess != nil && (sess.Flow == "grades" || certOpen) {
@@ -1118,6 +1167,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	if in.SenderAdmin {
 		state = append(state, "The sender is a group admin.")
 	}
+	state = append(state, worksStateLines(ctx, s, in)...)
 	res, err := e.run(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone)
 	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
 	switch {

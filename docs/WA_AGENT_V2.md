@@ -34,6 +34,7 @@ message -> deterministic guards -> context -> model (tools) -> executor -> resul
 | --- | --- | --- | --- |
 | `quiz` (topic, source, total, parts, per_part, split, lang) | private | yes | `executeAgentAction` quiz (asks for missing slots, jobs for 40+ questions) |
 | `job_status`, `cancel_job` | private | yes | agent job status / cancel |
+| `order_work` (action, kind, topic, size, lang, photos) | private (group: only «write privately») | yes | paid presentation / referat (`works.go`, `FEATURE_WA_WORKS`); fills the draft and shows the quote, never creates the order: that needs the student's own yes right after the quote; `status` / `resend` look again at a closed order and resend its files |
 | `timetable` (day) | private, linked account | yes | the account's own timetable |
 | `grades` (request) | private, linked account | yes | the journal; the model never sees the numbers |
 | `certificate` (request) | private, linked account | yes | only STARTS the dialog; the confirmation is the user's own next message |

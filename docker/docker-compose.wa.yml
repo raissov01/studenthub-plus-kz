@@ -1,0 +1,27 @@
+# Paid works for the WhatsApp agent (FEATURE_WA_WORKS, docs/WHATSAPP_BOT.md «Ақылы жұмыстар»): joins the API to the
+# Docker network it shares with the gylym-bot engine, so GYLYM_API_URL=http://gylym-api:8080 resolves.
+#
+# The calls are made by the API container (internal/wabot works*.go run inside the backend), not by `wabot`.
+#
+# NOT part of the default stack and never picked up by itself: the network is external and `docker compose up`
+# fails when it does not exist. Use it only on a server where the engine runs:
+#
+#   docker network create gylym-wa            # once; gylym-bot's docker-compose.wa.yml uses the same name
+#   docker compose -f docker-compose.yml -f docker-compose.wa.yml up -d api
+#
+# docker/vps-apply.sh reads only docker-compose.yml and a server-local docker-compose.override.yml: for deploys
+# through it, put the two stanzas below into that override file on the server (next to any network it already adds).
+#
+# GYLYM_WA_NETWORK in ./.env names another network (default gylym-wa). `default` is listed explicitly: a service
+# that names its networks leaves the default one otherwise, and the API would lose Postgres.
+
+services:
+  api:
+    networks:
+      default: {}
+      gylym-wa: {}
+
+networks:
+  gylym-wa:
+    external: true
+    name: ${GYLYM_WA_NETWORK:-gylym-wa}
