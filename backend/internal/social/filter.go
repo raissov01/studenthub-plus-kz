@@ -48,7 +48,7 @@ func cleanText(s string, min, max int) (string, bool) {
 	return s, n >= min && n <= max
 }
 
-// cleanLink accepts an absolute http(s) URL of at most 500 bytes; "" stays "".
+// cleanLink accepts an absolute http(s) URL whose normalized form is at most 500 bytes; "" stays "".
 func cleanLink(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -58,7 +58,12 @@ func cleanLink(raw string) (string, bool) {
 	if err != nil || len(raw) > 500 || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return "", false
 	}
-	return u.String(), true
+	// u.String() percent-encodes non-ASCII (Cyrillic ~3x); the DB check is on the stored, normalized form
+	norm := u.String()
+	if len(norm) > 500 {
+		return "", false
+	}
+	return norm, true
 }
 
 // domainOf is the host of a link without "www.".

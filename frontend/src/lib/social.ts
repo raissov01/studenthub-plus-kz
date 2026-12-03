@@ -46,7 +46,7 @@ export const isVariant = (v: unknown): v is ReactionVariant => v === 'votes' || 
 
 /* ---------- limits (the server's; docs/api/social.md) ---------- */
 
-export const SOCIAL_LIMITS = { bodyMin: 10, body: 4000, title: 200, link: 2048, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 500, depth: 3, deadlineDays: 30 };
+export const SOCIAL_LIMITS = { bodyMin: 10, body: 4000, title: 200, link: 500, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 500, depth: 3, deadlineDays: 30 };
 
 /* ---------- feed query ---------- */
 
@@ -102,6 +102,36 @@ export function reactReducer<T extends Reactable>(s: T, a: ReactAction): T {
     my.saved = a.saved;
   }
   return { ...s, counts: c, my };
+}
+
+/** Serializes the requests of one reaction target (per kind: vote / like / save): while one is in flight only the latest
+    intent is remembered and sent after it, so the server ends in the state of the last tap. `snap` is whatever the caller
+    needs to put back (taken when the kind went from idle to busy); a failure drops the remembered intent. `last` tells
+    whether the answer belongs to the newest tap, i.e. may be applied over the optimistic state. */
+export function createReactQueue<A extends { type: string }, R, S>(
+  send: (a: A) => Promise<R>,
+  on: { done: (a: A, r: R, last: boolean) => void; fail: (a: A, e: unknown, snap: S) => void },
+) {
+  const st = new Map<string, { busy: boolean; next?: A; snap?: S }>();
+  const run = async (a: A, s: { busy: boolean; next?: A; snap?: S }): Promise<void> => {
+    for (let cur: A | undefined = a; cur; ) {
+      let r: R;
+      try { r = await send(cur); } catch (e) { s.next = undefined; s.busy = false; on.fail(cur, e, s.snap as S); return; }
+      const n: A | undefined = s.next;
+      s.next = undefined;
+      on.done(cur, r, !n);
+      cur = n;
+    }
+    s.busy = false;
+  };
+  return (a: A, snap: S): void => {
+    let s = st.get(a.type);
+    if (!s) { s = { busy: false }; st.set(a.type, s); }
+    if (s.busy) { s.next = a; return; }
+    s.busy = true;
+    s.snap = snap;
+    void run(a, s);
+  };
 }
 
 /** the server's counts and «my» over an item (the reply of /vote, /like, /save) */
@@ -236,12 +266,16 @@ export function deadlineDays(ymd: string | null, today = almatyYmd()): number | 
 export interface PostDraft { topic: string; title: string; body: string; link: string }
 export type DraftIssue = 'topic' | 'title' | 'body_short' | 'body_long' | 'link' | 'images' | 'uploading';
 
+function safeEncodedLength(v: string): number {
+  try { return encodeURI(v).length; } catch { return Infinity; } // a lone surrogate cannot be encoded
+}
 const len = (s: string) => Array.from(s.trim()).length;
 /** an optional link: http(s) with a host */
 export function linkOk(s: string): boolean {
   const v = s.trim();
   if (!v) return true;
-  if (v.length > SOCIAL_LIMITS.link || !/^https?:\/\//i.test(v)) return false;
+  // the server stores the percent-encoded form (Cyrillic ~3x) in a 500-char column, so the limit is on that
+  if (!/^https?:\/\//i.test(v) || safeEncodedLength(v) > SOCIAL_LIMITS.link) return false;
   try { return !!new URL(v).hostname.includes('.'); } catch { return false; }
 }
 

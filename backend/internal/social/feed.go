@@ -328,6 +328,16 @@ func decodeCursor(s, sort string) (*cursor, bool) {
 			return nil, false
 		}
 	}
+	// score is bound as ::int (int32): a larger value would fail to encode (a 500)
+	scores := []int{c.Score}
+	if c.L != nil {
+		scores = append(scores, c.L.Score)
+	}
+	for _, v := range scores {
+		if v < math.MinInt32 || v > math.MaxInt32 {
+			return nil, false
+		}
+	}
 	for _, v := range hots {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return nil, false

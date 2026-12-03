@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildTree, countReplies, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
+  buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
   reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialPost,
 } from './social';
 
@@ -156,4 +156,50 @@ test('safe hrefs: only http(s) with a host; one rel for every link', () => {
     assert.equal(safeHref(bad), null, String(bad));
   }
   assert.equal(UGC_REL, 'noopener noreferrer nofollow ugc');
+});
+
+test('linkOk: the limit is on the percent-encoded form (500), like the server', () => {
+  assert.equal(linkOk('https://kk.wikipedia.org/wiki/' + 'Қ'.repeat(20)), true);
+  assert.equal(linkOk('https://kk.wikipedia.org/wiki/' + 'Қ'.repeat(100)), false); // ~230 chars raw, ~630 encoded
+  assert.equal(linkOk('https://daad.de/' + 'a'.repeat(500)), false);
+});
+
+test('react queue: quick like -> unlike sends the latest intent after the first request, server ends on the last tap', async () => {
+  const sent: boolean[] = [];
+  const gates: Array<() => void> = [];
+  const done: Array<[boolean, boolean]> = [];
+  const q = createReactQueue<{ type: 'like'; liked: boolean }, boolean, number>(
+    a => new Promise(res => { sent.push(a.liked); gates.push(() => res(a.liked)); }),
+    { done: (a, r, last) => done.push([r, last]), fail: () => assert.fail('no failure expected') },
+  );
+  q({ type: 'like', liked: true }, 0);
+  q({ type: 'like', liked: false }, 0);
+  q({ type: 'like', liked: true }, 0);
+  q({ type: 'like', liked: false }, 0); // only this one is remembered
+  assert.deepEqual(sent, [true]);
+  gates[0]();
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(sent, [true, false]);
+  gates[1]();
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(sent, [true, false]);
+  assert.deepEqual(done, [[true, false], [false, true]]); // the first answer is not applied over the newer tap
+});
+
+test('react queue: a failure drops the remembered intent and hands back the snapshot of the burst start', async () => {
+  const fails: Array<[unknown, number]> = [];
+  const sent: number[] = [];
+  const q = createReactQueue<{ type: 'vote'; value: number }, number, number>(
+    a => { sent.push(a.value); return Promise.reject(new Error('x')); },
+    { done: () => assert.fail('no success expected'), fail: (_a, e, snap) => fails.push([e, snap]) },
+  );
+  q({ type: 'vote', value: 1 }, 7);
+  q({ type: 'vote', value: -1 }, 8);
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(sent, [1]);
+  assert.equal(fails.length, 1);
+  assert.equal(fails[0][1], 7);
+  q({ type: 'vote', value: 0 }, 9); // idle again: sends
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(sent, [1, 0]);
 });

@@ -3566,6 +3566,7 @@ export const EN: Record<string, string> = {
   "Сілтеме (клуб арнасы, университет беті, т.б.)": "Link (club channel, university page, etc.)",
   "Сілтеме (міндетті емес)": "Link (optional)",
   "Сілтеме https:// деп басталуы керек": "Link must start with https://",
+  "Сілтеме https:// деп басталып, кодталған түрі 500 таңбадан аспауы керек (кирилл әріптері ұзартады)": "Link must start with https:// and be at most 500 characters once encoded (Cyrillic letters make it longer)",
   "Сілтеме https:// деп басталуы керек.": "Link must start with https://.",
   "Сілтеме арқылы": "By link",
   "Сілтеме жасалды": "Link created",

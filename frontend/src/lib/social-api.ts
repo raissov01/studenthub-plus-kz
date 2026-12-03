@@ -147,15 +147,18 @@ export function useSocial(lang: Lang, ask = true): { state: SocialState; topics:
   const acc = useAccount();
   const cfg = useConfigState();
   const switchOn = cfg.config.features.social_feed !== false;
-  // a config that has not loaded yet says nothing; one that could not load leaves the decision to the API
+  // a config that has not loaded yet, or could not load, says nothing about the switch
   const cfgKnown = cfg.source !== 'unknown';
   const uid = acc.loaded ? acc.user?.id ?? 0 : -1;
   const p = useSyncExternalStore(f => { probeSubs.add(f); return () => { probeSubs.delete(f); }; }, snap, () => null);
-  const mayAsk = ask && cfgKnown && (switchOn || cfg.source === 'unavailable') && uid >= 0;
+  // without a config that says the switch is on, /api/social is not probed and no stored answer is trusted
+  const cfgOn = cfgKnown && cfg.source !== 'unavailable' && switchOn;
+  const mayAsk = ask && cfgOn && uid >= 0;
   useEffect(() => { if (mayAsk) void ensureProbe(uid, lang); }, [mayAsk, uid, lang]);
   const mine = uid >= 0 ? (p && p.uid === uid ? p : cached(uid)) : null;
   const retry = () => { if (mayAsk) void ensureProbe(uid, lang, true); };
-  if (cfgKnown && !switchOn && cfg.source !== 'unavailable') return { state: 'off', topics: [], uid, retry };
+  if (!cfgKnown) return { state: 'unknown', topics: [], uid, retry };
+  if (!cfgOn) return { state: 'off', topics: [], uid, retry };
   return { state: mine?.state ?? 'unknown', topics: mine?.topics ?? [], uid, retry };
 }
 

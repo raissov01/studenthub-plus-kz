@@ -22,7 +22,7 @@ import {
 } from '@/lib/social-api';
 import {
   buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
-  isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withReaction,
+  createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withReaction,
   type CommentNode, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   type ReportReason, type SocialAuthor, type SocialComment, type SocialPost, type SocialTopic, type SocialTopicRef,
 } from '@/lib/social';
@@ -190,23 +190,32 @@ function usePostReact(post: SocialPost, patch: Patch<SocialPost>, variant: React
   const { lang, toast } = useApp();
   const need = useNeedAccount();
   const fail = useSocialFail();
-  // only the answer to the latest tap is applied: an earlier one that arrives late must not undo a newer tap
-  const seq = useRef(0);
-  return useCallback(async (a: ReactAction) => {
+  // one request per kind at a time; a tap while one is in flight is remembered (latest only) and sent after it,
+  // so the server ends in the state of the last tap, and only the answer to the newest tap is applied
+  const live = useRef({ patch, lang, toast, fail, variant });
+  useEffect(() => { live.current = { patch, lang, toast, fail, variant }; });
+  const queue = useRef<{ id: string; q: ReturnType<typeof createReactQueue<ReactAction, Awaited<ReturnType<typeof socialApi.vote>>, { counts: SocialPost['counts']; my: SocialPost['my'] }>> } | null>(null);
+  return useCallback((a: ReactAction) => {
     if (!need()) return;
-    const mine = ++seq.current;
-    const prev = { counts: post.counts, my: post.my };
-    patch(p => reactReducer(p, a));
-    try {
-      const r = a.type === 'vote' ? await socialApi.vote(post.id, a.value, lang)
-        : a.type === 'like' ? await socialApi.like(post.id, a.liked, lang) : await socialApi.save(post.id, a.saved, lang);
-      if (mine === seq.current && r && r.counts && r.my) patch(p => withReaction(p, r));
-      trackSocial('social_react', variant, { kind: a.type });
-    } catch (e) {
-      if (mine === seq.current) patch(p => ({ ...p, counts: prev.counts, my: prev.my }));
-      toast(fail(e, 'react'));
+    if (queue.current?.id !== post.id) {
+      queue.current = { id: post.id, q: createReactQueue<ReactAction, Awaited<ReturnType<typeof socialApi.vote>>, { counts: SocialPost['counts']; my: SocialPost['my'] }>(
+        x => x.type === 'vote' ? socialApi.vote(post.id, x.value, live.current.lang)
+          : x.type === 'like' ? socialApi.like(post.id, x.liked, live.current.lang) : socialApi.save(post.id, x.saved, live.current.lang),
+        {
+          done: (x, r, last) => {
+            if (last && r && r.counts && r.my) live.current.patch(p => withReaction(p, r));
+            trackSocial('social_react', live.current.variant, { kind: x.type });
+          },
+          fail: (_x, e, snap) => {
+            live.current.patch(p => ({ ...p, counts: snap.counts, my: snap.my }));
+            live.current.toast(live.current.fail(e, 'react'));
+          },
+        },
+      ) };
     }
-  }, [need, post.id, post.counts, post.my, patch, lang, toast, variant, fail]);
+    patch(p => reactReducer(p, a));
+    queue.current.q(a, { counts: post.counts, my: post.my });
+  }, [need, post.id, post.counts, post.my, patch]);
 }
 
 function share(id: string, title: string, tt: Tt, toast: (m: string) => void) {
@@ -585,7 +594,7 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
         {show('body_long') ? <span className="small urgent" role="alert">{tt(`Мәтін ${SOCIAL_LIMITS.body} таңбадан аспасын`, `Текст не длиннее ${SOCIAL_LIMITS.body} символов`)}</span> : null}</div>
       <div className="field"><label htmlFor="sfLink">{tt('Сілтеме (міндетті емес)', 'Ссылка (необязательно)')}</label>
         <input className="input" id="sfLink" type="url" inputMode="url" placeholder="https://" value={d.link} onChange={e => set({ link: e.target.value })} aria-invalid={show('link')} />
-        {show('link') ? <span className="small urgent" role="alert">{tt('Сілтеме https:// деп басталуы керек', 'Ссылка должна начинаться с https://')}</span> : null}</div>
+        {show('link') ? <span className="small urgent" role="alert">{tt('Сілтеме https:// деп басталып, кодталған түрі 500 таңбадан аспауы керек (кирилл әріптері ұзартады)', 'Ссылка должна начинаться с https://, а в закодированном виде быть не длиннее 500 символов (кириллица удлиняет)')}</span> : null}</div>
       <div className="field"><span className="lbl">{tt(`Суреттер (${SOCIAL_LIMITS.images}-ке дейін)`, `Изображения (до ${SOCIAL_LIMITS.images})`)}</span>
         <div className="sf-thumbs">
           {pics.map((p, i) => (
@@ -753,26 +762,35 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
   const { tt, lang, toast, openSheet } = useApp();
   const need = useNeedAccount();
   const fail = useSocialFail();
-  const seq = useRef(0);
   const replyBtn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(true);
   const [replying, setReplying] = useState(false);
   const c = n.c;
   const deleted = isDeletedComment(c);
   const replies = countReplies(n);
-  const react = async (a: ReactAction) => {
+  const live = useRef({ patch, lang, toast, fail, variant });
+  useEffect(() => { live.current = { patch, lang, toast, fail, variant }; });
+  // same serialization as usePostReact: one request per kind in flight, the latest tap sent after it
+  const queue = useRef<{ id: string; q: ReturnType<typeof createReactQueue<ReactAction, Awaited<ReturnType<typeof socialApi.commentVote>>, { counts: SocialComment['counts']; my: SocialComment['my'] }>> } | null>(null);
+  const react = (a: ReactAction) => {
     if (a.type === 'save' || !need()) return;
-    const mine = ++seq.current;
-    const prev = { counts: c.counts, my: c.my };
-    patch(c.id, x => reactReducer(x, a));
-    try {
-      const r = a.type === 'vote' ? await socialApi.commentVote(c.id, a.value, lang) : await socialApi.commentLike(c.id, a.liked, lang);
-      if (mine === seq.current && r && r.counts && r.my) patch(c.id, x => withReaction(x, r));
-      trackSocial('social_react', variant, { kind: 'comment_' + a.type });
-    } catch (e) {
-      if (mine === seq.current) patch(c.id, x => ({ ...x, counts: prev.counts, my: prev.my }));
-      toast(fail(e, 'react'));
+    if (queue.current?.id !== c.id) {
+      queue.current = { id: c.id, q: createReactQueue<ReactAction, Awaited<ReturnType<typeof socialApi.commentVote>>, { counts: SocialComment['counts']; my: SocialComment['my'] }>(
+        x => x.type === 'vote' ? socialApi.commentVote(c.id, x.value, live.current.lang) : socialApi.commentLike(c.id, x.type === 'like' ? x.liked : false, live.current.lang),
+        {
+          done: (x, r, last) => {
+            if (last && r && r.counts && r.my) live.current.patch(c.id, y => withReaction(y, r));
+            trackSocial('social_react', live.current.variant, { kind: 'comment_' + x.type });
+          },
+          fail: (_x, e, snap) => {
+            live.current.patch(c.id, y => ({ ...y, counts: snap.counts, my: snap.my }));
+            live.current.toast(live.current.fail(e, 'react'));
+          },
+        },
+      ) };
     }
+    patch(c.id, x => reactReducer(x, a));
+    queue.current.q(a, { counts: c.counts, my: c.my });
   };
   const del = async () => {
     try { await socialApi.removeComment(c.id, lang); toast(tt('Пікір өшірілді', 'Комментарий удалён')); onRemoved(c); } catch (e) { toast(errText(e)); }

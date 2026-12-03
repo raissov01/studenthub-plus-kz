@@ -158,3 +158,6 @@ section lists what the contract left open and the few places where the closest s
     the held-back lifehacks come on later pages, and once the other topics are used up they fill the pages. The
     cursor of the common feed carries two positions (other topics, lifehacks), so paging still shows every post once;
     it is `400` on a topic listing and the other way round. `topic=lifehacks` is not capped.
+23. **Link length.** `link_url` must be http(s) with a host; the limit (500 characters) is checked on the normalized,
+    percent-encoded form that is stored (Cyrillic grows about 3x), so a long `kk.wikipedia.org` link is `400 bad_link`.
+    The frontend checks `encodeURI(url).length <= 500`. A feed cursor whose score is outside int32 is `400`.
