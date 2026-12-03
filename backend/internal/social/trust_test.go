@@ -292,11 +292,11 @@ func TestReportWeightTL2(t *testing.T) {
 	}
 
 	// two ordinary reports do not hide, the third does
-	a := mk(newUser(t, "student"), newUser(t, "student"))
+	a := mk(reporter(t), reporter(t))
 	if state(a) != "published" {
 		t.Fatal("2 reports of TL1 students must not hide")
 	}
-	want(t, do(t, "POST", "/api/social/report", newUser(t, "student"), M{"target": "post", "id": a, "reason": "spam"}), 204)
+	want(t, do(t, "POST", "/api/social/report", reporter(t), M{"target": "post", "id": a, "reason": "spam"}), 204)
 	if state(a) != "pending" {
 		t.Fatal("3 reports hide")
 	}
@@ -307,7 +307,7 @@ func TestReportWeightTL2(t *testing.T) {
 	pp := post(t, author, "general", "TL2 деңгейіне арналған жазба")
 	exec(t, `insert into social_comments (post_id, user_id, depth, body) select $1::uuid, $2, 0, 'пікір ' || g from generate_series(1, 20) g`, pp, m)
 	for i := 0; i < 10; i++ {
-		exec(t, `insert into social_reactions (user_id, comment_id, kind, value) select $1, id, 'like', 1 from social_comments where user_id = $2 limit 1 offset $3`, newUser(t, "student"), m, i)
+		exec(t, `insert into social_reactions (user_id, comment_id, kind, value) select $1, id, 'like', 1 from social_comments where user_id = $2 limit 1 offset $3`, reporter(t), m, i)
 	}
 	if level(t, m) != 2 {
 		t.Fatalf("member is %v", meOf(t, m))
@@ -316,7 +316,7 @@ func TestReportWeightTL2(t *testing.T) {
 	if state(b) != "published" {
 		t.Fatal("one TL2 report (weight 2) alone must not hide")
 	}
-	want(t, do(t, "POST", "/api/social/report", newUser(t, "student"), M{"target": "post", "id": b, "reason": "spam"}), 204)
+	want(t, do(t, "POST", "/api/social/report", reporter(t), M{"target": "post", "id": b, "reason": "spam"}), 204)
 	if state(b) != "pending" {
 		t.Fatal("TL2 report (2) + one ordinary (1) hide")
 	}
@@ -326,7 +326,7 @@ func TestReportWeightTL2(t *testing.T) {
 	// comments are weighed the same way
 	c := want(t, do(t, "POST", "/api/social/posts/"+pp+"/comments", author, M{"body": "Шағымданылатын пікір"}), 201).json(t)["comment"].(M)["id"].(string)
 	want(t, do(t, "POST", "/api/social/report", m, M{"target": "comment", "id": c, "reason": "spam"}), 204)
-	want(t, do(t, "POST", "/api/social/report", newUser(t, "student"), M{"target": "comment", "id": c, "reason": "spam"}), 204)
+	want(t, do(t, "POST", "/api/social/report", reporter(t), M{"target": "comment", "id": c, "reason": "spam"}), 204)
 	if s := scalar[string](t, `select status from social_comments where id = $1::uuid`, c); s != "pending" {
 		t.Fatal("comment: TL2 report weighs 2")
 	}

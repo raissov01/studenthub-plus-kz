@@ -43,36 +43,40 @@ type Comment struct {
 	Status    string        `json:"status"`
 	// the viewer muted this student: the client collapses the comment («Жасырылған пайдаланушы»), the text is kept
 	Muted bool `json:"muted"`
+	// Moderation: only for the author of a held or removed comment (why, and the appeal; safety.go)
+	Moderation *Moderation `json:"moderation,omitempty"`
 }
 
 // commentColumns: $1 is the viewer (0 = visitor).
-const commentColumns = `c.id::text, c.post_id::text, c.parent_id::text, c.depth, c.user_id, c.body, c.created_at, c.status,
+var commentColumns = `c.id::text, c.post_id::text, c.parent_id::text, c.depth, c.user_id, c.body, c.created_at, c.status,
 	c.up, c.down, c.likes, u.name, coalesce(u.university_verified_at is not null, false),
 	coalesce((select r.value from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'vote'), 0),
 	exists (select 1 from social_reactions r where r.comment_id = c.id and r.user_id = $1 and r.kind = 'like'),
-	exists (select 1 from social_mutes m where m.user_id = $1 and m.muted_user_id = c.user_id)`
+	exists (select 1 from social_mutes m where m.user_id = $1 and m.muted_user_id = c.user_id), ` + moderationColumns("c", "comment_id")
 
 // scanComment builds the comment as the viewer may see it: the text and the author of a comment that is not
-// published are shown only to its author and the moderators; everyone else gets the «[deleted]» placeholder that
-// keeps the thread's shape.
+// published are shown only to its author (a moderator's removal too, with the reason and the appeal) and the
+// moderators; everyone else gets the «[deleted]» placeholder that keeps the thread's shape. Authors are shown as
+// studentAuthor: a short name to signed-in readers, «Студент» to a visitor.
 func scanComment(row pgx.Row, viewer int64, mod bool) (Comment, error) {
 	var c Comment
 	var owner *int64
-	var name *string
-	var verified bool
+	var name, hold, modReason, appealStatus *string
+	var verified, removedByMod bool
 	var at time.Time
 	if err := row.Scan(&c.ID, &c.PostID, &c.ParentID, &c.Depth, &owner, &c.Body, &at, &c.Status,
-		&c.Counts.Up, &c.Counts.Down, &c.Counts.Likes, &name, &verified, &c.My.Vote, &c.My.Liked, &c.Muted); err != nil {
+		&c.Counts.Up, &c.Counts.Down, &c.Counts.Likes, &name, &verified, &c.My.Vote, &c.My.Liked, &c.Muted,
+		&hold, &modReason, &removedByMod, &appealStatus); err != nil {
 		return c, err
 	}
 	c.CreatedAt = at.UTC().Format(time.RFC3339)
 	c.My.IsAuthor = viewer != 0 && owner != nil && *owner == viewer
-	n := strings.TrimSpace(deref(name))
-	if n == "" {
-		n = UserName
+	c.Author = studentAuthor(deref(name), verified, viewer)
+	ownRemoval := c.Status == StatusRemoved && removedByMod && c.My.IsAuthor && c.Body != Deleted
+	if c.My.IsAuthor {
+		c.Moderation = moderationOf(c.Status, hold, modReason, appealStatus, removedByMod && c.Body != Deleted)
 	}
-	c.Author = Author{Type: "user", Name: n, Verified: verified}
-	hidden := c.Status == StatusRemoved || (c.Status == StatusPending && !c.My.IsAuthor && !mod)
+	hidden := (c.Status == StatusRemoved && !ownRemoval) || (c.Status == StatusPending && !c.My.IsAuthor && !mod)
 	if owner == nil || hidden {
 		c.Author = Author{Type: "user", Name: Deleted}
 	}
@@ -127,6 +131,7 @@ func listComments(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		rows, err := tx.Query(ctx, `select `+commentColumns+` from social_comments c left join users u on u.id = c.user_id
 			where c.post_id = $2::uuid and (c.status = 'published'
 				or (c.status = 'pending' and c.user_id = $1 and $1 <> 0)
+				or (c.status = 'removed' and c.removed_at is not null and c.user_id = $1 and $1 <> 0)
 				or exists (select 1 from social_comments k where k.parent_id = c.id))
 			order by `+order+` limit 1000`, viewer, id)
 		if err != nil {
@@ -190,9 +195,10 @@ func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, lockedCode(trust), http.StatusForbidden)
 		return
 	}
-	status, hold := StatusPublished, ""
-	if Flagged(body) {
-		status, hold = StatusPending, "filter"
+	status := StatusPublished
+	hold, modReason := holdFor(body)
+	if hold != "" {
+		status = StatusPending
 	}
 	// existence first, so a wrong id does not spend the daily budget (the transaction below checks again, under a
 	// lock; the budget is counted outside it, so a request never holds one pooled connection while waiting for another)
@@ -241,9 +247,9 @@ func createComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			}
 		}
 		var id string
-		if err := tx.QueryRow(ctx, `insert into social_comments (post_id, parent_id, user_id, depth, body, status, hold_reason)
-			values ($1::uuid, $2::uuid, $3, $4, $5, $6, nullif($7, '')) returning id::text`,
-			postID, parent, u.ID, depth, body, status, hold).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `insert into social_comments (post_id, parent_id, user_id, depth, body, status, hold_reason, mod_reason)
+			values ($1::uuid, $2::uuid, $3, $4, $5, $6, nullif($7, ''), nullif($8, '')) returning id::text`,
+			postID, parent, u.ID, depth, body, status, hold, modReason).Scan(&id); err != nil {
 			return err
 		}
 		var err error
@@ -281,29 +287,32 @@ func deleteComment(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	ctx := r.Context()
+	var d decision
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		var owner *int64
-		var status string
-		if err := tx.QueryRow(ctx, `select user_id, status from social_comments where id = $1::uuid for update`, id).Scan(&owner, &status); err != nil {
+		// the post row first, then the comment (lockItem): the order of a reply, so the two never deadlock
+		it, err := lockItem(ctx, tx, "comment", id)
+		if err != nil {
 			return err
 		}
-		mine := owner != nil && *owner == u.ID
+		mine := it.ownedBy(u.ID)
 		if !mine && !isMod(u) {
-			if status == StatusPublished {
+			if it.status == StatusPublished {
 				return refuse("forbidden", http.StatusForbidden)
 			}
 			return pgx.ErrNoRows
 		}
-		if status == StatusRemoved {
+		if it.status == StatusRemoved {
 			return nil
 		}
 		if !mine { // a moderator's removal keeps the row: it is the record that drops the author's trust level
-			return setStatus(ctx, tx, "comment", id, StatusRemoved, u.ID)
+			d, err = setStatus(ctx, tx, it, StatusRemoved, u, "")
+			return err
 		}
 		return removeComment(ctx, tx, id)
 	})
 	if respond(w, r, "delete comment", err) {
 		return
 	}
+	sendReceipts(ctx, d.receipts())
 	w.WriteHeader(http.StatusNoContent)
 }

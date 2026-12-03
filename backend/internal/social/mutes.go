@@ -49,9 +49,8 @@ func scanMute(row pgx.Row) (Mute, error) {
 	m.Type = "channel"
 	if !channel {
 		m.Type, m.Handle, m.AvatarURL = "user", nil, nil
-		if strings.TrimSpace(m.Name) == "" {
-			m.Name = UserName
-		}
+		// a muted student is shown as everywhere else: the short name (studentAuthor)
+		m.Name = studentAuthor(m.Name, false, 1).Name
 	}
 	return m, nil
 }

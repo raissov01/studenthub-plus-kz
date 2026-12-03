@@ -61,6 +61,14 @@ func newUser(t *testing.T, role string) int64 {
 	return id
 }
 
+// reporter is a student whose reports count toward the auto-hide (the shared rule: an account at least 7 days old).
+func reporter(t *testing.T) int64 {
+	t.Helper()
+	id := newUser(t, "student")
+	exec(t, `update users set created_at = now() - interval '8 days' where id = $1`, id)
+	return id
+}
+
 func newFresh(t *testing.T, role string) int64 {
 	t.Helper()
 	testdb.Need(t)
@@ -435,7 +443,11 @@ func TestPostShapeValidationAndDelete(t *testing.T) {
 	}
 	id2 := post(t, u, "general", "Модератор алып тастайтын жазба")
 	want(t, do(t, "DELETE", "/api/social/posts/"+id2, admin, nil), 204)
-	want(t, do(t, "GET", "/api/social/posts/"+id2, u, nil), 404)
+	// the author still opens it (the receipt links here): removed, with the reason and the appeal; others do not
+	if p := want(t, do(t, "GET", "/api/social/posts/"+id2, u, nil), 200).json(t)["post"].(M); p["status"] != "removed" || p["moderation"].(M)["can_appeal"] != true {
+		t.Fatalf("author's view of a removal: %v", p)
+	}
+	want(t, do(t, "GET", "/api/social/posts/"+id2, other, nil), 404)
 	want(t, do(t, "GET", "/api/social/posts/"+id2, admin, nil), 200)
 	if s := scalar[string](t, `select status from social_posts where id = $1::uuid`, id2); s != "removed" {
 		t.Fatalf("status %s", s)
@@ -666,7 +678,7 @@ func TestCommentThreadsAndDepthClamp(t *testing.T) {
 func TestReportsAutoHideAndDecision(t *testing.T) {
 	reset(t)
 	author, admin := newUser(t, "student"), newUser(t, "admin")
-	r1, r2, r3 := newUser(t, "student"), newUser(t, "student"), newUser(t, "student")
+	r1, r2, r3 := reporter(t), reporter(t), reporter(t)
 	id := post(t, author, "general", "Шағым түсетін кәдімгі жазба")
 	rep := func(uid int64, target, tid, reason string) int {
 		t.Helper()

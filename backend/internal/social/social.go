@@ -87,23 +87,24 @@ func Routes(mux httpx.Router) {
 	h("GET /api/social/me", read(myTrust))
 	h("GET /api/social/feed", read(feed))
 	h("GET /api/social/posts/{id}", read(getPost))
-	h("POST /api/social/posts", write(createPost))
+	h("POST /api/social/posts", write(paused(createPost)))
 	h("DELETE /api/social/posts/{id}", write(deletePost))
-	h("POST /api/social/images", write(uploadImage))
+	h("POST /api/social/images", write(paused(uploadImage)))
 	h("GET /api/social/images/{name}", readBudget("soc:i:", "SOCIAL_IMAGE_READS_PER_MIN", 3000, serveImage))
 
-	h("POST /api/social/posts/{id}/vote", write(reactPost(kindVote)))
-	h("POST /api/social/posts/{id}/like", write(reactPost(kindLike)))
+	h("POST /api/social/posts/{id}/vote", write(paused(reactPost(kindVote))))
+	h("POST /api/social/posts/{id}/like", write(paused(reactPost(kindLike))))
 	h("POST /api/social/posts/{id}/save", write(reactPost(kindSave)))
-	h("POST /api/social/posts/{id}/poll", write(votePoll))
-	h("POST /api/social/comments/{id}/vote", write(reactComment(kindVote)))
-	h("POST /api/social/comments/{id}/like", write(reactComment(kindLike)))
+	h("POST /api/social/posts/{id}/poll", write(paused(votePoll)))
+	h("POST /api/social/comments/{id}/vote", write(paused(reactComment(kindVote))))
+	h("POST /api/social/comments/{id}/like", write(paused(reactComment(kindLike))))
 
 	h("GET /api/social/posts/{id}/comments", read(listComments))
-	h("POST /api/social/posts/{id}/comments", write(createComment))
+	h("POST /api/social/posts/{id}/comments", write(paused(createComment)))
 	h("DELETE /api/social/comments/{id}", write(deleteComment))
 
 	h("POST /api/social/report", write(report))
+	h("POST /api/social/appeal", write(appeal))
 
 	h("GET /api/social/mutes", read(listMutes))
 	h("POST /api/social/mutes", write(mute))
@@ -118,6 +119,8 @@ func Routes(mux httpx.Router) {
 
 	h("GET /api/admin/social/queue", auth.NeedScope(queue, auth.ScopeModerator))
 	h("POST /api/admin/social/{target}/{id}/decision", auth.Write(auth.NeedScope(decide, auth.ScopeModerator)))
+	h("GET /api/admin/social/appeals", auth.NeedRole(appeals, "admin"))
+	h("POST /api/admin/social/appeals/{id}/decision", auth.Write(auth.NeedRole(decideAppeal, "admin")))
 	h("GET /api/admin/social/experiment", auth.NeedRole(experiment, "admin"))
 }
 

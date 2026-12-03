@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/community"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
@@ -90,6 +91,8 @@ type Post struct {
 	Poll   *Poll    `json:"poll"`
 	// Why: «Неге көрсетілді», only on a post of the personalized tab (topic=foryou; rec.go)
 	Why *Why `json:"why,omitempty"`
+	// Moderation: only for the author of a held or removed post (why, and the appeal; safety.go)
+	Moderation *Moderation `json:"moderation,omitempty"`
 
 	// sort keys of the row, for the cursor
 	hot       float64
@@ -110,8 +113,22 @@ func (p Post) authorKey() string {
 	return ""
 }
 
-// UserName is shown for an account without a name.
+// UserName is shown for an account without a name, and for every student to a visitor who is not signed in.
 const UserName = "Студент"
+
+// studentAuthor is how a student is shown (audit M19.1): signed-in readers see the short name («Аружан Т.», the
+// campus rule of community.ShortName) and the verified mark; a visitor (viewer 0) sees only «Студент», without a
+// name, an avatar or the mark. The full name never leaves the server (the moderators' queue aside).
+func studentAuthor(name string, verified bool, viewer int64) Author {
+	if viewer == 0 {
+		return Author{Type: "user", Name: UserName}
+	}
+	n := community.ShortName(strings.TrimSpace(name))
+	if n == "" {
+		n = UserName
+	}
+	return Author{Type: "user", Name: n, Verified: verified}
+}
 
 // ---------- reading posts ----------
 
@@ -120,12 +137,12 @@ const UserName = "Студент"
 // posts nobody reacted to in order of age instead of all at zero; a channel post whose deadline is within 14 days
 // gets +3. A poll vote is a light engagement: +0.5 each, for at most pollHotCap votes (+10); the bonus is part
 // of hotRank, so it also counts inside the scaled rank of the common feed.
-const postColumns = postBase + hotRank + ` as hot`
+var postColumns = postBase + hotRank + ` as hot`
 
 // postColumnsScaled is postColumns with the hot rank of the common feed: divided by how active the post's author
 // and topic were in the 30 days before the snapshot (Lemmy's «Scaled» sort: rank / log(1 + monthly activity)),
 // so one very active channel or topic does not crowd the others. Needs the activity joins of scaledFrom.
-const postColumnsScaled = postBase + `(` + hotRank + `) / (ln(1 + greatest(coalesce(act_c.n, act_u.n, 0), 1)::float8) / ln(2.0)
+var postColumnsScaled = postBase + `(` + hotRank + `) / (ln(1 + greatest(coalesce(act_c.n, act_u.n, 0), 1)::float8) / ln(2.0)
 		* ln(1 + greatest(coalesce(act_t.n, 0), 1)::float8) / ln(2.0)) as hot`
 
 // scaledWith counts the published, shown posts of the 30 days up to the snapshot ($2) per channel, student and
@@ -144,7 +161,7 @@ const hotRank = `(p.score + 1 + case when p.kind = 'channel' and p.deadline betw
 		+ least(coalesce(pl.total, 0), ` + pollHotCap + `) * 0.5)::float8
 		/ power(greatest(extract(epoch from ($2::timestamptz - p.created_at)) / 3600.0, 0) + 2, 1.6)`
 
-const postBase = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.link_title, p.source_url, p.deadline::text,
+var postBase = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.link_title, p.source_url, p.deadline::text,
 	p.created_at, p.status, p.up, p.down, p.likes, p.comments, p.score,
 	t.slug, t.title_kk, t.title_ru,
 	c.name, c.handle, c.avatar_url,
@@ -152,13 +169,20 @@ const postBase = `p.id::text, p.kind, p.user_id, p.title, p.body, p.link_url, p.
 	coalesce((select r.value from social_reactions r where r.post_id = p.id and r.user_id = $1 and r.kind = 'vote'), 0),
 	exists (select 1 from social_reactions r where r.post_id = p.id and r.user_id = $1 and r.kind = 'like'),
 	exists (select 1 from social_reactions r where r.post_id = p.id and r.user_id = $1 and r.kind = 'save'),
-	coalesce(p.channel_id, 0), `
+	coalesce(p.channel_id, 0), ` + postModeration + `, `
+
+// postModeration: the hold, the category, whether a moderator removed it, and the author's appeal (moderationOf).
+var postModeration = moderationColumns("p", "post_id")
 
 const postFrom = ` from social_posts p
 	join social_topics t on t.id = p.topic_id
 	left join social_channels c on c.id = p.channel_id
 	left join users u on u.id = p.user_id
 	left join social_polls pl on pl.post_id = p.id `
+
+// HotWindow is how far back sort=hot reads (audit M19.5): the rank of an older post is near zero anyway, and the
+// window keeps each request to an index range instead of ranking every post ever written.
+const HotWindow = "30 days"
 
 // pollHotCap is the number of poll votes that count towards the hot rank (0.5 each).
 const pollHotCap = "20"
@@ -169,12 +193,13 @@ func scanPost(row pgx.Row, viewer int64) (Post, error) {
 	var p Post
 	var owner *int64
 	var title, linkURL, linkTitle, sourceURL, deadline, chName, chHandle, chAvatar, userName *string
-	var verified bool
+	var hold, modReason, appealStatus *string
+	var verified, removedByMod bool
 	err := row.Scan(&p.ID, &p.Kind, &owner, &title, &p.Body, &linkURL, &linkTitle, &sourceURL, &deadline,
 		&p.created, &p.Status, &p.Counts.Up, &p.Counts.Down, &p.Counts.Likes, &p.Counts.Comments, &p.score,
 		&p.Topic.Slug, &p.Topic.TitleKK, &p.Topic.TitleRU,
 		&chName, &chHandle, &chAvatar, &userName, &verified,
-		&p.My.Vote, &p.My.Liked, &p.My.Saved, &p.channelID, &p.hot)
+		&p.My.Vote, &p.My.Liked, &p.My.Saved, &p.channelID, &hold, &modReason, &removedByMod, &appealStatus, &p.hot)
 	if err != nil {
 		return p, err
 	}
@@ -184,14 +209,13 @@ func scanPost(row pgx.Row, viewer int64) (Post, error) {
 	if p.Kind == "channel" {
 		p.Author = Author{Type: "channel", Name: deref(chName), Handle: chHandle, AvatarURL: chAvatar, Verified: true}
 	} else {
-		name := strings.TrimSpace(deref(userName))
-		if name == "" {
-			name = UserName
-		}
-		p.Author = Author{Type: "user", Name: name, Verified: verified}
+		p.Author = studentAuthor(deref(userName), verified, viewer)
 		if owner != nil {
 			p.ownerID = *owner
 			p.My.IsAuthor = viewer != 0 && *owner == viewer
+		}
+		if p.My.IsAuthor {
+			p.Moderation = moderationOf(p.Status, hold, modReason, appealStatus, removedByMod)
 		}
 	}
 	if linkURL != nil && *linkURL != "" {
@@ -260,16 +284,13 @@ func loadPost(ctx context.Context, tx pgx.Tx, id string, viewer int64) (Post, er
 	return one[0], nil
 }
 
-// visible: a published post is public; a pending one is its author's and the moderators'; a removed one only the
-// moderators'.
+// visible: a published post is public; a pending or removed one is its author's (the receipt links to it: the
+// reason and the appeal) and the moderators'. A removed channel post has no author.
 func visible(p Post, u *auth.User) bool {
-	switch p.Status {
-	case StatusPublished:
+	if p.Status == StatusPublished {
 		return true
-	case StatusPending:
-		return isMod(u) || (u != nil && p.ownerID == u.ID)
 	}
-	return isMod(u)
+	return isMod(u) || (u != nil && p.ownerID != 0 && p.ownerID == u.ID)
 }
 
 // ---------- topics ----------
@@ -681,9 +702,10 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		args := []any{viewer, now, almatyDate(now)}
 		arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
-		// own pending posts stay in the author's feed, marked by their status; a merged duplicate is shown through
-		// its first post (also_in); a muted author's posts are not shown to the student who muted them
-		where := []string{"(p.status = 'published' or (p.status = 'pending' and p.user_id = $1 and $1 <> 0))", "p.dup_of is null"}
+		// own pending posts stay in the author's feed, marked by their status (a second branch of a UNION ALL, so
+		// the published branch reads the partial indexes on status = 'published'); a merged duplicate is shown
+		// through its first post (also_in); a muted author's posts are not shown to the student who muted them
+		where := []string{"p.dup_of is null"}
 		if viewer != 0 {
 			where = append(where, mutedClause)
 		}
@@ -734,7 +756,16 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			if common && sort == "hot" {
 				cols, with, from = postColumnsScaled, scaledWith, postFrom+scaledFrom
 			}
-			inner := `select ` + cols + `, p.id as pid` + from + ` where ` + strings.Join(w, " and ")
+			// the published branch; hot reads only the last HotWindow (older posts stay reachable through new and top)
+			pub := append([]string{"p.status = 'published'"}, w...)
+			if sort == "hot" {
+				pub = append(pub, "p.created_at > $2::timestamptz - interval '"+HotWindow+"'")
+			}
+			inner := `select ` + cols + `, p.id as pid` + from + ` where ` + strings.Join(pub, " and ")
+			if viewer != 0 {
+				own := append([]string{"p.status = 'pending'", "p.user_id = $1"}, w...)
+				inner += ` union all select ` + cols + `, p.id as pid` + from + ` where ` + strings.Join(own, " and ")
+			}
 			var after, order string
 			switch sort {
 			case "new":

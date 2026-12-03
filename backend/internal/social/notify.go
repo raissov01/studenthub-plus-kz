@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/community"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
@@ -89,6 +90,7 @@ func notifyComment(ctx context.Context, commentID string) error {
 			if err := tx.QueryRow(ctx, `select coalesce(name, '') from users where id = $1 and deleted_at is null`, *author).Scan(&name); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
+			name = community.ShortName(name) // as in the feed: «Аружан Т.», never the full name
 		}
 		// a reply: the parent comment's author; a top-level comment: the student post's author. distinct on: one
 		// recipient gets one notification per comment. A student who muted the replier hears nothing about it.

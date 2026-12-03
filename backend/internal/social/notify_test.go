@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/community"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
 )
@@ -118,7 +119,7 @@ func TestReplyNotifyTriggers(t *testing.T) {
 	if got[0].link != "/feed?id="+p1+"#c-"+c1["id"].(string) {
 		t.Fatalf("link: %s", got[0].link)
 	}
-	name := scalar[string](t, `select name from users where id = $1`, b)
+	name := community.ShortName(scalar[string](t, `select name from users where id = $1`, b))
 	if !strings.Contains(got[0].text, "<b>"+name+" постыңызға пікір қалдырды</b>") || !strings.Contains(got[0].text, "«Жақсы сұрақ &lt;b&gt;екен&lt;/b&gt;»") {
 		t.Fatalf("text: %q", got[0].text)
 	}
@@ -213,7 +214,7 @@ func TestReplyNotifyThrottle(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("after the window: %d", len(got))
 	}
-	name := scalar[string](t, `select name from users where id = $1`, c)
+	name := community.ShortName(scalar[string](t, `select name from users where id = $1`, c))
 	if txt := got[2].text; !strings.Contains(txt, "<b>Постыңызда 3 жаңа жауап</b>") || !strings.Contains(txt, "Соңғысы — "+name+": «төртінші, соңғы»") {
 		t.Fatalf("aggregated: %q", txt)
 	}

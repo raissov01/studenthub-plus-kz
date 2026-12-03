@@ -97,7 +97,8 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	lim := limitsOf(trust)
-	if !lim.Links && (link != "" || len(in.ImageIDs) > 0 || hasLink(title, body)) {
+	// a TL0 account cannot smuggle a link in through a poll option either
+	if !lim.Links && (link != "" || len(in.ImageIDs) > 0 || hasLink(append([]string{title, body}, pollOptions...)...)) {
 		fail(w, r, lockedCode(trust), http.StatusForbidden)
 		return
 	}
@@ -117,19 +118,20 @@ func createPost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "daily_limit", http.StatusTooManyRequests)
 		return
 	}
-	status, hold := StatusPublished, ""
-	// the poll's options pass the same filters as the text
-	if Flagged(title + "\n" + body + "\n" + strings.Join(pollOptions, "\n")) {
-		status, hold = StatusPending, "filter"
+	status := StatusPublished
+	// the poll's options pass the same filters as the text (obscenity, threats, phone numbers, ИИН)
+	hold, modReason := holdFor(title + "\n" + body + "\n" + strings.Join(pollOptions, "\n"))
+	if hold != "" {
+		status = StatusPending
 	} else if trust.Pending {
 		status, hold = StatusPending, "trust"
 	}
 	var p Post
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var id string
-		if err := tx.QueryRow(ctx, `insert into social_posts (kind, user_id, topic_id, title, body, link_url, status, hold_reason)
-			values ('student', $1, $2, nullif($3, ''), $4, nullif($5, ''), $6, nullif($7, '')) returning id::text`,
-			u.ID, topicID, title, body, link, status, hold).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `insert into social_posts (kind, user_id, topic_id, title, body, link_url, status, hold_reason, mod_reason)
+			values ('student', $1, $2, nullif($3, ''), $4, nullif($5, ''), $6, nullif($7, ''), nullif($8, '')) returning id::text`,
+			u.ID, topicID, title, body, link, status, hold, modReason).Scan(&id); err != nil {
 			return err
 		}
 		if pollOptions != nil {
@@ -167,13 +169,14 @@ func deletePost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	ctx := r.Context()
 	var files []string
+	var d decision
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		var owner *int64
-		var status string
-		if err := tx.QueryRow(ctx, `select user_id, status from social_posts where id = $1::uuid for update`, id).Scan(&owner, &status); err != nil {
+		it, err := lockItem(ctx, tx, "post", id)
+		if err != nil {
 			return err
 		}
-		mine := owner != nil && *owner == u.ID
+		status := it.status
+		mine := it.ownedBy(u.ID)
 		switch {
 		case mine && status == StatusRemoved: // a moderator's removal is the record of the decision: it stays
 			return nil
@@ -188,7 +191,8 @@ func deletePost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			_, err = tx.Exec(ctx, `delete from social_posts where id = $1::uuid`, id)
 			return err
 		case isMod(u):
-			return setStatus(ctx, tx, "post", id, StatusRemoved, u.ID)
+			d, err = setStatus(ctx, tx, it, StatusRemoved, u, "")
+			return err
 		case status == StatusPublished:
 			return refuse("forbidden", http.StatusForbidden)
 		}
@@ -197,6 +201,7 @@ func deletePost(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if respond(w, r, "delete post", err) {
 		return
 	}
+	sendReceipts(ctx, d.receipts())
 	for _, name := range files {
 		removeImageFile(name)
 	}

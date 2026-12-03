@@ -84,11 +84,18 @@ func Review(ctx context.Context, tx pgx.Tx, id, reviewer int64, approve bool, re
 	return s, err
 }
 
+// CountedReporter is the reporter half of the shared "hide after N reports" rule as an SQL condition on the
+// reporter's users row (alias u): only accounts at least 7 days old count, so a handful of fresh accounts cannot
+// hide anything. Features with their own report table (the social feed) join users and add it to their count.
+func CountedReporter(u string) string {
+	return u + ".created_at <= now() - interval '7 days'"
+}
+
 // CountedReports is the shared "hide after N reports" rule: distinct reporters whose accounts
-// are at least 7 days old, ignoring reports an admin dismissed.
+// are at least 7 days old (CountedReporter), ignoring reports an admin dismissed.
 func CountedReports(ctx context.Context, tx pgx.Tx, kind, target string) (int, error) {
 	var n int
 	err := tx.QueryRow(ctx, `select count(distinct r.reporter_id) from reports r join users u on u.id = r.reporter_id
-		where r.target_kind = $1 and r.target_id = $2 and not r.dismissed and u.created_at <= now() - interval '7 days'`, kind, target).Scan(&n)
+		where r.target_kind = $1 and r.target_id = $2 and not r.dismissed and `+CountedReporter("u"), kind, target).Scan(&n)
 	return n, err
 }
