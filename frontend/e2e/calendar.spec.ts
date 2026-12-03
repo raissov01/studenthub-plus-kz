@@ -501,7 +501,7 @@ test('calendar and home show an opportunity only after «Мерзімді еск
   await onboard(page, lang);
   const card = page.locator('#homeToday');
   // nothing chosen yet: «Бүгін» has one compact row saying how something gets here, and lists none
-  await expect(card.locator('#todayEmpty')).toContainText(t('дедлайнды еске сал', 'напоминание о дедлайне'));
+  await expect(card.locator('#todayEmpty')).toContainText(t('мерзімді еске сал', 'напоминание о дедлайне'));
   await expect(card.getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
 
   // save only: still not in the calendar or on home, and no reminder switch is on
