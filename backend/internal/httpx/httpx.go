@@ -71,16 +71,32 @@ func HasNUL(r *http.Request) bool {
 		strings.ContainsRune(r.URL.RawQuery, 0)
 }
 
-// ClientIP returns the caller's IP as Vercel reports it.
+// ClientIP returns the caller's IP as the reverse proxy in front reports it: X-Real-Ip (production Caddy sets it to
+// the TCP peer with `header_up X-Real-IP {remote_host}`, overwriting what the client sent), then the first
+// X-Forwarded-For entry. The value is the per-IP rate-limit key, so only a well-formed IP is taken (canonical form):
+// when the header that would be used is not one, the TCP peer (RemoteAddr) is used instead and nothing a client wrote
+// becomes a key (no made-up or 64 KB keys in rate_limits).
 func ClientIP(r *http.Request) string {
 	for _, h := range []string{"X-Real-Ip", "X-Forwarded-For"} {
-		if v := strings.TrimSpace(strings.Split(r.Header.Get(h), ",")[0]); v != "" {
-			return v
+		v := strings.TrimSpace(strings.Split(r.Header.Get(h), ",")[0])
+		if v == "" {
+			continue
 		}
+		if ip := net.ParseIP(v); ip != nil {
+			return ip.String()
+		}
+		break
 	}
+	return remoteIP(r)
+}
+
+func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
+	}
+	return "unknown"
 }
