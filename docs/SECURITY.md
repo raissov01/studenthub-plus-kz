@@ -122,7 +122,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/me/doc-checklists/{key}` | signed-in (own rows, RLS) | yes | yes | — |
 | DELETE | `/api/me/google` | signed-in (not the last sign-in method) | yes | no (no input) | google |
 | DELETE | `/api/me/opp-reminders/{id}` | signed-in (own rows, RLS) | yes | yes | — |
-| DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists; open while the Platonus switches are off so stored credentials can be removed, calls nobody) | yes | no (no input) | platonus |
+| DELETE | `/api/me/platonus` | signed-in (own stored session; also unlinks Platonus when another sign-in method exists; open while the Platonus switches are off so stored credentials can be removed, calls nobody) | yes | no (no input) | — |
 | DELETE | `/api/me/push` | signed-in (own rows only, RLS) | yes | yes | webpush |
 | DELETE | `/api/me/saved-searches/{id}` | signed-in (own row, RLS) | yes | yes | alerts |
 | DELETE | `/api/me/task-reminders/{key}` | signed-in (own rows, RLS) | yes | yes | assignments |
@@ -483,7 +483,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/auth/whatsapp/link` | anonymous (FEATURE_WA_SIGNUP); token plus the confirmation code seen only in the bound WhatsApp chat, spent together atomically (5 wrong codes burn the link); another account's session is replaced only with replace=true | yes (200/10 min per IP) | yes (token, 6 digits) | whatsapp_private |
 | POST | `/api/auth/whatsapp/link/code` | anonymous (FEATURE_WA_SIGNUP); holder of a one-time token: the bot sends an 8-digit confirmation code to the account's own chat (HMAC stored, 5 minutes, 3 sends per link, 60 s apart) | yes (200/10 min per IP, 3 per link) | yes (43-character token) | whatsapp_private |
 | POST | `/api/auth/whatsapp/link/peek` | anonymous (FEATURE_WA_SIGNUP); holder of a one-time token: shows whose account it opens (name, last two digits), spends nothing | yes (200/10 min per IP) | yes (43-character token) | whatsapp_private |
-| POST | `/api/auth/whatsapp/request` | anonymous (FEATURE_WA_SIGNUP; auth.Write: Origin + IP); the same answer whether the number has an account or not | yes (3/hour per number, 200/hour per IP; 300 ms minimum time) | yes (phone digits) | whatsapp_private |
+| POST | `/api/auth/whatsapp/request` | anonymous (FEATURE_WA_SIGNUP; auth.Write: Origin + IP); the same answer whether the number has an account or not | yes (3/hour and 6/day per number, 60/hour and 300/day per IP, WA_LOGIN_CODES_PER_DAY codes sent service-wide; 300 ms minimum time) | yes (phone digits) | whatsapp_private |
 | POST | `/api/auth/whatsapp/verify` | anonymous (FEATURE_WA_SIGNUP); an 8-digit code sent to the WhatsApp number; one error for every failure; student and ambassador roles only | yes (8 tries/15 min per number, 300/15 min per IP; the code burns after 5 wrong tries) | yes (phone, 8 digits) | whatsapp_private |
 | POST | `/api/cafe/kaspi/webhook` | kaspi-pos sidecar (HMAC-SHA256 secret CAFE_KASPI_WEBHOOK_SECRET; each delivery stored once) | no | yes | cafe or print |
 | POST | `/api/cafe/orders` | signed-in (consented; prices recomputed from the menu, client totals ignored; idempotency key; max 2 active orders, daily cap, pay-ahead after no-shows) | yes (+ per-user order limit) | yes | cafe |

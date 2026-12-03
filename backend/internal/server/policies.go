@@ -177,7 +177,7 @@ var routePolicies = map[string]RoutePolicy{
 	"DELETE /api/me/google":                                {"signed-in (not the last sign-in method)", "yes", "no (no input)", "google"},
 	"POST /api/me/platonus":                                {"signed-in (Platonus login + password; links and verifies; the session and the password are kept encrypted (separate keys) for the automatic re-login; never logged or returned)", "yes (per login 5/15 min, per IP 60/15 min, per university 300/15 min)", "yes (university: registry allow-list; login/password length)", "platonus"},
 	"GET /api/me/platonus":                                 {"signed-in (own link only; never the ciphertext or tokens)", "yes", "no (no input)", "platonus"},
-	"DELETE /api/me/platonus":                              {"signed-in (own stored session; also unlinks Platonus when another sign-in method exists; open while the Platonus switches are off so stored credentials can be removed, calls nobody)", "yes", "no (no input)", "platonus"},
+	"DELETE /api/me/platonus":                              {"signed-in (own stored session; also unlinks Platonus when another sign-in method exists; open while the Platonus switches are off so stored credentials can be removed, calls nobody)", "yes", "no (no input)", "—"},
 	"POST /api/me/password":                                {"signed-in", "yes (+ per-user throttle)", "yes", "—"},
 	"POST /api/mentors/apply":                              {"signed-in", "yes", "yes", "mentors"},
 	"POST /api/mentors/pairs/{id}/checkin":                 {"signed-in", "yes", "yes", "mentors"},
