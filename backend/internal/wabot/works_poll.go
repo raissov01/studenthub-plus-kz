@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // The background half of paid works (works.go): hand the receipt to the engine, follow the order with a growing
@@ -23,7 +24,7 @@ const workFileLimit = 20 << 20 // the outbox's document limit
 
 // StartWorks runs the follow-up worker until ctx ends. Idle while FEATURE_WA_WORKS is off.
 func StartWorks(ctx context.Context) {
-	go func() {
+	safego.Go("wabot: works poll", func() {
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
 		for n := 0; ; n++ {
@@ -32,22 +33,27 @@ func StartWorks(ctx context.Context) {
 				return
 			case <-tick.C:
 			}
-			s := Load()
-			if n%30 == 0 {
-				sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-				if s.Ready() {
-					expireWorks(sweepCtx, s)
-				}
-				if err := sweepWorks(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
-					log.Printf("wabot: works cleanup unavailable")
-				}
-				cancel()
-			}
-			if worksOn() && s.Ready() && !paused(ctx, s) {
-				runDueWorks(ctx, s)
-			}
+			safego.Do("wabot: works poll", func() { worksTick(ctx, n) })
 		}
-	}()
+	})
+}
+
+// worksTick is one round of the worker: every 30th round expires and sweeps, then the due orders are followed.
+func worksTick(ctx context.Context, n int) {
+	s := Load()
+	if n%30 == 0 {
+		sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if s.Ready() {
+			expireWorks(sweepCtx, s)
+		}
+		if err := sweepWorks(sweepCtx); err != nil && !errors.Is(err, db.ErrNoDB) && ctx.Err() == nil {
+			log.Printf("wabot: works cleanup unavailable")
+		}
+	}
+	if worksOn() && s.Ready() && !paused(ctx, s) {
+		runDueWorks(ctx, s)
+	}
 }
 
 // claimWorks runs a claiming statement (returning id, chat_hash, chat_enc, phase, order_id, tries, state_enc,
