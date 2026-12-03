@@ -243,3 +243,43 @@ section lists what the contract left open and the few places where the closest s
     polls. A held post's options are listed to moderators as `poll_options` in `GET /api/admin/social/queue`. A poll is part of
     its post: TL0 limits, mutes (a muted author's poll post leaves the feeds) and the scaled hot rank (the vote
     bonus counts inside it) apply as to any post.
+
+## «Сен үшін» — the personalized tab (FEATURE_SOCIAL_REC)
+
+Second switch on top of `FEATURE_SOCIAL_FEED`: `features.social_rec` in `GET /api/config`. While it is off every
+route below and `topic=foryou` answer 404 and the client hides the tab. Algorithm and tuning: [SOCIAL_REC.md](../SOCIAL_REC.md).
+
+`GET /api/social/feed?topic=foryou&cursor=<opaque>&limit=20`
+→ `{ "posts": [Post], "next_cursor": string|null, "reaction_variant", "personalized": bool, "session_id"?: string }`
+- Signed-in student with personalization on: the server's ranking. `personalized: true`, `session_id` (uuid) names the
+  feed session; `sort` and `period` are ignored. Each post may carry
+  `"why": { "code", "text_kk", "text_ru" }` — one of `follow_topic`, `affinity_topic`, `affinity_author`, `opp_faculty`,
+  `opp_deadline`, `cohort_fac`, `cohort_course`, `uni_trend`, `popular`, `explore_new`, `explore_topic`. The texts are the
+  sentence after «Неге көрсетілді:» / «Почему показано:». `why` is absent when no true reason exists (the post is
+  simply recent) and on posts shown again after the fresh ones ran out.
+- The cursor is `session + offset`: pages of one session never repeat or shift. It is `400` in any other listing, and
+  a hot/new/top cursor is `400` here. A cursor whose session expired (1 hour) starts a new ranking from its first page.
+  The viewer's own posts are never recommended, nor posts of a muted channel or student (Deviation 26), merged
+  duplicates (`dup_of`, Deviation 27) or posts that are not published (a TL0 post held for a moderator included). A post removed after the ranking drops out of its page, so a page may
+  be shorter than `limit`.
+- Visitor, or a student who switched personalization off: the common hot feed (`topic=all&sort=hot`) with
+  `personalized: false`, no `session_id`, no `why`, and the usual hot cursor.
+
+`POST /api/social/impressions` (login) body `{ "session_id": uuid, "surface"?: "post", "items": [ { "post_id": uuid,
+"dwell_ms": int, "opened": bool } ] }` → `204`. 1…50 items; `dwell_ms` is the time the post was visible since the
+previous batch (the server adds it up, at most 60 000 per post and session). `session_id` is the feed session of the
+«Сен үшін» answer, or any client-made uuid for another list; `surface: "post"` marks the post page. Position, source,
+reason and propensity are taken from the session on the server — extra fields are ignored; a post that is not in the
+named session is skipped. Own posts and unpublished posts are not logged. Nothing is stored for a student with
+personalization off (still `204`). Budget: `SOCIAL_IMPRESSIONS_PER_MIN` (30) per student, on top of the write guard.
+
+`POST /api/social/posts/{id}/hide`, `DELETE /api/social/posts/{id}/hide` (login) → `{ "hidden": bool }` — «Қызық емес»
+and its undo. The post leaves the student's «Сен үшін»; `404` for a post that is not published. It is not a mute: the
+post stays in the other listings and the author's other posts are still recommended (a mute, `POST /mutes`, hides
+the author everywhere).
+
+`GET /api/social/settings` (login) → `{ "personalize": bool }`; `PUT /api/social/settings` body `{ "personalize": bool }`
+→ the same. Default `true`. Switching off deletes the student's impressions, learned affinities and feed sessions.
+
+`GET /api/cron/social-rec` (`Authorization: Bearer $CRON_SECRET`, every 5 minutes) → the rollup report
+`{ engaged, posts, cohorts, topic_aff, author_aff, sessions }`.

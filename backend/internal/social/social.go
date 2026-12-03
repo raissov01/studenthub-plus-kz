@@ -70,6 +70,9 @@ func daily(ctx context.Context, tx pgx.Tx) error {
 	if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return pruneLooseImages(ctx, sp) }); err != nil {
 		log.Printf("social: daily image prune: %v", err)
 	}
+	if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return pruneRec(ctx, sp) }); err != nil {
+		log.Printf("social: daily rec prune: %v", err)
+	}
 	return nil
 }
 
@@ -105,6 +108,13 @@ func Routes(mux httpx.Router) {
 	h("GET /api/social/mutes", read(listMutes))
 	h("POST /api/social/mutes", write(mute))
 	h("DELETE /api/social/mutes", write(unmute))
+	// «Сен үшін» (FEATURE_SOCIAL_REC; rec*.go): each answers 404 while that switch is off
+	h("POST /api/social/impressions", write(logImpressions))
+	h("POST /api/social/posts/{id}/hide", write(hidePost(true)))
+	h("DELETE /api/social/posts/{id}/hide", write(hidePost(false)))
+	h("GET /api/social/settings", read(signedIn(getRecSettings)))
+	h("PUT /api/social/settings", write(putRecSettings))
+	h("GET /api/cron/social-rec", rollupCron)
 
 	h("GET /api/admin/social/queue", auth.NeedScope(queue, auth.ScopeModerator))
 	h("POST /api/admin/social/{target}/{id}/decision", auth.Write(auth.NeedScope(decide, auth.ScopeModerator)))
@@ -157,6 +167,17 @@ func readBudget(prefix, env string, def int, fn func(http.ResponseWriter, *http.
 		if ok, retry := ratelimit.Allow(r.Context(), key, config.Int(env, def), time.Minute); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
+			return
+		}
+		fn(w, r, u)
+	}
+}
+
+// signedIn is a read that needs an account (after read's preview check, so the feed stays hidden from outsiders).
+func signedIn(fn auth.Handler) func(http.ResponseWriter, *http.Request, *auth.User) {
+	return func(w http.ResponseWriter, r *http.Request, u *auth.User) {
+		if u == nil {
+			httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", httpx.MsgAuth)
 			return
 		}
 		fn(w, r, u)

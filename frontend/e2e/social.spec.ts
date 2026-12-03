@@ -37,9 +37,12 @@ const comment = (id: string, parent: string | null, body: string, depth = 0) => 
   counts: { up: 2, down: 0, likes: 1 }, my: { vote: 0, liked: false, is_author: false }, status: 'published',
 });
 
-async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean; switchOff?: boolean } = {}) {
+const WHY = { code: 'follow_topic', text_kk: 'сен «Гранттар» тақырыбына жазылғансың', text_ru: 'вы подписаны на тему «Гранты»' };
+const REC_SESSION = '11111111-1111-4111-8111-111111111111';
+
+async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean; switchOff?: boolean; rec?: boolean } = {}) {
   // `features.social_feed` of /api/config is the first switch (docs/api/social.md, Deviation 1)
-  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, social_feed: !opts.switchOff } } }));
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, social_feed: !opts.switchOff, social_rec: !!opts.rec } } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
   const calls: Call[] = [];
   const posts: Record<string, ReturnType<typeof P1> | ReturnType<typeof P2>> = { p1: P1(), p2: P2(), p3: P3() };
@@ -58,15 +61,19 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
       const cursor = url.searchParams.get('cursor');
       if (cursor === 'c2') return route.fulfill({ json: { posts: [posts.p3], next_cursor: null, reaction_variant: variant } });
       const topic = url.searchParams.get('topic');
+      // «Сен үшін» (docs/SOCIAL_REC.md): the server's ranking with its reason and the session the impressions go under
+      if (topic === 'foryou') return route.fulfill({ json: { posts: [{ ...posts.p1, why: WHY }, posts.p2], next_cursor: null, reaction_variant: variant, personalized: true, session_id: REC_SESSION } });
       const list = [posts.p1, posts.p2].filter(p => topic === 'all' || topic === 'following' || p.topic.slug === topic);
       return route.fulfill({ json: { posts: list, next_cursor: topic === 'all' ? 'c2' : null, reaction_variant: variant } });
     }
+    if (path === '/api/social/impressions') return route.fulfill({ status: 204, body: '' });
     const m = path.match(/^\/api\/social\/posts\/(p\d)(\/.*)?$/);
     if (m) {
       const p = posts[m[1]];
       if (method === 'GET' && !m[2]) return route.fulfill({ json: { post: p, reaction_variant: variant } });
       if (m[2] === '/vote') { p.my = { ...p.my, vote: body.value }; p.counts = { ...p.counts, up: 10 + (body.value === 1 ? 1 : 0), down: 2 + (body.value === -1 ? 1 : 0) }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
       if (m[2] === '/like') { p.my = { ...p.my, liked: body.liked }; p.counts = { ...p.counts, likes: P1().counts.likes + (body.liked ? 1 : 0) }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
+      if (m[2] === '/hide') return route.fulfill({ json: { hidden: method === 'POST' } });
       if (m[2] === '/save') { p.my = { ...p.my, saved: body.saved }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
       if (m[2]?.startsWith('/comments') && method === 'GET') return route.fulfill({ json: { comments, reaction_variant: variant } });
       if (m[2] === '/comments' && method === 'POST') {
@@ -422,4 +429,45 @@ test('social poll: a radio group (arrow keys) and a final vote show the results;
   expect(calls.find(c => c.method === 'POST' && c.path === '/api/social/posts')?.body).toEqual({
     topic: 'qa', body: 'Сессияға қалай дайындаласыздар?', poll: { options: ['Топпен', 'Жалғыз'], days: 7 },
   });
+});
+
+test('social «Сен үшін»: the first tab with a reason line and no sort bar, «Қызық емес» with an undo, impressions in a batch', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes', { rec: true });
+  await onboard(page, lang);
+  await openFromHub(page, 'campus-life', t('Студент ағыны', 'Студенческая лента'));
+
+  // a signed-in student starts in the personalized tab; the server orders it, so there is nothing to sort
+  const chips = page.getByRole('group', { name: t('Тақырыптар', 'Темы') });
+  await expect(chips.getByRole('button', { name: t('Сен үшін', 'Для вас') })).toHaveAttribute('aria-pressed', 'true');
+  const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
+  await expect(card).toBeVisible();
+  expect(calls.some(c => c.path.startsWith('/api/social/feed?topic=foryou') && !c.path.includes('sort='))).toBe(true);
+  await expect(page.getByRole('button', { name: t('Ыстық', 'Горячее') })).toHaveCount(0);
+  await expect(card.locator('.sf-why')).toContainText(lang === 'kk' ? WHY.text_kk : lang === 'ru' ? WHY.text_ru : 'you follow this topic');
+  // a post without a reason shows no line
+  const second = page.locator('article.sf-card').filter({ hasText: 'IELTS-ке қалай дайындалдыңыздар' });
+  await expect(second.locator('.sf-why')).toHaveCount(0);
+  await fits(page);
+
+  // «Қызық емес»: the post gives way to a line with «Қайтару», and comes back
+  await second.getByRole('button', { name: t('Тағы әрекеттер', 'Ещё действия') }).click();
+  await page.getByRole('button', { name: t('Қызық емес', 'Не интересно') }).click();
+  await expect(second).toHaveCount(0);
+  await expect.poll(() => calls.some(c => c.method === 'POST' && c.path === '/api/social/posts/p2/hide')).toBe(true);
+  await page.getByRole('button', { name: t('Қайтару', 'Вернуть'), exact: true }).click();
+  await expect(second).toBeVisible();
+  expect(calls.some(c => c.method === 'DELETE' && c.path === '/api/social/posts/p2/hide')).toBe(true);
+
+  // what was on screen for a second goes to the server in one batch, under the session of this ranking
+  await page.waitForTimeout(1300);
+  await chips.getByRole('button', { name: t('Ортақ', 'Общая') }).click();
+  await expect.poll(() => calls.some(c => c.path === '/api/social/impressions')).toBe(true);
+  const batch = calls.find(c => c.path === '/api/social/impressions')!.body as { session_id: string; items: { post_id: string; dwell_ms: number; opened: boolean }[] };
+  expect(batch.session_id).toBe(REC_SESSION);
+  const seen = batch.items.find(i => i.post_id === 'p1');
+  expect(seen && seen.dwell_ms >= 1000 && seen.opened === false).toBe(true);
+  // the common feed keeps its sort controls and carries no reason line
+  await expect(page.getByRole('button', { name: t('Ыстық', 'Горячее') })).toBeVisible();
+  await expect(page.locator('.sf-why')).toHaveCount(0);
 });

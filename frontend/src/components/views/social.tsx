@@ -5,27 +5,30 @@
    Reactions follow the viewer's A/B variant from the API's answers: «votes» ▲ score ▼ or «likes» ♥ count. Every change
    is optimistic (lib/social.ts reactReducer) and rolled back on an error. Reading is open; writing asks to sign in.
    A signed-in student may hide a channel or a student from the ⋯ menu (undo in the toast, the list under
-   «Жасырылғандар»); a merged duplicate shows the other channels under «Тағы N арнада». 
+   «Жасырылғандар»); a merged duplicate shows the other channels under «Тағы N арнада».
+   «Сен үшін» (`features.social_rec`, docs/SOCIAL_REC.md) is the first tab of a signed-in student: the server's personalized
+   order with a muted «Неге көрсетілді» line, «Қызық емес» in the ⋯ menu (with an undo) and the impression log.
    Off (`features.social_feed`, or a 404 from the API): the screen is the neutral not-found one. */
 import './social.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, copyText } from '@/components/app';
+import { useAccount } from '@/lib/account';
 import { ConfirmSheet, Icon, Seg, ViewLink } from '@/components/ui';
 import { ErrorLine, ErrorState, errCode, errText, Loading, NotFound, useNeedAccount } from '@/components/views/common';
 import { ConsentSheet } from '@/components/views/account';
 import { useQueryId } from '@/components/views/subjects';
 import { DraftNote } from '@/components/draft-note';
 import { useDraft } from '@/lib/draft';
-import { useAccount } from '@/lib/account';
 import { shrinkPhoto } from '@/lib/market';
 import { pathOf } from '@/lib/routes';
+import { useConfigState } from '@/lib/config';
 import { withShareRef, track } from '@/features/analytics/track';
 import {
-  isOff, rememberVariant, setProbeTopics, socialApi, trackSocial, useSocial, useVariant,
+  isOff, rememberVariant, sendImpressions, setProbeTopics, socialApi, trackSocial, useSocial, useVariant, viewSessionId,
 } from '@/lib/social-api';
 import {
   alsoInLinks, anchoredComment, commentDomId, buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
-  createReactQueue, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withoutAuthor, withReaction,
+  createReactQueue, ImpressionTracker, isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, whyText, withoutAuthor, withReaction,
   pollDays, pollInputs, pollLeft, pollView, POLL_DAYS, type PollDays,
   type CommentNode, type MuteTarget, type SocialMute, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   trustLock, type ReportReason, type SocialAuthor, type SocialComment, type SocialMe, type SocialPost, type SocialTopic, type SocialTopicRef,
@@ -241,6 +244,78 @@ function PollBlock({ post, patch, variant }: { post: SocialPost; patch: Patch<So
   );
 }
 
+/* ---------- impressions («Сен үшін») ---------- */
+
+/** whether the personalized tab exists for this viewer: the switch, and a signed-in student */
+function useRec(uid: number): boolean {
+  return useConfigState().config.features.social_rec === true && uid > 0;
+}
+
+const FLUSH_MS = 15_000;
+interface ImpressionLog { watch: (id: string) => (el: HTMLElement | null) => void; opened: (id: string) => void; start: () => () => void }
+
+/** Logs what the student saw of one list (docs/SOCIAL_REC.md): a card that is half on screen for a second, the time it
+    stays there and whether it was opened, in batches every 15 s and when the page is hidden or left (sendBeacon). */
+function createImpressionLog(session: string): ImpressionLog {
+  const tracker = new ImpressionTracker();
+  const els = new Map<string, HTMLElement>();
+  const ids = new Map<Element, string>();
+  const refs = new Map<string, (el: HTMLElement | null) => void>();
+  let io: IntersectionObserver | null = null;
+  const flush = (leaving: boolean) => sendImpressions(session, tracker.flush(), leaving);
+  return {
+    // one stable ref callback per post, so React does not re-attach it on every render
+    watch: id => {
+      let f = refs.get(id);
+      if (!f) {
+        f = el => {
+          const was = els.get(id);
+          if (was && was !== el) { io?.unobserve(was); ids.delete(was); els.delete(id); tracker.hide(id); }
+          if (el) { els.set(id, el); ids.set(el, id); io?.observe(el); }
+        };
+        refs.set(id, f);
+      }
+      return f;
+    },
+    opened: id => tracker.open(id),
+    start: () => {
+      const o = new IntersectionObserver(entries => {
+        for (const e of entries) {
+          const id = ids.get(e.target);
+          if (!id) continue;
+          // half of the card, or (a card taller than the screen) half of the screen
+          const half = e.intersectionRatio >= 0.5 || (!!e.rootBounds && e.intersectionRect.height >= e.rootBounds.height / 2);
+          if (e.isIntersecting && half) tracker.show(id); else tracker.hide(id);
+        }
+      }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
+      io = o;
+      els.forEach(el => o.observe(el));
+      tracker.resume();
+      const timer = setInterval(() => flush(false), FLUSH_MS);
+      const onVisible = () => { if (document.visibilityState === 'hidden') { tracker.pause(); flush(true); } else tracker.resume(); };
+      const onLeave = () => { tracker.pause(); flush(true); };
+      document.addEventListener('visibilitychange', onVisible);
+      window.addEventListener('pagehide', onLeave);
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', onVisible);
+        window.removeEventListener('pagehide', onLeave);
+        o.disconnect();
+        io = null;
+        tracker.pause();
+        flush(false);
+      };
+    },
+  };
+}
+
+/** `session` is the server's feed session of the personalized tab, or a random id for any other list; null = off */
+function useImpressionLog(session: string | null): ImpressionLog | null {
+  const log = useMemo(() => (session && typeof IntersectionObserver !== 'undefined' ? createImpressionLog(session) : null), [session]);
+  useEffect(() => log?.start(), [log]);
+  return log;
+}
+
 /* ---------- reactions ---------- */
 
 interface ReactCounts { up: number; down: number; likes: number }
@@ -357,8 +432,11 @@ function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string })
   );
 }
 
-/** «⋯»: copy the link, hide the author and report (others' items), delete (own items) */
-function ItemMenu({ target, id, mine, onDelete, mute }: { target: 'post' | 'comment'; id: string; mine: boolean; onDelete: () => void; mute?: { label: string; run: () => void } }) {
+/** «⋯»: copy the link, «Қызық емес» (a post of the personalized tab), hide the author and report (others' items),
+    delete (own items). «Қызық емес» only teaches «Сен үшін»; hiding the author removes them from every list. */
+function ItemMenu({ target, id, mine, onDelete, mute, onHide }: {
+  target: 'post' | 'comment'; id: string; mine: boolean; onDelete: () => void; mute?: { label: string; run: () => void }; onHide?: () => void;
+}) {
   const { tt, toast, openSheet, closeSheet } = useApp();
   const need = useNeedAccount();
   return (
@@ -367,6 +445,12 @@ function ItemMenu({ target, id, mine, onDelete, mute }: { target: 'post' | 'comm
       {target === 'post' ? (
         <button type="button" className="row" onClick={() => { closeSheet(); copyText(postUrl(id), toast, tt); }}>
           <span className="ico"><Icon n="link" /></span><span className="row-main"><span className="row-title">{tt('Сілтемені көшіру', 'Копировать ссылку')}</span></span>
+        </button>
+      ) : null}
+      {onHide && !mine ? (
+        <button type="button" className="row" onClick={() => { closeSheet(); onHide(); }}>
+          <span className="ico"><Icon n="x" /></span><span className="row-main"><span className="row-title">{tt('Қызық емес', 'Не интересно')}</span>
+            <span className="row-sub">{tt('Мұндай жазбалар азырақ ұсынылады', 'Такие записи будут предлагаться реже')}</span></span>
         </button>
       ) : null}
       {!mine && mute ? (
@@ -428,11 +512,16 @@ function AlsoIn({ post }: { post: SocialPost }) {
 
 /* ---------- the post card ---------- */
 
-function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, onUnmuted }: {
+function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, onUnmuted, onHide, watch, onOpen }: {
   post: SocialPost; variant: ReactionVariant | null; patch: Patch<SocialPost>; onTopic?: (slug: string) => void; detail?: boolean; onDeleted: () => void;
   onMuted?: () => void; onUnmuted?: () => void;
+  /** «Қызық емес» (the personalized tab) */
+  onHide?: () => void;
+  /** the impression log: the card's element, and «the student opened it» */
+  watch?: (el: HTMLElement | null) => void; onOpen?: () => void;
 }) {
   const { tt, lang, toast, openSheet, go } = useApp();
+  const why = detail ? '' : whyText(post.why, lang);
   const muteAuthor = useMute();
   const channel = post.author.type === 'channel';
   const mute = {
@@ -452,7 +541,9 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
   // a pending or hidden post takes no reactions (the server refuses them)
   const live = post.status === 'published';
   return (
-    <article className={`sf-card${detail ? ' detail' : ''}`} aria-labelledby={titleText ? headId : undefined} aria-label={titleText ? undefined : post.author.name}>
+    <article ref={watch} className={`sf-card${detail ? ' detail' : ''}`} aria-labelledby={titleText ? headId : undefined} aria-label={titleText ? undefined : post.author.name}
+      // «opened» for the impression log: the post page, «толығырақ» or the post's link
+      onClickCapture={onOpen ? e => { if ((e.target as HTMLElement).closest?.('.sf-title a, .sf-time, .sf-more, .sf-open, .sf-linkcard')) onOpen(); } : undefined}>
       <header className="sf-head">
         <Avatar a={post.author} />
         <div className="sf-meta">
@@ -466,7 +557,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
           </span>
         </div>
         <button type="button" className="sf-act sf-dots" aria-label={tt('Тағы әрекеттер', 'Ещё действия')} aria-haspopup="dialog"
-          onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} mute={mute} />)}><Icon n="more" s={18} /></button>
+          onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} mute={mute} onHide={onHide} />)}><Icon n="more" s={18} /></button>
       </header>
       {post.status !== 'published' || post.deadline ? (
         <div className="badges">
@@ -491,9 +582,10 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
         <p className="tiny muted sf-source">{tt('Дереккөз', 'Источник')}: <a href={sourceHref} target="_blank" rel={UGC_REL}>{shortUrl(sourceHref)}</a></p>
       ) : null}
       <AlsoIn post={post} />
+      {why ? <p className="tiny muted sf-why">{tt(`Неге көрсетілді: ${why}`, `Почему показано: ${why}`)}</p> : null}
       <div className="sf-actions">
         {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} /> : null}
-        <button type="button" className="sf-act" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
+        <button type="button" className="sf-act sf-open" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
           onClick={() => { if (detail) document.getElementById('sfCommentBox')?.focus(); else open(); }}>
           <Icon n="chat" s={18} /> <span className="num">{post.counts.comments}</span>
         </button>
@@ -510,14 +602,22 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
 
 /* ---------- feed ---------- */
 
-interface ListState { key: string; posts: SocialPost[]; next: string | null; err: string; off: boolean }
+/** `personalized`: the answer of the «Сен үшін» tab said so (false = the plain feed: personalization is switched off);
+    `session`: the id the impressions of this list are logged under (the server's for a personalized ranking) */
+interface ListState { key: string; posts: SocialPost[]; next: string | null; err: string; off: boolean; personalized: boolean; session: string | null }
 
 function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) {
   const { tt, lang, openSheet, toast } = useApp();
   const need = useNeedAccount();
   const topicTitle = useTopicTitle();
   const [topics, setTopics] = useState(initial);
-  const [topic, setTopic] = useState<FeedTopic>('all');
+  const rec = useRec(uid);
+  // «Сен үшін» is where a signed-in student starts; everyone else starts in the common feed
+  const [picked, setTopic] = useState<FeedTopic | null>(null);
+  const topic: FeedTopic = picked === 'foryou' && !rec ? 'all' : picked ?? (rec ? 'foryou' : 'all');
+  const forYou = topic === 'foryou';
+  // posts the student marked «Қызық емес» here: a line with «Қайтару» stays in their place
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [sort, setSort] = useState<FeedSort>('hot');
   const [period, setPeriod] = useState<FeedPeriod>('week');
   const [rev, setRev] = useState(0);
@@ -535,16 +635,19 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
     socialApi.feed({ topic, sort, period }, lang, ac.signal).then(
       r => {
         rememberVariant(r.reaction_variant);
-        setSt({ key, posts: Array.isArray(r.posts) ? r.posts : [], next: r.next_cursor ?? null, err: '', off: false });
+        const personalized = topic === 'foryou' && r.personalized === true;
+        setSt({ key, posts: Array.isArray(r.posts) ? r.posts : [], next: r.next_cursor ?? null, err: '', off: false, personalized,
+          session: rec ? (personalized && r.session_id ? r.session_id : topic === 'foryou' ? null : viewSessionId()) : null });
         setPaused(false);
         if (!viewed.current) { viewed.current = true; trackSocial('social_feed_view', r.reaction_variant, { topic, sort }); }
       },
-      e => { if (!ac.signal.aborted) setSt({ key, posts: [], next: null, err: errText(e), off: isOff(e) }); },
+      e => { if (!ac.signal.aborted) setSt({ key, posts: [], next: null, err: errText(e), off: isOff(e), personalized: false, session: null }); },
     );
     return () => ac.abort();
-  }, [key, topic, sort, period, lang]);
+  }, [key, topic, sort, period, lang, rec]);
 
   const cur = st?.key === key ? st : null;
+  const log = useImpressionLog(cur?.session ?? null);
   const posts = cur?.posts ?? [];
   const next = cur?.next ?? null;
   // the latest values for the observer's callback, so the observer is not re-created on every state change
@@ -579,17 +682,22 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const patchPost = (id: string): Patch<SocialPost> => f => setSt(s => (s ? { ...s, posts: s.posts.map(p => (p.id === id ? f(p) : p)) } : s));
   const dropPost = (id: string) => setSt(s => (s ? { ...s, posts: s.posts.filter(p => p.id !== id) } : s));
   // a muted author leaves the list at once; «Қайтару» puts the posts back where they were (pages loaded since stay)
-  const hidden = useRef<SocialPost[] | null>(null);
-  const muted = (p: SocialPost) => setSt(s => { if (!s) return s; hidden.current = s.posts; return { ...s, posts: withoutAuthor(s.posts, p) }; });
+  const beforeMute = useRef<SocialPost[] | null>(null);
+  const muted = (p: SocialPost) => setSt(s => { if (!s) return s; beforeMute.current = s.posts; return { ...s, posts: withoutAuthor(s.posts, p) }; });
   const unmuted = () => {
-    const before = hidden.current;
-    hidden.current = null;
+    const before = beforeMute.current;
+    beforeMute.current = null;
     if (before) setSt(s => (s ? { ...s, posts: mergePage(before, s.posts) } : s));
   };
   const openMutes = () => { if (need()) openSheet(<MutesSheet onChange={() => setRev(x => x + 1)} />); };
+  const setHide = async (id: string, on: boolean) => {
+    const mark = (v: boolean) => setHidden(h => { const n = new Set(h); if (v) n.add(id); else n.delete(id); return n; });
+    mark(on);
+    try { await socialApi.hide(id, on, lang); } catch (e) { mark(!on); toast(errText(e)); }
+  };
   const compose = () => {
     if (!need()) return;
-    openSheet(<Composer topics={topics} topic={topic !== 'all' && topic !== 'following' ? topic : ''} variant={variant}
+    openSheet(<Composer topics={topics} topic={topic !== 'all' && topic !== 'following' && topic !== 'foryou' ? topic : ''} variant={variant}
       onCreated={p => setSt(s => (s ? { ...s, posts: [p, ...s.posts.filter(x => x.id !== p.id)] } : s))} />);
   };
   const pickTopic = (t: FeedTopic) => {
@@ -615,25 +723,34 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
     <>
       <button className="btn block sf-compose" type="button" onClick={compose}><Icon n="edit" s={18} /> {tt('Пост жазу', 'Написать пост')}</button>
       <div className="chips sf-chips" role="group" aria-label={tt('Тақырыптар', 'Темы')}>
+        {rec ? <button className="chip" type="button" aria-pressed={forYou} onClick={() => pickTopic('foryou')}>{tt('Сен үшін', 'Для вас')}</button> : null}
         <button className="chip" type="button" aria-pressed={topic === 'all'} onClick={() => pickTopic('all')}>{tt('Ортақ', 'Общая')}</button>
         <button className="chip" type="button" aria-pressed={topic === 'following'} onClick={() => pickTopic('following')}>{tt('Жазылғандар', 'Подписки')}</button>
         {topics.map(t => <button key={t.slug} className="chip" type="button" aria-pressed={topic === t.slug} onClick={() => pickTopic(t.slug)}>{topicTitle(t)}</button>)}
       </div>
-      <div className="sf-sortbar">
-        <Seg filter label={tt('Сұрыптау', 'Сортировка')} cur={sort} onPick={k => setSort(k as FeedSort)}
-          items={[['hot', tt('Ыстық', 'Горячее')], ['new', tt('Жаңа', 'Новое')], ['top', tt('Үздік', 'Лучшее')]]} />
-        {uid > 0 ? (
-          <button type="button" className="btn ghost sf-mutes-btn" aria-haspopup="dialog" onClick={openMutes}><Icon n="hide" s={16} /> {tt('Жасырылғандар', 'Скрытые')}</button>
-        ) : null}
-        {sort === 'top' ? (
-          <select className="input sf-period" aria-label={tt('Кезең', 'Период')} value={period} onChange={e => setPeriod(e.target.value as FeedPeriod)}>
-            <option value="day">{tt('Тәулік', 'Сутки')}</option>
-            <option value="week">{tt('Апта', 'Неделя')}</option>
-            <option value="month">{tt('Ай', 'Месяц')}</option>
-            <option value="all">{tt('Барлық уақыт', 'Всё время')}</option>
-          </select>
-        ) : null}
-      </div>
+      {forYou ? (
+        // the server orders this tab: no sort controls. With personalization switched off it is the plain feed, and says so
+        cur && !cur.err && !cur.personalized ? (
+          <p className="note sf-recoff">{tt('Жекелендірілген ұсыныстар өшірулі, сондықтан мұнда жалпы лента көрсетіледі.', 'Персональные рекомендации выключены, поэтому здесь показана общая лента.')}{' '}
+            <ViewLink to="settings">{tt('Параметрлерде қосу', 'Включить в параметрах')}</ViewLink></p>
+        ) : null
+      ) : (
+        <div className="sf-sortbar">
+          <Seg filter label={tt('Сұрыптау', 'Сортировка')} cur={sort} onPick={k => setSort(k as FeedSort)}
+            items={[['hot', tt('Ыстық', 'Горячее')], ['new', tt('Жаңа', 'Новое')], ['top', tt('Үздік', 'Лучшее')]]} />
+          {uid > 0 ? (
+            <button type="button" className="btn ghost sf-mutes-btn" aria-haspopup="dialog" onClick={openMutes}><Icon n="hide" s={16} /> {tt('Жасырылғандар', 'Скрытые')}</button>
+          ) : null}
+          {sort === 'top' ? (
+            <select className="input sf-period" aria-label={tt('Кезең', 'Период')} value={period} onChange={e => setPeriod(e.target.value as FeedPeriod)}>
+              <option value="day">{tt('Тәулік', 'Сутки')}</option>
+              <option value="week">{tt('Апта', 'Неделя')}</option>
+              <option value="month">{tt('Ай', 'Месяц')}</option>
+              <option value="all">{tt('Барлық уақыт', 'Всё время')}</option>
+            </select>
+          ) : null}
+        </div>
+      )}
       {cTopic ? (
         <div className="sf-topicbar" role="group" aria-label={topicTitle(cTopic)}>
           <span className="sf-topicbar-main"><b>{topicTitle(cTopic)}</b><span className="tiny muted">{tt(`${cTopic.post_count} жазба`, `Записей: ${cTopic.post_count}`)}</span></span>
@@ -644,8 +761,17 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
       ) : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={() => setRev(x => x + 1)} /> : posts.length ? (
         <div className="sf-list" aria-label={tt('Жазбалар', 'Записи')}>
-          {posts.map(p => <PostCard key={p.id} post={p} variant={variant} patch={patchPost(p.id)} onTopic={pickTopic} onDeleted={() => dropPost(p.id)}
-            onMuted={() => muted(p)} onUnmuted={unmuted} />)}
+          {posts.map(p => hidden.has(p.id) ? (
+            <div key={p.id} className="sf-hidden" role="status">
+              <span className="small muted">{tt('Жазба жасырылды. Мұндайлар азырақ ұсынылады.', 'Запись скрыта. Такие будут предлагаться реже.')}</span>
+              <button type="button" className="link-btn" onClick={() => void setHide(p.id, false)}>{tt('Қайтару', 'Вернуть')}</button>
+            </div>
+          ) : (
+            <PostCard key={p.id} post={p} variant={variant} patch={patchPost(p.id)} onTopic={pickTopic} onDeleted={() => dropPost(p.id)}
+              onMuted={() => muted(p)} onUnmuted={unmuted}
+              watch={log?.watch(p.id)} onOpen={log ? () => log.opened(p.id) : undefined}
+              onHide={cur.personalized ? () => void setHide(p.id, true) : undefined} />
+          ))}
         </div>
       ) : (
         <div className="empty"><Icon n="chat" s={28} /><span>{topic === 'following' ? tt('Жазылған тақырыптарда әзірге жазба жоқ.', 'В ваших подписках пока нет записей.') : tt('Әзірге жазба жоқ. Бірінші болып жазыңыз.', 'Пока нет записей. Напишите первым.')}</span>
@@ -866,6 +992,8 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
 
 function PostPage({ id }: { id: string }) {
   const { tt, lang, go } = useApp();
+  const acc = useAccount();
+  const rec = useRec(acc.loaded ? acc.user?.id ?? 0 : 0);
   const [post, setPost] = useState<SocialPost | null>(null);
   const [state, setState] = useState<{ err: string; off: boolean } | null>(null);
   const [rev, setRev] = useState(0);
@@ -897,6 +1025,13 @@ function PostPage({ id }: { id: string }) {
     opened.current = true;
     trackSocial('social_post_open', variant, { id: post.id });
   }, [post, variant]);
+  // for the personalized tab: «this post was opened» (the server ignores it with personalization off)
+  const logged = useRef(false);
+  useEffect(() => {
+    if (!post || !rec || logged.current || post.my.is_author || post.status !== 'published') return;
+    logged.current = true;
+    sendImpressions(viewSessionId(), [{ post_id: post.id, dwell_ms: 0, opened: true }], false, 'post');
+  }, [post, rec]);
   useEffect(() => {
     const start = Date.now();
     let sent = false;

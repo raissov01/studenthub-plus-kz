@@ -6,6 +6,7 @@ import {
   alsoInLinks, anchoredComment, commentDomId, sameAuthor, withoutAuthor, buildTree, countReplies, createReactQueue, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
   reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, trustLock, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialMe, type SocialPost,
   pollDays, pollInputs, pollLeft, pollOptions, pollView, type SocialPoll,
+  ImpressionTracker, whyText,
 } from './social';
 
 const author = { type: 'user' as const, name: 'Аружан', handle: null, avatar_url: null, verified: false };
@@ -300,4 +301,70 @@ test('composer poll: checks, the request body, and a stored draft of any shape',
   assert.deepEqual(pollOptions({ ...d, options: 'junk' as unknown as string[] }), []);
   assert.equal(pollDays({ ...d, days: 1 }), 1);
   assert.equal(pollDays(d), 3);
+});
+
+/* ---------- «Сен үшін»: the impression batches and the reason line ---------- */
+
+test('impressions: a post counts after a second on screen; batches carry the time since the last one', () => {
+  let now = 0;
+  const t = new ImpressionTracker({ now: () => now });
+  t.show('a'); t.show('b');
+  now = 600;
+  t.hide('b');                                   // 0.6 s: not an impression yet
+  assert.deepEqual(t.flush(), []);
+  now = 1500;
+  assert.deepEqual(t.flush(), [{ post_id: 'a', dwell_ms: 1500, opened: false }]);
+  now = 4000;
+  t.show('b');                                   // back on screen: its earlier 0.6 s were kept
+  now = 4500;
+  assert.deepEqual(t.flush(), [{ post_id: 'a', dwell_ms: 3000, opened: false }, { post_id: 'b', dwell_ms: 1100, opened: false }]);
+  t.hide('a'); t.hide('b');
+  now = 9000;
+  assert.deepEqual(t.flush(), [], 'nothing visible, nothing new');
+});
+
+test('impressions: «opened» is sent once, also for a post that was barely on screen', () => {
+  let now = 0;
+  const t = new ImpressionTracker({ now: () => now });
+  t.show('a');
+  now = 200;
+  t.open('a'); t.hide('a');
+  assert.deepEqual(t.flush(), [{ post_id: 'a', dwell_ms: 200, opened: true }]);
+  assert.deepEqual(t.flush(), []);
+  t.open('c');                                   // opened without ever being measured (a keyboard user)
+  assert.deepEqual(t.flush(), [{ post_id: 'c', dwell_ms: 0, opened: true }]);
+});
+
+test('impressions: a hidden page stops the clocks; the per-post time and the batch size are capped', () => {
+  let now = 0;
+  const t = new ImpressionTracker({ now: () => now, batch: 2 });
+  t.show('a');
+  now = 2000;
+  t.pause();                                     // the tab went to the background
+  now = 600_000;
+  assert.deepEqual(t.flush(), [{ post_id: 'a', dwell_ms: 2000, opened: false }]);
+  t.resume();
+  now = 601_000;
+  assert.deepEqual(t.flush(), [{ post_id: 'a', dwell_ms: 1000, opened: false }]);
+  now = 900_000;                                 // five minutes on screen: 60 s per post in all
+  assert.deepEqual(t.flush(), [{ post_id: 'a', dwell_ms: 57_000, opened: false }]);
+  now = 950_000;
+  assert.deepEqual(t.flush(), [], 'the cap is reached');
+  t.hide('a');
+  for (const id of ['x', 'y', 'z']) t.show(id);
+  now = 952_000;
+  assert.deepEqual(t.flush().map(i => i.post_id), ['x', 'y']);
+  assert.deepEqual(t.flush().map(i => i.post_id), ['z'], 'the rest of a full batch goes with the next one');
+});
+
+test('feed path and reason text of the personalized tab', () => {
+  assert.equal(feedPath({ topic: 'foryou', sort: 'top', period: 'week' }), '/api/social/feed?topic=foryou&limit=20');
+  assert.equal(feedPath({ topic: 'foryou', sort: 'hot', period: 'all', cursor: 'abc' }), '/api/social/feed?topic=foryou&cursor=abc&limit=20');
+  const why = { code: 'follow_topic', text_kk: 'сен «Гранттар» тақырыбына жазылғансың', text_ru: 'вы подписаны на тему «Гранты»' };
+  assert.equal(whyText(why, 'kk'), why.text_kk);
+  assert.equal(whyText(why, 'ru'), why.text_ru);
+  assert.equal(whyText(why, 'en'), 'you follow this topic');
+  assert.equal(whyText({ ...why, code: 'future_code' }, 'en'), why.text_ru, 'an unknown code falls back to Russian');
+  assert.equal(whyText(null, 'kk'), '');
+  assert.equal(whyText(undefined, 'ru'), '');
 });

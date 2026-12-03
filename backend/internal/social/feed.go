@@ -88,6 +88,8 @@ type Post struct {
 	// other channels that posted the same opportunity (their posts are merged into this one, dupes.go)
 	AlsoIn []AlsoIn `json:"also_in"`
 	Poll   *Poll    `json:"poll"`
+	// Why: «Неге көрсетілді», only on a post of the personalized tab (topic=foryou; rec.go)
+	Why *Why `json:"why,omitempty"`
 
 	// sort keys of the row, for the cursor
 	hot       float64
@@ -636,7 +638,33 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		limit = min(n, 50)
 	}
-	cur, okCursor := decodeCursor(q.Get("cursor"), sort)
+	rawCursor := q.Get("cursor")
+	// «Сен үшін» (FEATURE_SOCIAL_REC): a signed-in student's personalized ranking. A visitor, and a student who
+	// switched personalization off, get the common hot feed under the same topic value («personalized»: false).
+	forYou := topic == TopicForYou
+	if forYou {
+		if !recOn() {
+			notFound(w, r)
+			return
+		}
+		if u != nil {
+			posts, next, sid, handled, err := forYouPage(r.Context(), u.ID, rawCursor, limit)
+			if respond(w, r, "foryou", err) {
+				return
+			}
+			if handled {
+				httpx.JSON(w, http.StatusOK, map[string]any{"posts": posts, "next_cursor": next, "reaction_variant": variant(w, r, u),
+					"personalized": true, "session_id": sid})
+				return
+			}
+		}
+		topic, sort = "all", "hot"
+		// a cursor of the personalized ranking has no place in the hot feed: start from the top
+		if c, ok := decodeRecCursor(rawCursor); ok && c != nil {
+			rawCursor = ""
+		}
+	}
+	cur, okCursor := decodeCursor(rawCursor, sort)
 	if (sort != "hot" && sort != "new" && sort != "top") || !okPeriod || !okCursor || len(topic) > 24 {
 		bad(w, r)
 		return
@@ -821,7 +849,11 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if respond(w, r, "feed", err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"posts": posts, "next_cursor": next, "reaction_variant": variant(w, r, u)})
+	out := map[string]any{"posts": posts, "next_cursor": next, "reaction_variant": variant(w, r, u)}
+	if forYou {
+		out["personalized"] = false
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 // rowWith scans a row that carries one extra trailing column (the uuid sort key of the feed query).

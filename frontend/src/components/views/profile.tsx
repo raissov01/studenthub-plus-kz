@@ -9,6 +9,7 @@ import { MeConsole, MeHub } from '@/components/views/hub';
 import type { IconName } from '@/lib/icons';
 import { useApp } from '@/components/app';
 import { ConfirmSheet, Empty, Icon, Note, Row, SectionHead, Seg } from '@/components/ui';
+import { SocialPersonalize } from '@/components/views/social-settings';
 import { StudentQrSheet, UnverifiedMark, useStudentVerified } from '@/components/views/sheets';
 import { VerifySection } from '@/components/views/verify';
 import { MyDocs } from '@/components/views/docreq';
@@ -531,7 +532,7 @@ export function Settings() {
     ['account', 'user', tt('Аккаунт', 'Аккаунт'), <AccountSection key="a" />],
     ['notify', 'bell', tt('Хабарламалар', 'Уведомления'), <NotifySection key="n" />],
     ['data', 'folder', tt('Деректер', 'Данные'), data],
-    ['privacy', 'shield', tt('Құпиялылық', 'Конфиденциальность'), <section className="section" key="p"><h2>{tt('Құпиялылық', 'Конфиденциальность')}</h2><div className="group"><Row go="privacy" icon="shield" title={tt('Құпиялылық саясаты', 'Политика конфиденциальности')} /></div></section>],
+    ['privacy', 'shield', tt('Құпиялылық', 'Конфиденциальность'), <section className="section" key="p"><h2>{tt('Құпиялылық', 'Конфиденциальность')}</h2><div className="group"><Row go="privacy" icon="shield" title={tt('Құпиялылық саясаты', 'Политика конфиденциальности')} /><SocialPersonalize /></div></section>],
     ['about', 'spark', tt('Қосымша туралы', 'О приложении'), <section className="section" key="ab"><h2>{tt('Қосымша туралы', 'О приложении')}</h2>{about}</section>],
   ];
   return <SettingsPage sections={sections} />;

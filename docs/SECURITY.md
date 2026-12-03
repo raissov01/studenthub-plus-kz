@@ -140,6 +140,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/social/comments/{id}` | signed-in (author or moderator) | yes | yes | social_feed |
 | DELETE | `/api/social/mutes` | signed-in (own mutes only) | yes | yes | social_feed |
 | DELETE | `/api/social/posts/{id}` | signed-in (author: deleted with its comments and images; moderator: marked removed, audited) | yes | yes | social_feed |
+| DELETE | `/api/social/posts/{id}/hide` | signed-in (own mark) | yes | yes | social_feed |
 | DELETE | `/api/social/topics/{slug}/follow` | signed-in | yes | yes | social_feed |
 | DELETE | `/api/staff/surveys/{id}` | university_staff (bound university), admin; draft or closed | yes | yes | surveys |
 | DELETE | `/api/subject-reviews` | signed-in (own review only; its queue item and reports go too) | yes | yes | subject_reviews |
@@ -238,6 +239,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/cron/mentors` | cron (CRON_SECRET) | no | yes | mentors |
 | GET | `/api/cron/notify` | cron (CRON_SECRET) | no | yes | — |
 | GET | `/api/cron/platonus` | cron (CRON_SECRET); one run at a time (advisory lock), 4-min deadline, stops after 3 students in a row find Platonus down | no | yes | platonus |
+| GET | `/api/cron/social-rec` | cron (CRON_SECRET) | no | no (no input) | social_feed |
 | GET | `/api/cron/streak` | cron (CRON_SECRET) | no | yes | streak |
 | GET | `/api/cron/tasks` | cron (CRON_SECRET) | no | yes | assignments |
 | GET | `/api/discounts/checks` | anonymous | no | no (no input) | — |
@@ -364,6 +366,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/social/mutes` | signed-in (own mutes only; a muted student is shown by name, never by account id) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/social/posts/{id}` | anonymous (published; a pending post: its author and moderators; a removed one: moderators) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
 | GET | `/api/social/posts/{id}/comments` | anonymous (published comments; own pending ones when signed in; hidden ones only as a «[deleted]» placeholder) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | yes | social_feed |
+| GET | `/api/social/settings` | signed-in (own personalization switch) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/social/topics` | anonymous (own follows when signed in) | SOCIAL_READS_PER_MIN per account (per IP for a visitor) | no (no input) | social_feed |
 | GET | `/api/staff/feedback` | university_staff (assigned recipients), admin; never an anonymous sender | no | yes | feedback |
 | GET | `/api/staff/feedback/{id}` | university_staff (assigned recipient), admin | no | yes | feedback |
@@ -671,9 +674,11 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/social/comments/{id}/like` | signed-in (published comments) | yes | yes | social_feed |
 | POST | `/api/social/comments/{id}/vote` | signed-in (published comments) | yes | yes | social_feed |
 | POST | `/api/social/images` | signed-in (consented); magic-byte check, re-encoded JPEG without metadata, 5 MB | yes (+ SOCIAL_IMAGES_PER_HOUR per student) | yes | social_feed |
+| POST | `/api/social/impressions` | signed-in (own impressions only; position, source and reason come from the server's feed session; nothing stored with personalization off) | yes (+ SOCIAL_IMPRESSIONS_PER_MIN per student) | yes | social_feed |
 | POST | `/api/social/mutes` | signed-in; the author of a published post or comment, not your own; at most 500 per student | yes | yes | social_feed |
 | POST | `/api/social/posts` | signed-in (consented); text caught by the profanity / threat filters is held for moderation | yes (+ SOCIAL_POSTS_PER_DAY per student) | yes | social_feed |
 | POST | `/api/social/posts/{id}/comments` | signed-in (consented); filtered like posts | yes (+ SOCIAL_COMMENTS_PER_DAY per student) | yes | social_feed |
+| POST | `/api/social/posts/{id}/hide` | signed-in (published posts; «not interested» for the own personalized tab) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/like` | signed-in (published posts) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/poll` | signed-in (published posts, one final vote) | yes | yes | social_feed |
 | POST | `/api/social/posts/{id}/save` | signed-in (published posts) | yes | yes | social_feed |
@@ -712,6 +717,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | PUT | `/api/print/staff/services/{id}` | signed-in (manager of the shop, admin) | yes | yes | print |
 | PUT | `/api/quiz/quizzes/{id}` | signed-in (owner only, RLS) | yes | yes | quiz |
 | PUT | `/api/reader/books/{file}/progress` | signed-in (consented; own row, RLS) | yes (+ 1200/user/hour) | yes | reader |
+| PUT | `/api/social/settings` | signed-in (own switch; off deletes own impressions, affinities and feed sessions) | yes | yes | social_feed |
 | PUT | `/api/staff/surveys/{id}` | university_staff (bound university), admin; drafts only (published: closing date) | yes | yes | surveys |
 | PUT | `/api/staff/wellbeing/contacts` | university_staff (bound university), admin | yes | yes | wellbeing |
 | PUT | `/api/subject-reviews` | signed-in (consented; active Platonus link; the subject in own transcript or gradebook); one per subject; tip filtered (teacher names, personal data, obscenity) and queued for moderation | yes (+ SUBJECT_REVIEWS_PER_DAY per student) | yes | subject_reviews |

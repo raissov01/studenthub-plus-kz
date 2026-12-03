@@ -370,6 +370,12 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into social_polls(post_id,closes_at) select id,now()+interval '3 days' from social_posts where user_id=$1`, other)
 		exec(`insert into social_poll_options(post_id,position,text) select id,0,'Fixture option' from social_posts where user_id=$1`, other)
 		exec(`insert into social_poll_votes(post_id,user_id,option_id) select o.post_id,$1,o.id from social_poll_options o join social_posts s on s.id=o.post_id where s.user_id=$2`, uid, other)
+		// «Сен үшін»: what was logged and learned about the student, and their feed session
+		exec(`insert into social_impressions(user_id,post_id,session_id,dwell_ms) select $1,id,gen_random_uuid(),1500 from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_feedback(user_id,kind,post_id) select $1,'not_interested',id from social_posts where user_id=$2`, uid, other)
+		exec(`insert into social_user_topic_aff(user_id,topic_id,score) select $1,id,1 from social_topics where slug='grants'`, uid)
+		exec(`insert into social_user_author_aff(user_id,target,score) values ($1,'u:'||$2::bigint,1)`, uid, other)
+		exec(`insert into social_feed_sessions(id,user_id,algo,ids,sources,reasons,propensity) values (gen_random_uuid(),$1,'rec_v1','{}','{}','{}','{}')`, uid)
 		return nil
 	})
 	if err != nil {

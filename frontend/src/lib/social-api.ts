@@ -3,11 +3,11 @@
    of /api/config, then the API itself (404 for an account outside the preview list), so the entry points show only
    after GET /api/social/topics answered 200. */
 import { useEffect, useSyncExternalStore } from 'react';
-import { api, apiUpload, ApiError, useAccount, type Lang } from '@/lib/account';
+import { api, apiUpload, ApiError, authHeaders, useAccount, type Lang } from '@/lib/account';
 import { useConfigState } from '@/lib/config';
 import { track } from '@/features/analytics/track';
 import {
-  feedPath, isVariant, type CommentCounts, type CreatedPost, type CommentMy, type CommentSort, type CommentsAnswer, type FeedPage, type FeedQuery, type NewPost,
+  feedPath, isVariant, type ImpressionItem, type CommentCounts, type CreatedPost, type CommentMy, type CommentSort, type CommentsAnswer, type FeedPage, type FeedQuery, type NewPost,
   type PollAnswer, type PostAnswer, type PostCounts, type PostMy, type ReactAnswer, type ReactionVariant, type ReportReason, type SocialComment, type SocialTopic,
   type MuteTarget, type SocialMe, type SocialMute, type UploadedImage, type Vote,
 } from '@/lib/social';
@@ -45,12 +45,44 @@ export const socialApi = {
   mutes: (lang: Lang) => api<{ mutes: SocialMute[] }>('/api/social/mutes', { lang }),
   mute: (target: MuteTarget, lang: Lang) => post<{ mute: SocialMute }>('/api/social/mutes', target, lang),
   unmute: (id: string, lang: Lang) => api<void>('/api/social/mutes', { method: 'DELETE', body: { id }, lang }),
+  /** «Қызық емес» on a post of the personalized tab, and its undo */
+  hide: (id: string, on: boolean, lang: Lang) => api<{ hidden: boolean }>(`/api/social/posts/${enc(id)}/hide`, { method: on ? 'POST' : 'DELETE', lang }),
+  /** the «Жекелендірілген ұсыныстар» switch (404 while FEATURE_SOCIAL_REC is off) */
+  settings: (lang: Lang) => api<{ personalize: boolean }>('/api/social/settings', { lang }),
+  setSettings: (personalize: boolean, lang: Lang) => api<{ personalize: boolean }>('/api/social/settings', { method: 'PUT', body: { personalize }, lang }),
   upload: (file: Blob, name: string, lang: Lang) => {
     const fd = new FormData();
     fd.append('file', file, name);
     return apiUpload<UploadedImage>('/api/social/images', fd, lang);
   },
 };
+
+/* ---------- impressions («Сен үшін», docs/SOCIAL_REC.md) ---------- */
+
+/** One batch to POST /api/social/impressions. Never through api(): a background log must not raise the «session
+    ended» sheet or an error toast, and its failure loses nothing the student did. `leaving` = the page is going away:
+    sendBeacon (a cookie session), else fetch with keepalive (the Mini App's token header). */
+export function sendImpressions(sessionId: string, items: ImpressionItem[], leaving = false, surface?: 'post'): void {
+  if (!items.length || typeof window === 'undefined') return;
+  const body = JSON.stringify(surface ? { session_id: sessionId, surface, items } : { session_id: sessionId, items });
+  const auth = authHeaders();
+  try {
+    if (leaving && !auth.authorization && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
+      && navigator.sendBeacon('/api/social/impressions', new Blob([body], { type: 'application/json' }))) return;
+    void fetch('/api/social/impressions', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { ...auth, 'content-type': 'application/json' }, body }).catch(() => { /* a lost batch */ });
+  } catch { /* storage or network policy: nothing to do */ }
+}
+
+/** a session id for the impressions of a list the server did not rank (the common feed, a topic, the post page) */
+export function viewSessionId(): string {
+  const c = typeof crypto !== 'undefined' ? crypto : null;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (c) c.getRandomValues(b); else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 
 /* ---------- the reaction variant ---------- */
 

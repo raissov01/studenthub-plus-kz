@@ -1,0 +1,9 @@
+[Unit]
+Description=Student Hub social feed «Сен үшін»: rollup of impressions into post, cohort and affinity stats (with FEATURE_SOCIAL_REC)
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/studenthub/.env
+# idempotent: each pass continues where the last one stopped (social_rec_state). 404 = the feature is off: not a
+# failure; any other error status or a transport error fails the unit (systemctl --failed / journal shows it)
+ExecStart=/bin/sh -c 'code=$(curl -sS -m 120 -o /dev/null -w "%%{http_code}" -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:8110/api/cron/social-rec) || exit 1; [ "$code" = 200 ] || [ "$code" = 404 ] || { echo "social-rec cron: HTTP $code"; exit 1; }'

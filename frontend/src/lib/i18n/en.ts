@@ -6416,4 +6416,12 @@ export const EN: Record<string, string> = {
   "Сауалнаманы алып тастау": "Remove the poll",
   "Әр нұсқа {0} таңбадан аспасын": "Each option up to {0} characters",
   "Әр студент бір рет дауыс береді, дауысты өзгертуге болмайды. Нәтижені дауыс бергендер мен сіз көресіз.": "Each student votes once and cannot change the vote. Results are visible to those who voted and to you.",
+  "Қызық емес": "Not interested",
+  "Мұндай жазбалар азырақ ұсынылады": "Posts like this will be suggested less often",
+  "Неге көрсетілді: {0}": "Why you see this: {0}",
+  "Жекелендірілген ұсыныстар өшірулі, сондықтан мұнда жалпы лента көрсетіледі.": "Personalized recommendations are off, so this is the common feed.",
+  "Параметрлерде қосу": "Turn on in Settings",
+  "Жазба жасырылды. Мұндайлар азырақ ұсынылады.": "Post hidden. Posts like this will be suggested less often.",
+  "Жекелендірілген ұсыныстар": "Personalized recommendations",
+  "«Студент ағынындағы» «Сен үшін» лентасы нені оқығаныңа қарай құрылады. Өшірсең, жиналған дерек жойылып, жалпы лента көрсетіледі.": "The «For you» feed in the Student feed is built from what you read. If you turn it off, the collected data is deleted and the common feed is shown.",
 };

@@ -151,3 +151,9 @@ button.sf-topic { cursor: pointer; }
 .sf-also-btn { align-self: flex-start; min-height: 32px; padding: 2px 0; font-size: var(--fs-sm); }
 .sf-also-list { list-style: none; margin: 0; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); }
 .sf-also-list a { color: var(--primary); overflow-wrap: anywhere; }
+
+/* «Сен үшін»: the reason line, a post marked «Қызық емес», the note of the switched-off personalization */
+.sf-why { margin: 0; }
+.sf-hidden { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.sf-recoff { margin: 0; }
+.sf-recoff a { color: var(--primary); }
