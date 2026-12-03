@@ -49,11 +49,14 @@ func writeInputError(w http.ResponseWriter, r *http.Request, err error) bool {
 	return false
 }
 
+// maxBrowsePage is the last page the public list serves (20 a page).
+const maxBrowsePage = 500
+
 // browse: GET /api/quiz/quizzes?q=&subject=&sort=new|popular&page= — published public quizzes.
 func browse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
-	page = max(page, 0)
+	page = min(max(page, 0), maxBrowsePage) // a huge page overflowed page*20 into a 500 (audit 2026-12-04 L12)
 	order := "id desc"
 	if q.Get("sort") == "popular" {
 		order = "plays desc, id desc"
@@ -554,7 +557,12 @@ func setHidden(w http.ResponseWriter, r *http.Request, u *auth.User, hide bool) 
 	}
 	ctx := r.Context()
 	var n int64
+	own := false
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		// a moderator does not judge their own quiz (audit 2026-12-04 L14): hiding or restoring it is someone else's call
+		if err := tx.QueryRow(ctx, `select coalesce((select user_id = $2 from quizzes where id = $1), false)`, id, u.ID).Scan(&own); err != nil || own {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `update quizzes set hidden_at = case when $2 then now() end where id = $1`, id, hide)
 		if err != nil {
 			return err
@@ -570,6 +578,10 @@ func setHidden(w http.ResponseWriter, r *http.Request, u *auth.User, hide bool) 
 	})
 	if err != nil {
 		internal(w, r, "admin hide", err)
+		return
+	}
+	if own {
+		fail(w, r, "own_quiz", http.StatusForbidden)
 		return
 	}
 	if n == 0 {
