@@ -26,6 +26,7 @@ func init() {
 // cmd/server calls it once.
 func StartBackground(ctx context.Context) {
 	wabot.StartAgentJobs(ctx)
+	wabot.StartWorks(ctx)
 	cafe.StartPoller(ctx, time.Duration(config.Int("CAFE_POLL_SECONDS", 15))*time.Second)
 	printshop.StartPoller(ctx, time.Duration(config.Int("PRINT_POLL_SECONDS", 15))*time.Second)
 }
