@@ -365,6 +365,10 @@ func PlatonusConnectIntent(text string) bool {
 	return len([]rune(text)) <= 120 && rePlatonusWord.MatchString(text) && rePlatonusVerb.MatchString(text)
 }
 
+// platonusConnectOn: the site can take a Platonus connection now (the switches and the key, Certs.Ready); while it
+// cannot, the bot neither hands out a connect link nor suggests one.
+func platonusConnectOn() bool { return Certs != nil && Certs.Ready() }
+
 func platonusLinkReply(ctx context.Context, s Settings, in Incoming, uid int64, chatHash, lang string) ([]Reply, bool) {
 	u, blocked, err := loadUser(ctx, uid)
 	if err != nil || u == nil || blocked {
@@ -374,6 +378,11 @@ func platonusLinkReply(ctx context.Context, s Settings, in Incoming, uid int64, 
 		return nil, false // a certificate dialog is open: it keeps the floor
 	}
 	lang = DetectLang(in.Text, u.Lang)
+	if !platonusConnectOn() {
+		return text(tr(lang, "Platonus-ты қосу уақытша қолжетімсіз. Кейінірек қайталаңыз.",
+			"Подключение Platonus временно недоступно. Повторите позже.",
+			"Connecting Platonus is temporarily unavailable. Try again later.")), true
+	}
 	if ok, _ := allow(ctx, "wa:weblink:"+chatHash, 3, WebLinkTTL); !ok {
 		return text(tr(lang, "Сілтеме жақында жіберілді. 10 минуттан кейін қайталаңыз.", "Ссылка уже отправлялась. Повторите через 10 минут.", "A link was just sent. Try again in 10 minutes.")), true
 	}

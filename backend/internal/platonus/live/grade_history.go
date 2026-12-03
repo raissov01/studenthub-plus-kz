@@ -67,6 +67,9 @@ type GradeChange struct {
 // WAGradeHistory reads one linked student's own changes in a half-open local-day interval. No model, notification
 // or official application is involved. The timestamp is observation time; Platonus does not provide assignment dates.
 func WAGradeHistory(ctx context.Context, uid int64, year, term int, from, to time.Time) ([]GradeChange, time.Time, error) {
+	if !On() {
+		return nil, time.Time{}, ErrOff
+	}
 	var changes []GradeChange
 	var since time.Time
 	err := db.WithUser(ctx, uid, func(tx pgx.Tx) error {

@@ -2,6 +2,7 @@ package wabot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -155,6 +156,9 @@ func gradeReply(ctx context.Context, u *auth.User, lang, q string, previous *Ses
 		return text(tr(lang, "Бағалар қазір қолжетімсіз.", "Оценки сейчас недоступны.", "Grades are unavailable right now.")), nil
 	}
 	data, err := Grades(ctx, u.ID)
+	if errors.Is(err, ErrPlatonusOff) {
+		return platonusOffText(lang), nil
+	}
 	if err != nil {
 		return text(tr(lang, "Бағаларды ашу мүмкін болмады. Кейінірек қайталаңыз.", "Не удалось открыть оценки. Повторите позже.", "Could not load grades. Try again later.")), previous
 	}

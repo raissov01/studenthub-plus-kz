@@ -336,6 +336,7 @@ func TestSoleWhatsAppAccountCannotUnlink(t *testing.T) {
 
 func TestPlatonusLinkFromChat(t *testing.T) {
 	s := signupEnv(t)
+	useTools(t) // Platonus connect is on (Certs.Ready)
 	chat := nextChat(false)
 	uid := signUp(t, s, chat, "Мадина")
 	out := say(t, s, chat, "Platonus қосу")
@@ -364,6 +365,26 @@ func TestPlatonusLinkFromChat(t *testing.T) {
 	// the password is never asked for
 	if strings.Contains(strings.ToLower(out), "жіберіңіз") && strings.Contains(strings.ToLower(out), "құпиясөз") && !strings.Contains(out, "жазбаңыз") {
 		t.Fatalf("asks for a password: %q", out)
+	}
+}
+
+// Audit 2026-12-04 M3: while the Platonus switches are off the bot hands out no connect link and does not suggest one.
+func TestPlatonusLinkWhileSwitchedOff(t *testing.T) {
+	s := signupEnv(t)
+	old := Certs
+	Certs = nil // live.WAReady() false: FEATURE_PLATONUS_LOGIN / IMPORT off
+	t.Cleanup(func() { Certs = old })
+	chat := nextChat(false)
+	uid := signUp(t, s, chat, "Әлия")
+	out := say(t, s, chat, "Platonus қосу")
+	if strings.Contains(out, "/wa-link") || !strings.Contains(out, "уақытша қолжетімсіз") {
+		t.Fatalf("connect link while off: %q", out)
+	}
+	if count(t, `select count(*) from wa_web_links where user_id=$1`, uid) != 0 {
+		t.Fatal("a web link was issued while off")
+	}
+	if out := say(t, s, chat, "менің паролім қандай"); !strings.Contains(out, "ешқашан") || strings.Contains(out, "бір реттік сілтеме алу") {
+		t.Fatalf("password answer suggests connecting: %q", out)
 	}
 }
 

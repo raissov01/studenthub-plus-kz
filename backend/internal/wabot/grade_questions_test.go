@@ -119,3 +119,30 @@ func TestGradeAmbiguityWeekAndStaleCopy(t *testing.T) {
 		}
 	}
 }
+
+// Audit 2026-12-04 M3: while the Platonus switches are off the glue answers ErrPlatonusOff and the bot shows no
+// stored marks, only that the feature is paused (kk/ru).
+func TestGradesWhileSwitchedOff(t *testing.T) {
+	env(t, true)
+	old, oldH := Grades, GradesHistory
+	Grades = func(context.Context, int64) (GradesSummary, error) { return GradesSummary{}, ErrPlatonusOff }
+	GradesHistory = func(context.Context, int64, int, int, time.Time) (GradeHistorySummary, error) {
+		return GradeHistorySummary{}, ErrPlatonusOff
+	}
+	t.Cleanup(func() { Grades, GradesHistory = old, oldH })
+	u := &auth.User{ID: 78}
+	for lang, want := range map[string]string{"kk": "уақытша қолжетімсіз", "ru": "временно недоступны"} {
+		for _, q := range []string{"бағаларым", "математикадан қанша алдым?", "кешегі бағалар"} {
+			out, next := gradeReply(context.Background(), u, lang, q, nil)
+			if got := joined(out); !strings.Contains(got, want) || next != nil {
+				t.Errorf("%s %q: %q", lang, q, got)
+			}
+		}
+	}
+	// the day view of a session opened before the switch-off says the same
+	fixtureData := GradesSummary{Linked: true, Synced: true, Year: 2026, Term: 1, Subjects: []GradeLine{{Name: "Математика"}}}
+	out, _ := gradeDayReply(context.Background(), u, fixtureData, "kk", "кешегі бағалар", time.Now().AddDate(0, 0, -1), 0)
+	if got := joined(out); !strings.Contains(got, "уақытша қолжетімсіз") {
+		t.Fatalf("day view: %q", got)
+	}
+}

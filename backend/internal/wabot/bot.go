@@ -573,7 +573,7 @@ func handlePrivate(ctx context.Context, s Settings, in Incoming) []Reply {
 		reply := tr(lang, "SIVA ешқашан WhatsApp арқылы құпиясөз сұрамайды және қабылдамайды. Құпиясөзді ешкімге жібермеңіз. Platonus-ты тек SIVA сайтындағы Баптаулар → Platonus арқылы қосыңыз.",
 			"SIVA никогда не спрашивает и не принимает пароль в WhatsApp. Никому не отправляйте пароль. Platonus подключается только на сайте SIVA: Настройки → Platonus.",
 			"SIVA never asks for or accepts a password over WhatsApp. Don't send your password to anyone. Platonus is connected only on the SIVA site: Settings → Platonus.")
-		if SignupOn() && uid != 0 {
+		if SignupOn() && uid != 0 && platonusConnectOn() {
 			reply += "\n\n" + tr(lang, "Сайтқа бір реттік сілтеме алу үшін «Platonus қосу» деп жазыңыз.", "Чтобы получить одноразовую ссылку на сайт, напишите «подключить Platonus».", "To get a one-time link to the site, write «connect Platonus».")
 		}
 		return text(reply)
