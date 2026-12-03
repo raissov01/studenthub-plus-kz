@@ -7,9 +7,16 @@ import type { Lang } from '../src/lib/types';
    notification dedup, limits) is covered by backend/internal/groups tests. */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' })); // the app's «today» is Almaty's (the browser runs in that zone), the runner's clock is UTC
+// The browser's clock starts on a Wednesday morning in Almaty inside the term the mocks describe, so «today», the
+// next class and «no more classes today» do not depend on when CI runs (an evening run used to find no class left).
+// The helpers below read the same moment; the app's «today» is Almaty's (the browser runs in that zone).
+const NOW = new Date('2026-11-25T05:00:00Z'); // Wed 25.11.2026 10:00 Asia/Almaty
+const now = () => new Date(NOW);
+const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' }));
 const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
-const todayWd = () => (almaty(new Date()).getDay() + 6) % 7;
+const todayWd = () => (almaty(now()).getDay() + 6) % 7;
+// install(): the page starts at NOW and its time keeps flowing (a frozen Date.now would stall the app's own debounces)
+test.beforeEach(async ({ page }) => { await page.clock.install({ time: NOW }); });
 
 function mock(lang: Lang) {
   const STAROSTA = { id: 601, name: 'Дана Староста', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'Сейфуллин университеті', faculty: 'IT' };
@@ -27,7 +34,7 @@ function mock(lang: Lang) {
   };
   const role = () => (s.user.id === 601 ? 'starosta' : 'member');
   const g = () => ({ ...s.group!, role: role(), members: s.members.length });
-  const notifyMember = (text: string, link: string) => s.inbox.push({ id: s.inbox.length + 1, category: 'groups', text, link, createdAt: new Date().toISOString(), readAt: null, read: false });
+  const notifyMember = (text: string, link: string) => s.inbox.push({ id: s.inbox.length + 1, category: 'groups', text, link, createdAt: now().toISOString(), readAt: null, read: false });
   const handle = async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -40,8 +47,8 @@ function mock(lang: Lang) {
     if (p === '/api/me/inbox/read') return route.fulfill({ json: { ok: true, marked: 0, unread: 0 } });
     const isMember = s.group && s.members.includes(s.user.id);
     if (p === '/api/groups/mine') {
-      return route.fulfill({ json: isMember ? { groups: [g()], entries: s.entries, overrides: s.overrides, broadcasts: s.broadcasts, today: ymd(new Date()) }
-        : { groups: [], entries: [], overrides: [], broadcasts: [], today: ymd(new Date()) } });
+      return route.fulfill({ json: isMember ? { groups: [g()], entries: s.entries, overrides: s.overrides, broadcasts: s.broadcasts, today: ymd(now()) }
+        : { groups: [], entries: [], overrides: [], broadcasts: [], today: ymd(now()) } });
     }
     if (p === '/api/groups' && m === 'POST') {
       expect(body.name).toBe('ВТ-21-1');
@@ -76,7 +83,7 @@ function mock(lang: Lang) {
       return route.fulfill({ json: { override: o } });
     }
     if (p === '/api/groups/7/broadcasts' && m === 'POST') {
-      const b = { id: ++s.seq, group_id: 7, body: body.body, due_date: body.due_date || null, link_url: body.link_url || null, created_at: new Date().toISOString() };
+      const b = { id: ++s.seq, group_id: 7, body: body.body, due_date: body.due_date || null, link_url: body.link_url || null, created_at: now().toISOString() };
       s.broadcasts.unshift(b);
       notifyMember(`ВТ-21-1: ${body.body}`, '/group?id=7');
       return route.fulfill({ status: 201, json: { broadcast: b } });
@@ -136,10 +143,10 @@ test('groups: starosta creates a group, enters the timetable fast, changes today
   await page.locator('#ovRoom').fill('412');
   await page.locator('#ovSave').click();
   await expect(page.locator('.toast')).toContainText(t('Топқа хабарланды', 'Группа уведомлена'));
-  expect(m.s.calls).toContain(`PUT /api/groups/7/entries/101/overrides/${ymd(new Date())}`);
+  expect(m.s.calls).toContain(`PUT /api/groups/7/entries/101/overrides/${ymd(now())}`);
 
   // an announcement with a date
-  const due = new Date();
+  const due = now();
   await page.locator('#gbBody').fill('СӨЖ-ді тапсыру');
   await page.locator('#gbDue').fill(ymd(due));
   await page.getByRole('button', { name: t('Топқа жіберу', 'Отправить группе') }).click();

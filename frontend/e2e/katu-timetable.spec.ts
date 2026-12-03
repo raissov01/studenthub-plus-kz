@@ -7,10 +7,16 @@ import type { Lang } from '../src/lib/types';
    importer, the parser, idempotency, change alerts, precedence and RLS are covered by backend/internal/katutt tests. */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-// the app's «today» is Asia/Almaty's; the runner's clock is UTC, a different day from 19:00 UTC
+// The browser's clock starts on a Wednesday morning in Almaty inside the term the mocks describe, so «today», the
+// next class and «no more classes today» do not depend on when CI runs (an evening run used to find no class left).
+// The helpers below read the same moment; the app's «today» is Almaty's (the browser runs in that zone).
+const NOW = new Date('2026-11-25T05:00:00Z'); // Wed 25.11.2026 10:00 Asia/Almaty
+const now = () => new Date(NOW);
 const almaty = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Almaty' }));
 const ymd = (d: Date) => { const a = almaty(d); return `${a.getFullYear()}-${pad(a.getMonth() + 1)}-${pad(a.getDate())}`; };
-const todayWd = () => (almaty(new Date()).getDay() + 6) % 7;
+const todayWd = () => (almaty(now()).getDay() + 6) % 7;
+// install(): the page starts at NOW and its time keeps flowing (a frozen Date.now would stall the app's own debounces)
+test.beforeEach(async ({ page }) => { await page.clock.install({ time: NOW }); });
 
 const G1 = { group_id: 901, code: '06-057-26-01', institute: 'Институт бизнеса и цифровых технологий', course: 1, programme: 'В057 "Бағдарламалық инженерия"', lang: 'kk', stale: false };
 const G2 = { group_id: 902, code: '06-057-26-02', institute: 'Институт бизнеса и цифровых технологий', course: 1, programme: 'В057 "Бағдарламалық инженерия"', lang: 'kk', stale: false };
@@ -22,7 +28,7 @@ function mock(lang: Lang, studyGroup: string | null) {
   // a class late today, so «Бүгін» always has it as the next one
   const entry = (gid: number, subject: string) => ({ id: gid * 10, group_id: gid, wd: todayWd(), t: '23:00', end: '23:50', subject, room: '2419', teacher: 'Оқытушы 1.Т.', kind: 'lecture', parity: 'every' });
   const mine = () => {
-    const today = ymd(new Date());
+    const today = ymd(now());
     const base = { groups: [] as unknown[], entries: [] as unknown[], overrides: [], broadcasts: [], today };
     let g: typeof G1 | null = null, auto = false;
     if (s.follow?.mode === 'hidden') g = null;
@@ -144,7 +150,7 @@ function subgroupMock(lang: Lang) {
     { key: 'операциялық жүйелер', name: 'Операциялық жүйелер', subs: ['A'] }, { key: 'программалау технологиясы', name: 'Программалау технологиясы', subs: ['B'] },
   ];
   const mine = () => {
-    const today = ymd(new Date());
+    const today = ymd(now());
     const entries = all.flatMap(e => {
       if (!('subgroup' in e)) return [e];
       const mineSub = s.subjects[e.subject.toLowerCase().replace(/\s+/g, ' ')] || s.all;
