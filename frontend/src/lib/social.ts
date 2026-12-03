@@ -33,9 +33,11 @@ export interface SocialComment {
   counts: CommentCounts; my: CommentMy; status: ItemStatus;
 }
 export interface FeedPage { posts: SocialPost[]; next_cursor: string | null; reaction_variant: ReactionVariant }
-/** reaction_variant is not in the contract for the post and comments answers; read when the server adds it */
-export interface PostAnswer { post: SocialPost; reaction_variant?: ReactionVariant }
-export interface CommentsAnswer { comments: SocialComment[]; reaction_variant?: ReactionVariant }
+/** GET /posts/{id} and the comments list carry the viewer's variant too (a deep link has no feed answer) */
+export interface PostAnswer { post: SocialPost; reaction_variant: ReactionVariant }
+export interface CommentsAnswer { comments: SocialComment[]; reaction_variant: ReactionVariant }
+/** POST /posts answers 201 with the post only */
+export interface CreatedPost { post: SocialPost }
 export interface ReactAnswer<C, M> { counts: C; my: M }
 export interface UploadedImage { id: string; url: string; w: number; h: number }
 export interface NewPost { topic: string; title?: string; body: string; link_url?: string; image_ids?: string[] }
@@ -44,7 +46,7 @@ export const isVariant = (v: unknown): v is ReactionVariant => v === 'votes' || 
 
 /* ---------- limits (the server's; docs/api/social.md) ---------- */
 
-export const SOCIAL_LIMITS = { bodyMin: 10, body: 4000, title: 200, link: 2048, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 300, depth: 3, deadlineDays: 30 };
+export const SOCIAL_LIMITS = { bodyMin: 10, body: 4000, title: 200, link: 2048, images: 4, imageBytes: 5 * 1024 * 1024, comment: 2000, note: 500, depth: 3, deadlineDays: 30 };
 
 /* ---------- feed query ---------- */
 
@@ -154,26 +156,41 @@ export const isDeletedComment = (c: SocialComment) => c.status === 'removed' || 
 
 export type Segment = { t: 'text'; v: string } | { t: 'link'; v: string; href: string };
 const LINK_RE = /\b(?:https?:\/\/|www\.|t\.me\/)[^\s<>"]+/gi;
-const TRAIL = /[.,!?;:'"»)\]]+$/;
-/** plain text with its links cut out (http(s)://, www., t.me/); trailing punctuation stays text */
+const TRAIL = '.,!?;:\'"»)]';
+const count = (s: string, ch: string) => s.split(ch).length - 1;
+/** plain text with its links cut out (http(s)://, www., t.me/); trailing punctuation stays text, except a closing
+    bracket whose opening one is inside the URL: (see https://x.kz/a_(b)) */
 export function splitLinks(text: string): Segment[] {
   const out: Segment[] = [];
   let last = 0;
   for (const m of text.matchAll(LINK_RE)) {
     let raw = m[0];
     const start = m.index ?? 0;
-    // keep a closing bracket that belongs to the URL: (see https://x.kz/a_(b))
-    const trail = raw.match(TRAIL)?.[0] ?? '';
-    if (trail) raw = raw.slice(0, raw.length - trail.length);
+    while (raw && TRAIL.includes(raw[raw.length - 1])) {
+      const ch = raw[raw.length - 1];
+      if (ch === ')' && count(raw, '(') >= count(raw, ')')) break;
+      if (ch === ']' && count(raw, '[') >= count(raw, ']')) break;
+      raw = raw.slice(0, -1);
+    }
     if (!raw || /^(https?:\/\/|www\.|t\.me\/)$/i.test(raw)) continue;
+    const href = safeHref(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+    if (!href) continue;
     if (start > last) out.push({ t: 'text', v: text.slice(last, start) });
-    const href = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
     out.push({ t: 'link', v: raw, href });
     last = start + raw.length;
   }
   if (last < text.length) out.push({ t: 'text', v: text.slice(last) });
   return out;
 }
+
+/** a link from the API or a post that may be opened: http(s) with a host, otherwise null (javascript:, data:, junk) */
+export function safeHref(u: string | null | undefined): string | null {
+  if (!u || !/^https?:\/\//i.test(u)) return null;
+  try { const x = new URL(u); return (x.protocol === 'https:' || x.protocol === 'http:') && x.hostname ? u : null; } catch { return null; }
+}
+
+/** rel of every link a student or a channel wrote */
+export const UGC_REL = 'noopener noreferrer nofollow ugc';
 
 /** a long body is clamped on the card with «толығырақ» */
 export const needsClamp = (body: string, chars = 280, lines = 6) => Array.from(body).length > chars || body.split('\n').length > lines;
@@ -184,7 +201,7 @@ export const shortUrl = (u: string) => u.replace(/^https?:\/\//i, '').replace(/^
 /** an image or avatar is shown only from our own origin (the page's CSP allows img-src 'self'); others are left out */
 export function ownMedia(url: string | null | undefined, origin = ''): string | null {
   if (!url) return null;
-  if (url.startsWith('/') && !url.startsWith('//')) return url;
+  if (url.startsWith('/') && !/^\/[\/\\]/.test(url)) return url;
   if (origin && url.startsWith(origin + '/')) return url;
   return null;
 }

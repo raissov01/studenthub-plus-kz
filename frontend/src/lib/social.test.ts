@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildTree, countReplies, deadlineDays, draftBody, draftIssues, feedPath, isDeletedComment, linkOk, mergePage, needsClamp, nextVote, ownMedia,
-  reactReducer, reactionView, relTime, shortUrl, splitLinks, withReaction, type CommentNode, type SocialComment, type SocialPost,
+  reactReducer, reactionView, relTime, safeHref, shortUrl, splitLinks, UGC_REL, withReaction, type CommentNode, type SocialComment, type SocialPost,
 } from './social';
 
 const author = { type: 'user' as const, name: 'Аружан', handle: null, avatar_url: null, verified: false };
@@ -110,6 +110,8 @@ test('clamp, own media, relative time, deadline badge', () => {
   assert.ok(needsClamp('1\n2\n3\n4\n5\n6\n7'));
   assert.equal(ownMedia('/uploads/a.jpg'), '/uploads/a.jpg');
   assert.equal(ownMedia('//evil.example/a.jpg'), null);
+  assert.equal(ownMedia('/\\evil.example/a.jpg'), null);
+  assert.equal(ownMedia('/api/social/images/a.jpg'), '/api/social/images/a.jpg');
   assert.equal(ownMedia('https://cdn.example/a.jpg', 'https://siva.kz'), null);
   assert.equal(ownMedia('https://siva.kz/u/a.jpg', 'https://siva.kz'), 'https://siva.kz/u/a.jpg');
   const now = Date.parse('2026-12-03T12:00:00Z');
@@ -134,4 +136,24 @@ test('composer: topic, body 10..4000, optional title and https link; body built 
   assert.ok(linkOk('') && linkOk('https://a.kz') && !linkOk('ftp://a.kz') && !linkOk('https://localhost'));
   assert.deepEqual(draftBody({ topic: 'qa', title: '  ', body: ' Мәтін мәтін ', link: '' }, []), { topic: 'qa', body: 'Мәтін мәтін' });
   assert.deepEqual(draftBody({ topic: 'qa', title: 'T', body: 'B', link: 'https://a.kz' }, ['i1']), { topic: 'qa', title: 'T', body: 'B', link_url: 'https://a.kz', image_ids: ['i1'] });
+});
+
+test('links: markup and script schemes stay text; a closing bracket stays with its URL only when opened inside it', () => {
+  const s = splitLinks('<script>alert(1)</script> javascript:alert(1) data:text/html,x');
+  assert.deepEqual(s, [{ t: 'text', v: '<script>alert(1)</script> javascript:alert(1) data:text/html,x' }]);
+  const paren = splitLinks('(see https://x.kz/a_(b))');
+  assert.deepEqual(paren.filter(x => x.t === 'link').map(x => x.v), ['https://x.kz/a_(b)']);
+  assert.equal(paren.at(-1)?.v, ')');
+  const plain = splitLinks('(https://x.kz/a)');
+  assert.deepEqual(plain.filter(x => x.t === 'link').map(x => x.v), ['https://x.kz/a']);
+  assert.equal(plain.map(x => x.v).join(''), '(https://x.kz/a)');
+});
+
+test('safe hrefs: only http(s) with a host; one rel for every link', () => {
+  assert.equal(safeHref('https://daad.de/kz'), 'https://daad.de/kz');
+  assert.equal(safeHref('http://x.kz'), 'http://x.kz');
+  for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', '//evil.example', '/local', 'https://', '', null, undefined]) {
+    assert.equal(safeHref(bad), null, String(bad));
+  }
+  assert.equal(UGC_REL, 'noopener noreferrer nofollow ugc');
 });

@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect, onboard, fits, label, openFromHub } from './fixtures';
+import { config } from './content';
 import type { Lang } from '../src/lib/types';
 
 /* «Студент ағыны» (docs/api/social.md) with every /api/social call mocked by route interception: the menu entry only
@@ -34,7 +35,9 @@ const comment = (id: string, parent: string | null, body: string, depth = 0) => 
   counts: { up: 2, down: 0, likes: 1 }, my: { vote: 0, liked: false, is_author: false }, status: 'published',
 });
 
-async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean } = {}) {
+async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean; switchOff?: boolean } = {}) {
+  // `features.social_feed` of /api/config is the first switch (docs/api/social.md, Deviation 1)
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, social_feed: !opts.switchOff } } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
   const calls: Call[] = [];
   const posts: Record<string, ReturnType<typeof P1> | ReturnType<typeof P2>> = { p1: P1(), p2: P2(), p3: P3() };
@@ -50,7 +53,6 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
     if (/^\/api\/social\/topics\/[a-z]+\/follow$/.test(path)) return route.fulfill({ json: { followed: method === 'POST' } });
     if (path === '/api/social/feed') {
       const cursor = url.searchParams.get('cursor');
-      if (url.searchParams.get('limit') === '1') return route.fulfill({ json: { posts: [], next_cursor: null, reaction_variant: variant } });
       if (cursor === 'c2') return route.fulfill({ json: { posts: [posts.p3], next_cursor: null, reaction_variant: variant } });
       const topic = url.searchParams.get('topic');
       const list = [posts.p1, posts.p2].filter(p => topic === 'all' || topic === 'following' || p.topic.slug === topic);
@@ -59,11 +61,11 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
     const m = path.match(/^\/api\/social\/posts\/(p\d)(\/.*)?$/);
     if (m) {
       const p = posts[m[1]];
-      if (method === 'GET' && !m[2]) return route.fulfill({ json: { post: p } });
+      if (method === 'GET' && !m[2]) return route.fulfill({ json: { post: p, reaction_variant: variant } });
       if (m[2] === '/vote') { p.my = { ...p.my, vote: body.value }; p.counts = { ...p.counts, up: 10 + (body.value === 1 ? 1 : 0), down: 2 + (body.value === -1 ? 1 : 0) }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
       if (m[2] === '/like') { p.my = { ...p.my, liked: body.liked }; p.counts = { ...p.counts, likes: P1().counts.likes + (body.liked ? 1 : 0) }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
       if (m[2] === '/save') { p.my = { ...p.my, saved: body.saved }; return route.fulfill({ json: { counts: p.counts, my: p.my } }); }
-      if (m[2]?.startsWith('/comments') && method === 'GET') return route.fulfill({ json: { comments } });
+      if (m[2]?.startsWith('/comments') && method === 'GET') return route.fulfill({ json: { comments, reaction_variant: variant } });
       if (m[2] === '/comments' && method === 'POST') {
         const c = { ...comment('c' + (comments.length + 1), body.parent_id ?? null, body.body), author: { ...student, name: 'Аружан Тест' }, my: { vote: 0, liked: false, is_author: true } };
         comments.push(c);
@@ -219,4 +221,84 @@ test('social feed off (404): no menu entry, /feed is the neutral not-found scree
   await expect(page.locator('.hub').getByText(t('Студент ағыны', 'Студенческая лента'))).toHaveCount(0);
   await page.goto('/feed');
   await expect(page.getByRole('heading', { name: t('Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
+});
+
+test('social switch off in /api/config: no /api/social request anywhere, /feed is not found', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes', { switchOff: true });
+  const asked: string[] = [];
+  page.on('request', r => { const p = new URL(r.url()).pathname; if (p.startsWith('/api/social')) asked.push(p); });
+  await onboard(page, lang);
+  for (const path of ['/campus-life', '/all', '/search']) {
+    await page.goto(path);
+    await expect(page.locator('main#main')).toBeVisible();
+    await page.waitForTimeout(300);
+  }
+  await page.goto('/feed');
+  await expect(page.getByRole('heading', { name: t('Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
+  expect(asked).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+test('social: a failed reaction puts the count back; a failed next page does not load again by itself', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  const { calls } = await setup(page, lang, 'votes');
+  await page.route('**/api/social/posts/p1/vote', route => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'x' } } }));
+  let pageCalls = 0;
+  await page.route(u => u.pathname === '/api/social/feed' && u.searchParams.get('cursor') === 'c2', route => { pageCalls++; return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'x' } } }); });
+  await onboard(page, lang);
+  await page.goto('/feed');
+  const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
+  await expect(card.locator('.sf-score')).toHaveText('8');
+  await card.getByRole('button', { name: t('Жоғары дауыс', 'Голос за') }).click();
+  await expect(card.locator('.sf-score')).toHaveText('8');
+  await expect(card.getByRole('button', { name: t('Жоғары дауыс', 'Голос за') })).toHaveAttribute('aria-pressed', 'false');
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const more = page.getByRole('button', { name: t('Тағы көрсету', 'Показать ещё') });
+  await expect(more).toBeEnabled();
+  await expect.poll(() => pageCalls).toBe(1);
+  await page.waitForTimeout(1500);
+  expect(pageCalls).toBe(1);
+  await more.click();
+  await expect.poll(() => pageCalls).toBe(2);
+  expect(calls.some(c => c.path.includes('limit=1'))).toBe(false);
+});
+
+test('social: post text with markup stays text, links carry the UGC rel, an unsafe link is not rendered', async ({ page, lang }) => {
+  await setup(page, lang, 'likes');
+  const evil = {
+    ...P2(), id: 'p7', body: '<script>window.__x=1</script> javascript:alert(1) https://ok.kz/a',
+    link: { url: 'javascript:alert(1)', title: 'Жалған', domain: 'evil' }, kind: 'channel', author: channel, source_url: 'javascript:alert(2)',
+  };
+  await page.route(u => u.pathname === '/api/social/feed', route => route.fulfill({ json: { posts: [evil], next_cursor: null, reaction_variant: 'likes' } }));
+  await onboard(page, lang);
+  await page.goto('/feed');
+  const card = page.locator('article.sf-card').first();
+  await expect(card.locator('.sf-body')).toContainText('<script>window.__x=1</script> javascript:alert(1)');
+  expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
+  await expect(card.locator('.sf-body a')).toHaveCount(1);
+  await expect(card.locator('.sf-body a')).toHaveAttribute('rel', 'noopener noreferrer nofollow ugc');
+  await expect(card.locator('.sf-linkcard')).toHaveCount(0);
+  await expect(card.locator('.sf-source')).toHaveCount(0);
+  await expect(card.locator('a[href^="javascript:"]')).toHaveCount(0);
+});
+
+test('social composer: the daily limit and a missing consent say so in words', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang, 'likes');
+  let answer = { status: 429, code: 'daily_limit' };
+  await page.route('**/api/social/posts', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: answer.status, json: { error: { code: answer.code, message: 'server text' } } }) : route.fallback());
+  await onboard(page, lang);
+  await page.goto('/feed');
+  await page.getByRole('button', { name: t('Пост жазу', 'Написать пост') }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(t('Тақырып', 'Тема'), { exact: true }).selectOption('qa');
+  await dialog.getByLabel(t('Мәтін', 'Текст'), { exact: true }).fill('Күндік шекті тексеретін жазба');
+  await dialog.getByRole('button', { name: t('Жариялау', 'Опубликовать') }).click();
+  await expect(dialog.getByText(t('Бүгінгі пост шегіне жеттіңіз. Ертең тағы жаза аласыз.', 'Лимит постов на сегодня исчерпан. Завтра можно написать снова.'))).toBeVisible();
+  answer = { status: 403, code: 'consent_required' };
+  await dialog.getByRole('button', { name: t('Жариялау', 'Опубликовать') }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: t('Аккаунт және деректеріңіз', 'Аккаунт и ваши данные') })).toBeVisible();
 });

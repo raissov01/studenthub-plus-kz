@@ -409,7 +409,7 @@ function AllResults() {
   const marketOn = useFeature('market');
   const evs = useEventItems('all');
   const scope: Scope = isScope(ui.sk) ? ui.sk : 'all';
-  const navCtx = useNavCtx();
+  const navCtx = useNavCtx(true);
   // the sections found by name (ModuleResults above the list) count too: «Табылды: 0» over a found section is a lie
   const mods = scope === 'all' ? Math.min(8, searchModules(ui.sq, navCtx).length) : 0;
   const base = searchItems(S, I, content);

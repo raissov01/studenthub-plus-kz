@@ -2,14 +2,15 @@
 /* «Студент ағыны» (/feed, docs/api/social.md): a Reddit + Threads style feed of channel posts (grants, internships,
    events mirrored from the feeds pipeline) and students' own posts. /feed the feed (Ортақ · Жазылғандар · topic chips,
    Ыстық / Жаңа / Үздік with a period, cursor pages loaded on scroll), /feed?id=<uuid> a post with its threaded comments.
-   Reactions follow the viewer's A/B variant from the feed answer: «votes» ▲ score ▼ or «likes» ♥ count. Every change
+   Reactions follow the viewer's A/B variant from the API's answers: «votes» ▲ score ▼ or «likes» ♥ count. Every change
    is optimistic (lib/social.ts reactReducer) and rolled back on an error. Reading is open; writing asks to sign in.
-   The feature has no config switch: a 404 from the API means it is off, and the screen is the neutral not-found one. */
+   Off (`features.social_feed`, or a 404 from the API): the screen is the neutral not-found one. */
 import './social.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, copyText } from '@/components/app';
 import { ConfirmSheet, Icon, Seg, ViewLink } from '@/components/ui';
-import { ErrorLine, ErrorState, errText, Loading, NotFound, useNeedAccount } from '@/components/views/common';
+import { ErrorLine, ErrorState, errCode, errText, Loading, NotFound, useNeedAccount } from '@/components/views/common';
+import { ConsentSheet } from '@/components/views/account';
 import { useQueryId } from '@/components/views/subjects';
 import { DraftNote } from '@/components/draft-note';
 import { useDraft } from '@/lib/draft';
@@ -21,7 +22,7 @@ import {
 } from '@/lib/social-api';
 import {
   buildTree, countReplies, deadlineDays, draftBody, draftIssues, imageTypeOk, isDeletedComment, mergePage, needsClamp, nextVote, ownMedia,
-  reactReducer, reactionView, relTime, shortUrl, SOCIAL_LIMITS, splitLinks, withReaction,
+  isVariant, reactReducer, reactionView, relTime, safeHref, shortUrl, SOCIAL_LIMITS, splitLinks, UGC_REL, withReaction,
   type CommentNode, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   type ReportReason, type SocialAuthor, type SocialComment, type SocialPost, type SocialTopic, type SocialTopicRef,
 } from '@/lib/social';
@@ -42,6 +43,30 @@ const origin = () => (typeof window === 'undefined' ? '' : window.location.origi
 const postUrl = (id: string) => withShareRef(origin() + pathOf('feed:' + id));
 type Tt = (kk: string, ru: string) => string;
 
+/** what a write failure says: consent opens the app's consent sheet, the daily limits are named per action */
+type Action = 'post' | 'comment' | 'report' | 'image' | 'react';
+function useSocialFail() {
+  const { tt, openSheet } = useApp();
+  return useCallback((e: unknown, what: Action, fallback = '') => {
+    const code = errCode(e);
+    if (code === 'consent_required') {
+      openSheet(<ConsentSheet />);
+      return tt('Алдымен деректерді өңдеуге келісім беріңіз.', 'Сначала дайте согласие на обработку данных.');
+    }
+    if (code === 'daily_limit') {
+      return what === 'post' ? tt('Бүгінгі пост шегіне жеттіңіз. Ертең тағы жаза аласыз.', 'Лимит постов на сегодня исчерпан. Завтра можно написать снова.')
+        : what === 'comment' ? tt('Бүгінгі пікір шегіне жеттіңіз. Ертең жалғастырыңыз.', 'Лимит комментариев на сегодня исчерпан. Продолжите завтра.')
+          : what === 'report' ? tt('Бүгінгі шағым шегіне жеттіңіз. Ертең қайталаңыз.', 'Лимит жалоб на сегодня исчерпан. Повторите завтра.')
+            : tt('Бүгінгі шекке жеттіңіз. Ертең жалғастырыңыз.', 'Достигнут дневной лимит. Продолжите завтра.');
+    }
+    if (code === 'rate_limited') {
+      return what === 'image' ? tt('Сурет тым жиі жүктелді. Сәлден соң қайталаңыз.', 'Слишком много изображений подряд. Повторите чуть позже.')
+        : tt('Тым жиі. Сәл күтіп, қайталаңыз.', 'Слишком часто. Подождите немного и повторите.');
+    }
+    return errText(e, fallback);
+  }, [tt, openSheet]);
+}
+
 function useTopicTitle() {
   const { L } = useApp();
   return (t: SocialTopicRef) => L({ kk: t.title_kk, ru: t.title_ru });
@@ -59,9 +84,13 @@ function Ago({ iso }: { iso: string }) {
   return <time dateTime={iso}>{text}</time>;
 }
 
+/** the author of a comment that was deleted but kept for its replies */
+const isGone = (a: SocialAuthor) => a.name === '[deleted]';
+
+/** the picture when it is ours, otherwise the first letter of the name (students never have one, Deviation 5) */
 function Avatar({ a, small }: { a: SocialAuthor; small?: boolean }) {
-  const src = ownMedia(a.avatar_url, origin());
-  const letter = Array.from(a.name.trim())[0]?.toUpperCase() ?? '?';
+  const src = isGone(a) ? null : ownMedia(a.avatar_url, origin());
+  const letter = isGone(a) ? '?' : (a.name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? '?');
   return src
     // eslint-disable-next-line @next/next/no-img-element -- an API file (images: unoptimized)
     ? <img className={`sf-ava${small ? ' sm' : ''}`} src={src} alt="" width={small ? 28 : 36} height={small ? 28 : 36} />
@@ -70,10 +99,13 @@ function Avatar({ a, small }: { a: SocialAuthor; small?: boolean }) {
 
 function AuthorName({ a }: { a: SocialAuthor }) {
   const { tt } = useApp();
+  if (isGone(a)) return <span className="sf-name muted">{tt('Жойылған', 'Удалено')}</span>;
+  // a channel is checked by us; a student's «verified» is the university's confirmation
+  const v = a.type === 'channel' ? tt('Расталған арна', 'Проверенный канал') : tt('Расталған студент', 'Подтверждённый студент');
   return (
     <span className="sf-name">
       <b>{a.name}</b>
-      {a.verified ? <span className="sf-verified" role="img" aria-label={tt('Расталған арна', 'Проверенный канал')} title={tt('Расталған арна', 'Проверенный канал')}><Icon n="badge" s={14} /></span> : null}
+      {a.verified ? <span className="sf-verified" role="img" aria-label={v} title={v}><Icon n="badge" s={14} /></span> : null}
     </span>
   );
 }
@@ -81,7 +113,7 @@ function AuthorName({ a }: { a: SocialAuthor }) {
 /** plain text with clickable links */
 function Linked({ text }: { text: string }) {
   return <>{splitLinks(text).map((s, i) => s.t === 'link'
-    ? <a key={i} href={s.href} target="_blank" rel="noopener nofollow ugc">{s.v}</a>
+    ? <a key={i} href={s.href} target="_blank" rel={UGC_REL}>{s.v}</a>
     : <span key={i}>{s.v}</span>)}</>;
 }
 
@@ -104,7 +136,7 @@ function Images({ post }: { post: SocialPost }) {
   return (
     <div className={`sf-imgs n${list.length}`}>
       {list.map((im, i) => (
-        <a key={i} href={im.src!} target="_blank" rel="noopener">
+        <a key={i} href={im.src!} target="_blank" rel={UGC_REL}>
           {/* eslint-disable-next-line @next/next/no-img-element -- an API file (images: unoptimized) */}
           <img src={im.src!} alt={tt(`${i + 1}-сурет`, `Изображение ${i + 1}`)} width={im.w || undefined} height={im.h || undefined} loading="lazy" />
         </a>
@@ -157,20 +189,24 @@ type Patch<T> = (f: (x: T) => T) => void;
 function usePostReact(post: SocialPost, patch: Patch<SocialPost>, variant: ReactionVariant | null) {
   const { lang, toast } = useApp();
   const need = useNeedAccount();
+  const fail = useSocialFail();
+  // only the answer to the latest tap is applied: an earlier one that arrives late must not undo a newer tap
+  const seq = useRef(0);
   return useCallback(async (a: ReactAction) => {
     if (!need()) return;
+    const mine = ++seq.current;
     const prev = { counts: post.counts, my: post.my };
     patch(p => reactReducer(p, a));
     try {
       const r = a.type === 'vote' ? await socialApi.vote(post.id, a.value, lang)
         : a.type === 'like' ? await socialApi.like(post.id, a.liked, lang) : await socialApi.save(post.id, a.saved, lang);
-      if (r && r.counts && r.my) patch(p => withReaction(p, r));
+      if (mine === seq.current && r && r.counts && r.my) patch(p => withReaction(p, r));
       trackSocial('social_react', variant, { kind: a.type });
     } catch (e) {
-      patch(p => ({ ...p, counts: prev.counts, my: prev.my }));
-      toast(errText(e));
+      if (mine === seq.current) patch(p => ({ ...p, counts: prev.counts, my: prev.my }));
+      toast(fail(e, 'react'));
     }
-  }, [need, post.id, post.counts, post.my, patch, lang, toast, variant]);
+  }, [need, post.id, post.counts, post.my, patch, lang, toast, variant, fail]);
 }
 
 function share(id: string, title: string, tt: Tt, toast: (m: string) => void) {
@@ -195,6 +231,7 @@ const REASONS: [ReportReason, string, string][] = [
 
 function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string }) {
   const { tt, lang, toast, closeSheet } = useApp();
+  const fail = useSocialFail();
   const [reason, setReason] = useState<ReportReason | ''>('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
@@ -208,7 +245,7 @@ function ReportSheet({ target, id }: { target: 'post' | 'comment'; id: string })
         await socialApi.report(target, id, reason, note.trim().slice(0, SOCIAL_LIMITS.note), lang);
         closeSheet();
         toast(tt('Шағым жіберілді. Рақмет!', 'Жалоба отправлена. Спасибо!'));
-      } catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
+      } catch (e2) { setErr(fail(e2, 'report')); } finally { setBusy(false); }
     }}>
       <h2>{tt('Шағымдану', 'Пожаловаться')}</h2>
       <div className="sf-reasons" role="radiogroup" aria-label={tt('Себебі', 'Причина')}>
@@ -232,19 +269,19 @@ function ItemMenu({ target, id, mine, onDelete }: { target: 'post' | 'comment'; 
   const { tt, toast, openSheet, closeSheet } = useApp();
   const need = useNeedAccount();
   return (
-    <div className="sf-menu" role="menu" aria-label={tt('Әрекеттер', 'Действия')}>
+    <div className="sf-menu">
       <h2>{target === 'post' ? tt('Жазба', 'Запись') : tt('Пікір', 'Комментарий')}</h2>
       {target === 'post' ? (
-        <button type="button" role="menuitem" className="row" onClick={() => { closeSheet(); copyText(postUrl(id), toast, tt); }}>
+        <button type="button" className="row" onClick={() => { closeSheet(); copyText(postUrl(id), toast, tt); }}>
           <span className="ico"><Icon n="link" /></span><span className="row-main"><span className="row-title">{tt('Сілтемені көшіру', 'Копировать ссылку')}</span></span>
         </button>
       ) : null}
       {!mine ? (
-        <button type="button" role="menuitem" className="row" onClick={() => { if (need()) openSheet(<ReportSheet target={target} id={id} />); }}>
+        <button type="button" className="row" onClick={() => { if (need()) openSheet(<ReportSheet target={target} id={id} />); }}>
           <span className="ico"><Icon n="flag" /></span><span className="row-main"><span className="row-title">{tt('Шағымдану', 'Пожаловаться')}</span></span>
         </button>
       ) : (
-        <button type="button" role="menuitem" className="row" onClick={() => openSheet(<ConfirmSheet msg={target === 'post' ? tt('Жазбаны өшіру керек пе?', 'Удалить запись?') : tt('Пікірді өшіру керек пе?', 'Удалить комментарий?')} yes={onDelete} />)}>
+        <button type="button" className="row" onClick={() => openSheet(<ConfirmSheet msg={target === 'post' ? tt('Жазбаны өшіру керек пе?', 'Удалить запись?') : tt('Пікірді өшіру керек пе?', 'Удалить комментарий?')} yes={onDelete} />)}>
           <span className="ico bad"><Icon n="trash" /></span><span className="row-main"><span className="row-title">{tt('Өшіру', 'Удалить')}</span></span>
         </button>
       )}
@@ -266,6 +303,10 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted }: {
     try { await socialApi.remove(post.id, lang); toast(tt('Жазба өшірілді', 'Запись удалена')); onDeleted(); } catch (e) { toast(errText(e)); }
   };
   const headId = `sfp-${post.id}`;
+  const linkHref = post.link ? safeHref(post.link.url) : null;
+  const sourceHref = post.kind === 'channel' ? safeHref(post.source_url) : null;
+  // a pending or hidden post takes no reactions (the server refuses them)
+  const live = post.status === 'published';
   return (
     <article className={`sf-card${detail ? ' detail' : ''}`} aria-labelledby={titleText ? headId : undefined} aria-label={titleText ? undefined : post.author.name}>
       <header className="sf-head">
@@ -280,7 +321,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted }: {
             {detail ? <Ago iso={post.created_at} /> : <ViewLink to={'feed:' + post.id} className="sf-time"><Ago iso={post.created_at} /></ViewLink>}
           </span>
         </div>
-        <button type="button" className="sf-act sf-dots" aria-label={tt('Тағы әрекеттер', 'Ещё действия')} aria-haspopup="menu"
+        <button type="button" className="sf-act sf-dots" aria-label={tt('Тағы әрекеттер', 'Ещё действия')} aria-haspopup="dialog"
           onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} />)}><Icon n="more" s={18} /></button>
       </header>
       {post.status !== 'published' || post.deadline ? (
@@ -295,24 +336,26 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted }: {
         : <h2 id={headId} className="sf-title"><ViewLink to={'feed:' + post.id}>{titleText}</ViewLink></h2>) : null}
       <Body text={post.body} clamp={!detail} />
       <Images post={post} />
-      {post.link ? (
-        <a className="sf-linkcard" href={post.link.url} target="_blank" rel="noopener nofollow ugc">
-          <span className="sf-linkcard-main"><span className="tiny muted">{post.link.domain || shortUrl(post.link.url)}</span><b>{post.link.title || shortUrl(post.link.url)}</b></span>
+      {post.link && linkHref ? (
+        <a className="sf-linkcard" href={linkHref} target="_blank" rel={UGC_REL}>
+          <span className="sf-linkcard-main"><span className="tiny muted">{post.link.domain || shortUrl(linkHref)}</span><b>{post.link.title || shortUrl(linkHref)}</b></span>
           <Icon n="ext" s={16} />
         </a>
       ) : null}
-      {post.kind === 'channel' && post.source_url ? (
-        <p className="tiny muted sf-source">{tt('Дереккөз', 'Источник')}: <a href={post.source_url} target="_blank" rel="noopener nofollow">{shortUrl(post.source_url)}</a></p>
+      {sourceHref ? (
+        <p className="tiny muted sf-source">{tt('Дереккөз', 'Источник')}: <a href={sourceHref} target="_blank" rel={UGC_REL}>{shortUrl(sourceHref)}</a></p>
       ) : null}
       <div className="sf-actions">
-        {variant ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} /> : null}
+        {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} /> : null}
         <button type="button" className="sf-act" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
           onClick={() => { if (detail) document.getElementById('sfCommentBox')?.focus(); else open(); }}>
           <Icon n="chat" s={18} /> <span className="num">{post.counts.comments}</span>
         </button>
         <span className="sf-gap" />
-        <button type="button" className="sf-act sf-save" aria-pressed={post.my.saved} aria-label={post.my.saved ? tt('Сақталғаннан алу', 'Убрать из сохранённых') : tt('Сақтау', 'Сохранить')}
-          onClick={() => react({ type: 'save', saved: !post.my.saved })}><Icon n="bookmark" s={18} /></button>
+        {live ? (
+          <button type="button" className="sf-act sf-save" aria-pressed={post.my.saved} aria-label={post.my.saved ? tt('Сақталғаннан алу', 'Убрать из сохранённых') : tt('Сақтау', 'Сохранить')}
+            onClick={() => react({ type: 'save', saved: !post.my.saved })}><Icon n="bookmark" s={18} /></button>
+        ) : null}
         <button type="button" className="sf-act" aria-label={tt('Бөлісу', 'Поделиться')} onClick={() => share(post.id, titleText || post.author.name, tt, toast)}><Icon n="share" s={18} /></button>
       </div>
     </article>
@@ -334,7 +377,10 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const [rev, setRev] = useState(0);
   const [st, setSt] = useState<ListState | null>(null);
   const [busy, setBusy] = useState(false);
-  const variant = useVariant(lang);
+  // after a failed page the list stops loading by itself; «Тағы көрсету» tries again
+  const [paused, setPaused] = useState(false);
+  const busyRef = useRef(false);
+  const variant = useVariant();
   const viewed = useRef(false);
   const key = JSON.stringify([topic, sort, sort === 'top' ? period : '', rev]);
 
@@ -344,7 +390,8 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
       r => {
         rememberVariant(r.reaction_variant);
         setSt({ key, posts: Array.isArray(r.posts) ? r.posts : [], next: r.next_cursor ?? null, err: '', off: false });
-        if (!viewed.current) { viewed.current = true; trackSocial('social_feed_view', r.reaction_variant); }
+        setPaused(false);
+        if (!viewed.current) { viewed.current = true; trackSocial('social_feed_view', r.reaction_variant, { topic, sort }); }
       },
       e => { if (!ac.signal.aborted) setSt({ key, posts: [], next: null, err: errText(e), off: isOff(e) }); },
     );
@@ -354,25 +401,34 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const cur = st?.key === key ? st : null;
   const posts = cur?.posts ?? [];
   const next = cur?.next ?? null;
+  // the latest values for the observer's callback, so the observer is not re-created on every state change
+  const page = useRef({ next, topic, sort, period, lang, key });
+  useEffect(() => { page.current = { next, topic, sort, period, lang, key }; });
   const loadMore = useCallback(async () => {
-    if (!next || busy) return;
+    const q = page.current;
+    if (!q.next || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
-      const r = await socialApi.feed({ topic, sort, period, cursor: next }, lang);
+      const r = await socialApi.feed({ topic: q.topic, sort: q.sort, period: q.period, cursor: q.next }, q.lang);
       rememberVariant(r.reaction_variant);
-      setSt(s => (s && s.key === key ? { ...s, posts: mergePage(s.posts, r.posts ?? []), next: r.next_cursor ?? null } : s));
-    } catch (e) { toast(errText(e)); } finally { setBusy(false); }
-  }, [next, busy, topic, sort, period, lang, key, toast]);
+      setSt(s => (s && s.key === q.key ? { ...s, posts: mergePage(s.posts, r.posts ?? []), next: r.next_cursor ?? null } : s));
+    } catch (e) {
+      setPaused(true);
+      toast(errText(e));
+    } finally { busyRef.current = false; setBusy(false); }
+  }, [toast]);
 
-  // the next page loads when the end of the list comes into view; the button stays for keyboards and old browsers
+  // the next page loads when the end of the list comes into view; the button stays for keyboards, old browsers and
+  // after an error (the observer is off then, so a failing page is not asked for again and again)
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !next || typeof IntersectionObserver === 'undefined') return;
+    if (!el || !next || paused || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) void loadMore(); }, { rootMargin: '400px 0px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [next, loadMore]);
+  }, [next, paused, loadMore]);
 
   const patchPost = (id: string): Patch<SocialPost> => f => setSt(s => (s ? { ...s, posts: s.posts.map(p => (p.id === id ? f(p) : p)) } : s));
   const dropPost = (id: string) => setSt(s => (s ? { ...s, posts: s.posts.filter(p => p.id !== id) } : s));
@@ -389,7 +445,11 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const follow = async (t: SocialTopic) => {
     if (!need()) return;
     const on = !t.followed;
-    const set = (v: boolean) => setTopics(ts => { const n = ts.map(x => (x.slug === t.slug ? { ...x, followed: v } : x)); setProbeTopics(uid, n); return n; });
+    const set = (v: boolean) => {
+      const n = topics.map(x => (x.slug === t.slug ? { ...x, followed: v } : x));
+      setTopics(n);
+      setProbeTopics(uid, n);
+    };
     set(on);
     try { const r = await socialApi.follow(t.slug, on, lang); set(!!r.followed); if (topic === 'following') setRev(x => x + 1); }
     catch (e) { set(!on); toast(errText(e)); }
@@ -435,7 +495,7 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
       {cur?.next ? (
         <>
           <div ref={sentinel} className="sf-sentinel" aria-hidden="true" />
-          <button className="btn ghost block" type="button" disabled={busy} onClick={() => void loadMore()}>{busy ? tt('Жүктеліп жатыр…', 'Загрузка…') : tt('Тағы көрсету', 'Показать ещё')}</button>
+          <button className="btn ghost block" type="button" disabled={busy} onClick={() => { setPaused(false); void loadMore(); }}>{busy ? tt('Жүктеліп жатыр…', 'Загрузка…') : tt('Тағы көрсету', 'Показать ещё')}</button>
         </>
       ) : null}
     </>
@@ -449,6 +509,7 @@ interface Pic { id: string; preview: string }
 function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]; topic: string; variant: ReactionVariant | null; onCreated: (p: SocialPost) => void }) {
   const { tt, lang, toast, closeSheet } = useApp();
   const topicTitle = useTopicTitle();
+  const fail = useSocialFail();
   const blank: PostDraft = { topic, title: '', body: '', link: '' };
   const [d, setD] = useState<PostDraft>(blank);
   const [pics, setPics] = useState<Pic[]>([]);
@@ -477,7 +538,7 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
         const blob = await shrinkPhoto(file);
         const r = await socialApi.upload(blob, 'photo.jpg', lang);
         setPics(ps => (ps.length < SOCIAL_LIMITS.images ? [...ps, { id: r.id, preview: URL.createObjectURL(blob) }] : ps));
-      } catch (e) { setErr(errText(e, tt('Сурет жүктелмеді', 'Изображение не загрузилось'))); } finally { setUp(x => x - 1); }
+      } catch (e) { setErr(fail(e, 'image', tt('Сурет жүктелмеді', 'Изображение не загрузилось'))); } finally { setUp(x => x - 1); }
     }
     if (fileRef.current) fileRef.current.value = '';
   };
@@ -501,10 +562,10 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
         const r = await socialApi.create(draftBody(d, pics.map(p => p.id)), lang);
         draft.clear();
         onCreated(r.post);
-        trackSocial('social_post_create', variant, { kind: r.post.status });
+        trackSocial('social_post_create', variant, {});
         if (r.post.status === 'pending') setPending(true);
         else { closeSheet(); toast(tt('Жарияланды', 'Опубликовано')); }
-      } catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
+      } catch (e2) { setErr(fail(e2, 'post')); } finally { setBusy(false); }
     }}>
       <h2>{tt('Жаңа пост', 'Новый пост')}</h2>
       <div className="field"><label htmlFor="sfTopic">{tt('Тақырып', 'Тема')}</label>
@@ -554,7 +615,8 @@ function PostPage({ id }: { id: string }) {
   const [post, setPost] = useState<SocialPost | null>(null);
   const [state, setState] = useState<{ err: string; off: boolean } | null>(null);
   const [rev, setRev] = useState(0);
-  const known = useVariant(lang);
+  // the post's own answer carries the variant; until it arrives, the one this tab already knows
+  const known = useVariant();
   const [own, setOwn] = useState<ReactionVariant | null>(null);
   const variant = own ?? known;
   const opened = useRef(false);
@@ -566,7 +628,8 @@ function PostPage({ id }: { id: string }) {
     socialApi.post(id, lang).then(
       r => {
         if (!live) return;
-        if (r.reaction_variant) { rememberVariant(r.reaction_variant); setOwn(r.reaction_variant); }
+        rememberVariant(r.reaction_variant);
+        setOwn(isVariant(r.reaction_variant) ? r.reaction_variant : null);
         setPost(r.post); setState({ err: '', off: false });
       },
       e => { if (live) setState({ err: errText(e), off: isOff(e) }); },
@@ -578,7 +641,7 @@ function PostPage({ id }: { id: string }) {
   useEffect(() => {
     if (!post || !variant || opened.current) return;
     opened.current = true;
-    trackSocial('social_post_open', variant, { kind: post.kind });
+    trackSocial('social_post_open', variant, { id: post.id });
   }, [post, variant]);
   useEffect(() => {
     const start = Date.now();
@@ -587,6 +650,7 @@ function PostPage({ id }: { id: string }) {
       if (sent) return;
       sent = true;
       const ms = Math.min(Date.now() - start, 3_600_000);
+      // without a known variant the time is not counted (it would belong to neither arm of the experiment)
       if (ms >= 1000) trackSocial('social_dwell', vRef.current, { ms });
     };
     const onHide = () => { if (document.visibilityState === 'hidden') send(); };
@@ -619,7 +683,7 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
   useEffect(() => {
     let live = true;
     socialApi.comments(post.id, sort, lang).then(
-      r => { if (live) { if (r.reaction_variant) rememberVariant(r.reaction_variant); setList({ key, items: Array.isArray(r.comments) ? r.comments : [], err: '' }); } },
+      r => { if (live) { rememberVariant(r.reaction_variant); setList({ key, items: Array.isArray(r.comments) ? r.comments : [], err: '' }); } },
       e => { if (live) setList({ key, items: [], err: errText(e) }); },
     );
     return () => { live = false; };
@@ -630,10 +694,13 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
   const patchComment = useCallback((id: string, f: (c: SocialComment) => SocialComment) => setList(l => (l ? { ...l, items: l.items.map(c => (c.id === id ? f(c) : c)) } : l)), []);
   const added = useCallback((c: SocialComment) => {
     setList(l => (l ? { ...l, items: [...l.items, c] } : l));
-    onCount(1);
-    trackSocial('social_comment', variant, { kind: c.parent_id ? 'reply' : 'top' });
+    // the post's counter counts published comments only (a held one waits for the moderator)
+    if (c.status === 'published') onCount(1);
+    trackSocial('social_comment', variant, {});
   }, [onCount, variant]);
   const reload = () => setRev(x => x + 1);
+  // a deleted published comment leaves the post's counter (a «[deleted]» placeholder kept for its replies too)
+  const removed = (c: SocialComment) => { if (c.status === 'published') onCount(-1); reload(); };
   return (
     <section className="sf-comments" aria-labelledby="sfComH">
       <div className="sf-com-head">
@@ -643,7 +710,7 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
       </div>
       {post.status === 'published' ? <CommentBox postId={post.id} parentId={null} onDone={added} root /> : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={reload} /> : tree.length ? (
-        <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onReload={reload} />)}</div>
+        <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} />)}</div>
       ) : <p className="small muted">{tt('Әзірге пікір жоқ. Бірінші болып жазыңыз.', 'Пока нет комментариев. Напишите первым.')}</p>}
     </section>
   );
@@ -652,6 +719,7 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
 function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: string; parentId: string | null; onDone: (c: SocialComment) => void; root?: boolean; onCancel?: () => void }) {
   const { tt, lang } = useApp();
   const need = useNeedAccount();
+  const fail = useSocialFail();
   const [body, setBody] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -664,11 +732,11 @@ function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: stri
       if (!need()) return;
       setBusy(true); setErr('');
       try { const r = await socialApi.comment(postId, body.trim(), parentId, lang); setBody(''); onDone(r.comment); onCancel?.(); }
-      catch (e2) { setErr(errText(e2)); } finally { setBusy(false); }
+      catch (e2) { setErr(fail(e2, 'comment')); } finally { setBusy(false); }
     }}>
       <label className="visually-hidden" htmlFor={id}>{root ? tt('Пікір жазу', 'Написать комментарий') : tt('Жауап жазу', 'Написать ответ')}</label>
       <textarea className="input" id={id} rows={root ? 2 : 2} maxLength={SOCIAL_LIMITS.comment} value={body} autoFocus={!root}
-        placeholder={root ? tt('Пікір жазу…', 'Написать комментарий…') : tt('Жауап жазу…', 'Написать ответ…')} onFocus={() => { if (root) need(); }} onChange={e => setBody(e.target.value)} />
+        placeholder={root ? tt('Пікір жазу…', 'Написать комментарий…') : tt('Жауап жазу…', 'Написать ответ…')} onChange={e => setBody(e.target.value)} />
       <ErrorLine err={err} />
       <div className="sf-cbox-row">
         {onCancel ? <button className="btn ghost" type="button" onClick={onCancel}>{tt('Бас тарту', 'Отмена')}</button> : null}
@@ -678,12 +746,15 @@ function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: stri
   );
 }
 
-function CommentItem({ n, post, variant, patch, onAdded, onReload }: {
+function CommentItem({ n, post, variant, patch, onAdded, onRemoved }: {
   n: CommentNode; post: SocialPost; variant: ReactionVariant | null; patch: (id: string, f: (c: SocialComment) => SocialComment) => void;
-  onAdded: (c: SocialComment) => void; onReload: () => void;
+  onAdded: (c: SocialComment) => void; onRemoved: (c: SocialComment) => void;
 }) {
   const { tt, lang, toast, openSheet } = useApp();
   const need = useNeedAccount();
+  const fail = useSocialFail();
+  const seq = useRef(0);
+  const replyBtn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(true);
   const [replying, setReplying] = useState(false);
   const c = n.c;
@@ -691,17 +762,22 @@ function CommentItem({ n, post, variant, patch, onAdded, onReload }: {
   const replies = countReplies(n);
   const react = async (a: ReactAction) => {
     if (a.type === 'save' || !need()) return;
+    const mine = ++seq.current;
     const prev = { counts: c.counts, my: c.my };
     patch(c.id, x => reactReducer(x, a));
     try {
       const r = a.type === 'vote' ? await socialApi.commentVote(c.id, a.value, lang) : await socialApi.commentLike(c.id, a.liked, lang);
-      if (r && r.counts && r.my) patch(c.id, x => withReaction(x, r));
+      if (mine === seq.current && r && r.counts && r.my) patch(c.id, x => withReaction(x, r));
       trackSocial('social_react', variant, { kind: 'comment_' + a.type });
-    } catch (e) { patch(c.id, x => ({ ...x, counts: prev.counts, my: prev.my })); toast(errText(e)); }
+    } catch (e) {
+      if (mine === seq.current) patch(c.id, x => ({ ...x, counts: prev.counts, my: prev.my }));
+      toast(fail(e, 'react'));
+    }
   };
   const del = async () => {
-    try { await socialApi.removeComment(c.id, lang); toast(tt('Пікір өшірілді', 'Комментарий удалён')); onReload(); } catch (e) { toast(errText(e)); }
+    try { await socialApi.removeComment(c.id, lang); toast(tt('Пікір өшірілді', 'Комментарий удалён')); onRemoved(c); } catch (e) { toast(errText(e)); }
   };
+  const closeReply = () => { setReplying(false); requestAnimationFrame(() => replyBtn.current?.focus()); };
   return (
     <div className={`sf-comment d${n.depth}`}>
       <article aria-label={tt(`${c.author.name} пікірі`, `Комментарий: ${c.author.name}`)}>
@@ -716,22 +792,22 @@ function CommentItem({ n, post, variant, patch, onAdded, onReload }: {
           <div className="sf-actions sm">
             {variant ? <Reactions small variant={variant} counts={c.counts} my={c.my} onReact={a => void react(a)} /> : null}
             {post.status === 'published' ? (
-              <button type="button" className="sf-act" aria-expanded={replying} aria-label={tt('Жауап беру', 'Ответить')} onClick={() => { if (need()) setReplying(r => !r); }}>
+              <button ref={replyBtn} type="button" className="sf-act" aria-expanded={replying} aria-label={tt('Жауап беру', 'Ответить')} onClick={() => { if (need()) setReplying(r => !r); }}>
                 <Icon n="reply" s={16} /> <span className="sf-act-t">{tt('Жауап', 'Ответ')}</span>
               </button>
             ) : null}
-            <button type="button" className="sf-act sf-dots" aria-label={tt('Пікір әрекеттері', 'Действия с комментарием')} aria-haspopup="menu"
+            <button type="button" className="sf-act sf-dots" aria-label={tt('Пікір әрекеттері', 'Действия с комментарием')} aria-haspopup="dialog"
               onClick={() => openSheet(<ItemMenu target="comment" id={c.id} mine={c.my.is_author} onDelete={del} />)}><Icon n="more" s={16} /></button>
           </div>
         ) : null}
-        {replying ? <CommentBox postId={post.id} parentId={c.id} onDone={onAdded} onCancel={() => setReplying(false)} /> : null}
+        {replying ? <CommentBox postId={post.id} parentId={c.id} onDone={onAdded} onCancel={closeReply} /> : null}
       </article>
       {n.children.length ? (
         <>
           <button type="button" className="link-btn sf-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>
             {open ? tt(`Жауаптарды жасыру (${replies})`, `Скрыть ответы (${replies})`) : tt(`${replies} жауапты көрсету`, `Показать ответы (${replies})`)}
           </button>
-          {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onReload={onReload} />)}</div> : null}
+          {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onRemoved={onRemoved} />)}</div> : null}
         </>
       ) : null}
     </div>

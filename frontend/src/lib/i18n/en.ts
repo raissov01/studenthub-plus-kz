@@ -6374,4 +6374,12 @@ export const EN: Record<string, string> = {
   "Әзірге жазба жоқ. Бірінші болып жазыңыз.": "No posts yet. Be the first to write.",
   "Әзірге пікір жоқ. Бірінші болып жазыңыз.": "No comments yet. Be the first to write.",
   "Әрекеттер": "Actions",
+  "Алдымен деректерді өңдеуге келісім беріңіз.": "First give your consent to data processing.",
+  "Бүгінгі пост шегіне жеттіңіз. Ертең тағы жаза аласыз.": "You have reached today's post limit. You can write again tomorrow.",
+  "Бүгінгі пікір шегіне жеттіңіз. Ертең жалғастырыңыз.": "You have reached today's comment limit. Continue tomorrow.",
+  "Бүгінгі шағым шегіне жеттіңіз. Ертең қайталаңыз.": "You have reached today's report limit. Try again tomorrow.",
+  "Бүгінгі шекке жеттіңіз. Ертең жалғастырыңыз.": "You have reached today's limit. Continue tomorrow.",
+  "Жойылған": "Deleted",
+  "Сурет тым жиі жүктелді. Сәлден соң қайталаңыз.": "Too many images in a row. Try again a bit later.",
+  "Тым жиі. Сәл күтіп, қайталаңыз.": "Too often. Wait a moment and try again.",
 };

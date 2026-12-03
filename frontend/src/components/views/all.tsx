@@ -18,7 +18,7 @@ const CAT_PAGE: Partial<Record<HubId, string>> = { opportunities: 'opportunities
 export function AllServices() {
   const app = useApp();
   const { tt, go, setUi } = app;
-  const ctx = useNavCtx();
+  const ctx = useNavCtx(true);
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState(false);
   const { pins, toggle } = usePins();
