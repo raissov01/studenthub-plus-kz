@@ -64,6 +64,8 @@ const Masters = dynamic(() => import('@/components/views/abroad').then(m => m.Ma
 /* «Құжаттарды дайындау»: the programme lists and the general guide */
 const PrepScreen = dynamic(() => import('@/components/views/doccheck').then(m => m.PrepScreen), { loading: () => <ScreenLoading /> });
 const DocGuideScreen = dynamic(() => import('@/components/views/doccheck').then(m => m.DocGuideScreen), { loading: () => <ScreenLoading /> });
+/* «Студент ағыны» (docs/api/social.md): its own chunk, loaded when /feed opens */
+const SocialScreen = dynamic(() => import('@/components/views/social').then(m => m.SocialScreen), { ssr: false, loading: () => <ScreenLoading /> });
 const GradInternships = dynamic(() => import('@/components/views/abroad').then(m => m.GradInternships), { loading: () => <ScreenLoading /> });
 
 /** the /admin/* screens (inside AdminLayout) */
@@ -157,6 +159,7 @@ export function Screen({ v }: { v: string }) {
     case 'lostfound': return <LostFoundScreen />;
     case 'qa': return <QAScreen />;
     case 'campus': return <CampusScreen />;
+    case 'feed': return <SocialScreen />;
     case 'roommates': return <RoommatesScreen />;
     case 'clubs': return <ClubsScreen />;
     case 'club': return <ClubScreen />;
