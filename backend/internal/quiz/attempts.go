@@ -148,23 +148,19 @@ func anyAnswered(qs []Question, answers []AnswerIn) bool {
 	return false
 }
 
-// redact drops what would give the answers away (keys, explanations, source quotes): an empty submission learns only
-// its score of 0, so `{"answers":[]}` is not a way to download a quiz's answer key (audit 2026-12-04 M4).
-func redact(res *Result) {
-	for i := range res.Answers {
-		a := &res.Answers[i]
-		a.Correct, a.Explanation, a.SourceQuote, a.SourcePage, a.SourceFile = nil, "", "", 0, ""
-	}
-}
-
-// liveLocked: a live game of the quiz is open (lobby or running) and the viewer is not the quiz's owner. While it is,
-// nothing that reveals the answer key (practice submit, per-question feedback, copying the quiz) is served, or a
-// player could look the answers up during the game (audit 2026-12-04 M4).
+// liveLocked: the answer key (practice submit, per-question feedback, copying the quiz) is held back while a live
+// game of the quiz is in a question or its reveal, so a player cannot look the answers up mid-game (audit 2026-12-04
+// M4). The lobby never locks. A public quiz is open to everyone anyway, so there only a signed-in player of the
+// running room is held back; anyone else (and guests) practise as usual, and an open room cannot be used to lock a
+// popular quiz for others. A private / share-code quiz is held back from everyone but its owner while a game runs.
 func liveLocked(m *Meta, viewer int64) bool {
 	if m.IsMine || (viewer != 0 && viewer == m.OwnerID) {
 		return false
 	}
-	return liveOpen(m.ID)
+	if m.Visibility == "public" {
+		return viewer != 0 && liveRunning(m.ID, viewer)
+	}
+	return liveRunning(m.ID, 0)
 }
 
 func loadViews(ctx context.Context, tx pgx.Tx, quizID int64) (map[int64]json.RawMessage, error) {
@@ -275,8 +271,7 @@ func submit(w http.ResponseWriter, r *http.Request) {
 			res.Mode, res.RetryOf = "retry", &in.RetryOf
 		}
 		if !anyAnswered(qs, in.Answers) {
-			redact(res) // not stored, not counted
-			return nil
+			return nil // a blank submission is not stored, counted or worth XP
 		}
 		if u == nil {
 			return nil

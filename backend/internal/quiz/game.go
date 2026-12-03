@@ -105,11 +105,6 @@ func gameFeedback(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, 200, map[string]any{"eliminated": eliminated})
 		return
 	}
-	if blankAnswer(in.Answer) {
-		// a skip or a time-out (the game sends null) scores 0 without the key: a blank answer must not be a way to
-		// read the key without trying (audit 2026-12-04 M4)
-		redact(result)
-	}
 	httpx.JSON(w, 200, map[string]any{"answer": result.Answers[0]})
 }
 

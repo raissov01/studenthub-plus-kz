@@ -646,8 +646,9 @@ func (h *hub) sweep(now time.Time) {
 
 func (c *conn) closeIf() { c.closeAfterFlush(websocket.StatusNormalClosure, "ended") }
 
-// liveOpen: a live game of the quiz is in its lobby or running (not finished) in this process.
-func liveOpen(quizID int64) bool {
+// liveRunning: a live game of the quiz in this process is showing a question or its reveal (not in its lobby, not
+// finished). With player != 0 only a room where that user is a player counts.
+func liveRunning(quizID, player int64) bool {
 	theHub.mu.Lock()
 	var rs []*room
 	for _, rm := range theHub.rooms {
@@ -658,9 +659,18 @@ func liveOpen(quizID int64) bool {
 	theHub.mu.Unlock()
 	for _, rm := range rs {
 		rm.mu.Lock()
-		open := rm.status != "finished"
+		running := rm.status == "question" || rm.status == "reveal"
+		if running && player != 0 {
+			running = false
+			for _, p := range rm.players {
+				if p.UserID != nil && *p.UserID == player {
+					running = true
+					break
+				}
+			}
+		}
 		rm.mu.Unlock()
-		if open {
+		if running {
 			return true
 		}
 	}

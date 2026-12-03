@@ -131,6 +131,11 @@ quizzes are visible to the owner only.
 Only `questionId`/`answer`/`timeSpent` are read. Any client "score", "isCorrect", "points" is ignored;
 grading uses the stored answer keys. Unanswered questions count as wrong. Unknown question ids →
 `400 bad_answers`.
+A submission with no answered question scores 0 and is not stored, counted in plays or worth XP
+(the result still shows the keys: a quiz's keys are visible after answering by design). While a live
+game of the quiz shows a question or its reveal, submit, `/feedback` and clone answer
+`409 live_running`: on a public quiz only to signed-in players of that room, on a private/unlisted
+quiz to everyone but the owner; never during the lobby.
 
 `201` result (also `GET /api/quiz/attempts/{id}`):
 
