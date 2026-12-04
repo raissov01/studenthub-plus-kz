@@ -88,7 +88,7 @@ func TestExamPastListCollapsesASplitExam(t *testing.T) {
 	}
 	// still both when they are upcoming (different lessons)
 	got = strings.Join(formatGroupExams("kk", "01-051-26-11", es, examDate("2026-12-10")), "\n\n")
-	if !strings.Contains(got, "1,2-сабақ") || !strings.Contains(got, "3,4-сабақ") {
+	if !strings.Contains(got, "🕐 08:00–09:50") || !strings.Contains(got, "🕐 10:00–11:50") {
 		t.Fatalf("%s", got)
 	}
 }

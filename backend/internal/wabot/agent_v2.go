@@ -330,10 +330,10 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 	}
 	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02); day = a named weekday for that day, week for the full / whole / weekly timetable («толық кесте», «апталық кесте», «вся неделя», «на неделю»). Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
 		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", groupScheduleDays...)}, "code"), e.runGroupSchedule)
-	examDesc, examCode := "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code, also one given earlier in the conversation. Not the class timetable.", "The group code like 06-057-25-02 if known from this conversation, else empty."
+	examDesc, examCode := "Find the PUBLIC session/exam schedule of a university group (no account needed), also for when and at what time an exam is. Pass the group code, also one given earlier in the conversation. Not the class timetable.", "The group code like 06-057-25-02 if known from this conversation, else empty."
 	if e.group {
 		// a mixed group: a code somebody gave earlier is not this sender's group
-		examDesc, examCode = "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code only if it is in the current message; without one the server asks which group. Not the class timetable.", "The group code like 06-057-25-02 from the current message, else empty."
+		examDesc, examCode = "Find the PUBLIC session/exam schedule of a university group (no account needed), also for when and at what time an exam is. Pass the group code only if it is in the current message; without one the server asks which group. Not the class timetable.", "The group code like 06-057-25-02 from the current message, else empty."
 	}
 	add(tool("exam_schedule", examDesc,
 		map[string]any{"request": pStr("The user's request."), "code": pStr(examCode)}, "request"), e.runExamSchedule)
@@ -809,13 +809,17 @@ func (e *v2Turn) historyAnswerOf(lang string, replies []Reply) string {
 		return tr(lang, "Жеке деректер көрсетілді (мәндері сақталмайды).", "Показаны личные данные (значения не сохраняются).", "Personal data was shown (the values are not stored).")
 	}
 	var parts []string
-	voice := false
+	voice, limit := false, 300
 	for _, r := range replies {
 		if r.Video != nil {
 			parts = append(parts, howtoNote(r.Video.Key, lang)) // the note, never the text, the caption or the bytes
 			continue
 		}
-		if t := strings.TrimSpace(r.Text); t != "" {
+		if t := strings.TrimSpace(r.Text); t != "" && r.historyText != "" {
+			// a text reply with its own history text (the exam schedule's compact lines with every time): that text,
+			// kept whole up to examHistoryRunes, so a follow-up about a shown exam can be answered from the conversation
+			parts, limit = append(parts, r.historyText), examHistoryRunes
+		} else if t != "" {
 			parts = append(parts, t)
 		}
 		if r.Sticker != nil {
@@ -829,8 +833,12 @@ func (e *v2Turn) historyAnswerOf(lang string, replies []Reply) string {
 	if len(parts) == 0 && e.reaction != "" {
 		return reactionNote(lang, e.reaction) // a reaction-only turn: the note, never text that could be sent
 	}
-	return clipRunes(strings.Join(parts, "\n"), 300)
+	return clipRunes(strings.Join(parts, "\n"), limit)
 }
+
+// examHistoryRunes caps a turn's history text when a reply brings its own (a whole session, ten exams with their times,
+// is about 600 characters; the thread keeps up to 2000 per answer).
+const examHistoryRunes = 1500
 
 // answerWithRetry vets the model's final text. When the content filter stops the bot's own answer, the model gets ONE more
 // try with a note to answer neutrally (no phone numbers, links or quoted insults) before the neutral refusal is sent.

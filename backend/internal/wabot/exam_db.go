@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -146,10 +147,10 @@ func examFromDB(ctx context.Context, code, lang string) ([]Reply, string, bool) 
 	if len(es) == 0 {
 		return nil, "", false
 	}
-	msgs := formatGroupExams(lang, code, es, examToday())
+	msgs, hist := formatGroupExamsHistory(lang, code, es, examToday())
 	replies := make([]Reply, len(msgs))
 	for i, m := range msgs {
-		replies[i] = Reply{Text: m}
+		replies[i] = Reply{Text: m, historyText: hist[i]} // the compact text with every time is what the next turns see
 	}
 	return replies, strings.Join(msgs, "\n\n"), true
 }
@@ -162,9 +163,45 @@ func examSessionName(lang string, year, term int) string {
 	return tr(lang, "қысқы сессия ", "зимняя сессия ", "winter session ") + period
 }
 
+// katuBells are the university's lesson times: lesson n is katuBells[n-1]. Taken from the official class timetables
+// (group_timetable_entries of the katu_tt groups in production, 2026-12-04: 797 groups, 11 356 classes): every class
+// starts on the hour from 08:00 to 20:00 and ends at :50 of the same or a later hour, ten-minute breaks only, no longer
+// break and no second grid (782 groups entirely on it; the other 15 only have one cell «09:00 - 17:00», which starts on
+// it too). The exam sheets number lessons 1…13, 13 being the last hour (20:00–20:50).
+var katuBells = [13][2]string{
+	{"08:00", "08:50"}, {"09:00", "09:50"}, {"10:00", "10:50"}, {"11:00", "11:50"}, {"12:00", "12:50"},
+	{"13:00", "13:50"}, {"14:00", "14:50"}, {"15:00", "15:50"}, {"16:00", "16:50"}, {"17:00", "17:50"},
+	{"18:00", "18:50"}, {"19:00", "19:50"}, {"20:00", "20:50"},
+}
+
+// examSlotTime: the clock span of a slot («7,8» -> «14:00–15:50», from the first lesson's start to the last one's end);
+// ok = false unless the slot is consecutive lesson numbers within katuBells.
+func examSlotTime(slot string) (string, bool) {
+	slot = strings.TrimSpace(slot)
+	if slot == "" {
+		return "", false
+	}
+	first, prev := 0, 0
+	for _, p := range strings.Split(slot, ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(p))
+		if err != nil || n < 1 || n > len(katuBells) || prev != 0 && n != prev+1 {
+			return "", false
+		}
+		if first == 0 {
+			first = n
+		}
+		prev = n
+	}
+	return katuBells[first-1][0] + "–" + katuBells[prev-1][1], true
+}
+
+// examSlotText: the slot's clock time (the same in every language), else the lesson numbers as written.
 func examSlotText(lang, slot string) string {
 	if slot == "" {
 		return ""
+	}
+	if t, ok := examSlotTime(slot); ok {
+		return t
 	}
 	return tr(lang, slot+"-сабақ", slot+"-занятие", "lessons "+slot)
 }
@@ -173,7 +210,7 @@ func examSlotText(lang, slot string) string {
 //
 //	📅 *14.12, дүйсенбі*
 //	📚 Философия
-//	🕐 1,2-сабақ · 🏫 ауд. 2501
+//	🕐 08:00–09:50 · 🏫 ауд. 2501
 //	👤 Ракимжанова С.К. · 📝 Тест
 func examLine(lang string, e examEntry) string {
 	head := fmt.Sprintf("📅 *%s, %s*\n📚 %s", e.Date.Format("02.01"), weekdays[li(lang)][e.Date.Weekday()], e.Subject)
@@ -230,6 +267,14 @@ func examWeekHead(lang string, n int, from, to time.Time) string {
 // one day, once); a session whose last exam is before today is said to be over. Nothing is ever cut: a schedule longer
 // than one message (examMaxReply) continues in the next one, split between entries.
 func formatGroupExams(lang, code string, es []examEntry, today time.Time) []string {
+	msgs, _ := formatGroupExamsHistory(lang, code, es, today)
+	return msgs
+}
+
+// formatGroupExamsHistory is formatGroupExams with each message's history text: the same exams in one compact line each
+// («17.12 Философия — 08:00–09:50, ауд. 2501»; the past ones as listed), without teachers, formats or signs, so that a
+// follow-up («философия нешеде?», «во сколько экзамен?») can be answered from the conversation.
+func formatGroupExamsHistory(lang, code string, es []examEntry, today time.Time) ([]string, []string) {
 	by := map[string][]examEntry{}
 	var codes []string
 	for _, e := range es {
@@ -239,16 +284,37 @@ func formatGroupExams(lang, code string, es []examEntry, today time.Time) []stri
 		by[e.Code] = append(by[e.Code], e)
 	}
 	sort.Strings(codes)
-	var out []string
+	var out, hist []string
 	for _, c := range codes {
-		out = append(out, packBlocks(examBlocks(lang, c, by[c], today), examMaxReply)...)
+		m, h := packBlocksHistory(examBlocks(lang, c, by[c], today), examMaxReply)
+		out, hist = append(out, m...), append(hist, h...)
 	}
-	return out
+	return out, hist
 }
 
 // examBlock is a piece of a schedule that is never split; sep goes before it when it follows another block in the
-// same message, cont before it when it starts a message (a continued heading, «📅 … (жалғасы)»).
-type examBlock struct{ sep, text, cont string }
+// same message, cont before it when it starts a message (a continued heading, «📅 … (жалғасы)»). hist is its line in
+// the message's history text ("" = none: a week heading).
+type examBlock struct{ sep, text, cont, hist string }
+
+// examHistLine: an upcoming exam in the history text, «17.12 Философия — 08:00–09:50, ауд. 2501».
+func examHistLine(lang string, e examEntry) string {
+	line := e.Date.Format("02.01") + " " + e.Subject
+	if e.ShowRaw && e.Raw != "" {
+		return line + " — " + clipRunes(e.Raw, 200)
+	}
+	var d []string
+	if s := examSlotText(lang, e.Slot); s != "" {
+		d = append(d, s)
+	}
+	if e.Room != "" {
+		d = append(d, tr(lang, "ауд. ", "ауд. ", "room ")+e.Room)
+	}
+	if len(d) > 0 {
+		line += " — " + strings.Join(d, ", ")
+	}
+	return line
+}
 
 func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock {
 	var upcoming, past []examEntry
@@ -264,7 +330,11 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 		last := past[len(past)-1].Date
 		head += "\n" + fmt.Sprintf(tr(lang, "Сессия аяқталды: соңғы емтихан %s болды.", "Сессия завершилась: последний экзамен был %s.", "The session is over: the last exam was on %s."), last.Format("02.01.2006"))
 	}
-	blocks := []examBlock{{text: head}}
+	hist := fmt.Sprintf("%s · %s (%s)", code, tr(lang, "емтихан кестесі", "расписание экзаменов", "exam schedule"), examSessionName(lang, es[0].Year, es[0].Term))
+	if len(upcoming) == 0 {
+		hist += "\n" + head[strings.LastIndex(head, "\n")+1:]
+	}
+	blocks := []examBlock{{text: head, hist: hist}}
 	// the weeks of the session are counted from its first exam, whether that one is already past or not
 	first := es[0].Date
 	last := map[time.Time]time.Time{}
@@ -285,12 +355,13 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 	week := time.Time{}
 	for _, e := range upcoming {
 		text := examLine(lang, e)
+		hist := examHistLine(lang, e)
 		if w := examWeekStart(e.Date); !w.Equal(week) {
 			week = w
 			n := int(w.Sub(examWeekStart(first)).Hours()/(24*7)+0.5) + 1
 			text = examWeekHead(lang, n, firstIn[w], last[w]) + "\n\n" + text // the week's name never parts from its first exam
 		}
-		blocks = append(blocks, examBlock{sep: "\n\n", text: text})
+		blocks = append(blocks, examBlock{sep: "\n\n", text: text, hist: hist})
 	}
 	seen := map[string]bool{}
 	for _, e := range past {
@@ -301,11 +372,12 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 		seen[line] = true
 		switch {
 		case len(seen) > 1:
-			blocks = append(blocks, examBlock{sep: "\n", text: line})
+			blocks = append(blocks, examBlock{sep: "\n", text: line, hist: line})
 		case len(upcoming) > 0:
-			blocks = append(blocks, examBlock{sep: "\n\n", text: "✅ " + tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line})
+			t := "✅ " + tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line
+			blocks = append(blocks, examBlock{sep: "\n\n", text: t, hist: t})
 		default:
-			blocks = append(blocks, examBlock{sep: "\n\n", text: line})
+			blocks = append(blocks, examBlock{sep: "\n\n", text: line, hist: line})
 		}
 	}
 	return blocks
@@ -317,12 +389,25 @@ const examMaxReply = 4000
 
 // packBlocks fills messages of at most limit characters with whole blocks, in order.
 func packBlocks(blocks []examBlock, limit int) []string {
-	var out []string
+	out, _ := packBlocksHistory(blocks, limit)
+	return out
+}
+
+// packBlocksHistory is packBlocks with each message's history text: its blocks' hist lines, one per line.
+func packBlocksHistory(blocks []examBlock, limit int) ([]string, []string) {
+	var out, hist []string
 	cur := ""
+	var h []string
+	flush := func() {
+		out, hist = append(out, cur), append(hist, strings.Join(h, "\n"))
+		cur, h = "", nil
+	}
 	for _, b := range blocks {
 		if cur != "" && utf8.RuneCountInString(cur)+utf8.RuneCountInString(b.sep+b.text) > limit {
-			out = append(out, cur)
-			cur = ""
+			flush()
+		}
+		if b.hist != "" {
+			h = append(h, b.hist)
 		}
 		if cur == "" {
 			cur = b.cont + b.text // one entry is far shorter than a message (a whole cell is at most 600 characters)
@@ -331,7 +416,7 @@ func packBlocks(blocks []examBlock, limit int) []string {
 		cur += b.sep + b.text
 	}
 	if cur != "" {
-		out = append(out, cur)
+		flush()
 	}
-	return out
+	return out, hist
 }
