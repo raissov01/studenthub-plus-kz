@@ -170,6 +170,14 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 				res.Silent = true
 				return res, nil
 			}
+			if rest, ok := StripSilenceLead(text); ok {
+				// the marker on its own first line, a real answer after it: only the answer is sent
+				if rest == "" {
+					res.Silent = true
+					return res, nil
+				}
+				text = rest
+			}
 			res.Text = text
 			return res, nil
 		}

@@ -368,6 +368,8 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	}
 	preference := len(plan.Actions) == 1 && plan.Actions[0].Kind == "training_consent"
 	keepsSession := sess != nil && len(plan.Actions) == 1 && (sess.Flow == "grades" && plan.Actions[0].Kind == "grades" || sess.Flow == "cert" && plan.Actions[0].Kind == "certificate")
+	// a bare «Сива» (the greeting) moves nowhere: an open journal or certificate dialog stays open
+	keepsSession = keepsSession || q == "" && len(plan.Actions) == 0
 	if sess != nil && (sess.Flow == "grades" || certOpen) && !preference && !keepsSession {
 		if err := saveSession(ctx, s, in.Chat, uid, nil); err != nil {
 			return text(agentUnavailable(lang)), true

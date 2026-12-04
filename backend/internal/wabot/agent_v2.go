@@ -967,8 +967,12 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	}
 	if res.Silent {
 		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
-		// never stored; the student gets the same «could not answer» as on a failure.
-		return text(agentUnavailable(lang)), true
+		// never stored. After «рахмет» or «ок» silence is right; a real question gets the same «could not answer» as a
+		// failure, so it is never met with nothing.
+		if reOrgQuestion.MatchString(strings.ToLower(q)) {
+			return text(agentUnavailable(lang)), true
+		}
+		return nil, true
 	}
 	var replies []Reply
 	answer := ""
@@ -1475,6 +1479,12 @@ func agentHistory(recent []chat.Msg) []chat.Msg {
 		if c, ok := m.Content.(string); ok && m.Role == "assistant" {
 			if chat.IsSilenceMarker(c) {
 				continue
+			}
+			if rest, ok := chat.StripSilenceLead(c); ok {
+				if rest == "" {
+					continue
+				}
+				c = rest
 			}
 			m.Content = clipRunes(c, 600)
 		}

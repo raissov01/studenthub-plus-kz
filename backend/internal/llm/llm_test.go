@@ -514,3 +514,18 @@ func TestStatus5xxLogHasNoProviderMessage(t *testing.T) {
 		t.Fatalf("%+v", err)
 	}
 }
+
+func TestStatusMessageIsLoggedOnlyForRequestErrors(t *testing.T) {
+	for status, keep := range map[int]bool{400: true, 404: true, 422: true, 401: false, 403: false, 429: false, 409: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"error":{"type":"x","message":"Incorrect API key provided: sk-abc***xyz for org-123"}}`)
+		}))
+		_, err := (&Anthropic{Key: "k", BaseURL: srv.URL, HTTP: http.DefaultClient}).Call(context.Background(), "m", Request{Messages: msgs()})
+		srv.Close()
+		le, _ := err.(*Error)
+		if le == nil || le.Status != status || (le.Message != "") != keep {
+			t.Errorf("%d: %+v", status, err)
+		}
+	}
+}

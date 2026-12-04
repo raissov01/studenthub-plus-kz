@@ -105,7 +105,7 @@ func TestV2PrivateMarkerTextIsNeverSentNorStored(t *testing.T) {
 	who := nextChat(false)
 	m := useModel(t, sayStep("no_reply"))
 	out := Handle(context.Background(), s, Incoming{ID: "nr-1", Chat: who, Text: "рахмет"})
-	if m.calls() != 1 || len(out) != 1 || out[0].Text != agentUnavailable("kk") || strings.Contains(strings.ToLower(joined(out)), "reply") {
+	if m.calls() != 1 || len(out) != 0 {
 		t.Fatalf("replies %+v, model calls %d", out, m.calls())
 	}
 	if len(mem.remember) != 0 {
@@ -171,5 +171,39 @@ func TestV2GroupBareCallIsGreetedWithoutTheModel(t *testing.T) {
 	}
 	if m.calls() != 0 {
 		t.Fatalf("model calls %d", m.calls())
+	}
+}
+
+func TestV2PrivateMarkerAfterThanksSendsNothing(t *testing.T) {
+	s := v2env(t, true)
+	useRecentMemory(t)
+	who := nextChat(false)
+	useModel(t, sayStep("no_reply"))
+	if out := Handle(context.Background(), s, Incoming{ID: "nr-thx", Chat: who, Text: "рахмет"}); len(out) != 0 {
+		t.Fatalf("thanks met by the marker must stay silent: %+v", out)
+	}
+	// a real question is never met with silence
+	useModel(t, sayStep("no_reply"))
+	if out := Handle(context.Background(), s, Incoming{ID: "nr-q", Chat: nextChat(false), Text: "сессия қашан басталады?"}); len(out) != 1 || out[0].Text != agentUnavailable("kk") {
+		t.Fatalf("a question got silence: %+v", out)
+	}
+}
+
+func TestV2PrivateBareTriggerKeepsAnOpenCertificateDialog(t *testing.T) {
+	s := v2env(t, true)
+	useModel(t, sayStep("must not be asked"))
+	uid := newUser(t, "kk")
+	who := nextChat(false)
+	linkChat(t, s, uid, who)
+	if err := saveSession(context.Background(), s, who, uid, &Session{Flow: "cert", Step: "org", ServiceID: 0, Tier: 1, NeedRegion: true}); err != nil {
+		t.Fatal(err)
+	}
+	out := Handle(context.Background(), s, Incoming{ID: "bare-cert", Chat: who, Text: "Сива"})
+	if len(out) != 1 {
+		t.Fatalf("replies %+v", out)
+	}
+	sess, err := loadSession(context.Background(), s, who, uid)
+	if err != nil || sess == nil || sess.Flow != "cert" || sess.Step != "org" {
+		t.Fatalf("the certificate dialog was closed by a bare «Сива»: %+v %v", sess, err)
 	}
 }

@@ -46,7 +46,10 @@ func post(ctx context.Context, doer Doer, provider, model, url string, headers m
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		e := &Error{Provider: provider, Model: model, Kind: "status", Status: res.StatusCode, Code: errorCode(b)}
-		if res.StatusCode >= 400 && res.StatusCode <= 499 {
+		switch res.StatusCode {
+		case 400, 404, 422:
+			// a rejected request: its message explains what was wrong. Others (401, 403, 429, …) can echo part of a key
+			// or an organisation id and are never kept.
 			e.Message = errorMessage(b)
 		}
 		if n, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && n > 0 && n <= 120 {
