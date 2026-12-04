@@ -291,15 +291,15 @@ const processDeliveries = async (entry) => {
 
 // ─── Resolve event from status ───
 
+// Student Hub patch (audit 2026-12-04 M5): only a status Kaspi is known to use ends a payment. A status
+// missing from the tables above is not an answer — the money may still arrive — so it is never reported as
+// payment.failed: polling goes on and, once it has to stop, the payment is reported as payment.lost.
 const resolveEvent = (type, status) => {
-  if (type === 'qr') {
-    if (QR_INTERMEDIATE.has(status)) return null;
-    return Object.hasOwn(QR_FINAL_STATUSES, status) ? QR_FINAL_STATUSES[status] : 'payment.failed';
-  } else {
-    if (INVOICE_INTERMEDIATE.has(status)) return null;
-    return Object.hasOwn(INVOICE_FINAL_STATUSES, status) ? INVOICE_FINAL_STATUSES[status] : 'payment.failed';
-  }
+  const finals = type === 'qr' ? QR_FINAL_STATUSES : INVOICE_FINAL_STATUSES;
+  return Object.hasOwn(finals, status) ? finals[status] : null;
 };
+
+const isWaiting = (type, status) => (type === 'qr' ? QR_INTERMEDIATE : INVOICE_INTERMEDIATE).has(status);
 
 // ─── Poll cycle ───
 
@@ -314,8 +314,11 @@ const reconcileQrExpiry = (entry, data) => {
   const now = Date.now();
   const expiry = Date.parse(entry.meta.expireDate);
   const providerExpired = data && QR_FINAL_STATUSES[data.Status] === 'payment.expired';
+  // Our own clock may call a QR expired only while Kaspi itself still reports a waiting state in this
+  // very poll. An unreadable or unknown status is not an answer, so no expiry is invented for it.
+  const stillWaiting = Boolean(data) && isWaiting(entry.type, data.Status);
   let changed = false;
-  if (!entry.reconcileUntil && (providerExpired || now >= expiry)) {
+  if (!entry.reconcileUntil && (providerExpired || (stillWaiting && now >= expiry))) {
     entry.reconcileUntil = (now >= expiry ? expiry : now) + QR_RECONCILIATION_MS;
     // An expired QR can still settle after the customer has opened a replacement.
     queueWebhooks(
@@ -352,13 +355,28 @@ const pollStatus = async (entry) => {
     if (event && (event !== 'payment.expired' || entry.type !== 'qr')) {
       return finishPolling(entry, event, result.Data);
     }
+    if (!event && !isWaiting(entry.type, status)) {
+      if (changed) logger.warn('POLLING', `Payment ${entry.paymentId}: unknown status ${status}, not treated as final`);
+      // Bounded: once the QR is past its reconciliation window (or the tracking age limit) the payment is
+      // handed over as unresolved; the receiver keeps its own check and decides.
+      const expiry = entry.type === 'qr' ? Date.parse(entry.meta?.expireDate) : NaN;
+      if (trackingExpired || Date.now() >= expiry + QR_RECONCILIATION_MS) {
+        return finishPolling(entry, 'payment.lost', {
+          ...result.Data,
+          Status: 'UnknownStatus',
+          StatusDesc: `Неизвестный статус Kaspi (${status}), итог платежа неизвестен`,
+        });
+      }
+      return changed;
+    }
     const reconciled = reconcileQrExpiry(entry, result.Data);
     if (entry.pollComplete || !trackingExpired) return reconciled || changed;
   }
 
   entry.retryCount++;
+  // An unreadable session says nothing about the payment: unresolved (payment.lost), never failed.
   if (result?.error === 'session_expired' && entry.retryCount > 3) {
-    return finishPolling(entry, 'payment.failed', {
+    return finishPolling(entry, 'payment.lost', {
       Status: 'SessionExpired',
       StatusDesc: 'Сессия Kaspi истекла, невозможно проверить статус платежа',
     });
@@ -370,7 +388,6 @@ const pollStatus = async (entry) => {
       StatusDesc: 'Сессия Kaspi вытеснена (вход с другого устройства), статус платежа неизвестен',
     });
   }
-  reconcileQrExpiry(entry);
   if (trackingExpired || (entry.retryCount > 10 && !(entry.reconcileUntil > Date.now()))) {
     return finishPolling(entry, 'payment.lost', {
       Status: 'PollingFailed',

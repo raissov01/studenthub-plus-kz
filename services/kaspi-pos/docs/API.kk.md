@@ -591,7 +591,7 @@ curl "http://localhost:3000/api/session/check" \
 | `payment.success` | Төлем сәтті өтті | QR: `Processed` статусы; Invoice: `Processed` статусы |
 | `payment.failed` | Төлем қабылданбады / бас тартылды | QR: `CancelledByUser`, `Rejected`, `Error` және т.б.; Invoice: `RemotePaymentCanceled`, `RemotePaymentRejected` |
 | `payment.expired` | Төлем уақыты аяқталды | QR: `QrTokenDiscarded`, `Expired`; Invoice: `Expired` |
-| `payment.lost` | Төлем статусы белгісіз — қолмен тексеру қажет | Kaspi сессиясы ығыстырылды (`SessionExpired`) немесе сұрау әрекеттері таусылды (`PollingFailed`) |
+| `payment.lost` | Төлем статусы белгісіз — қолмен тексеру қажет | Kaspi сессиясы ығыстырылды (`SessionExpired`) сұрау әрекеттері таусылды (`PollingFailed`) немесе Kaspi сервис білмейтін статус қайтарады (`UnknownStatus`, QR салыстыру терезесінен кейін). Белгісіз статус ешқашан `payment.failed` болмайды |
 
 ### Payload форматы
 

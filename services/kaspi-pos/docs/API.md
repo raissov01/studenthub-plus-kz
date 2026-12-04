@@ -591,7 +591,7 @@ curl "http://localhost:3000/api/session/check" \
 | `payment.success` | Платёж успешно проведён | QR: статус `Processed`; Invoice: статус `Processed` |
 | `payment.failed` | Платёж отклонён / отменён | QR: `CancelledByUser`, `Rejected`, `Error` и др.; Invoice: `RemotePaymentCanceled`, `RemotePaymentRejected` |
 | `payment.expired` | Время оплаты истекло | QR: `QrTokenDiscarded`, `Expired`; Invoice: `Expired` |
-| `payment.lost` | Статус платежа неизвестен — требуется ручная проверка | Сессия Kaspi вытеснена (`SessionExpired`) или исчерпаны попытки опроса (`PollingFailed`) |
+| `payment.lost` | Статус платежа неизвестен — требуется ручная проверка | Сессия Kaspi вытеснена (`SessionExpired`) исчерпаны попытки опроса (`PollingFailed`) или Kaspi отвечает статусом, которого сервис не знает (`UnknownStatus`, после окна сверки QR). Неизвестный статус никогда не становится `payment.failed` |
 
 ### Формат payload
 
