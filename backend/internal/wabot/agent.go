@@ -177,6 +177,9 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	}
 	// An open paid-work dialog (works.go) owns the receipt file, the student's own yes/no to the quote and a bare
 	// size number: decided by the server, never by the model. The rate limit is asked before anything is done.
+	// The exam schedule's «which group?» lasts one turn: this turn either continues it (below) or moves on.
+	thread.examPending = thread.Exam.pending(time.Now())
+	thread.Exam.AskedAt = 0
 	permit := func() bool {
 		allowed, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute)
 		return allowed
@@ -258,6 +261,17 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	}
 	if len(plan.Actions) == 0 && in.Document == nil && !in.Forwarded && agentGradeSelection(q, sess) {
 		plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "grades", Request: q, Lang: lang}}}
+	}
+	if len(plan.Actions) == 0 && thread.examPending && in.Document == nil && !in.Forwarded && !certAnswer {
+		if code, ok := examCodeAnswer(q); ok {
+			// The group code answers the bot's own «which group?» of the exam schedule: the exam lookup continues here,
+			// never the ordinary class timetable and never a model's guess.
+			l := lang
+			if thread.Exam.Lang != "" {
+				l = thread.Exam.Lang
+			}
+			plan = chat.WAAgentPlan{Lang: l, Actions: []chat.WAAction{{Kind: "exam_schedule", Request: code, Lang: l}}}
+		}
 	}
 	if len(plan.Actions) == 0 && in.Document == nil {
 		spoken, mode := voiceShortcutText(q)
@@ -712,17 +726,13 @@ func executeAgentAction(ctx context.Context, s Settings, in Incoming, u *auth.Us
 			return r, "A certificate request was prepared; explicit confirmation is still required."
 		}
 	case "exam_schedule":
-		q := a.Request
-		if !publicExamSchedule(q) {
-			q = "сессия кестесі " + q
+		code := examGroupCode(a.Request)
+		if code == "" {
+			code = examKnownCode(t.Exam, "", u)
 		}
-		scope := s.HashHex("agent-exam-schedule", key+strconv.FormatInt(t.UserID, 10))
-		r, _ := publicExamScheduleReply(ctx, s, scope, s.HashHex("sender", in.Sender), q, lang, true)
-		privateConversations.forget(scope)
-		if len(r) > 0 && r[0].Text != "" {
-			return r, r[0].Text
-		}
-		return r, "Public exam schedule lookup/clarification was requested; no account required."
+		r, summary, outcome := examLookup(ctx, s, s.HashHex("agent-exam-schedule", key+strconv.FormatInt(t.UserID, 10)), s.HashHex("sender", in.Sender), code, lang)
+		t.Exam.after(code, outcome, lang, time.Now())
+		return r, summary
 	case "exam_calc":
 		r, _ := examCalcReply(ctx, s.HashHex("agent-exam-calc", key+strconv.FormatInt(t.UserID, 10)), a.Request, lang)
 		return r, "An exam what-if calculation was requested; no personal records fetched."
