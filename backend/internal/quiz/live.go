@@ -25,6 +25,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Live mode (Kahoot-style). Rooms live in this process's memory (the API is one Go process
@@ -209,7 +210,7 @@ func (c *conn) closeAfterFlush(code websocket.StatusCode, reason string) {
 func (c *conn) close(code websocket.StatusCode, reason string) {
 	c.once.Do(func() {
 		close(c.done)
-		go c.ws.Close(code, reason)
+		safego.Go("quiz live: close socket", func() { c.ws.Close(code, reason) })
 	})
 }
 
@@ -361,7 +362,8 @@ func (rm *room) start() {
 	if rm.status != "lobby" || len(rm.active()) == 0 {
 		return
 	}
-	go setSessionStatus(rm.sessionID, "active")
+	sid := rm.sessionID
+	safego.Go("quiz live: session status", func() { setSessionStatus(sid, "active") })
 	rm.show(0)
 }
 
@@ -378,6 +380,7 @@ func (rm *room) show(i int) {
 	rm.broadcast(rm.questionMsg())
 	idx := i
 	rm.timer = time.AfterFunc(time.Until(rm.deadline)+lateGrace, func() {
+		defer safego.Recover("quiz live: question timer", nil)
 		rm.mu.Lock()
 		defer rm.mu.Unlock()
 		if rm.status == "question" && rm.current == idx {
@@ -536,7 +539,8 @@ func (rm *room) finish(reason string) {
 	if !completed && rm.stats == nil {
 		status = "abandoned"
 	}
-	go persistResults(rm.sessionID, status, rm.stats, results, users)
+	sid, stats := rm.sessionID, rm.stats
+	safego.Go("quiz live: persist results", func() { persistResults(sid, status, stats, results, users) })
 }
 
 // --- persistence -----------------------------------------------------------------------
@@ -587,7 +591,7 @@ func (h *hub) ensureJanitor() {
 	}
 	h.started = true
 	// rooms from a previous process are gone from memory
-	go func() {
+	safego.Go("quiz live: abandon old sessions", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = db.Tx(ctx, func(tx pgx.Tx) error {
@@ -595,13 +599,13 @@ func (h *hub) ensureJanitor() {
 				where status in ('lobby', 'active') and created_at < now() - interval '1 minute'`)
 			return err
 		})
-	}()
-	go func() {
+	})
+	safego.Go("quiz live: janitor", func() {
 		for {
 			time.Sleep(janitorEvery)
-			h.sweep(time.Now())
+			safego.Do("quiz live: sweep", func() { h.sweep(time.Now()) })
 		}
-	}()
+	})
 }
 
 // sweep closes idle rooms and forgets finished ones.
@@ -641,6 +645,37 @@ func (h *hub) sweep(now time.Time) {
 }
 
 func (c *conn) closeIf() { c.closeAfterFlush(websocket.StatusNormalClosure, "ended") }
+
+// liveRunning: a live game of the quiz in this process is showing a question or its reveal (not in its lobby, not
+// finished). With player != 0 only a room where that user is a player counts.
+func liveRunning(quizID, player int64) bool {
+	theHub.mu.Lock()
+	var rs []*room
+	for _, rm := range theHub.rooms {
+		if rm.quizID == quizID { // set when the room is made, never changed
+			rs = append(rs, rm)
+		}
+	}
+	theHub.mu.Unlock()
+	for _, rm := range rs {
+		rm.mu.Lock()
+		running := rm.status == "question" || rm.status == "reveal"
+		if running && player != 0 {
+			running = false
+			for _, p := range rm.players {
+				if p.UserID != nil && *p.UserID == player {
+					running = true
+					break
+				}
+			}
+		}
+		rm.mu.Unlock()
+		if running {
+			return true
+		}
+	}
+	return false
+}
 
 func (h *hub) get(code string) *room {
 	h.mu.Lock()
@@ -990,7 +1025,7 @@ func liveWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go c.writer(ctx)
+	safego.Go("quiz live: writer", func() { c.writer(ctx) })
 	c.reader(ctx, rm)
 
 	rm.mu.Lock()
@@ -1075,9 +1110,13 @@ func (c *conn) reader(ctx context.Context, rm *room) {
 			rm.mu.Unlock()
 			continue
 		}
-		rm.activity = now
-		rm.handle(c, m)
-		rm.mu.Unlock()
+		// unlocked by defer: a panic in handle (recovered by net/http for this connection) must not leave the room
+		// mutex held, which would freeze every live route, quiz deletion and account deletion
+		func() {
+			defer rm.mu.Unlock()
+			rm.activity = now
+			rm.handle(c, m)
+		}()
 	}
 }
 

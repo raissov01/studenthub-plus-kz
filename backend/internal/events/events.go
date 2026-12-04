@@ -28,6 +28,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Cats are the event categories (the legacy EVENTS demo list plus mentoring and other; contest and hackathon
@@ -899,10 +900,12 @@ func update(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if err != nil {
 			log.Printf("events: promote %d: %v", before.ID, err)
 		}
-		go notifyPromoted(context.WithoutCancel(ctx), before, promoted)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("events: notify promoted", func() { notifyPromoted(bg, before, promoted) })
 	}
 	if in.Status != nil && *in.Status == "cancelled" && before.Status != "cancelled" {
-		go notifyCancelled(context.WithoutCancel(ctx), before)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("events: notify cancelled", func() { notifyCancelled(bg, before) })
 	}
 	var ev *Event
 	err = db.Tx(ctx, func(tx pgx.Tx) error {

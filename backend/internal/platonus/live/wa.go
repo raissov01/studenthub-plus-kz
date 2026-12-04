@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -95,11 +96,17 @@ func WARegions(ctx context.Context, u *auth.User, q, lang string) WAResult {
 	return waRun(regions, r, u)
 }
 
+// ErrOff: the WhatsApp grade reads refuse while the Platonus switches are off, like the web routes (404).
+var ErrOff = errors.New("platonus: switched off")
+
 // WALinkState: "active", "expired" or "none" for the student's Platonus link.
 func WALinkState(ctx context.Context, userID int64) (string, error) { return statusOf(ctx, userID) }
 
 // WAGrades is the stored gradebook and card of the student (the daily sync's copy; nothing is fetched live).
 func WAGrades(ctx context.Context, userID int64) (*Gradebook, *Card, error) {
+	if !On() {
+		return nil, nil, ErrOff
+	}
 	var g Gradebook
 	var c Card
 	hadG, err := loadOne(ctx, userID, KindGradebook, &g)

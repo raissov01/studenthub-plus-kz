@@ -31,3 +31,35 @@ func TestHasNUL(t *testing.T) {
 		}
 	}
 }
+
+// Audit 2026-12-04 H3: the per-IP key must be an IP, never arbitrary header text.
+func TestClientIP(t *testing.T) {
+	for _, c := range []struct {
+		real, xff, remote, want string
+	}{
+		{"203.0.113.7", "", "10.0.0.1:5000", "203.0.113.7"},
+		{" 203.0.113.7 ", "198.51.100.1", "10.0.0.1:5000", "203.0.113.7"},
+		{"", "198.51.100.1, 10.0.0.2", "10.0.0.1:5000", "198.51.100.1"},
+		{"2001:DB8::1", "", "10.0.0.1:5000", "2001:db8::1"},
+		{"", "", "10.0.0.1:5000", "10.0.0.1"},
+		{"", "", "[2001:db8::2]:443", "2001:db8::2"},
+		// garbage in the header that would be used: the TCP peer, not the next header
+		{"not-an-ip", "198.51.100.1", "10.0.0.1:5000", "10.0.0.1"},
+		{strings.Repeat("9", 70000), "", "10.0.0.1:5000", "10.0.0.1"},
+		{"203.0.113.7:80", "", "10.0.0.1:5000", "10.0.0.1"},
+		{"", "evil, 198.51.100.1", "10.0.0.1:5000", "10.0.0.1"},
+		{"", "", "garbage", "unknown"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = c.remote
+		if c.real != "" {
+			r.Header.Set("X-Real-Ip", c.real)
+		}
+		if c.xff != "" {
+			r.Header.Set("X-Forwarded-For", c.xff)
+		}
+		if got := ClientIP(r); got != c.want {
+			t.Errorf("real=%.20q xff=%q remote=%q: got %q, want %q", c.real, c.xff, c.remote, got, c.want)
+		}
+	}
+}

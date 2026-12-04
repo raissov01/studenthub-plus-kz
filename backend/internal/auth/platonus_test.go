@@ -514,8 +514,55 @@ func TestPlatonusMissingKeyAndSwitches(t *testing.T) {
 		t.Fatalf("import off: %d", code)
 	}
 	t.Setenv("FEATURE_PLATONUS_LOGIN", "false")
-	if code, _ := platonusCall(t, "DELETE", "/api/me/platonus", nil, c); code != 404 {
+	if code, _ := platonusCall(t, "GET", "/api/me/platonus", nil, c); code != 404 {
 		t.Fatalf("login off: %d", code)
+	}
+}
+
+// Audit 2026-12-04 H2: with both switches off (and even without the session key) a student can still delete the
+// stored encrypted session and password; nothing is sent to Platonus.
+func TestPlatonusDisconnectWhileSwitchedOff(t *testing.T) {
+	testdb.Need(t)
+	f := newPlatonus(t)
+	f.use(t)
+	c := platonusUser(t)
+	code, out := platonusCall(t, "POST", "/api/me/platonus", connBody(fmt.Sprintf("Off%d.li", tgSeq.Add(1)), testPlatonusPass), c)
+	if code != 200 {
+		t.Fatalf("connect: %d %v", code, out)
+	}
+	uid := userIDOf(t, out)
+	links := func() (n int) {
+		_ = db.Tx(context.Background(), func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), `select count(*) from platonus_links where user_id = $1`, uid).Scan(&n)
+		})
+		return n
+	}
+	if links() != 1 {
+		t.Fatal("no stored link after connect")
+	}
+	t.Setenv("FEATURE_PLATONUS_LOGIN", "false")
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "false")
+	t.Setenv("PLATONUS_SESSION_KEY", "")
+	before := f.logins.Load()
+	if code, _ := platonusCall(t, "GET", "/api/me/platonus", nil, c); code != 404 {
+		t.Fatalf("status while off: %d", code)
+	}
+	code, out = platonusCall(t, "DELETE", "/api/me/platonus", nil, c)
+	if code != 200 || out["connected"] != false {
+		t.Fatalf("disconnect while off: %d %v", code, out)
+	}
+	if links() != 0 {
+		t.Fatal("the encrypted session/password row is still stored")
+	}
+	if f.logins.Load() != before {
+		t.Fatal("disconnect called Platonus")
+	}
+	// idempotent, and still signed-in + same-origin only
+	if code, _ := platonusCall(t, "DELETE", "/api/me/platonus", nil, c); code != 200 {
+		t.Fatalf("second disconnect: %d", code)
+	}
+	if code, _ := platonusCall(t, "DELETE", "/api/me/platonus", nil, nil); code != 401 {
+		t.Fatalf("anonymous disconnect: %d", code)
 	}
 }
 

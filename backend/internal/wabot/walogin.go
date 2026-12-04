@@ -10,12 +10,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 )
 
@@ -26,7 +28,15 @@ var (
 	LoginMaxAttempts = 5
 	// LoginResendAfter: a new code for the same account no sooner than this.
 	LoginResendAfter = time.Minute
+	// LoginRequestsPerNumberDay caps the code requests of one number a day (3 an hour on top), so nobody can make the
+	// bot message a student all day long (audit 2026-12-04 M6).
+	LoginRequestsPerNumberDay = 6
 )
+
+// loginCodesPerDay is the service-wide cap of login codes actually sent a day (WA_LOGIN_CODES_PER_DAY, 2000): a
+// list of real student numbers cannot turn the bot into a spammer whose number WhatsApp then bans. Only real sends
+// count (numbers without an account do not), and a capped request answers exactly like any other.
+func loginCodesPerDay() int { return config.Int("WA_LOGIN_CODES_PER_DAY", 2000) }
 
 var (
 	errInvalidPhone = errors.New("wabot: not a phone number")
@@ -84,6 +94,9 @@ func RequestLoginCode(ctx context.Context, s Settings, digits string) error {
 	if ok, _ := allow(ctx, "wa:login:req:"+s.HashHex("loginphone", chat), 3, time.Hour); !ok {
 		return errThrottled
 	}
+	if ok, _ := allow(ctx, "wa:login:reqday:"+s.HashHex("loginphone", chat), LoginRequestsPerNumberDay, 24*time.Hour); !ok {
+		return errThrottled
+	}
 	h := s.Hash("chat", chat)
 	code, err := newLoginCode()
 	if err != nil {
@@ -107,6 +120,10 @@ func RequestLoginCode(ctx context.Context, s Settings, digits string) error {
 			return err
 		}
 		if recent {
+			return nil
+		}
+		if ok, _ := allow(ctx, "wa:login:sent:all", loginCodesPerDay(), 24*time.Hour); !ok {
+			log.Printf("wabot: login codes: daily cap %d reached, code not sent", loginCodesPerDay())
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `delete from wa_login_codes where user_id = $1`, uid); err != nil {

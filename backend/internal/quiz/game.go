@@ -63,6 +63,10 @@ func gameFeedback(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
+	if liveLocked(m, viewerID(r)) {
+		fail(w, r, "live_running", http.StatusConflict)
+		return
+	}
 	var result *Result
 	var eliminated []int
 	found := false

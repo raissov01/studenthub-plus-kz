@@ -106,6 +106,12 @@ token (HMAC with a key derived from SESSION_SECRET, separate from session cookie
 POST /api/quiz/live/join or /sessions over normal HTTPS, and an Origin in ALLOWED_HOSTS.
 Unlisted quizzes are readable by their 10-character share code (about 57 bits); answer keys
 are never part of a play view and live in a separate owner-only RLS table.
+By design a playable quiz's answer key is visible after answering: a practice submit, per-question
+feedback (also a blank skip / time-out) and a clone show correct answers and explanations. What is
+protected is farming, not the key: a blank submission scores 0 and is not stored, counted in plays
+or worth XP. While a live game of the quiz shows a question or its reveal (never in the lobby),
+submit / feedback / clone answer 409 live_running: on a public quiz only to signed-in players of
+that room, on a private or share-code quiz to everyone but the owner.
 Points (FEATURE_POINTS): coins are never cash and never move between students. Every balance
 change is a coin_ledger row written by the server in the same transaction as the cached
 balance (wallet row locked FOR UPDATE, CHECK coins >= 0, append-only trigger); one action pays

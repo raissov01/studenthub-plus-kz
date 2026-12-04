@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 const memoryBudget = DefaultMemoryBudget
@@ -85,14 +86,14 @@ func (p memoryContext) Remember(ctx context.Context, s Settings, r *ContextReque
 	if stored && st != nil && st.compact {
 		if ok, _ := allow(ctx, "wa:memcompact:"+r.ChatHash, 1, 10*time.Minute); ok {
 			memCompactWG.Add(1)
-			go func() {
+			safego.Go("wabot: memory compaction", func() {
 				defer memCompactWG.Done()
 				cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 				defer cancel()
 				if _, err := m.Compact(cctx, memRef(r), memorySummarizer); err != nil && !errors.Is(err, ErrMemConflict) {
 					log.Printf("wabot: memory compaction failed")
 				}
-			}()
+			})
 		}
 	}
 }

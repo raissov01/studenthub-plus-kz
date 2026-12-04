@@ -164,7 +164,7 @@ func staffCSV(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			case TypeMatrix:
 				for ri, row := range q.Rows {
 					for vi, n := range q.Matrix[ri] {
-						_ = c.Write([]string{q.ID, safe(q.Text), safe(row), q.Labels[vi], strconv.Itoa(n), strconv.Itoa(q.Answered), strconv.FormatFloat(q.RowMeans[ri], 'f', 1, 64)})
+						_ = c.Write([]string{q.ID, safe(q.Text), safe(row), safe(q.Labels[vi]), strconv.Itoa(n), strconv.Itoa(q.Answered), strconv.FormatFloat(q.RowMeans[ri], 'f', 1, 64)})
 					}
 				}
 			default:

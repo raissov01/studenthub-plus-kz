@@ -18,6 +18,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/moderation"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -651,7 +652,8 @@ func reportJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if first {
-		go notifyAdmins(context.WithoutCancel(ctx), "⚠️ Вакансияға шағым / Жалоба на вакансию: «"+esc(title)+"» (#"+sid+", "+in.Reason+")\n"+siteLink("/admin/queue"))
+		bg, msg := context.WithoutCancel(ctx), "⚠️ Вакансияға шағым / Жалоба на вакансию: «"+esc(title)+"» (#"+sid+", "+in.Reason+")\n"+siteLink("/admin/queue")
+		safego.Go("b2b: notify admins", func() { notifyAdmins(bg, msg) })
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }

@@ -19,7 +19,7 @@ func TestLimitQueuesThenAnswersBusy(t *testing.T) {
 	var mu sync.Mutex
 	running, peak := 0, 0
 	h := limit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/health" || r.URL.Path == "/api/quiz/live" { // they never take a slot
+		if r.URL.Path == "/api/health" || r.URL.Path == "/api/quiz/live/ws" { // they never take a slot
 			w.WriteHeader(200)
 			return
 		}
@@ -67,12 +67,23 @@ func TestLimitQueuesThenAnswersBusy(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal("health waited", w.Code)
 	}
-	ws := httptest.NewRequest("GET", "/api/quiz/live", nil)
+	ws := httptest.NewRequest("GET", "/api/quiz/live/ws", nil)
 	ws.Header.Set("Upgrade", "websocket")
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, ws)
 	if w.Code != 200 {
 		t.Fatal("websocket waited", w.Code)
+	}
+	// audit 2026-12-04 M1: the Upgrade header alone (another route, or a POST to the socket path) waits like any request
+	for _, c := range []struct{ method, path string }{{"POST", "/fast"}, {"GET", "/fast"}, {"POST", "/api/quiz/live/ws"}} {
+		fake := httptest.NewRequest(c.method, c.path, nil)
+		fake.Header.Set("Upgrade", "websocket")
+		fake.Header.Set("Connection", "Upgrade")
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, fake)
+		if w.Code != 503 {
+			t.Fatalf("%s %s with Upgrade skipped the cap: %d", c.method, c.path, w.Code)
+		}
 	}
 	// a client that gives up while waiting frees nothing and gets nothing
 	ctx, cancel := context.WithCancel(context.Background())
@@ -144,6 +155,36 @@ func TestBodyDeadlineFreesSlowSlot(t *testing.T) {
 	line, _ := bufio.NewReader(conn).ReadString('\n')
 	if !strings.Contains(line, "408") && line != "" {
 		t.Fatalf("slow client answer = %q, want 408 or a closed connection", line)
+	}
+}
+
+// Audit 2026-12-04 M1: a slow body with `Upgrade: websocket` on a POST still loses its slot at the deadline.
+func TestBodyDeadlineIgnoresFakeUpgrade(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			http.Error(w, "slow", http.StatusRequestTimeout)
+			return
+		}
+		w.WriteHeader(200)
+	})
+	h := limit(bodyDeadline(inner, 300*time.Millisecond, 2*time.Second), 1, 150*time.Millisecond)
+	srv := httptest.NewUnstartedServer(h)
+	srv.Config.ReadHeaderTimeout = time.Second
+	srv.Start()
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "POST /api/quiz/live/ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nContent-Length: 1000\r\nContent-Type: application/json\r\n\r\n{")
+	time.Sleep(50 * time.Millisecond)
+	if res, err := http.Post(srv.URL+"/api/y", "application/json", strings.NewReader("{}")); err != nil || res.StatusCode != 503 {
+		t.Fatalf("the fake upgrade must hold a slot: %v %v", res, err)
+	}
+	time.Sleep(450 * time.Millisecond)
+	if res, err := http.Post(srv.URL+"/api/y", "application/json", strings.NewReader("{}")); err != nil || res.StatusCode != 200 {
+		t.Fatalf("after the deadline: %v %v", res, err)
 	}
 }
 

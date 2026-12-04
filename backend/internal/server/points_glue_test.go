@@ -32,8 +32,17 @@ func TestPointsGlueQuizAttempt(t *testing.T) {
 	}
 	var created struct{ ID int64 }
 	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	w = launchRequest(t, "GET", fmt.Sprintf("/api/quiz/quizzes/%d/play", created.ID), "", owner)
+	var play struct {
+		Questions []struct{ ID int64 } `json:"questions"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &play); err != nil || len(play.Questions) == 0 {
+		t.Fatalf("play: %d %s", w.Code, w.Body)
+	}
+	// one wrong answer: an attempt with nothing answered is not stored or paid (audit 2026-12-04 M4)
+	wrong := fmt.Sprintf(`{"answers":[{"questionId":%d,"answer":0}]}`, play.Questions[0].ID)
 	attempt := func(uid int64) *pointsAward {
-		w := launchRequest(t, "POST", fmt.Sprintf("/api/quiz/quizzes/%d/attempts", created.ID), `{"answers":[]}`, uid)
+		w := launchRequest(t, "POST", fmt.Sprintf("/api/quiz/quizzes/%d/attempts", created.ID), wrong, uid)
 		if w.Code != 201 {
 			t.Fatalf("attempt: %d %s", w.Code, w.Body)
 		}

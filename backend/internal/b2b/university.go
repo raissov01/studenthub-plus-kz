@@ -562,7 +562,7 @@ func staffStatsCSV(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	for _, row := range rows {
 		// spreadsheet formula injection guard for free-text keys (faculty names)
 		for i, c := range row {
-			if c != "" && strings.ContainsRune("=+-@", rune(c[0])) {
+			if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
 				row[i] = "'" + c
 			}
 		}

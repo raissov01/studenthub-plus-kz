@@ -20,6 +20,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/materiallang"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/quizjob"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 type WARequest struct {
@@ -440,13 +441,9 @@ func generateWABatches(ctx context.Context, source string, o GenOptions, fromQue
 	var workers sync.WaitGroup
 	for i, j := range jobs {
 		workers.Add(1)
-		go func(i int, j job) {
+		safego.Go("quiz: wa batch", func() {
 			defer workers.Done()
-			defer func() {
-				if recover() != nil {
-					errs[i] = errUpstream
-				}
-			}()
+			defer safego.Recover("quiz: wa batch", func() { errs[i] = errUpstream })
 			// A checkpoint from an older verifier policy must not bypass review.
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(j.input+fmt.Sprint(j.count, o.Lang, ":key-review-v2:", verifyKeys, sourceOnly))))
 			type savedBatch struct {
@@ -506,7 +503,7 @@ func generateWABatches(ctx context.Context, source string, o GenOptions, fromQue
 				}
 			}
 			errs[i] = errUpstream
-		}(i, j)
+		})
 	}
 	workers.Wait()
 	var all []Question

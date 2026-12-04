@@ -17,14 +17,15 @@ var MsgBusy = httpx.Msg{KK: "Сервер қазір тым бос емес. Б�
 // (API_QUEUE_WAIT_MS, 8 s) and then get 503 «busy» with Retry-After. A 9:00 rush on the shared VPS (API MemoryMax
 // ~150M, 4 database connections) otherwise had every request build its answer at the same time: memory went to
 // ~130 MiB and every answer slowed down together (scripts/load, docs/PWA.md → «Жүктеме»). n <= 0 turns it off.
-// WebSocket upgrades (live quiz) hold their connection for minutes and never take a slot; neither does /api/health.
+// The live-quiz WebSocket (GET /api/quiz/live/ws with Upgrade: websocket) holds its connection for minutes and never
+// takes a slot; neither does /api/health. An Upgrade header on any other route changes nothing.
 func limit(next http.Handler, n int, wait time.Duration) http.Handler {
 	if n <= 0 {
 		return next
 	}
 	slots := make(chan struct{}, n)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/health" || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		if r.URL.Path == "/api/health" || liveSocket(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -47,6 +48,12 @@ func limit(next http.Handler, n int, wait time.Duration) http.Handler {
 		defer func() { <-slots }()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// liveSocket: the one WebSocket route (quiz/quiz.go). Only the header is client-controlled, so the exemption is tied
+// to the method and the exact path too: `Upgrade: websocket` on a POST must not lift the slot cap or the body deadline.
+func liveSocket(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == "/api/quiz/live/ws" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
 func limitFromEnv(next http.Handler) http.Handler {
@@ -74,8 +81,7 @@ func bodyDeadline(next http.Handler, def, upload time.Duration) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 ||
-			r.URL.Path == "/api/health" || strings.HasPrefix(r.URL.Path, "/api/internal/wa/") ||
-			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			r.URL.Path == "/api/health" || strings.HasPrefix(r.URL.Path, "/api/internal/wa/") || liveSocket(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

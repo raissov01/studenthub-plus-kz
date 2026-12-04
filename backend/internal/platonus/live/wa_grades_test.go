@@ -47,3 +47,19 @@ func TestWAReadGradebookExpiredFallsBackToDatedSnapshot(t *testing.T) {
 		t.Fatalf("fallback lost own copy/date: %v %v %v %v", book != nil, fetched, stale, err)
 	}
 }
+
+// Audit 2026-12-04 M3: the WhatsApp reads of stored marks refuse while the switches are off.
+func TestWAGradesWhileSwitchedOff(t *testing.T) {
+	m := newMini(t)
+	uid := readyStudent(t, m, "business")
+	t.Setenv("FEATURE_PLATONUS_IMPORT", "false")
+	if b, c, err := WAGrades(ctx(), uid); err != ErrOff || b != nil || c != nil {
+		t.Fatalf("WAGrades while off: %v %v %v", b != nil, c != nil, err)
+	}
+	if b, _, _, _, err := WAReadGradebook(ctx(), uid); err != ErrOff || b != nil {
+		t.Fatalf("WAReadGradebook while off: %v %v", b != nil, err)
+	}
+	if ch, _, err := WAGradeHistory(ctx(), uid, 2026, 1, time.Now().AddDate(0, 0, -1), time.Now()); err != ErrOff || ch != nil {
+		t.Fatalf("WAGradeHistory while off: %v %v", ch, err)
+	}
+}

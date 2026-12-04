@@ -31,6 +31,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/me"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/moderation"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Directions are the catalogue filters; the frontend keeps the same list (lib/clubs.ts).
@@ -673,7 +674,8 @@ func join(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if created {
-		go tellAdmins(context.WithoutCancel(ctx), c)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("clubs: tell admins", func() { tellAdmins(bg, c) })
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": status, "created": created})
 }
@@ -855,7 +857,8 @@ func decideRequest(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusNotFound, "no_request", MsgNoReq)
 		return
 	}
-	go tellStudent(context.WithoutCancel(ctx), id, uid, body.Decision == "approve")
+	bg, approved := context.WithoutCancel(ctx), body.Decision == "approve"
+	safego.Go("clubs: tell student", func() { tellStudent(bg, id, uid, approved) })
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

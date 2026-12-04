@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Message is one email. Text is required; HTML is optional.
@@ -103,14 +104,14 @@ var pending sync.WaitGroup
 // Go sends m in the background; a failure is logged with the address masked.
 func Go(m Message) {
 	pending.Add(1)
-	go func() {
+	safego.Go("mail: send "+m.Tag, func() {
 		defer pending.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if err := Send(ctx, m); err != nil {
 			log.Printf("mail: %s to %s: %v", m.Tag, Mask(m.To), err)
 		}
-	}()
+	})
 }
 
 // Wait blocks until every message started with Go has finished; tests and shutdown use it.

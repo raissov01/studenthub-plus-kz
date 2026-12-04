@@ -2,6 +2,7 @@ package wabot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -80,6 +81,9 @@ func gradeDayReply(ctx context.Context, u *auth.User, data GradesSummary, lang, 
 		return text(tr(lang, "Күндік бағалар тарихы қазір қолжетімсіз.", "История оценок по дням сейчас недоступна.", "Daily grade history is unavailable right now.")), nil
 	}
 	history, err := GradesHistory(ctx, u.ID, data.Year, data.Term, day)
+	if errors.Is(err, ErrPlatonusOff) {
+		return platonusOffText(lang), nil
+	}
 	if err != nil {
 		return text(tr(lang, "Күндік бағаларды жүктеу мүмкін болмады. Қайталап көріңіз.", "Не удалось загрузить оценки за день. Повторите запрос.", "Could not load the day's grade changes. Please try again.")), nil
 	}

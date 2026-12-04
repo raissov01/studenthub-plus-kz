@@ -32,6 +32,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/chat"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/llm"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // agentV2On: WA_AGENT_V2 (default off).
@@ -1289,17 +1290,12 @@ func startShadow(ctx context.Context, s Settings, in Incoming) {
 		return
 	}
 	shadowWG.Add(1)
-	go func() {
+	safego.Go("wabot: agent-v2 shadow", func() {
 		defer func() { <-shadowSem; shadowWG.Done() }()
-		defer func() {
-			if r := recover(); r != nil {
-				log.Printf("wabot: agent-v2 shadow panic")
-			}
-		}()
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 		defer cancel()
 		runShadow(sctx, s, in, q)
-	}()
+	})
 }
 
 func runShadow(ctx context.Context, s Settings, in Incoming, q string) {

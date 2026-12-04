@@ -322,3 +322,30 @@ func TestAccountDeletionRemovesQuizData(t *testing.T) {
 		t.Fatal("media file survived deletion")
 	}
 }
+
+// Audit 2026-12-04 L12 and L14: a huge page is not a 500; a moderator cannot hide or restore their own quiz.
+func TestBrowsePageClampAndOwnModeration(t *testing.T) {
+	for _, p := range []string{"922337203685477581", "-5", "999999"} {
+		if w := do(t, "GET", "/api/quiz/quizzes?page="+p, 0, nil); w.Code != 200 {
+			t.Fatalf("page=%s: %d %s", p, w.Code, w.Body)
+		}
+	}
+	mod, other := newUser(t), newUser(t)
+	exec(t, `insert into admin_grants (user_id, scope, reason) values ($1, 'moderator', 'audit test')`, mod)
+	own, _ := createQuizT(t, mod, sampleQuiz("public"))
+	theirs, _ := createQuizT(t, other, sampleQuiz("public"))
+	for _, action := range []string{"hide", "restore"} {
+		if w := do(t, "POST", fmt.Sprintf("/api/admin/quiz/quizzes/%d/%s", own, action), mod, nil); w.Code != 403 || errCode(w) != "own_quiz" {
+			t.Fatalf("own %s: %d %s", action, w.Code, w.Body)
+		}
+	}
+	if count(t, "select count(*) from audit_log where actor_id = $1", mod) != 0 {
+		t.Fatal("a refused own-quiz action was audited as done")
+	}
+	if w := do(t, "POST", fmt.Sprintf("/api/admin/quiz/quizzes/%d/hide", theirs), mod, nil); w.Code != 200 {
+		t.Fatalf("hide another's quiz: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, "POST", fmt.Sprintf("/api/admin/quiz/quizzes/%d/hide", own+999999), mod, nil); w.Code != 404 {
+		t.Fatalf("unknown quiz: %d", w.Code)
+	}
+}

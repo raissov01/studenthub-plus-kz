@@ -48,6 +48,11 @@ func tooMany(w http.ResponseWriter, r *http.Request, retry time.Duration) {
 	httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
 }
 
+const (
+	loginRequestsPerIPHour = 60
+	loginRequestsPerIPDay  = 300
+)
+
 func postLoginRequest(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	defer func() { time.Sleep(max(0, loginMinDuration-time.Since(start))) }()
@@ -68,7 +73,14 @@ func postLoginRequest(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusBadRequest, "invalid_phone", msgBadPhone)
 		return
 	}
-	if ok, retry := allow(r.Context(), "wa:login:ip:"+httpx.ClientIP(r), 200, time.Hour); !ok {
+	// per IP: 60 an hour and 300 a day (was 200/h, no day cap): one host cannot walk a list of student numbers, a campus
+	// NAT still has room (audit 2026-12-04 M6)
+	ip := httpx.ClientIP(r)
+	if ok, retry := allow(r.Context(), "wa:login:ip:"+ip, loginRequestsPerIPHour, time.Hour); !ok {
+		tooMany(w, r, retry)
+		return
+	}
+	if ok, retry := allow(r.Context(), "wa:login:ipday:"+ip, loginRequestsPerIPDay, 24*time.Hour); !ok {
 		tooMany(w, r, retry)
 		return
 	}

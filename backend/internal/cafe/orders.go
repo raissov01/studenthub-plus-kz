@@ -15,6 +15,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
 
@@ -271,7 +272,8 @@ func createOrder(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		status = http.StatusCreated
 		// a pay-at-pickup order goes to the counter now; a Kaspi order only once it is paid
 		if o.PaymentMethod == "pickup" {
-			go notifyStaffNew(context.WithoutCancel(ctx), o.ID)
+			bg, oid := context.WithoutCancel(ctx), o.ID
+			safego.Go("cafe: notify staff", func() { notifyStaffNew(bg, oid) })
 		}
 	}
 	httpx.JSON(w, status, map[string]any{"order": o, "duplicate": !created})

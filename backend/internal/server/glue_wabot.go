@@ -58,6 +58,9 @@ func init() {
 		return out, nil
 	}
 	wabot.GradesHistory = func(ctx context.Context, uid int64, year, term int, day time.Time) (wabot.GradeHistorySummary, error) {
+		if !live.On() {
+			return wabot.GradeHistorySummary{}, wabot.ErrPlatonusOff // audit 2026-12-04 M3: no stored marks while switched off
+		}
 		changes, since, err := live.WAGradeHistory(ctx, uid, year, term, day, day.AddDate(0, 0, 1))
 		out := wabot.GradeHistorySummary{Since: since}
 		for _, c := range changes {
@@ -67,6 +70,9 @@ func init() {
 	}
 	wabot.Grades = func(ctx context.Context, uid int64) (wabot.GradesSummary, error) {
 		var g wabot.GradesSummary
+		if !live.On() {
+			return g, wabot.ErrPlatonusOff // audit 2026-12-04 M3: no stored marks while switched off
+		}
 		st, err := live.WALinkState(ctx, uid)
 		if err != nil || st == "none" {
 			return g, err

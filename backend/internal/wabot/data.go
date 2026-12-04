@@ -55,6 +55,16 @@ type Lesson struct {
 	Left                        int
 }
 
+// ErrPlatonusOff: Grades / GradesHistory answer it while the Platonus switches are off (FEATURE_PLATONUS_LOGIN /
+// FEATURE_PLATONUS_IMPORT): the stored marks are not shown either, the bot says the feature is paused.
+var ErrPlatonusOff = errors.New("wabot: platonus switched off")
+
+func platonusOffText(lang string) []Reply {
+	return text(tr(lang, "Platonus бағалары уақытша қолжетімсіз. Кейінірек қайталаңыз.",
+		"Оценки из Platonus временно недоступны. Повторите позже.",
+		"Platonus grades are temporarily unavailable. Try again later."))
+}
+
 var (
 	// Timetable is the student's classes of a date and whether it is a day off (server glue: lessonremind.Classes).
 	Timetable func(ctx context.Context, userID int64, day time.Time) ([]Class, bool, error)

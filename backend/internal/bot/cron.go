@@ -16,6 +16,7 @@ import (
 
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db/q"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 const (
@@ -159,14 +160,14 @@ func inChunks(list []q.User, fn func(q.User) error) error {
 		var mu sync.Mutex
 		for _, u := range list[i:min(i+parallel, len(list))] {
 			wg.Add(1)
-			go func() {
+			safego.Go("bot: cron chunk", func() {
 				defer wg.Done()
 				if err := fn(u); err != nil {
 					mu.Lock()
 					errs = append(errs, err)
 					mu.Unlock()
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if len(errs) > 0 {

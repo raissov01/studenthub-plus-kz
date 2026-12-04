@@ -67,11 +67,12 @@ JSON / желі қатесі — ауыстырғыш жасырын, бет р�
 | Маршрут | Не істейді |
 | --- | --- |
 | `GET /api/reader/books` | «Менің кітаптарым»: соңғы 30 кітап, беті, белгі саны |
-| `GET /api/reader/books/{file}` | осы кітаптағы белгілер (tombstone-мен) және орны |
-| `POST /api/reader/books/{file}/sync` | `{upserts, deletes}` — idempotent, ≤100+100, кітапқа ≤3000 белгі, 600/сағ |
+| `GET /api/reader/books/{file}` | осы кітаптағы белгілер (tombstone-мен) және орны; `?offset=&limit=` (әдепкі бет = бүкіл кітап, `next` — келесі беттің offset-і); бір мезгілде ≤4 жауап құрылады |
+| `POST /api/reader/books/{file}/sync` | `{upserts, deletes}` — idempotent, ≤100+100, кітапқа ≤3000 тірі белгі, ≤6000 жол (tombstone-мен) және ≤4 МБ дерек, аккаунтқа барлығы ≤30000 жол / ≤16 МБ (409 `limit_reached` / `quota_reached`; өшіру әрдайым өтеді), 600/сағ |
 | `DELETE /api/reader/books/{file}/annotations/{id}` | бір белгі |
 | `PUT /api/reader/books/{file}/progress` | `{page, pages, zoom, mode}`, 1200/сағ |
 
+Кітап id-і тек кітапхана каталогындағы PDF болуы керек (`backend/internal/reader/books.txt`, `files-swr.ts`-тен; `TestBooksMatchCatalogue` екеуін салыстырады — каталог жаңарса, тест шығарған тізіммен `books.txt`-ті жаңарт), басқасы 404.
 Тексеру: `kind`/`color` тізімі, координаттар `0..1`, сия ≤4000 нүкте, мәтін ≤2000 таңба, белгісіз JSON кілті — 400, дерек қайта кодталады.
 Кестелер `reader_annotations`, `reader_progress`; RLS `user_id = app_user_id()`; пайдаланушыны өшіргенде cascade; `/api/me/export`-та бар.
 

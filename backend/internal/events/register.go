@@ -18,6 +18,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 func readBody(r *http.Request, max int64) ([]byte, error) {
@@ -97,12 +98,13 @@ func unregister(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if promoted != nil {
-		go func(ctx context.Context) {
+		bg, who := context.WithoutCancel(ctx), *promoted
+		safego.Go("events: notify promoted", func() {
 			var ev *Event
-			if err := db.Tx(ctx, func(tx pgx.Tx) error { var err error; ev, err = load(ctx, tx, id, false); return err }); err == nil {
-				notifyPromoted(ctx, ev, []int64{*promoted})
+			if err := db.Tx(bg, func(tx pgx.Tx) error { var err error; ev, err = load(bg, tx, id, false); return err }); err == nil {
+				notifyPromoted(bg, ev, []int64{who})
 			}
-		}(context.WithoutCancel(ctx))
+		})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
 }

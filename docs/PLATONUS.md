@@ -31,7 +31,7 @@ SIVA өзі қайта кіреді (төмендегі «Пароль»). Құ�
   аккаунтына: `users.platonus_subject` unique), `platonus_mismatch` 409, `rate_limited` 429.
 - `GET /api/me/platonus` — `{connected, status: none|active|expired, university, loginMask, connectedAt, lastCheckedAt}`.
   Шифрмәтін мен токендер ешқашан қайтарылмайды.
-- `DELETE /api/me/platonus` — сақталған сессияны әрқашан өшіреді. Аккаунтта басқа кіру тәсілі болса (Telegram, Google, расталған email+құпиясөз) Platonus байланысы мен студент белгісі де алынады. Тек Platonus бар аккаунтта байланыс қалады (`signInKept: true`). Platonus logout endpoint-і белгісіз, шақырылмайды.
+- `DELETE /api/me/platonus` — сақталған сессияны әрқашан өшіреді. **Жалаушаларға (`FEATURE_PLATONUS_LOGIN/IMPORT`) және `PLATONUS_SESSION_KEY`-ге тәуелсіз** (аудит 2026-12-04 H2): Platonus өшік кезде де студент сақталған шифрмәтінді өзі жоя алады; тек өз жолын өшіреді, сыртқа сұраныс жоқ. Аккаунтта басқа кіру тәсілі болса (Telegram, Google, расталған email+құпиясөз) Platonus байланысы мен студент белгісі де алынады. Тек Platonus бар аккаунтта байланыс қалады (`signInKept: true`). Platonus logout endpoint-і белгісіз, шақырылмайды.
 - Лимиттер: IP бойынша 60/15 мин, логин бойынша 5/15 мин (сәтті кіру санауышты тазалайды), университет бойынша 300/15 мин. Университет санауышы соңғы тексеріледі: оны тек Platonus-қа шынымен баратын әрекет арттырады (бір логинге жасалған жаудыру университетті бұғаттамайды). Кіру өлшемі: тек `login_status: "success"` + бос емес `sid` және `auth_token`; қалғаны `platonus_unexpected`.
 
 ## Сақтау
@@ -40,6 +40,30 @@ SIVA өзі қайта кіреді (төмендегі «Пароль»). Құ�
 форматы `v1:nonce:ct`, **AAD = `v1:<user id>`**: басқа қолданушыға көшірілген жол ашылмайды. Логин сақталмайды:
 тек маска (`b.***li`); аккаунт кілті `users.platonus_subject = HMAC-SHA256(кілт, host:login)` (кілт `PLATONUS_SUBJECT_KEY`, жоқ болса `SESSION_SECRET`-тен шығарылады; студент email-дерінің кеңістігі кішкентай, сондықтан кілтсіз хэш болмайды). `app_user` тек өз жолының метадеректерін (host, маска, статус, уақыттар) оқи алады: олар деректер экспортына (`platonusLink`) кіреді, шифрмәтінге қолы жоқ. Аккаунт өшірілсе жол
 `on delete cascade`-пен кетеді (`deletion_test.go` тексереді).
+
+### Сақталған логин/құпиясөзді жаппай тазалау (иесінің шешімімен ғана)
+
+Platonus ұзақ өшік тұрса немесе кілттер ашылған болуы мүмкін болса — шифрмәтіндерді бір рет тазалау. Бұл кодта
+автоматты орындалмайды: **иесі шешеді**, кілт ауыстыру (`PLATONUS_*_KEY`, `SESSION_SECRET`, `WA_DATA_KEY`) — бөлек шешім.
+Метадерек (маска, университет) қалады, студент «мерзімі өтті» күйін көреді де, Platonus қайта қосылғанда қайта кіреді.
+Бағалар снапшоты (`platonus_snapshots`) бұл командамен өшпейді.
+
+```bash
+PG=studenthub-postgres   # прод контейнері
+# 1) алдымен санау
+docker exec "$PG" psql -X -U studenthub -d studenthub -c \
+  "select count(*) filter (where password_ciphertext is not null) as passwords,
+          count(*) filter (where session_ciphertext <> '') as sessions from platonus_links"
+# 2) тазалау (бір транзакция, қосылу ревизиясын да арттырады — жүріп жатқан синхрон ескі сессияны жазбайды)
+docker exec "$PG" psql -X -U studenthub -d studenthub -v ON_ERROR_STOP=1 -1 \
+  -c "update users set platonus_connection_revision = platonus_connection_revision + 1
+        where id in (select user_id from platonus_links)" \
+  -c "update platonus_links set password_ciphertext = null, session_ciphertext = '', status = 'expired',
+        expired_reason = 'session'"
+# 3) қайта санау: 0 / 0 болуы керек
+```
+
+Резервтік көшірмелерде (VPS-те 14 күн, офхост бандлдар) ескі шифрмәтіндер мерзімі біткенше қалады.
 
 ## Болашақ fetcher-лерге (Go)
 

@@ -15,6 +15,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
 
@@ -268,17 +269,19 @@ func Act(ctx context.Context, u *auth.User, orderID int64, action, reason string
 	}
 	switch action {
 	case "accept":
-		go notifyStudent(context.WithoutCancel(ctx), orderID, "accepted")
+		bg := context.WithoutCancel(ctx)
+		safego.Go("cafe: notify student", func() { notifyStudent(bg, orderID, "accepted") })
 	case "ready":
-		go notifyStudent(context.WithoutCancel(ctx), orderID, "ready")
+		bg := context.WithoutCancel(ctx)
+		safego.Go("cafe: notify student", func() { notifyStudent(bg, orderID, "ready") })
 	case "decline":
-		go func() {
-			bg := context.WithoutCancel(ctx)
+		bg := context.WithoutCancel(ctx)
+		safego.Go("cafe: decline", func() {
 			notifyStudent(bg, orderID, "declined")
 			if paid {
 				refund(bg, orderID, uid(u), "staff")
 			}
-		}()
+		})
 	}
 	return o, nil
 }

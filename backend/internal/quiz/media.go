@@ -30,6 +30,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/safemedia"
 )
 
@@ -502,13 +503,13 @@ func maybeSweepOrphans() {
 		return
 	}
 	orphanLast = time.Now()
-	go func() {
+	safego.Go("quiz: orphan sweep", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if _, err := sweepOrphans(ctx, time.Now()); err != nil {
 			log.Printf("quiz: orphan sweep: %v", err)
 		}
-	}()
+	})
 }
 
 // sweepOrphans deletes unattached uploads older than orphanAge (rows first, then files).
