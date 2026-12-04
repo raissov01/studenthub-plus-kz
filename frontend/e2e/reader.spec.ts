@@ -399,6 +399,8 @@ test('Mini App (Bearer token, no cookie): the book, text mode and a figure load 
   await page.locator('#rdMode').click();
   const article = page.getByTestId('reader-text');
   await expect(article.locator('h2').first()).toHaveText('Unit 1. Collocations with make');
+  // in Bearer mode a figure is fetched only once its place nears the screen (IntersectionObserver)
+  await article.locator('figure').first().scrollIntoViewIfNeeded();
   const img = article.locator('figure img');
   await expect(img).toHaveAttribute('src', /^blob:/);
   await expect.poll(() => img.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(2);
