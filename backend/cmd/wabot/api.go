@@ -22,6 +22,7 @@ type Reply struct {
 	Audio    *Audio    `json:"audio,omitempty"`
 	Text     string    `json:"text,omitempty"`
 	Document *Document `json:"document,omitempty"`
+	Video    *Video    `json:"video,omitempty"` // a how-to clip; Text is its caption
 	Quote    bool      `json:"quote,omitempty"`
 }
 

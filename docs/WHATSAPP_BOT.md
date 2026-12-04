@@ -510,3 +510,31 @@ Compose айнымалысы (`docker/.env`): `GYLYM_WA_NETWORK` — ортақ 
 | `backend/internal/wabot/works_client.go` | қозғалтқыш клиенті (`WorksAPI`, тестте жалған клиент) |
 | `backend/internal/wabot/works_poll.go` | фондық жұмысшы: чек жүктеу, күй сұрау, хабарлау, файл жеткізу, уақыт шегі |
 | `docker/docker-compose.wa.yml` | API-ды қозғалтқышпен ортақ сыртқы желіге қосу (қосымша файл) |
+
+## Нұсқаулық видеолар (`WA_HOWTO_VIDEOS`)
+
+Біреу «қалай істейді?» деп сұраса (ботты топқа қосу, сессия кестесін сұрау, топтағы сабақ кестесі, сайтта квиз жасау),
+агент `howto_video(topic)` құралымен 30 секундтық видео жібереді, астында бір жолдық жазуы бар. Әдепкіде ӨШІК.
+
+- Тақырыптар (файл аты = `<topic>.mp4`): `add_to_group`, `exam_schedule`, `class_timetable`, `make_quiz`.
+- Құрал тек жалауша қосулы және файл бар болса ұсынылады (≤ 16 МБ, `video/mp4`); файл жоқ болса — кәдімгі мәтін жауап.
+- Бір чатқа бір видео 6 сағатта бір рет; қайталанса агент мәтінмен «видео жоғарыда» дейді. Жады мен тарихқа тек
+  «[видеонұсқаулық: …]» жазылады, логта тек кілт пен көлем.
+- Видео API-дан wabot-қа JSON ішінде (base64) барады, `document`/`audio` сияқты; wabot контейнеріне том керек емес.
+
+Серверге қою және қосу:
+
+```bash
+ssh <server> 'mkdir -p /opt/studenthub/files/wa-howto'
+cd /home/midoriya/siva-howto-1204/out
+scp siva-howto-1-topqa-kosu.mp4     <server>:/opt/studenthub/files/wa-howto/add_to_group.mp4
+scp siva-howto-2-sessiya-kestesi.mp4 <server>:/opt/studenthub/files/wa-howto/exam_schedule.mp4
+scp siva-howto-3-sabak-kestesi.mp4  <server>:/opt/studenthub/files/wa-howto/class_timetable.mp4
+scp siva-howto-4-kviz-jasau.mp4     <server>:/opt/studenthub/files/wa-howto/make_quiz.mp4
+ssh <server> 'chmod 755 /opt/studenthub/files/wa-howto && chmod 644 /opt/studenthub/files/wa-howto/*.mp4'
+```
+
+Том `docker/docker-compose.yml`-да (`/opt/studenthub/files/wa-howto` → `/app/howto:ro`, `WA_HOWTO_DIR=/app/howto`).
+Деплой реті: алдымен **wabot** (жаңа транспорт видеоны жібере алады), сосын **api**, соңында
+`/opt/studenthub/.env`-ке `WA_HOWTO_VIDEOS=true` қосып, api-ды қайта көтеру. Жалауша ескі wabot тұрғанда қосылса,
+пайдаланушыға видеосыз тек жазуы барады.

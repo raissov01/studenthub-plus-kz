@@ -229,15 +229,15 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
 			}
 		}
-		if r.Text == "" && r.Document == nil && r.Audio == nil {
+		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil {
 			continue
 		}
 		parts := []string{r.Text}
-		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil {
+		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil && r.Video == nil {
 			parts = splitBubbles(r.Text)
 		}
 		for i, part := range parts {
-			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio}
+			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio, Video: r.Video}
 			if i == 0 {
 				quote(&out) // only the first bubble quotes the question
 			} else {

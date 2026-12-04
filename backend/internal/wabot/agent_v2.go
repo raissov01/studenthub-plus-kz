@@ -344,6 +344,10 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 		add(tool("voice", "Answer by a voice message. Use when the user asks for a spoken answer (гс, голосом, дауыспен). literal=false: answer the question aloud with a short explanation; literal=true: read the given text word for word.",
 			map[string]any{"request": pStr("The question to answer aloud, or the exact text to read."), "literal": pBool("Read the text verbatim.")}, "request"), e.runVoice)
 	}
+	if topics := howtoTopicsAvailable(); len(topics) > 0 {
+		add(tool("howto_video", "Send a short how-to video ONLY when the user asks HOW to do one of these (add you to a group, get the session schedule, get or turn on the class timetable in a group, make a quiz on the site); never when they ask for the thing itself (a schedule request with a group code is not a how-to).",
+			map[string]any{"topic": pEnum("Which how-to.", topics...)}, "topic"), e.runHowto)
+	}
 	if !e.dry {
 		allowFn := toolAllow(ctx, e.s, e.senderKey)
 		for _, t := range chat.PublicAgentTools(e.lang, allowFn) {
@@ -791,6 +795,10 @@ func (e *v2Turn) historyAnswer(lang string) string {
 	var parts []string
 	voice := false
 	for _, r := range e.replies {
+		if r.Video != nil {
+			parts = append(parts, howtoNote(r.Video.Key)) // the note, never the caption or the bytes
+			continue
+		}
 		if t := strings.TrimSpace(r.Text); t != "" {
 			parts = append(parts, t)
 		}
