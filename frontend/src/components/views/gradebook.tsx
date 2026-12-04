@@ -2,7 +2,7 @@
 /* The Platonus gradebook («Бағалар» when Platonus is connected, and «Журнал» of the Platonus tab): per subject the 15
    weekly marks, ТК/РК/Р, admission rating, exam and the final result (docs/PLATONUS.md, lib/gradebook.ts).
    A phone gets one card per subject: the full name, the one number that matters now with its meaning in words and a
-   plain status (жақсы / шекте / қауіпті, lib/gradebook.ts subjectStatus); a tap opens the detail sheet with the marks by
+   plain status (жақсы / шекте / қауіпті, өтті once passed; lib/gradebook.ts subjectView, shared with the sheet); a tap opens the detail sheet with the marks by
    their plain names and the weekly marks per group as a wrap grid (week numbers, «н» and «н.п.» explained). A laptop gets
    a full table with a sticky subject column that scrolls sideways inside its card. Data is Platonus' own, read-only. */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -10,15 +10,15 @@ import { useApp, type App } from '@/components/app';
 import { almatyWall, hhmm } from '@/components/views/common';
 import { Icon } from '@/components/ui';
 import {
-  absences, averageRating, band, currentResult, FIRST_HALF, groupAbsences, groupKind, groupTeacher, mark, nextBoundary, sortedGroups, subjectStatus, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
-  type GroupKind, type Status, type StatusWhy,
+  absences, averageRating, band, examBad, FIRST_HALF, groupAbsences, groupKind, groupTeacher, mark, nextBoundary, sortedGroups, subjectView, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
+  type GroupKind, type Status, type SubjectView,
   type Cell, type Result,
 } from '@/lib/gradebook';
 import { termChoices, type CalendarEvent, type Gradebook, type GradeSubject } from '@/lib/platonus-view';
 import { getGradebookTerm, type GradebookTermResp } from '@/lib/platonus-data';
-import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames, useSubjectTitle } from '@/components/views/subject-name';
+import { SubjectName, SubjectNamesProvider, SubjectRename, useSubjectNames } from '@/components/views/subject-name';
 import { ApiError } from '@/lib/account';
-import { admission, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
+import { EPS, fmtScore, GRADING, needTable, nextReachable } from '@/lib/scores';
 import { SessionCalc } from '@/components/views/session-calc';
 import { HowButton, Tip, termText } from '@/components/views/grades-help';
 import { ReviewLine, SubjectReviewsBlock, useReviewSummary } from '@/components/views/subject-reviews';
@@ -46,7 +46,8 @@ function groupLabel(code: string, tt: TT): string {
 }
 
 /** one week of one group in the detail sheet: the week number above, the mark below (≥15 px); «н» outlined in red,
-    «н.п.» grey and spelled out, a week still to come dashed and empty */
+    «н.п.» grey and spelled out, a week still to come dashed and empty. A screen reader reads the visually hidden
+    «3-апта: 50» (an aria-label on a text-less <li> is skipped by VoiceOver / TalkBack) */
 function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
   const label = c.kind === 'num' ? tt(`${c.week}-апта: ${c.raw}`, `${c.week}-я неделя: ${c.raw}`)
     : c.kind === 'np' ? tt(`${c.week}-апта: баға қарастырылмаған (н.п.)`, `${c.week}-я неделя: оценка не предусмотрена (н.п.)`)
@@ -55,7 +56,8 @@ function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
   const cls = c.kind === 'num' ? `gb-wc gb-b-${band(c.value!)}` : `gb-wc gb-${c.kind}`;
   const v = c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п.' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 4) : '';
   return (
-    <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>
+    <li className={cls} data-week={c.week} data-kind={c.kind}>
+      <span className="sr-only gb-wc-sr">{label}</span>
       <span className="gb-wc-n" aria-hidden="true">{c.week}</span>
       <b className="gb-wc-v" aria-hidden="true">{v}</b>
     </li>
@@ -104,36 +106,52 @@ function WeekGrids({ s }: { s: GradeSubject }) {
 function resultName(r: Result, tt: TT): string {
   if (r.kind === 'final') return tt('Қорытынды балл', 'Итоговый балл');
   if (r.kind === 'rating') return r.label === 'Р2' ? tt('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)') : tt('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)');
+  if (r.kind === 'admission') return tt('Рұқсат рейтингі', 'Рейтинг допуска');
   return tt('Нәтиже әлі жоқ', 'Результата пока нет');
 }
 
 function ResultBadge({ r, tt }: { r: Result; tt: TT }) {
   if (r.kind === 'none') return <span className="gb-res gb-res-none" aria-label={tt('Нәтиже әлі жоқ', 'Результата пока нет')}>—</span>;
   const v = r.kind === 'final' ? r.percent : r.value;
+  const said = r.kind === 'final' ? tt(`Қорытынды ${shown(v)} %, ${r.letter}`, `Итог ${shown(v)} %, ${r.letter}`)
+    : r.kind === 'admission' ? tt(`Рұқсат рейтингі ${shown(v)}`, `Рейтинг допуска ${shown(v)}`) : tt(`${r.label} рейтингі ${shown(v)}`, `Рейтинг ${r.label} ${shown(v)}`);
   return (
-    <span className={`gb-res gb-b-${band(v)}`} data-result={r.kind} aria-label={r.kind === 'final' ? tt(`Қорытынды ${shown(v)} %, ${r.letter}`, `Итог ${shown(v)} %, ${r.letter}`) : tt(`${r.label} рейтингі ${shown(v)}`, `Рейтинг ${r.label} ${shown(v)}`)}>
+    <span className={`gb-res gb-b-${band(v)}`} data-result={r.kind} aria-label={said}>
       <b className="num">{shown(v)}</b>
-      <span className="gb-res-sub">{r.kind === 'final' ? r.letter || '%' : r.label}</span>
+      <span className="gb-res-sub">{r.kind === 'final' ? r.letter || '%' : r.kind === 'admission' ? tt('Рұқсат', 'Допуск') : r.label}</span>
     </span>
   );
 }
 
-const STATUS_ICON: Record<Status, 'check' | 'info' | 'flag'> = { good: 'check', edge: 'info', risk: 'flag' };
-/** «Жақсы» / «Шекте» / «Қауіпті»: a word and an icon, never the colour alone */
+const STATUS_ICON: Record<Status, 'check' | 'info' | 'flag'> = { good: 'check', edge: 'info', risk: 'flag', passed: 'check' };
+/** «Жақсы» / «Шекте» / «Қауіпті» while the term runs, «Өтті» once the subject is passed: a word and an icon, never the colour alone */
 function StatusPill({ status, tt }: { status: Status; tt: TT }) {
-  const word = status === 'good' ? tt('Жақсы', 'Хорошо') : status === 'edge' ? tt('Шекте', 'На грани') : tt('Қауіпті', 'Опасно');
+  const word = status === 'good' ? tt('Жақсы', 'Хорошо') : status === 'edge' ? tt('Шекте', 'На грани') : status === 'passed' ? tt('Өтті', 'Сдано') : tt('Қауіпті', 'Опасно');
   return <span className={`gb-status gb-st-${status}`} data-status={status}><Icon n={STATUS_ICON[status]} s={16} />{word}</span>;
 }
-/** one plain sentence: what the status means for this subject */
-function statusText(why: StatusWhy, r: Result, tt: TT): string {
+/** one plain sentence: what the status means for this subject; it names the number the status comes from */
+function statusText(v: SubjectView, raw: string, tt: TT): string {
+  const r = v.result;
   const min = GRADING.minAdmission;
-  switch (why) {
+  const a = v.admission != null ? fmtScore(v.admission) : '';
+  const one = r.kind === 'rating' ? fmtScore(r.value) : '';
+  const lbl = r.kind === 'rating' ? r.label : '';
+  const other = v.other ?? '';
+  const need = v.need != null ? fmtScore(v.need) : '';
+  switch (v.why) {
     case 'final-pass': return tt(`Пән жабылды${r.kind === 'final' && r.letter ? `: ${r.letter}` : ''}.`, `Предмет закрыт${r.kind === 'final' && r.letter ? `: ${r.letter}` : ''}.`);
-    case 'final-fail': return tt(`Қорытынды өту шегінен (${GRADING.minFinal}) төмен: пән жабылмады.`, `Итог ниже проходного (${GRADING.minFinal}): предмет не закрыт.`);
+    case 'final-fail':
+      if (r.kind === 'final' && r.percent >= GRADING.minFinal - EPS) return tt(`Platonus-та қорытынды баға — ${r.letter}: пән жабылмады.`, `В Platonus итоговая оценка — ${r.letter}: предмет не закрыт.`);
+      return tt(`Қорытынды өту шегінен (${GRADING.minFinal}) төмен: пән жабылмады.`, `Итог ниже проходного (${GRADING.minFinal}): предмет не закрыт.`);
+    case 'exam-below': return tt(`Емтихан ${raw} — өту шегінен (${GRADING.minExam}) төмен: пән жабылмады.`, `Экзамен ${raw} — ниже проходного (${GRADING.minExam}): предмет не закрыт.`);
+    case 'exam-fail': return tt(`Platonus-та «${raw}»: бақылау тапсырылмаған. Қайта тапсыру жайын эдвайзерден біліңіз.`, `В Platonus «${raw}»: контроль не сдан. О пересдаче узнайте у эдвайзера.`);
     case 'not-admitted': return tt('Platonus-та «недоп.»: емтиханға жіберілмегенсіз. Эдвайзерге хабарласыңыз.', 'В Platonus «недоп.»: вы не допущены к экзамену. Свяжитесь с эдвайзером.');
-    case 'below-admission': return tt(`Рейтинг ${min}-ден төмен. Рұқсат рейтингі кемінде ${min} болмаса, емтиханға жіберілмейсіз.`, `Рейтинг ниже ${min}. Если рейтинг допуска будет ниже ${min}, к экзамену не допустят.`);
-    case 'near-admission': return tt(`Рейтинг ${min}–74: емтиханға рұқсат шегіне жақын.`, `Рейтинг ${min}–74: близко к порогу допуска к экзамену.`);
-    default: return tt('Рейтинг 75 және одан жоғары.', 'Рейтинг 75 и выше.');
+    case 'adm-below': return tt(`Рұқсат рейтингі ${a}: емтиханға жіберілу үшін кемінде ${min} керек.`, `Рейтинг допуска ${a}: для допуска к экзамену нужно не меньше ${min}.`);
+    case 'adm-ok': return tt(`Рұқсат рейтингі ${a}: емтиханға жіберілуге жетеді (шегі — ${min}).`, `Рейтинг допуска ${a}: хватает для допуска к экзамену (порог — ${min}).`);
+    case 'one-below': return tt(`${lbl} ${one} — ${min}-ден төмен. Емтиханға жіберілу үшін ${other}-ден кемінде ${need} керек.`, `${lbl} ${one} — ниже ${min}. Для допуска к экзамену на ${other} нужно не меньше ${need}.`);
+    case 'one-unreachable': return tt(`${lbl} ${one}: ${other} 100 болса да, рұқсат рейтингі ${min}-ге жетпейді. Эдвайзерге хабарласыңыз.`, `${lbl} ${one}: даже со 100 на ${other} рейтинг допуска не дойдёт до ${min}. Свяжитесь с эдвайзером.`);
+    case 'one-ok': return tt(`${lbl} ${one}. Емтиханға жіберілу үшін ${other}-ден кемінде ${need} жеткілікті.`, `${lbl} ${one}. Для допуска к экзамену на ${other} хватит ${need}.`);
+    default: return '';
   }
 }
 
@@ -145,8 +163,8 @@ function chipsOf(s: GradeSubject, tt: TT, all = false): { k: string; label: stri
     ['fin', tt('Қорытынды', 'Итог'), [s.finalPercent && s.finalPercent !== '0' ? s.finalPercent : '', s.finalLetter && s.finalPercent !== '0' ? s.finalLetter : ''].filter(Boolean).join(' · ')],
   ];
   if (all) rows.push(['cw', tt('Курстық жұмыс', 'Курсовая'), s.coursework], ['pr', tt('Практика', 'Практика'), s.practice], ['rs', tt('Зерттеу жұмысы', 'Исследоват. работа'), s.research]);
-  // a text in the exam column is flagged unless it is a pass («зачет»): «недоп.», «неявка»…
-  return rows.filter(([, , v]) => v.trim()).map(([k, label, v]) => ({ k, label, v: v.trim(), bad: k === 'exam' && mark(v) == null && !/зач|сынақ|pass/i.test(v) }));
+  // a word in the exam column is flagged unless it is a pass (lib/gradebook.ts examBad): «недоп.», «незачет», «неявка»…
+  return rows.filter(([, , v]) => v.trim()).map(([k, label, v]) => ({ k, label, v: v.trim(), bad: k === 'exam' && examBad(v) }));
 }
 
 /** the detail sheet's marks with their plain names (the abbreviation in brackets) and a «бұл не?» on each kind */
@@ -175,25 +193,25 @@ function PlainMarks({ s }: { s: GradeSubject }) {
 /* ---------- phone: a card per subject ---------- */
 function SubjectCard({ s, open, reviews }: { s: GradeSubject; open: () => void; reviews?: Summary['items'][string] }) {
   const { tt } = useApp();
-  const title = useSubjectTitle()(s.name).title;
-  const r = currentResult(s);
-  const st = subjectStatus(s, GRADING.minAdmission);
+  const v = subjectView(s);
+  const r = v.result;
   const abs = absences(s.groups);
   const exam = s.finalControl.trim();
+  // the button is named by its own content (name, number, status, sentence): no aria-label to replace it
   return (
-    <article className="gb-card" data-subject={s.name} data-status={st?.status ?? 'none'} onClick={open}>
-      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${title}: апталық бағалар мен толық мәлімет`, `${title}: оценки по неделям и подробности`)}>
+    <article className="gb-card" data-subject={s.name} data-status={v.status ?? 'none'} data-why={v.why ?? 'none'} onClick={open}>
+      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }}>
         <SubjectName className="gb-name" raw={s.name} />
         <span className="gb-now">
           <ResultBadge r={r} tt={tt} />
           <span className="gb-now-t">
             <span className="gb-now-l small">{resultName(r, tt)}</span>
-            {st ? <StatusPill status={st.status} tt={tt} /> : null}
+            {v.status ? <StatusPill status={v.status} tt={tt} /> : null}
           </span>
         </span>
-        {st ? <span className="gb-why small">{statusText(st.why, r, tt)}</span>
+        {v.why ? <span className="gb-why small">{statusText(v, exam, tt)}</span>
           : <span className="gb-why small muted">{tt('Баға әлі қойылмаған', 'Оценок пока нет')}</span>}
-        {exam && mark(exam) == null && st?.why !== 'not-admitted' && r.kind !== 'final' ? <span className="gb-why small" data-chip="exam">{tt(`Емтихан: ${exam}`, `Экзамен: ${exam}`)}</span> : null}
+        {(v.exam === 'pass' || v.exam === 'other') && r.kind !== 'final' ? <span className="gb-why small" data-chip="exam">{tt(`Емтихан: ${exam}`, `Экзамен: ${exam}`)}</span> : null}
         <span className="gb-meta small">
           {abs ? <span className="gb-meta-abs" data-abs={abs}>{tt(`Қатыспаған (н): ${abs}`, `Пропуски (н): ${abs}`)}</span> : null}
           <span className="gb-more">{tt('Апталық бағалар', 'Оценки по неделям')}<Icon n="chev" s={16} /></span>
@@ -254,7 +272,7 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
                   <td colSpan={WEEKS - FIRST_HALF} className="gb-blank" />{mk(s.tk2)}
                   {mk(s.rk2, true)}{mk(s.r2, true)}
                   {mk(s.admission)}
-                  <td className={`num${mark(s.finalControl) == null && s.finalControl.trim() ? ' gb-t-bad' : ''}`}>{s.finalControl.trim()}</td>
+                  <td className={`num${examBad(s.finalControl) ? ' gb-t-bad' : ''}`}>{s.finalControl.trim()}</td>
                   {mk(s.finalPercent, true)}
                   <td className="num">{s.finalLetter.trim()}</td>
                 </tr>
@@ -285,16 +303,16 @@ function Table({ subjects, open }: { subjects: GradeSubject[]; open: (s: GradeSu
 function DetailSheet({ s }: { s: GradeSubject }) {
   const { tt } = useApp();
   const names = useSubjectNames();
-  const r = currentResult(s);
-  const st = subjectStatus(s, GRADING.minAdmission);
+  // the same subjectView as the card: the number, the status and the sentence never differ between the two
+  const v = subjectView(s);
+  const r = v.result;
   const abs = absences(s.groups);
-  // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' ratings Р1 and Р2
-  // (admission = (Р1 + Р2) / 2 on the real pages); the РК columns only when a rating is missing
-  const e = { rk1: mark(s.r1) ?? mark(s.rk1), rk2: mark(s.r2) ?? mark(s.rk2) };
-  const adm = e.rk1 != null && e.rk2 != null ? admission(e) : null;
-  const examIn = mark(s.finalControl) != null;
-  const need = adm != null && adm >= GRADING.minAdmission && !examIn ? needTable(e) : null;
-  const reach = need ? nextReachable(e) : null;
+  // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts) on the admission rating the card shows
+  // (Platonus' own, else (Р1 + Р2) / 2); needTable only reads admission(), so both halves carry that rating
+  const examIn = s.finalControl.trim() !== '';
+  const e = v.admission != null ? { rk1: v.admission, rk2: v.admission } : null;
+  const need = e && v.status !== 'risk' && !examIn ? needTable(e) : null;
+  const reach = need && e ? nextReachable(e) : null;
   return (
     <>
       <h2><SubjectName raw={s.name} full /></h2>
@@ -303,10 +321,10 @@ function DetailSheet({ s }: { s: GradeSubject }) {
         <ResultBadge r={r} tt={tt} />
         <div className="gb-now-t">
           <span className="gb-now-l small">{resultName(r, tt)}</span>
-          {st ? <StatusPill status={st.status} tt={tt} /> : null}
+          {v.status ? <StatusPill status={v.status} tt={tt} /> : null}
         </div>
       </div>
-      {st && !(adm != null && adm < GRADING.minAdmission && !examIn) ? <p className="small gb-why" id="gbStatus">{statusText(st.why, r, tt)}</p> : null}
+      {v.why ? <p className="small gb-why" id="gbStatus" data-why={v.why}>{statusText(v, s.finalControl.trim(), tt)}</p> : null}
       {need ? (
         <section aria-labelledby="gbNeedH">
           <h3 id="gbNeedH">{tt('Емтиханнан қанша керек', 'Сколько нужно на экзамене')}</h3>
@@ -317,8 +335,6 @@ function DetailSheet({ s }: { s: GradeSubject }) {
           {reach ? <p className="small">{tt(`Ең жақын қолжетімді баға — ${reach.letter}: емтиханнан кемінде ${fmtScore(reach.need)} балл.`, `Ближайшая достижимая оценка — ${reach.letter}: на экзамене нужно не меньше ${fmtScore(reach.need)}.`)}</p> : null}
           <p className="tiny muted">{tt('Есеп — өз бағалауыңыз, ресми формула емес.', 'Расчёт приблизительный, не официальная формула.')}</p>
         </section>
-      ) : adm != null && adm < GRADING.minAdmission && !examIn ? (
-        <p className="small" role="status">{tt(`Рұқсат рейтингі ${fmtScore(adm)}: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission} керек.`, `Рейтинг допуска ${fmtScore(adm)}: для допуска к экзамену нужно не меньше ${GRADING.minAdmission}.`)}</p>
       ) : null}
       <section className="gb-det-sec" aria-labelledby="gbMarksH">
         <h3 id="gbMarksH">{tt('Бақылау бағалары', 'Контрольные оценки')}</h3>
@@ -369,7 +385,8 @@ function Abbr() {
       <li><b>Р1, Р2</b> — {tt('1- және 2-рейтинг, (ТК + РК) / 2: 1–7 және 8–15 апталар', 'рейтинги 1 и 2, (ТК + РК) / 2: недели 1–7 и 8–15')}</li>
       <li><b>{tt('Рұқсат', 'Допуск')}</b> — {tt(`(Р1 + Р2) / 2: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission}`, `(Р1 + Р2) / 2: для допуска к экзамену не меньше ${GRADING.minAdmission}`)}</li>
       <li><b>{tt('ОСӨЖ', 'СРСП')}</b> — {termText('srsp', tt).text}</li>
-      <li><b>{tt('Жақсы · Шекте · Қауіпті', 'Хорошо · На грани · Опасно')}</b> — {tt(`рейтинг 75 және жоғары · ${GRADING.minAdmission}–74 · ${GRADING.minAdmission}-ден төмен (емтиханға рұқсат шегі)`, `рейтинг 75 и выше · ${GRADING.minAdmission}–74 · ниже ${GRADING.minAdmission} (порог допуска к экзамену)`)}</li>
+      <li><b>{tt('Жақсы · Шекте · Қауіпті', 'Хорошо · На грани · Опасно')}</b> — {tt(`рұқсат рейтингі (тек Р1 болса — Р1) 75 және жоғары · ${GRADING.minAdmission}–74 · ${GRADING.minAdmission}-ден төмен (емтиханға рұқсат шегі)`, `рейтинг допуска (пока есть только Р1 — Р1) 75 и выше · ${GRADING.minAdmission}–74 · ниже ${GRADING.minAdmission} (порог допуска к экзамену)`)}</li>
+      <li><b>{tt('Өтті', 'Сдано')}</b> — {tt('пән жабылды: қорытынды мен әріп Platonus-та', 'предмет закрыт: итог и буква в Platonus')}</li>
     </ul>
   );
 }
@@ -403,10 +420,14 @@ export function GradebookView({ book, events, header, note }: { book: Gradebook;
         <Tile id="avg" label={<>{tt('Орташа рейтинг', 'Средний рейтинг')} <Tip k="avg" /></>} value={avg == null ? '—' : shown(avg)} />
         <Tile id="count" label={tt('Пәндер', 'Предметы')} value={subjects.length} />
         <Tile id="abs" label={tt('Қатыспаған сабақ (н)', 'Пропуски (н)')} value={abs} />
-        {rk ? <Tile id="rk" label={tt('Келесі аралық бақылау', 'Следующий рубежный контроль')} value={rk.number ? `РК${rk.number}` : 'РК'} sub={rk.start === rk.end ? dm(rk.start) : `${dm(rk.start)}–${dm(rk.end)}`} /> : null}
+        {rk ? <Tile id="rk" label={tt('Келесі бақылау', 'Следующий контроль')} value={rk.number ? `РК${rk.number}` : 'РК'} sub={rk.start === rk.end ? dm(rk.start) : `${dm(rk.start)}–${dm(rk.end)}`} /> : null}
       </div>
       {subjects.length > 0 && !calc ? (
-        <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>{tt('Сессия калькуляторы', 'Калькулятор сессии')}<span className="tiny muted">{tt('Емтиханға жіберілесіз бе, емтиханнан қанша керек — тексеру', 'Допустят ли к экзамену и сколько на нём нужно — проверить')}</span></button>
+        // one line on a phone (the hint stays for screen readers), so the first subject fits on the first screen
+        <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>
+          <span className="sc-open-t"><Icon n="calc" s={18} />{tt('Сессия калькуляторы', 'Калькулятор сессии')}<Icon n="chev" s={16} /></span>
+          <span className="tiny muted sc-open-hint">{tt('Емтиханға жіберілесіз бе, емтиханнан қанша керек — тексеру', 'Допустят ли к экзамену и сколько на нём нужно — проверить')}</span>
+        </button>
       ) : null}
       {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : (
         // the legend and the abbreviations: one tap away on a phone, open on a laptop (the table needs them)
@@ -426,7 +447,7 @@ const termName = (tt: TT, n: number) => (n < 0 ? tt(`Қосымша кезең $
 
 /** the gradebook with Platonus' year / term picker («Платонустағыдай»): another term is read through
     GET /api/me/platonus/gradebook (live at most every 20 s, else the stored copy); the current term is `book` */
-export function GradebookTerms({ book, events, fetchedAt, stale }: { book: Gradebook; events?: CalendarEvent[]; /** when the stored current term came from Platonus */ fetchedAt?: string; /** the link has expired: the copy no longer updates */ stale?: boolean }) {
+export function GradebookTerms({ book, events, fetchedAt, stale, action }: { book: Gradebook; events?: CalendarEvent[]; /** when the stored current term came from Platonus */ fetchedAt?: string; /** the link has expired: the copy no longer updates */ stale?: boolean; /** «Жаңарту», in the row of the term pickers */ action?: ReactNode }) {
   const { tt, go, S } = useApp();
   const ch = termChoices(book);
   const [selection, setSelection] = useState<Pick<Gradebook, 'year' | 'term'> | null>(null);
@@ -490,7 +511,8 @@ export function GradebookTerms({ book, events, fetchedAt, stale }: { book: Grade
       ) : (
         <><span className="badge b-sky">{`${book.year}–${book.year + 1}`}</span> <span className="small">{termName(tt, book.term)}</span></>
       )}
-      <button className="link-btn small" type="button" id="gbTranscript" onClick={toTranscript}>{tt('Транскрипт: бұрынғы курстардың қорытынды бағалары', 'Транскрипт: итоговые оценки прошлых курсов')}</button>
+      {action ? <span className="gb-action">{action}</span> : null}
+      <button className="link-btn small" type="button" id="gbTranscript" onClick={toTranscript}>{tt('Транскрипт: бұрынғы курстар', 'Транскрипт: прошлые курсы')}</button>
     </div>
   );
   return (

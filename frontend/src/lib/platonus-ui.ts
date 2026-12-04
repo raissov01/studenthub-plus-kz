@@ -82,3 +82,11 @@ export function gradesEmptyKind(a: { offered: boolean; signedIn: boolean; status
   if (a.offered && a.signedIn && a.status === 'none') return 'connect';
   return 'manual';
 }
+
+/** «Бағалар»: the «Platonus is paused» notice. Only a config the server has just answered can say the switch is off
+    (the default before /api/config loads, a failed load and a cached copy cannot), and only a linked account sees it.
+    `saved`: the device has rows that came from Platonus earlier, so «below are the grades saved on this device» is true. */
+export function pausedNotice(a: { linked: boolean; source: 'unknown' | 'unavailable' | 'cache' | 'server'; platonusConnect: boolean; scores: { pl?: unknown }[] }): 'saved' | 'plain' | null {
+  if (!a.linked || a.source !== 'server' || a.platonusConnect) return null;
+  return a.scores.some(e => !!e.pl) ? 'saved' : 'plain';
+}

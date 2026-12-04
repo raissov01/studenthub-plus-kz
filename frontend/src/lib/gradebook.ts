@@ -2,6 +2,7 @@
    (lib/platonus-view.ts GradeSubject). Marks are Platonus' own text: «85», «н.п.» («не предусмотрено»: no mark is provided for that week / group), «н» (absent), «»
    (still to come). Pure, no React; tested in gradebook.test.ts. */
 import type { CalendarEvent, GradeGroup, GradeSubject } from '@/lib/platonus-view';
+import { admission, EPS, fmtScore, GRADING, plScore, type Grading } from '@/lib/scores';
 
 export const WEEKS = 15;
 /** the weeks before and after the first boundary control (РК1 stands between them) */
@@ -51,6 +52,8 @@ export const absences = (groups: Pick<GradeGroup, 'weeks'>[]): number =>
 export type Result =
   | { kind: 'final'; percent: number; letter: string }
   | { kind: 'rating'; label: 'Р1' | 'Р2'; value: number }
+  /** the admission rating (Р1 + Р2) / 2 once both ratings are in (lib/gradebook.ts subjectView) */
+  | { kind: 'admission'; value: number }
   | { kind: 'none' };
 
 /** the big number of a card: the final result once the exam is in (a number for «Итоговый контроль», or a final % above
@@ -63,7 +66,7 @@ export function currentResult(s: Pick<GradeSubject, 'finalControl' | 'finalPerce
   if (r1 != null) return { kind: 'rating', label: 'Р1', value: r1 };
   return { kind: 'none' };
 }
-export const resultValue = (r: Result): number | null => (r.kind === 'final' ? r.percent : r.kind === 'rating' ? r.value : null);
+export const resultValue = (r: Result): number | null => (r.kind === 'final' ? r.percent : r.kind === 'rating' || r.kind === 'admission' ? r.value : null);
 
 /** the average of the subjects' current results, one decimal; null when none has one */
 export function averageRating(subjects: GradeSubject[]): number | null {
@@ -122,20 +125,91 @@ export function groupTeacher(groups: { teacher: string }[], g: { teacher: string
   return t && t !== lead ? t : '';
 }
 
-/* ---------- «how am I doing» for a phone card ---------- */
-export type Status = 'good' | 'edge' | 'risk';
-export type StatusWhy = 'final-pass' | 'final-fail' | 'not-admitted' | 'below-admission' | 'near-admission' | 'on-track';
-/** a plain-language status of a subject from its current result, by the existing thresholds only: the colour bands above
-    (≥75 good, 50–74 at the edge, below 50 at risk; 50 is GRADING.minAdmission / minFinal) and Platonus' own «недоп.»
-    (not admitted) in the exam column. No result yet → null. */
-export function subjectStatus(s: Pick<GradeSubject, 'finalControl' | 'finalPercent' | 'finalLetter' | 'r1' | 'r2'>, minPass = 50): { status: Status; why: StatusWhy } | null {
-  const r = currentResult(s);
-  if (r.kind === 'final') {
-    if (r.percent < minPass || r.letter.toUpperCase() === 'F') return { status: 'risk', why: 'final-fail' };
-    return { status: band(r.percent) === 'c' ? 'edge' : 'good', why: 'final-pass' };
+/* ---------- the exam column when it is text ---------- */
+export type ExamText = 'pass' | 'fail' | 'not-admitted' | 'other';
+/** Platonus' exam column when it holds a word, not a number: «зачет» / «зачтено» / «сынақ» a pass; «незачет», «не зачтено»,
+    «неявка», «не явился» a fail; «недоп.» not admitted; anything else 'other'. The fail words are checked first («незачет»
+    contains «зачет»), the pass words only at the start. A number or an empty cell → null. One rule for the phone card, the
+    detail sheet and the laptop table. */
+export function examText(raw: string | undefined | null): ExamText | null {
+  const t = (raw ?? '').trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
+  if (!t || mark(t) != null) return null;
+  if (/недоп/.test(t)) return 'not-admitted';
+  if (/^не\s*зач|незач|неявк|не\s*явил|\bfail|өтпеді|келмеді/.test(t)) return 'fail';
+  if (/^(зач|сынақ|pass)/.test(t)) return 'pass';
+  return 'other';
+}
+/** the exam cell is flagged (red) unless it is a number or a pass word */
+export const examBad = (raw: string | undefined | null): boolean => { const k = examText(raw); return k != null && k !== 'pass'; };
+
+/* ---------- «how am I doing» for a phone card and the detail sheet ---------- */
+export type Status = 'good' | 'edge' | 'risk' | 'passed';
+export type StatusWhy =
+  | 'final-pass' | 'final-fail' | 'exam-below' | 'exam-fail' | 'not-admitted'
+  | 'adm-ok' | 'adm-below'
+  | 'one-ok' | 'one-below' | 'one-unreachable';
+/** what a card and its sheet say about a subject: the big number, a status and the numbers its sentence names */
+export interface SubjectView {
+  /** the big number: the final, else the admission rating once both ratings are in, else the latest rating */
+  result: Result;
+  status: Status | null;
+  why: StatusWhy | null;
+  /** the admission rating as shown (one decimal): Platonus' own «Рейтинг допуска», else (Р1 + Р2) / 2; null until both are in */
+  admission: number | null;
+  /** with one rating in: the other rating that makes the admission rating reach GRADING.minAdmission (one decimal, rounded up) */
+  need: number | null;
+  /** the rating still to come («Р2» when only Р1 is in) */
+  other: 'Р1' | 'Р2' | null;
+  /** the exam column when it is a word */
+  exam: ExamText | null;
+}
+type ViewPick = Pick<GradeSubject, 'finalControl' | 'finalPercent' | 'finalLetter' | 'r1' | 'r2' | 'rk1' | 'rk2' | 'admission'>;
+const shownScore = (v: number) => Number(fmtScore(v));
+const below = (v: number, min: number) => v < min - EPS;
+
+/** One function for the phone card and the detail sheet, by lib/scores.ts rules only (GRADING thresholds, admission(),
+    EPS), never contradicting each other:
+    - a fail word in the exam column («незачет», «неявка») → risk;
+    - the final is in: exam below GRADING.minExam (scores.ts exam_failed), final below minFinal or «F» → risk; otherwise
+      «Өтті» (passed), whatever the letter;
+    - «недоп.» → risk;
+    - both ratings in: the admission rating (Platonus' own, else admission() of Р1/Р2), compared as shown (one decimal):
+      below minAdmission risk, below 75 at the edge, else good;
+    - one rating in: the same bands on it, and the other rating needed for admission (computed with admission()). */
+export function subjectView(s: ViewPick, g: Grading = GRADING): SubjectView {
+  const exam = examText(s.finalControl);
+  const cur = currentResult(s);
+  const e = { rk1: plScore(s.r1) ?? plScore(s.rk1), rk2: plScore(s.r2) ?? plScore(s.rk2) };
+  const both = e.rk1 != null && e.rk2 != null;
+  const adm = both ? plScore(s.admission) ?? shownScore(admission(e, g)!) : null;
+  const base = { admission: adm, need: null, other: null, exam } as const;
+  const result: Result = cur.kind !== 'final' && adm != null ? { kind: 'admission', value: adm } : cur;
+  const v = (status: Status, why: StatusWhy, extra: Partial<SubjectView> = {}): SubjectView => ({ ...base, result, status, why, ...extra });
+  if (exam === 'fail') return v('risk', 'exam-fail');
+  if (cur.kind === 'final') {
+    const x = mark(s.finalControl);
+    if (x != null && below(x, g.minExam)) return v('risk', 'exam-below');
+    if (below(cur.percent, g.minFinal) || cur.letter.toUpperCase() === 'F') return v('risk', 'final-fail');
+    return v('passed', 'final-pass');
   }
-  if (/недоп/i.test(s.finalControl)) return { status: 'risk', why: 'not-admitted' };
-  if (r.kind === 'none') return null;
-  if (r.value < minPass) return { status: 'risk', why: 'below-admission' };
-  return band(r.value) === 'c' ? { status: 'edge', why: 'near-admission' } : { status: 'good', why: 'on-track' };
+  if (exam === 'not-admitted') return v('risk', 'not-admitted');
+  if (adm != null) return below(adm, g.minAdmission) ? v('risk', 'adm-below') : v(below(adm, 75) ? 'edge' : 'good', 'adm-ok');
+  if (cur.kind === 'rating') {
+    const one = shownScore(cur.value);
+    const mine = cur.label === 'Р1' ? g.rk1 : g.rk2, theirs = cur.label === 'Р1' ? g.rk2 : g.rk1;
+    let need = Math.max(0, Math.ceil(((g.minAdmission - one * mine) / theirs) * 10 - EPS) / 10);
+    const withNeed = (n: number) => admission(cur.label === 'Р1' ? { rk1: one, rk2: n } : { rk1: n, rk2: one }, g)!;
+    if (below(withNeed(need), g.minAdmission)) need = Math.round((need + 0.1) * 10) / 10; // float guard: admission() decides
+    const other = cur.label === 'Р1' ? 'Р2' : 'Р1';
+    if (need > 100 + EPS) return v('risk', 'one-unreachable', { other });
+    if (below(one, g.minAdmission)) return v('risk', 'one-below', { need, other });
+    return v(below(one, 75) ? 'edge' : 'good', 'one-ok', { need, other });
+  }
+  return { ...base, result, status: null, why: null };
+}
+
+/** the status alone (subjectView without the numbers); no result yet → null */
+export function subjectStatus(s: ViewPick, g: Grading = GRADING): { status: Status; why: StatusWhy } | null {
+  const v = subjectView(s, g);
+  return v.status && v.why ? { status: v.status, why: v.why } : null;
 }

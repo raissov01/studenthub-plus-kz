@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/platonus-ui.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dismiss, nudgeMode, platonusErrorText, readDismissal, universityName, universityOffered, NUDGE_KEY, SNOOZE_MS } from './platonus-ui';
+import { dismiss, nudgeMode, pausedNotice, platonusErrorText, readDismissal, universityName, universityOffered, NUDGE_KEY, SNOOZE_MS } from './platonus-ui';
 
 const tt = (kk: string, ru: string) => `${kk}|${ru}`;
 const KATU = { id: 'kazatu', name: 'KATU', names: { kk: 'ҚАТУ', ru: 'КАТУ' } };
@@ -77,4 +77,16 @@ test('gradesEmptyKind: connected-empty, connect offer, manual', () => {
   assert.equal(gradesEmptyKind({ ...base, status: null, failed: true }), 'error');
   assert.equal(gradesEmptyKind({ ...base, offered: false, status: null, failed: true }), 'error');
   assert.equal(gradesEmptyKind({ ...base, status: 'active', failed: true }), 'gradebook-empty', 'an answer exists: the error flag is ignored');
+});
+
+test('pausedNotice: only a loaded server config says «off»; «saved on this device» only with Platonus rows', () => {
+  const pl = [{ pl: { rk1: 80, rk2: null, exam: null } }], none = [{}];
+  assert.equal(pausedNotice({ linked: true, source: 'unknown', platonusConnect: false, scores: pl }), null); // the default before the config loads
+  assert.equal(pausedNotice({ linked: true, source: 'unavailable', platonusConnect: false, scores: pl }), null); // the config failed to load
+  assert.equal(pausedNotice({ linked: true, source: 'cache', platonusConnect: false, scores: pl }), null);
+  assert.equal(pausedNotice({ linked: true, source: 'server', platonusConnect: true, scores: pl }), null);
+  assert.equal(pausedNotice({ linked: false, source: 'server', platonusConnect: false, scores: pl }), null);
+  assert.equal(pausedNotice({ linked: true, source: 'server', platonusConnect: false, scores: pl }), 'saved');
+  assert.equal(pausedNotice({ linked: true, source: 'server', platonusConnect: false, scores: none }), 'plain');
+  assert.equal(pausedNotice({ linked: true, source: 'server', platonusConnect: false, scores: [] }), 'plain');
 });

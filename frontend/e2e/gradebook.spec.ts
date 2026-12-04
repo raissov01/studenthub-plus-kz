@@ -72,12 +72,23 @@ test('phone: a card per subject with the number that matters, a status in words 
   await expect(card).toHaveAttribute('data-status', 'good');
   await expect(card.locator('.gb-status')).toHaveText(t('Жақсы', 'Хорошо'));
   await expect(card.locator('.gb-meta-abs')).toContainText('2');
-  await expect(page.locator('.gb-card[data-subject="Философия"] .gb-status')).toHaveText(t('Шекте', 'На грани')); // Р2 64.5
+  await expect(card.locator('.gb-why')).toContainText(t('Р2-ден кемінде 19.3', 'на Р2 хватит 19.3')); // only Р1 in: the Р2 for admission
+  // the button is named by its content: the name, the number, the status and the sentence
+  await expect(card.locator('.gb-head')).not.toHaveAttribute('aria-label', /./);
+  await expect(card.locator('.gb-head')).toHaveAccessibleName(/Вероятность.*80\.7.*(Жақсы|Хорошо).*(кемінде 19\.4|хватит 19\.4)/);
+  // both ratings in: the admission rating is the number and decides the status (Platonus' 69.8, not Р2 64.5)
+  const ph = page.locator('.gb-card[data-subject="Философия"]');
+  await expect(ph.locator('[data-result="admission"]')).toContainText('69.8');
+  await expect(ph.locator('.gb-now-l')).toContainText(t('Рұқсат рейтингі', 'Рейтинг допуска'));
+  await expect(ph.locator('.gb-status')).toHaveText(t('Шекте', 'На грани'));
+  await expect(ph.locator('.gb-why')).toContainText(t('Рұқсат рейтингі 69.8', 'Рейтинг допуска 69.8'));
   // the final result shows % and letter; «недоп.» is a risk in words, not a number
   const pe = page.locator('.gb-card[data-subject^="Физическая"]');
   await expect(pe.locator('[data-result="final"]')).toContainText('96');
   await expect(pe.locator('[data-result="final"]')).toContainText('A');
   await expect(pe.locator('.gb-why')).toContainText(t('Пән жабылды: A', 'Предмет закрыт: A'));
+  await expect(pe).toHaveAttribute('data-status', 'passed');
+  await expect(pe.locator('.gb-status')).toHaveText(t('Өтті', 'Сдано'));
   const py = page.locator('.gb-card[data-subject^="Программирование"]');
   await expect(py.locator('[data-result]')).toHaveCount(0);
   await expect(py).toHaveAttribute('data-status', 'risk');
@@ -108,7 +119,8 @@ test('phone: a card per subject with the number that matters, a status in words 
   await expect(lec.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'np');
   await expect(lec.locator('[data-week="1"] .gb-wc-v')).toHaveText('н.п.');
   await expect(srsp.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'empty');
-  await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
+  await expect(lec.locator('[data-week="5"] .gb-wc-sr')).toHaveText(t('5-апта: 95', '5-я неделя: 95')); // read out, not an aria-label
+  await expect(lec.locator('[data-week="4"] .gb-wc-sr')).toHaveText(t('4-апта: қатыспады (н)', '4-я неделя: отсутствие (н)'));
   // the marks are at least 15 px
   const fs = await lec.locator('[data-week="5"] .gb-wc-v').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   expect(fs).toBeGreaterThanOrEqual(15);
@@ -126,7 +138,7 @@ test('phone: a card per subject with the number that matters, a status in words 
   await expect(ps.locator('[data-group="lab"] [data-week="12"]')).toHaveAttribute('data-kind', 'num');
   await expect(ps.locator('[data-group="lecture"] [data-week="12"]')).toHaveAttribute('data-kind', 'empty');
   await expect(ps.locator('[data-group="srsp"] [data-week="9"]')).toHaveAttribute('data-kind', 'np');
-  await expect(ps.locator('[data-group="srsp"] [data-week="7"]')).toHaveAttribute('aria-label', t('7-апта: 85', '7-я неделя: 85'));
+  await expect(ps.locator('[data-group="srsp"] [data-week="7"] .gb-wc-sr')).toHaveText(t('7-апта: 85', '7-я неделя: 85'));
   await expect(ps.locator('dd.bad[data-chip="exam"]')).toContainText('недоп.');
 });
 
@@ -140,7 +152,8 @@ test('phone: tapping a card opens the detail sheet with absences, groups and the
   await expect(sheet.getByRole('heading', { name: 'Философия' })).toBeVisible();
   await expect(sheet.locator('#gbAbsCount')).toContainText('1');
   await expect(sheet.locator('[data-group="lecture"] .gb-grp-abs')).toContainText('1');
-  await expect(sheet.locator('#gbStatus')).toContainText(t('шегіне жақын', 'близко к порогу'));
+  await expect(sheet.locator('#gbStatus')).toContainText(t('Рұқсат рейтингі 69.8: емтиханға жіберілуге жетеді', 'Рейтинг допуска 69.8: хватает для допуска'));
+  await expect(sheet.locator('.gb-status')).toHaveText(t('Шекте', 'На грани'));
   await expect(sheet.locator('#gbNeedTable')).toBeVisible();
   await expect(sheet.locator('#gbNeedTable')).toContainText('A');
   await expect(sheet).toContainText(t('Емтиханнан қанша керек', 'Сколько нужно на экзамене'));

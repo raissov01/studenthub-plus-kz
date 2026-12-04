@@ -18,9 +18,9 @@ import { subjectId, type Subject } from '@/lib/subjects';
 import { PlatonusConnectSheet, PlatonusNudge } from '@/components/views/platonus-signin';
 import { ErrorState, errKind, hasAccount } from '@/components/views/common';
 import { useAccount } from '@/lib/account';
-import { useConfig } from '@/lib/config';
+import { useConfig, useConfigState } from '@/lib/config';
 import { usePlatonusData } from '@/lib/platonus-data';
-import { gradesEmptyKind, universityOffered } from '@/lib/platonus-ui';
+import { gradesEmptyKind, pausedNotice, universityOffered } from '@/lib/platonus-ui';
 import type { Gradebook, GradeSubject } from '@/lib/platonus-view';
 import { GradebookTerms } from '@/components/views/gradebook';
 import { SubjectNamesProvider } from '@/components/views/subject-name';
@@ -82,6 +82,7 @@ function useGradesPlatonus() {
   const { S } = useApp();
   const cfg = useConfig();
   const acc = useAccount();
+  const cfgState = useConfigState();
   const pl = usePlatonusData(S.lang);
   const book: Gradebook | null = pl.data?.data.gradebook?.data ?? null;
   const subjects: GradeSubject[] = book?.subjects ?? [];
@@ -90,7 +91,8 @@ function useGradesPlatonus() {
     fetchedAt: pl.data?.data.gradebook?.fetchedAt ?? '',
     signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
     // the account is linked to Platonus but the server has the Platonus switches off: nothing new comes, say so
-    paused: !!acc.user?.platonusLinked && !cfg.platonusConnect,
+    // (lib/platonus-ui.ts pausedNotice: only a config the server has answered can say «off»)
+    paused: pausedNotice({ linked: !!acc.user?.platonusLinked, source: cfgState.source, platonusConnect: cfgState.config.platonusConnect, scores: S.scores }),
   };
 }
 type GradesPlatonus = ReturnType<typeof useGradesPlatonus>;
@@ -139,10 +141,14 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
   const sync = gp.status === 'active' ? (
     <div className="grades-sync" id="gradesSyncBar"><span className="small muted">{tt('Бағалар Platonus-тан күн сайын келеді', 'Оценки приходят из Platonus каждый день')}</span><PlatonusSyncButton onUpdated={gp.reload} /></div>
   ) : null;
+  // «below are the grades saved on this device» only when the device has rows that came from Platonus
   const paused = gp.paused ? (
-    <p className="card small gb-paused" id="gradesPltPaused" role="status">
-      {tt('Platonus-тан бағаларды алу уақытша тоқтатылған. Төменде — осы құрылғыда бұрын сақталған бағалар, олар өзі жаңармайды. Ресми бағаны Platonus-тан тексеріңіз.',
-        'Получение оценок из Platonus временно приостановлено. Ниже — оценки, сохранённые ранее на этом устройстве, сами они не обновляются. Официальные оценки проверяйте в Platonus.')}
+    <p className="card small gb-paused" id="gradesPltPaused" role="status" data-saved={gp.paused}>
+      {gp.paused === 'saved'
+        ? tt('Platonus-тан бағаларды алу уақытша тоқтатылған. Төменде — осы құрылғыда бұрын сақталған бағалар, олар өзі жаңармайды. Ресми бағаны Platonus-тан тексеріңіз.',
+          'Получение оценок из Platonus временно приостановлено. Ниже — оценки, сохранённые ранее на этом устройстве, сами они не обновляются. Официальные оценки проверяйте в Platonus.')
+        : tt('Platonus-тан бағаларды алу уақытша тоқтатылған. Ресми бағаны Platonus-тан тексеріңіз.',
+          'Получение оценок из Platonus временно приостановлено. Официальные оценки проверяйте в Platonus.')}
     </p>
   ) : null;
   const intro = (
@@ -192,7 +198,9 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
         {intro}{listEl}{desktop ? null : side}
       </details>
     );
-    const main = <>{nudge}{sync}<SubjectNamesProvider names={gp.names}><GradebookTerms book={gp.book} events={gp.events} fetchedAt={gp.fetchedAt} stale={gp.status === 'expired'} /></SubjectNamesProvider>{own}</>;
+    // «Жаңарту» sits in the row of the term pickers (an icon button), so the first subject card fits on the first phone screen
+    const action = gp.status === 'active' ? <PlatonusSyncButton compact onUpdated={gp.reload} /> : undefined;
+    const main = <>{nudge}<SubjectNamesProvider names={gp.names}><GradebookTerms book={gp.book} events={gp.events} fetchedAt={gp.fetchedAt} stale={gp.status === 'expired'} action={action} /></SubjectNamesProvider>{own}</>;
     return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
   }
   if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{failure}{paused}{nudge}{sync}{intro}{listEl}</>} rail={side} />;

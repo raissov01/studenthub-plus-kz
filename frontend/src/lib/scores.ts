@@ -52,7 +52,8 @@ export const GRADING: Grading = {
   letters: [['A', 95], ['A-', 90], ['B+', 85], ['B', 80], ['B-', 75], ['C+', 70], ['C', 65], ['C-', 60], ['D+', 55], ['D', 50], ['F', 0]],
 };
 
-const EPS = 1e-9;
+/** the tolerance of every threshold comparison here (a score equal to a threshold passes it) */
+export const EPS = 1e-9;
 const round1 = (x: number) => Math.round(x * 10 + EPS) / 10;
 
 /** parse a typed score: '' → null, 0–100 with at most one decimal (comma or dot), otherwise 'invalid' */

@@ -297,7 +297,8 @@ function CertificatesBody() {
 /** «Жаңарту» in the header of «Бағалар» while Platonus is connected: asks the server to refresh now (POST
     /api/me/platonus/sync, once per manualEvery seconds; a 429 says so), then looks at the data every 3 s, at most a
     minute, and reloads the screen's copy when the refresh is done. */
-export function PlatonusSyncButton({ onUpdated }: { onUpdated: () => void }) {
+/** «Жаңарту»: refresh Platonus now. `compact`: a 44 px icon button (its word stays for screen readers), for the term row */
+export function PlatonusSyncButton({ onUpdated, compact = false }: { onUpdated: () => void; compact?: boolean }) {
   const { tt, lang, toast } = useApp();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -323,8 +324,9 @@ export function PlatonusSyncButton({ onUpdated }: { onUpdated: () => void }) {
   };
   return (
     <>
-      <button className="btn ghost plt-sync" type="button" id="gradesSync" onClick={() => void run()} disabled={busy} aria-busy={busy}>
-        <Icon n="sync" s={18} /> {busy ? tt('Жаңартылуда…', 'Обновляем…') : tt('Жаңарту', 'Обновить')}
+      <button className={`btn ghost plt-sync${compact ? ' plt-sync-icon' : ''}`} type="button" id="gradesSync" onClick={() => void run()} disabled={busy} aria-busy={busy}>
+        <Icon n="sync" s={18} /> {compact ? <span className="sr-only">{busy ? tt('Жаңартылуда…', 'Обновляем…') : tt('Жаңарту', 'Обновить')}</span>
+          : busy ? tt('Жаңартылуда…', 'Обновляем…') : tt('Жаңарту', 'Обновить')}
       </button>
       {err ? <p className="small plt-sync-err" role="alert" id="gradesSyncErr">{err}</p> : null}
     </>

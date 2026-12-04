@@ -156,6 +156,19 @@ const LONG = [
   subj('Основы экономики, предпринимательства, лидерства и инноваций', three('OEPLI 110014', 'Даулетов Р.Р.', 'Даулетов Р.Р.', 'P',
     'np 30 n 35 np 40 n np 30 n - - - - -', 'n 35 30 n 40 30 n 35 n 30 - - - - -', 'np np n np 35 n np 30 n np - - - - -'),
     { tk1: '31.5', rk1: '31', r1: '31.25' }),
+  // the review's scenarios: the card must say what the open sheet says
+  //   Р2 is fine but the admission rating (20 + 75) / 2 = 47.5 is below 50 → not admitted
+  subj('Физика', [grp('FIZ 110401-11-L', 'Оспанов К.К.', pat('20 20 n 20 20 20 20 75 75 75 75 75 75 75 75'))],
+    { tk1: '20', rk1: '20', r1: '20', tk2: '75', rk2: '75', r2: '75' }),
+  //   Р2 is low but the admission rating (80 + 44.9) / 2 = 62.45 is enough → admitted
+  subj('Философия', [grp('FIL 110402-11-L', 'Абенова Ж.Ж.', pat('80 80 80 80 80 80 80 45 45 45 n 45 45 45 45'))],
+    { tk1: '80', rk1: '80', r1: '80', tk2: '44.9', rk2: '44.9', r2: '44.9' }),
+  //   a failed pass/fail subject: «незачет» must not read as a pass
+  subj('Учебная практика', [grp('UP 110403-21-P', 'Нуриев Т.Т.', pat('60 60 60 60 60 60 60 60 60 60 60 60 60 60 60'))],
+    { tk1: '60', rk1: '60', r1: '60', tk2: '60', rk2: '60', r2: '60', admission: '60', finalControl: 'незачет' }),
+  //   a finished subject with C-: «Өтті», not «Шекте»
+  subj('Экология и устойчивое развитие', [grp('EUR 110404-11-L', 'Иманова С.С.', pat('60 60 60 60 60 60 60 62 62 62 62 62 62 62 62'))],
+    { tk1: '60', rk1: '60', r1: '60', tk2: '62', rk2: '62', r2: '62', admission: '61', finalControl: '63', finalPercent: '61.8', finalLetter: 'C-' }),
 ];
 const opt = (value: string, label: string, selected = false) => ({ value, label, selected });
 const FULL = { ...BOOK, subjects: LONG, years: [opt('2026', '2026 - 2027', true)], terms: [opt('1', '1', true), opt('2', '2'), opt('-1', 'Доп 1')] };
@@ -172,14 +185,23 @@ async function seedScores(page: Page) {
 }
 
 test('grades: a real term on a phone (full term, subject, picker, manual sheet, Platonus switched off)', async ({ page, lang }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
+  // a common phone screen: 360×780 / 390×780, so «the first card on the first screen» is checked on the short one
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 780 });
   const w = page.viewportSize()!.width;
   const go = async (state: State, path: string, data?: unknown) => { await mock(page, lang, state, data); await page.goto(path); await page.waitForTimeout(900); };
   await mock(page, lang, 'active', FULL_DATA);
   await onboard(page, lang, '1');
-  // 1. the end of a term: 9 subjects, some with the exam in, some waiting, one at risk
+  // 1. the end of a term: 13 subjects, some with the exam in, some waiting, some at risk
   await go('active', '/grades', FULL_DATA);
   await expect(page.locator('#gradebook')).toBeVisible();
+  // the first subject card (name, number, status, sentence) is whole on the first screen, above the tab bar
+  const first = await page.evaluate(() => {
+    const head = document.querySelector('.gb-card .gb-head')!.getBoundingClientRect();
+    const bar = document.querySelector('.tabbar')?.getBoundingClientRect();
+    return { bottom: head.bottom, limit: bar ? bar.top : window.innerHeight };
+  });
+  expect.soft(first.bottom, 'the first subject card is cut by the first screen').toBeLessThanOrEqual(first.limit);
   await shot(page, '20-term-top', w, false, lang);
   await shot(page, '21-term-full', w, true, lang);
   // 2. the term picker
@@ -196,6 +218,23 @@ test('grades: a real term on a phone (full term, subject, picker, manual sheet, 
     await shot(page, '24-subject-open-weeks', w, false, lang);
   }
   await page.keyboard.press('Escape');
+  // 3b. the review's scenarios: the card and its open sheet say the same number, status and sentence
+  for (const [name, file, status] of [['Физика', '23a-adm-below', 'risk'], ['Философия', '23b-adm-ok', 'edge'], ['Учебная', '23c-nezachet', 'risk'], ['Экология', '23d-finished-c', 'passed']] as const) {
+    const card = page.locator(`.gb-card[data-subject^="${name}"]`);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toHaveAttribute('data-status', status);
+    const said = { why: (await card.locator('.gb-head > .gb-why').first().innerText()).trim(), st: (await card.locator('.gb-status').innerText()).trim(), n: ((await card.locator('.gb-res').textContent()) ?? '').trim() };
+    await shot(page, `${file}-card`, w, false, lang);
+    await card.click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg.locator('#gbStatus')).toHaveText(said.why);
+    await expect(dlg.locator('.gb-status')).toHaveText(said.st);
+    await expect(dlg.locator('.gb-res')).toHaveText(said.n);
+    await page.waitForTimeout(400);
+    await shot(page, `${file}-sheet`, w, false, lang);
+    await page.keyboard.press('Escape');
+    await expect(dlg).toHaveCount(0);
+  }
   // 4. mid-term (weeks 11–15 empty), the earlier set
   await go('active', '/grades');
   await shot(page, '25-midterm', w, true, lang);
