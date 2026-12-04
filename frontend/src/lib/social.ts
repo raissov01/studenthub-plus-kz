@@ -15,6 +15,18 @@ export type Vote = -1 | 0 | 1;
 /** the nine report categories (docs/api/social.md, Deviation 30); bullying, personal_data and self_harm are urgent */
 export type ReportReason = 'spam' | 'abuse' | 'bullying' | 'personal_data' | 'self_harm' | 'scam' | 'cheating' | 'wrong' | 'other';
 export const REPORT_REASONS: ReportReason[] = ['spam', 'abuse', 'bullying', 'personal_data', 'self_harm', 'scam', 'cheating', 'wrong', 'other'];
+/** the report sheet's label of each reason [kk, ru] (also the admins' appeals screen) */
+export const REASON_TEXT: Record<ReportReason, [string, string]> = {
+  spam: ['Спам не жарнама', 'Спам или реклама'],
+  abuse: ['Қорлау, дөрекілік', 'Оскорбления, грубость'],
+  bullying: ['Буллинг: біреуді әдейі қудалау', 'Травля: целенаправленные нападки на человека'],
+  personal_data: ['Жеке дерек: телефон, ЖСН, мекенжай', 'Личные данные: телефон, ИИН, адрес'],
+  self_harm: ['Өзіне зиян келтіру не дағдарыс белгісі', 'Признаки самоповреждения или кризиса'],
+  scam: ['Алаяқтық не жалған мүмкіндік', 'Мошенничество или фейковая возможность'],
+  cheating: ['Емтихан жауабы, академиялық алаяқтық', 'Ответы на экзамен, академическое мошенничество'],
+  wrong: ['Қате не ескі ақпарат', 'Неверная или устаревшая информация'],
+  other: ['Басқа себеп', 'Другая причина'],
+};
 /** one counted report of these hides a student's item at once, and it comes first in the moderators' queue */
 export const isUrgentReason = (r: ReportReason) => r === 'bullying' || r === 'personal_data' || r === 'self_harm';
 /** what the author of a held or removed item sees (Deviation 31): why, and the one appeal */

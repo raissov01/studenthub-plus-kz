@@ -59,6 +59,7 @@ const AdminAmbassadors = dynamic(() => import('@/components/views/moderation').t
 const AdminMarket = dynamic(() => import('@/components/views/moderation').then(m => m.AdminMarket), { loading: () => <ScreenLoading /> });
 const AdminQueue = dynamic(() => import('@/components/views/moderation').then(m => m.AdminQueue), { loading: () => <ScreenLoading /> });
 const AdminReports = dynamic(() => import('@/components/views/moderation').then(m => m.AdminReports), { loading: () => <ScreenLoading /> });
+const AdminAppeals = dynamic(() => import('@/components/views/admin-appeals').then(m => m.AdminAppeals), { loading: () => <ScreenLoading /> });
 const AdminEmployers = dynamic(() => import('@/components/views/employer').then(m => m.AdminEmployers), { loading: () => <ScreenLoading /> });
 const AdminStaff = dynamic(() => import('@/components/views/employer').then(m => m.AdminStaff), { loading: () => <ScreenLoading /> });
 const EmployerCabinet = dynamic(() => import('@/components/views/employer').then(m => m.EmployerCabinet), { loading: () => <ScreenLoading /> });
@@ -103,6 +104,7 @@ function adminScreen(prm: string) {
   if (prm === 'timetable') return <AdminKatuTT />;
   if (prm === 'queue') return <AdminQueue />;
   if (prm === 'reports') return <AdminReports />;
+  if (prm === 'appeals') return <AdminAppeals />;
   if (prm === 'mentors') return <AdminMentors />;
   if (prm === 'ambassadors') return <AdminAmbassadors />;
   if (prm === 'market') return <AdminMarket />;
