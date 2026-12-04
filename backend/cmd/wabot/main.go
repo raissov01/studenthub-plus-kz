@@ -223,7 +223,21 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 		log.Warn("api message failed", "chat", shortHash(in.Chat), "err", err)
 		return
 	}
+	reaction := ""
+	defer func() {
+		// after the text, so a failed reaction never costs the answer; with presence work Finish sends it last
+		if reaction != "" && !wk.SetReaction(reaction) {
+			sendReaction(ctx, log, tr, in, reaction)
+		}
+	}()
 	for _, r := range replies {
+		if reaction == "" && r.Reaction != "" {
+			if reactionAllowed(r.Reaction) {
+				reaction = r.Reaction
+			} else {
+				log.Warn("reaction refused", "chat", shortHash(in.Chat), "kind", "invalid")
+			}
+		}
 		quote := func(out *Outgoing) {
 			if r.Quote {
 				out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text

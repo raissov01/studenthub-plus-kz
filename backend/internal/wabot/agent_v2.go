@@ -176,6 +176,8 @@ type v2Turn struct {
 	curText    string          // group: the user's current message as the model gets it (with a replied-to text)
 	clarified  bool            // a tool's reply was only a clarifying question (which group, which of several)
 	examFailed bool            // the exam lookup for a code failed (timeout, AI limit): the request stays retryable
+	called     bool            // group: the bot was called (name, mention, reply), not a keyword-only match
+	reaction   string          // the emoji the react tool chose for the user's message ("" = none)
 
 	replies   []Reply
 	summaries []string
@@ -347,6 +349,10 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 	if topics := howtoTopicsAvailable(); len(topics) > 0 {
 		add(tool("howto_video", "Send a short how-to video ONLY when the user asks HOW to do one of these (add you to a group, get the session schedule, get or turn on the class timetable in a group, make a quiz on the site); never when they ask for the thing itself (a schedule request with a group code is not a how-to).",
 			map[string]any{"topic": pEnum("Which how-to.", topics...)}, "topic"), e.runHowto)
+	}
+	if e.reactOffered() {
+		desc, props := e.reactTool()
+		add(tool("react", desc, props, "emoji"), e.runReact)
 	}
 	if !e.dry {
 		allowFn := toolAllow(ctx, e.s, e.senderKey)
@@ -807,6 +813,9 @@ func (e *v2Turn) historyAnswer(lang string) string {
 	if len(parts) == 0 && voice {
 		return tr(lang, "(дауыстық жауап жіберілді)", "(отправлено голосовое сообщение)", "(a voice reply was sent)")
 	}
+	if len(parts) == 0 && e.reaction != "" {
+		return reactionNote(lang, e.reaction) // a reaction-only turn: the note, never text that could be sent
+	}
 	return clipRunes(strings.Join(parts, "\n"), 300)
 }
 
@@ -997,7 +1006,10 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		}
 		return text(agentUnavailable(lang)), true
 	}
-	if res.Silent {
+	if !res.Silent && !res.Final && isReactionNote(res.Text) {
+		res.Silent, res.Text = true, "" // a note copied from the history is never sent
+	}
+	if res.Silent && e.reaction == "" {
 		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
 		// never stored. Only a clear acknowledgement («рахмет», «ок», an emoji) is met with silence; any other message
 		// (a request, a question, a group code) gets the same «could not answer» as a failure.
@@ -1009,15 +1021,18 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	var replies []Reply
 	answer := ""
 	switch {
+	case res.Silent:
+		// the model reacted and wrote the silence marker: the reaction is the whole answer (the history keeps its note)
+		replies, answer = withReaction(nil, e.reaction), e.historyAnswer(lang)
 	case res.Final:
-		replies = e.replies
+		replies = withReaction(e.replies, e.reaction)
 		answer = e.historyAnswer(lang)
 	default:
 		out, fail := e.answerWithRetry(ctx, mode, user, actx, state, chat.Tone{}, res, false)
 		if fail != nil {
 			return fail, true
 		}
-		replies, answer = text(out), out
+		replies, answer = withReaction(text(out), e.reaction), out
 	}
 	if len(replies) == 0 {
 		replies = text(agentUnavailable(lang))
@@ -1256,7 +1271,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 			return fail
 		}
 	}
-	e := &v2Turn{s: s, in: in, q: q, lang: lang, group: true, thread: &agentThread{}, senderKey: snd}
+	e := &v2Turn{s: s, in: in, q: q, lang: lang, group: true, called: addressed && !keyword, thread: &agentThread{}, senderKey: snd}
 	// The sender's exam schedule state: a pending «which group?» lasts one turn (continued below or dropped); written
 	// back whatever this turn ends with. A code that worked is never kept in a group (a mixed group: the next request
 	// may be for another group), so the only default is the group's own bound timetable code.
@@ -1329,6 +1344,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	e.curText = userWithQuote(userWithMaterial(q, image, true), in.QuotedText)
 	res, err := e.run(ctx, chat.WAGroup, e.curText, actx, state, tone)
 	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
+	if err == nil && !res.Silent && !res.Final && isReactionNote(res.Text) {
+		res.Silent, res.Text = true, "" // a note copied from the history is never sent
+	}
 	switch {
 	case err != nil:
 		resetLimit(ctx, dupKey)
@@ -1353,6 +1371,11 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		if addressed && !explicitVoice(q) && quizQuestion(q) {
 			return quote(tr(lang, "Квиз жасау үшін маған жекеге тақырыпты немесе Word/PDF/Excel файлын жіберіңіз.", "Для создания квиза напишите мне в личку тему или пришлите Word/PDF/Excel.", "To create a quiz, send me the topic or Word/PDF/Excel file in private."))
+		}
+		if e.reaction != "" {
+			// a reaction-only outcome: exactly one reply with the emoji and no text
+			groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
+			return withReaction(nil, e.reaction)
 		}
 		return nil
 	case res.Final:
@@ -1380,7 +1403,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		// A tool's turn is remembered like a text answer, so the next turn sees what the bot asked or showed (groups have
 		// no personal tools; the answer is the shortened reply itself).
 		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
-		return e.replies
+		return withReaction(e.replies, e.reaction)
 	}
 	out, fail := e.answerWithRetry(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone, res, true)
 	if fail != nil {
@@ -1388,7 +1411,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		return fail
 	}
 	groupRemember(ctx, s, req, in, addressed, q, out)
-	return []Reply{{Text: out, Quote: true}}
+	return []Reply{{Text: out, Quote: true, Reaction: e.reaction}}
 }
 
 func groupRemember(ctx context.Context, s Settings, req *ContextRequest, in Incoming, addressed bool, q, answer string) {

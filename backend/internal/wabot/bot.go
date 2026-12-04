@@ -65,6 +65,9 @@ type Reply struct {
 	Document    *Document `json:"document,omitempty"`
 	Video       *Video    `json:"video,omitempty"` // a how-to clip (howto.go); Text is the plain answer sent if the video cannot be
 	Quote       bool      `json:"quote,omitempty"`
+	// Reaction is an emoji (reaction.go allow-list) for the incoming message; alone it is a reaction-only reply, which an
+	// older transport skips as empty.
+	Reaction string `json:"reaction,omitempty"`
 }
 
 func text(s string) []Reply { return []Reply{{Text: s}} }
