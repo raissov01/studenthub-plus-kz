@@ -2,7 +2,6 @@ package chat
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -185,14 +184,14 @@ func TestAgentLoopExpertFinalToolEndsTheTurn(t *testing.T) {
 	}
 }
 
-func TestAgentLoopExpertAfterToolsThenFailureDoesNotRerunTheCheapModel(t *testing.T) {
-	m := &loopModel{steps: []llm.Response{askExpert(), {Text: "must not be asked"}}}
+func TestAgentLoopExpertFailureAfterToolsStillFallsBackToTheCheapModel(t *testing.T) {
+	m := &loopModel{steps: []llm.Response{askExpert(), {Text: "cheap answer"}}}
 	useLoopModel(t, m)
 	x := &expertModel{steps: []llm.Response{toolCalls(llm.ToolCall{ID: "1", Name: "search", Args: `{}`}), {}}, errs: []error{nil, ErrUpstream}}
 	useExpertModel(t, x)
 	runs := 0
 	res, err := RunAgentLoop(context.Background(), expertReq(yes, echoTool("search", AgentToolResult{}, &runs)))
-	if !errors.Is(err, ErrUpstream) || len(m.reqs) != 1 || runs != 1 || res.Escalated {
+	if err != nil || res.Text != "cheap answer" || res.Escalated || !res.ExpertFailed || runs != 1 || len(m.reqs) != 2 {
 		t.Fatalf("res=%+v err=%v cheap calls=%d runs=%d", res, err, len(m.reqs), runs)
 	}
 }

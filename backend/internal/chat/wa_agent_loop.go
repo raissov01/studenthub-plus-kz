@@ -190,7 +190,6 @@ type agentRun struct {
 	res    AgentLoopResult
 	byName map[string]AgentTool
 	specs  []llm.Tool // the normal tools, without the hand-over tool
-	ran    int        // executor calls so far
 }
 
 // phaseCfg is one stretch of the loop on one model: the cheap one, or the expert after a hand-over.
@@ -293,7 +292,6 @@ func (a *agentRun) phase(p *phaseCfg) error {
 					out = "this exact call was already made in this turn; do not repeat it"
 				default:
 					seen[key] = true
-					a.ran++
 					tr, err := t.Run(a.ctx, json.RawMessage(c.Args))
 					call := AgentCall{Name: c.Name, Args: c.Args, Final: tr.Final}
 					if err != nil {
@@ -332,7 +330,6 @@ func (a *agentRun) handOver(cheap *phaseCfg, original []llm.Message, rounds int)
 		cheap.rounds = 1
 	}
 	if x.Allow != nil && x.Allow() {
-		ran := a.ran
 		maxTok := x.MaxTokens
 		if maxTok <= 0 {
 			maxTok = 4000
@@ -360,11 +357,8 @@ func (a *agentRun) handOver(cheap *phaseCfg, original []llm.Message, rounds int)
 		if a.ctx.Err() != nil {
 			return err
 		}
-		if a.ran > ran {
-			// the expert already ran tools (a quiz started, a fact stored) and then failed: the cheap model must not
-			// run them again blindly
-			return ErrUpstream
-		}
+		// Any failure degrades the same way. A Final or Silent tool ends the phase at once, so a failure after tools can
+		// only follow non-final ones, which are read-only lookups or idempotent upserts: the cheap model may safely answer.
 	}
 	cheap.msgs = append(cheap.msgs, llm.Message{Role: "system", Text: "A stronger model is not available for this turn. Answer the user yourself now, as well as you can, in words."})
 	return a.phase(cheap)

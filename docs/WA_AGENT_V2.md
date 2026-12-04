@@ -126,9 +126,9 @@ checking the student's own solution, a deep explanation, a long structured text)
   `LLM_EXPERT_DAILY_CHAT` for one chat (the chat is keyed by its hash, as in the other logs). A hand-over is counted only
   when it is granted. A restart resets the counters.
 - When the hand-over is refused (cap reached) or the expert fails (error, timeout, empty text) the cheap model answers
-  itself from where it was, with the tool no longer offered; one hand-over per turn. If the expert had already executed a
-  tool and then failed, the turn ends as it stands (`Final` if a Final tool ran, otherwise an upstream error): the cheap
-  model does not re-run tools.
+  itself from where it was, with the tool no longer offered; one hand-over per turn. This holds even when the expert had
+  already run tools: a `Final` or `Silent` tool ends the expert phase at once, so a failure after tools only follows
+  non-final ones (read-only lookups or idempotent upserts) and the cheap model may safely answer.
 - Hard bound: 4 cheap + 3 expert = 7 model calls per turn.
 - Log: `expert=no|denied|failed|used expert_tokens=prompt/completion` on the `agent-v2` line (`denied` = asked, the cap said no;
   `failed` = granted but the expert phase failed, the cheap model may then have answered). A truncated or empty expert
