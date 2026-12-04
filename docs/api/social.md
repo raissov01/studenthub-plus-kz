@@ -83,7 +83,7 @@ Comment = { "id", "post_id", "parent_id": string|null, "depth": 0..3, "author": 
 Counted reports (Deviation 30) → auto-hide (status pending) until admin review; channel posts are only flagged.
 `POST /api/social/appeal` (login, author) body `{ "target": "post"|"comment", "id": string, "note"?: string (≤500) }` → `201 { "appeal": "open" }` (Deviation 31).
 Admin: `GET /api/admin/social/queue`, `POST /api/admin/social/{target}/{id}/decision` body `{ "action": "publish"|"remove", "reason"?: <report reason> }`;
-`GET /api/admin/social/appeals`, `POST /api/admin/social/appeals/{id}/decision` body `{ "action": "reverse"|"uphold" }` (admins only).
+`GET /api/admin/social/appeals?status=open|decided`, `POST /api/admin/social/appeals/{id}/decision` body `{ "action": "reverse"|"uphold", "note"?: string (≤500) }` → `{ "status": "reversed"|"upheld", "item_status": "published"|"removed" }` (admins only; screen `/admin/appeals`).
 
 ## Mutes (login)
 `GET /api/social/mutes` → `{ "mutes": [Mute] }`, Mute = `{ "id": string, "type": "channel"|"user", "name", "handle": string|null, "avatar_url": string|null, "created_at" }`
@@ -278,12 +278,23 @@ section lists what the contract left open and the few places where the closest s
     author still lists their own moderator-removed comment with its text. `POST /api/social/appeal` is allowed once
     per item (`409 appeal_exists`), only for a moderator's removal or a hide by reports (`409 not_appealable`
     otherwise, e.g. a filter or trust hold that is already waiting for a moderator), only by the author (`404` for
-    anyone else); `note` ≤ 500 (`400 bad_note`). Appeals work while writes are paused. Admins list open appeals at
-    `GET /api/admin/social/appeals` → `{ "items": [ { "id", "target", "item_id", "post_id", "title", "body", "status",
-    "mod_reason", "removed_by_admin", "note", "author_user_id", "author_name", "created_at" } ] }` and decide with
-    `POST /api/admin/social/appeals/{id}/decision {action}`: `reverse` publishes the item, `uphold` removes a held item
-    (a removed one stays) and marks the removal as an admin's. The author is notified either way; `audit_log` action
-    `social_appeal`. A decision's `reason` (optional, a report reason) is named in the author's removal receipt;
+    anyone else); `note` ≤ 500 (`400 bad_note`). Appeals work while writes are paused. Admins list appeals at
+    `GET /api/admin/social/appeals?status=open|decided` (default `open`, oldest first; `decided`: upheld and reversed,
+    newest decision first; anything else `400`; at most 200) → `{ "items": [ { "id", "target", "item_id", "post_id",
+    "title", "body", "status", "mod_reason", "removed_by_admin", "hold_reason", "deleted", "note", "author_user_id",
+    "author_name", "reports", "reasons": { <reason>: n }, "notes": [string], "created_at", "appeal_status":
+    "open"|"upheld"|"reversed", "decided_at", "decided_by_name", "decision_note" } ] }`. `status` is the item's status
+    now; `reports` / `reasons` / `notes` count every report of the item, decided ones too, and never say who reported;
+    `deleted: true` (with `body: ""`) is a comment its author deleted after the decision (kept as a placeholder because
+    it has replies). A post its author deleted, or a comment without replies, is gone with its appeal (a decision on
+    it answers `404`). They decide with `POST /api/admin/social/appeals/{id}/decision {action, note?}`: `reverse`
+    publishes the item (`409 deleted` for a deleted comment), closes its open reports as `rejected` (their reporters
+    hear «no rule broken») and turns the reports an earlier removal upheld into `rejected` (no new receipt to those
+    reporters); `uphold` removes a held item (its open reporters hear the removal) or keeps a removed one, marking the
+    removal as an admin's. The answer is `{ "status", "item_status" }`. The author is notified either way, with the
+    admin's `note` (≤ 500, `400 bad_note`) when given; the note is kept (`social_appeals.decision_note`) and is in the
+    student's export. `audit_log` action `social_appeal` (meta: appeal, target, id, action, note: bool). A decision's
+    `reason` (optional, a report reason) is named in the author's removal receipt;
     without it the item's category (the filter's or the reports') is used, else `other`.
 32. **Who decides** (audit M19.3). Nobody decides on their own item: `403 own_submission` (queue decisions and appeal
     decisions alike). An item an admin removed (`removed_by_admin`) is published again only by an admin: a moderator

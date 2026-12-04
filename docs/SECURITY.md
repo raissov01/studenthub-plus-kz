@@ -186,7 +186,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/print/shops` | admin | no | no (no input) | print |
 | GET | `/api/admin/queue` | admin, moderator (admin_grants; role-granting kinds admin only) | no | yes | — |
 | GET | `/api/admin/reports` | admin, moderator (admin_grants) | no | yes | — |
-| GET | `/api/admin/social/appeals` | admin | no | no (no input) | social_feed |
+| GET | `/api/admin/social/appeals` | admin (open or decided appeals; report reasons and notes, never who reported) | no | yes | social_feed |
 | GET | `/api/admin/social/experiment` | admin | no | yes | social_feed |
 | GET | `/api/admin/social/queue` | admin, moderator (admin_grants) | no | no (no input) | social_feed |
 | GET | `/api/admin/summary` | admin | no | no (no input) | — |
@@ -474,7 +474,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/reports/dismiss` | admin, moderator (admin_grants) | yes | yes | — |
 | POST | `/api/admin/role` | admin | yes | yes | — |
 | POST | `/api/admin/roommates/moderate` | admin, moderator (admin_grants) | yes | yes | roommates |
-| POST | `/api/admin/social/appeals/{id}/decision` | admin (not on an own item) | yes | yes | social_feed |
+| POST | `/api/admin/social/appeals/{id}/decision` | admin (not on an own item); optional note to the author ≤ 500 | yes | yes | social_feed |
 | POST | `/api/admin/social/{target}/{id}/decision` | admin, moderator (admin_grants); not on an own item (own_submission); an admin's removal only by an admin | yes | yes | social_feed |
 | POST | `/api/admin/university-staff` | admin | yes | yes | b2b |
 | POST | `/api/admin/users/{id}/block` | admin (reason required, audited; not self, not an admin) | yes | yes | — |
