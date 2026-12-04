@@ -120,7 +120,7 @@ checking the student's own solution, a deep explanation, a long structured text)
 - In the step where it is called, other tool calls of the cheap model are NOT executed: the expert re-runs the turn.
 - The expert starts from the original messages (system prompt, context, history, user text) and gets all normal tools
   except `think_harder`, the same executors, limits and `Final` / `Silent` rules. It has its own bound of 3 model calls
-  (the last without tools), at most 4000 answer tokens per call, 75 s per call and 150 s in total (the expert call carries
+  (the last without tools), at most 4000 answer tokens per call, 60 s per call and 90 s in total in WhatsApp (the transport waits 150 s for the whole turn; the loop's own defaults are 75 s and 150 s) (the expert call carries
   its own `Request.Timeout`, so the router's 45 s `LLM_TIMEOUT_SEC` does not cut it; a backup shares that expert timeout).
 - Cost guard (`wabot/agent_expert.go`): counters per Almaty day in memory, `LLM_EXPERT_DAILY` for all chats and
   `LLM_EXPERT_DAILY_CHAT` for one chat (the chat is keyed by its hash, as in the other logs). A hand-over is counted only

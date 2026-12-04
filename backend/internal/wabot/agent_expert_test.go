@@ -132,7 +132,7 @@ func TestExpertOfferOnlyWhenReadyLiveAndWithinCaps(t *testing.T) {
 	if x == nil || x.Tool.Name != "think_harder" || x.Effort != "medium" || x.Allow == nil {
 		t.Fatalf("%+v", x)
 	}
-	if x.MaxTokens != 4000 || x.ModelTimeout != 75*time.Second || x.ModelBudget != 150*time.Second {
+	if x.MaxTokens != 4000 || x.ModelTimeout != 60*time.Second || x.ModelBudget != 90*time.Second {
 		t.Fatalf("expert bounds: %d %s %s", x.MaxTokens, x.ModelTimeout, x.ModelBudget)
 	}
 	for _, bad := range []string{"anthropic", "claude", "sonnet", "haiku", "openai", "gpt"} {

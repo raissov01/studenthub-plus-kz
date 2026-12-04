@@ -56,7 +56,7 @@ the turn back to the cheap agent model, it never silently runs on some other pai
 
 Caveat: models that reject a forced `tool_choice` (Claude Sonnet 5.5, Opus 5.5) cannot serve roles whose calls pass a
 JSON `Schema` (the layer forces a tool for those, see `llm/anthropic.go`); the expert role only uses `tool_choice: auto`,
-so it is fine there. The loop gives the expert call its own `Request.Timeout` (75 s), so the 45 s `LLM_TIMEOUT_SEC` cut
+so it is fine there. The loop gives the expert call its own `Request.Timeout` (60 s in WhatsApp), so the 45 s `LLM_TIMEOUT_SEC` cut
 on a primary with a backup does not apply to it; `LLM_EXPERT_FALLBACK` shares that timeout.
 
 ## Fallback rule

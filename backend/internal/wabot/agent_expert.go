@@ -14,8 +14,10 @@ import (
 
 const (
 	expertMaxTokens   = 4000
-	expertCallTimeout = 75 * time.Second
-	expertTotalBudget = 150 * time.Second
+	// The WhatsApp transport waits 150 s for the whole turn (cmd/wabot/api.go), cheap calls and tools included, so the
+	// expert's share stays well below it: a 4000-token answer takes about half a minute.
+	expertCallTimeout = 60 * time.Second
+	expertTotalBudget = 90 * time.Second
 )
 
 const expertToolName = "think_harder"
