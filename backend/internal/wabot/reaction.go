@@ -32,10 +32,23 @@ func reactionNote(lang, emoji string) string {
 	return tr(lang, "[реакция: "+emoji+"]", "[реакция: "+emoji+"]", "[reaction: "+emoji+"]")
 }
 
-// reReactionNote: a model answer that only repeats such a note (copied from the history) is never sent.
-var reReactionNote = regexp.MustCompile(`(?i)^\[\s*(реакция|reaction)\s*:[^\]\n]{0,16}\]$`)
+// reBotNote: a line that only repeats a reaction or sticker note (the model copies it from the history); never sent.
+var reBotNote = regexp.MustCompile(`(?i)^\[\s*(реакция|reaction|стикер|sticker)\s*:[^\]\n]{0,32}\]$`)
 
-func isReactionNote(text string) bool { return reReactionNote.MatchString(strings.TrimSpace(text)) }
+// stripBotNotes drops such note lines from the model's answer ("" = nothing else was written).
+func stripBotNotes(text string) string {
+	if !strings.Contains(text, "[") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if !reBotNote.MatchString(strings.TrimSpace(l)) {
+			kept = append(kept, l)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
 
 // normalizeReaction returns the allow-listed emoji ("" = refused). A heart without the variation selector is the heart.
 func normalizeReaction(s string) string {

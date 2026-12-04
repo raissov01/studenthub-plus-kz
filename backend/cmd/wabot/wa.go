@@ -287,6 +287,10 @@ func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
 		if msg, err = videoMessage(ctx, w.cli.Upload, m.Video, ci); err != nil {
 			return err
 		}
+	} else if m.Sticker != nil {
+		if msg, err = stickerMessage(ctx, w.cli.Upload, m.Sticker, ci); err != nil {
+			return err
+		}
 	} else if m.Document != nil {
 		up, err := w.cli.Upload(ctx, m.Document.Data, whatsmeow.MediaDocument)
 		if err != nil {
@@ -424,4 +428,31 @@ func videoMessage(ctx context.Context, upload uploadFunc, v *Video, ci *waE2E.Co
 		vm.Caption = proto.String(v.Caption)
 	}
 	return &waE2E.Message{VideoMessage: vm}, nil
+}
+
+const (
+	outgoingStickerLimit = 500 << 10
+	stickerSide          = 512
+)
+
+var (
+	errStickerInvalid = errors.New("invalid sticker message")
+	errStickerUpload  = errors.New("sticker upload failed")
+)
+
+// stickerMessage uploads a WebP sticker (as image media, the way WhatsApp keys stickers) and builds its message.
+func stickerMessage(ctx context.Context, upload uploadFunc, s *Sticker, ci *waE2E.ContextInfo) (*waE2E.Message, error) {
+	d := s.Data
+	if s.Mime != "image/webp" || len(d) < 12 || len(d) > outgoingStickerLimit || string(d[:4]) != "RIFF" || string(d[8:12]) != "WEBP" {
+		return nil, errStickerInvalid
+	}
+	up, err := upload(ctx, d, whatsmeow.MediaImage)
+	if err != nil {
+		return nil, errStickerUpload
+	}
+	return &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+		URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey,
+		FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+		Mimetype: proto.String(s.Mime), Width: proto.Uint32(stickerSide), Height: proto.Uint32(stickerSide), ContextInfo: ci,
+	}}, nil
 }

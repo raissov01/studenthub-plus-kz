@@ -243,12 +243,15 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
 			}
 		}
-		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil {
+		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil && r.Sticker == nil {
 			continue
 		}
 		parts := []string{r.Text}
 		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil && r.Video == nil {
 			parts = splitBubbles(r.Text)
+		}
+		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil {
+			parts = nil // a sticker-only reply
 		}
 		for i, part := range parts {
 			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio, Video: r.Video}
@@ -274,6 +277,16 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				}
 				log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
 				break
+			}
+		}
+		if r.Sticker != nil {
+			// after the text, never retried; a failure costs only the sticker
+			out := Outgoing{Sticker: r.Sticker}
+			if len(parts) == 0 {
+				quote(&out) // a sticker-only reply quotes the question (groups); after a text the text already does
+			}
+			if err := tr.Send(ctx, in.Chat, out); err != nil {
+				log.Warn("sticker send failed", "chat", shortHash(in.Chat), "key", r.Sticker.Key, "kind", stickerErrKind(err))
 			}
 		}
 	}
@@ -362,6 +375,19 @@ func handleJoined(ctx context.Context, log *slog.Logger, api *API, chat string) 
 		case <-time.After(time.Duration(attempt+1) * time.Second):
 		}
 	}
+}
+
+// stickerErrKind names a failed sticker send without its data or connection details.
+func stickerErrKind(err error) string {
+	switch {
+	case errors.Is(err, errStickerInvalid):
+		return "invalid"
+	case errors.Is(err, errStickerUpload):
+		return "upload"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return "timeout"
+	}
+	return "send"
 }
 
 // videoErrKind names a failed video send without its data or connection details.

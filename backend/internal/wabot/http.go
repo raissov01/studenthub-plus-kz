@@ -24,7 +24,7 @@ package wabot
 // Internal (the wabot container only; header X-WA-Bot-Secret = WA_BOT_SECRET, constant-time; refused with 404 when
 // the request came through the public proxy, i.e. carries X-Forwarded-For / X-Real-IP / Forwarded):
 //
-//	POST   /api/internal/wa/message    Incoming JSON (bot.go) -> {"replies":[{"text"?, "document"?:{fileName,mime,data(base64)}, "audio"?:{mime,data(base64),seconds}, "video"?:{key,caption,mime,data(base64),seconds,width,height,thumb(base64)} (text = the plain answer, sent alone if the video fails), "quote"?, "reaction"? (an allow-listed emoji for the incoming message; alone = reaction only, reaction.go)}]}
+//	POST   /api/internal/wa/message    Incoming JSON (bot.go) -> {"replies":[{"text"?, "document"?:{fileName,mime,data(base64)}, "audio"?:{mime,data(base64),seconds}, "video"?:{key,caption,mime,data(base64),seconds,width,height,thumb(base64)} (text = the plain answer, sent alone if the video fails), "quote"?, "reaction"? (an allow-listed emoji for the incoming message; alone = reaction only, reaction.go), "sticker"?:{key,mime,data(base64)} (sent after text; alone = sticker only, sticker.go)}]}
 //	POST   /api/internal/wa/outbox     {} -> {"messages":[{"id", "chat", "text"?, "document"?}]} (offered again after 2 minutes until acknowledged, 5 tries)
 //	POST   /api/internal/wa/outbox/ack {"ids":[…]} -> {"ok":true}: these were sent
 //	POST   /api/internal/wa/gone       {"chat":"…@g.us"} -> {"ok":true}: the bot left / cannot post; the group's timetable stops

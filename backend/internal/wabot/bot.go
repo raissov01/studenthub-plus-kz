@@ -68,6 +68,8 @@ type Reply struct {
 	// Reaction is an emoji (reaction.go allow-list) for the incoming message; alone it is a reaction-only reply, which an
 	// older transport skips as empty.
 	Reaction string `json:"reaction,omitempty"`
+	// Sticker is sent after Text (sticker.go); alone it is a sticker-only reply, which an older transport skips as empty.
+	Sticker *Sticker `json:"sticker,omitempty"`
 }
 
 func text(s string) []Reply { return []Reply{{Text: s}} }

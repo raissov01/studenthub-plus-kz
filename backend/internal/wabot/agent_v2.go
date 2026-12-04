@@ -178,6 +178,7 @@ type v2Turn struct {
 	examFailed bool            // the exam lookup for a code failed (timeout, AI limit): the request stays retryable
 	called     bool            // group: the bot was called (name, mention, reply), not a keyword-only match
 	reaction   string          // the emoji the react tool chose for the user's message ("" = none)
+	sticker    *Sticker        // the sticker the sticker tool chose (nil = none)
 
 	replies   []Reply
 	summaries []string
@@ -353,6 +354,12 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 	if e.reactOffered() {
 		desc, props := e.reactTool()
 		add(tool("react", desc, props, "emoji"), e.runReact)
+	}
+	if e.stickerOffered() {
+		if keys := stickersAvailable(); len(keys) > 0 {
+			desc, props := e.stickerTool(keys)
+			add(tool("sticker", desc, props, "key"), e.runSticker)
+		}
 	}
 	if !e.dry {
 		allowFn := toolAllow(ctx, e.s, e.senderKey)
@@ -794,19 +801,25 @@ func agentDeflect(lang string) string {
 		"I'm Siva, an AI assistant for students 🙂 What I run on is a secret. But study, timetables and exams are fair game, ask away!")
 }
 
-func (e *v2Turn) historyAnswer(lang string) string {
+func (e *v2Turn) historyAnswer(lang string) string { return e.historyAnswerOf(lang, e.replies) }
+
+// historyAnswerOf is historyAnswer for the replies as they are sent (with the turn's sticker on them).
+func (e *v2Turn) historyAnswerOf(lang string, replies []Reply) string {
 	if e.personal {
 		return tr(lang, "Жеке деректер көрсетілді (мәндері сақталмайды).", "Показаны личные данные (значения не сохраняются).", "Personal data was shown (the values are not stored).")
 	}
 	var parts []string
 	voice := false
-	for _, r := range e.replies {
+	for _, r := range replies {
 		if r.Video != nil {
 			parts = append(parts, howtoNote(r.Video.Key, lang)) // the note, never the text, the caption or the bytes
 			continue
 		}
 		if t := strings.TrimSpace(r.Text); t != "" {
 			parts = append(parts, t)
+		}
+		if r.Sticker != nil {
+			parts = append(parts, stickerNote(r.Sticker.Key, lang)) // the note, never the bytes
 		}
 		voice = voice || r.Audio != nil
 	}
@@ -1006,10 +1019,12 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		}
 		return text(agentUnavailable(lang)), true
 	}
-	if !res.Silent && !res.Final && isReactionNote(res.Text) {
-		res.Silent, res.Text = true, "" // a note copied from the history is never sent
+	if !res.Silent && !res.Final {
+		if res.Text = stripBotNotes(res.Text); res.Text == "" {
+			res.Silent = true // only a note copied from the history: never sent
+		}
 	}
-	if res.Silent && e.reaction == "" {
+	if res.Silent && !e.expressive() {
 		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
 		// never stored. Only a clear acknowledgement («рахмет», «ок», an emoji) is met with silence; any other message
 		// (a request, a question, a group code) gets the same «could not answer» as a failure.
@@ -1022,17 +1037,18 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	answer := ""
 	switch {
 	case res.Silent:
-		// the model reacted and wrote the silence marker: the reaction is the whole answer (the history keeps its note)
-		replies, answer = withReaction(nil, e.reaction), e.historyAnswer(lang)
+		// the model reacted or chose a sticker and wrote the silence marker: that is the whole answer (the history keeps its note)
+		replies = e.finishReplies(nil)
+		answer = e.historyAnswerOf(lang, replies)
 	case res.Final:
-		replies = withReaction(e.replies, e.reaction)
-		answer = e.historyAnswer(lang)
+		replies = e.finishReplies(e.replies)
+		answer = e.historyAnswerOf(lang, replies)
 	default:
 		out, fail := e.answerWithRetry(ctx, mode, user, actx, state, chat.Tone{}, res, false)
 		if fail != nil {
 			return fail, true
 		}
-		replies, answer = withReaction(text(out), e.reaction), out
+		replies, answer = e.finishReplies(text(out)), e.textWithNote(lang, out)
 	}
 	if len(replies) == 0 {
 		replies = text(agentUnavailable(lang))
@@ -1344,8 +1360,10 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	e.curText = userWithQuote(userWithMaterial(q, image, true), in.QuotedText)
 	res, err := e.run(ctx, chat.WAGroup, e.curText, actx, state, tone)
 	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
-	if err == nil && !res.Silent && !res.Final && isReactionNote(res.Text) {
-		res.Silent, res.Text = true, "" // a note copied from the history is never sent
+	if err == nil && !res.Silent && !res.Final {
+		if res.Text = stripBotNotes(res.Text); res.Text == "" {
+			res.Silent = true // only a note copied from the history: never sent
+		}
 	}
 	switch {
 	case err != nil:
@@ -1372,10 +1390,11 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		if addressed && !explicitVoice(q) && quizQuestion(q) {
 			return quote(tr(lang, "Квиз жасау үшін маған жекеге тақырыпты немесе Word/PDF/Excel файлын жіберіңіз.", "Для создания квиза напишите мне в личку тему или пришлите Word/PDF/Excel.", "To create a quiz, send me the topic or Word/PDF/Excel file in private."))
 		}
-		if e.reaction != "" {
-			// a reaction-only outcome: exactly one reply with the emoji and no text
-			groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
-			return withReaction(nil, e.reaction)
+		if e.expressive() {
+			// a reaction / sticker-only outcome: exactly one reply and no text
+			replies := e.finishReplies(nil)
+			groupRemember(ctx, s, req, in, addressed, q, e.historyAnswerOf(lang, replies))
+			return replies
 		}
 		return nil
 	case res.Final:
@@ -1402,16 +1421,17 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		// A tool's turn is remembered like a text answer, so the next turn sees what the bot asked or showed (groups have
 		// no personal tools; the answer is the shortened reply itself).
-		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
-		return withReaction(e.replies, e.reaction)
+		replies := e.finishReplies(e.replies)
+		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswerOf(lang, replies))
+		return replies
 	}
 	out, fail := e.answerWithRetry(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone, res, true)
 	if fail != nil {
 		resetLimit(ctx, dupKey)
 		return fail
 	}
-	groupRemember(ctx, s, req, in, addressed, q, out)
-	return []Reply{{Text: out, Quote: true, Reaction: e.reaction}}
+	groupRemember(ctx, s, req, in, addressed, q, e.textWithNote(lang, out))
+	return e.finishReplies([]Reply{{Text: out, Quote: true}})
 }
 
 func groupRemember(ctx context.Context, s Settings, req *ContextRequest, in Incoming, addressed bool, q, answer string) {

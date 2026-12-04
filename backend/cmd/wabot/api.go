@@ -26,6 +26,8 @@ type Reply struct {
 	Quote    bool      `json:"quote,omitempty"`
 	// Reaction is an emoji for the incoming message (sent after the text; alone it is a reaction-only reply).
 	Reaction string `json:"reaction,omitempty"`
+	// Sticker is sent after Text; alone it is a sticker-only reply.
+	Sticker *Sticker `json:"sticker,omitempty"`
 }
 
 // OutMsg is a queued proactive message (reminders etc.).
