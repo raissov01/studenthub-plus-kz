@@ -563,6 +563,7 @@ function JobView({ id }: { id: number }) {
         <p className="cafe-total"><span>{tt('Барлығы', 'Итого')}</span><b className="num">{money(j.total)}</b></p>
         <p className="small muted">{paymentLabel(j, tt)}{j.note ? ' · ' + j.note : ''}</p>
         {j.cancelReason && j.cancelReason !== 'student' ? <p className="small">{j.cancelReason === 'unpaid' ? tt('Төленбегендіктен болдырылмады.', 'Отменён: не оплачен.')
+          : j.cancelReason === 'unverified' ? tt('Тапсырыс жабылды: Kaspi төлемін 24 сағат ішінде тексеру мүмкін болмады. Ақша автоматты түрде қайтарылған жоқ. Төлеген болсаңыз, Kaspi түбіртегімен кассаға хабарласыңыз.', 'Заказ закрыт: оплату Kaspi не удалось проверить за 24 часа. Деньги автоматически не возвращались. Если вы платили, обратитесь на кассу с чеком Kaspi.')
           : j.cancelReason === 'price_rejected' ? tt('Жаңа бағадан бас тарттыңыз.', 'Вы отказались от новой цены.') : j.cancelReason}</p> : null}
         {j.files.length ? (
           <ul className="print-files">

@@ -496,7 +496,8 @@ function OrderView({ id }: { id: number }) {
         </div>
         <p className="cafe-total"><span>{tt('Барлығы', 'Итого')}</span><b className="num">{money(o.total)}</b></p>
         <p className="small muted">{paymentLabel(o, tt)}{o.note ? ' · ' + o.note : ''}</p>
-        {o.cancelReason && o.cancelReason !== 'student' ? <p className="small">{o.cancelReason === 'unpaid' ? tt('Төленбегендіктен болдырылмады.', 'Отменён: не оплачен.') : o.cancelReason}</p> : null}
+        {o.cancelReason && o.cancelReason !== 'student' ? <p className="small">{o.cancelReason === 'unpaid' ? tt('Төленбегендіктен болдырылмады.', 'Отменён: не оплачен.')
+          : o.cancelReason === 'unverified' ? tt('Тапсырыс жабылды: Kaspi төлемін 24 сағат ішінде тексеру мүмкін болмады. Ақша автоматты түрде қайтарылған жоқ. Төлеген болсаңыз, Kaspi түбіртегімен кассаға хабарласыңыз.', 'Заказ закрыт: оплату Kaspi не удалось проверить за 24 часа. Деньги автоматически не возвращались. Если вы платили, обратитесь на кассу с чеком Kaspi.') : o.cancelReason}</p> : null}
       </div>
       <ErrorLine err={err} />
       <div className="btn-row">

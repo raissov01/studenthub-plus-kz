@@ -158,6 +158,12 @@ export interface LedgerRow {
   summary: { items?: { qty: number; nameKk: string; nameRu: string }[]; lines?: { nameKk: string; nameRu: string; qty?: number }[]; pickupCode?: string; note?: string };
   status: string; statusRaw: string | null; statusSource: string; outcome: string | null; lastCheckedAt: string | null; paidAt: string | null;
   createdAt: string; resolvedAt: string | null; resolvedBy: number | null; resolveNote: string | null;
+  /** false while the payment is still being verified: the row is shown but cannot be marked resolved yet */
+  resolvable?: boolean;
+  /** the latest refund event of this operation in its order's audit trail; null when no refund was ever started */
+  refund?: string | null;
+  /** earlier «resolved» marks of a row that was opened again because the payment turned out to exist */
+  history?: { note: string; resolvedAt: string; resolvedBy: number | null; reopenedAt: string }[] | null;
 }
 
 type TT = (kk: string, ru: string) => string;
@@ -166,7 +172,17 @@ type TT = (kk: string, ru: string) => string;
 export function ledgerLabel(p: Pick<LedgerRow, 'status' | 'outcome'>, tt: TT): string {
   if (p.outcome === 'paid_no_order') return tt('Төленген, тапсырыс жоқ', 'Оплачено, заказа нет');
   if (p.outcome === 'amount_mismatch') return tt('Төленген, сома сәйкес емес', 'Оплачено, сумма не совпадает');
-  return tt('Төлем расталмаған', 'Оплата не подтверждена');
+  if (p.outcome === 'unverified_closed') return tt('Тексерілмеді, тапсырыс жабылды', 'Не проверено, заказ закрыт');
+  return tt('Төлем тексерілуде', 'Оплата проверяется');
+}
+
+/** whether money already went back for this operation ('' when no refund was ever started) */
+export function ledgerRefundLabel(refund: string | null | undefined, tt: TT): string {
+  if (!refund) return '';
+  if (refund === 'refunded') return tt('Ақша Kaspi арқылы қайтарылған', 'Деньги уже возвращены через Kaspi');
+  if (refund === 'refunded_manually') return tt('Ақшаны дүкен қолмен қайтарған', 'Магазин уже вернул деньги вручную');
+  if (refund === 'refund_manual') return tt('Қайтару дүкенге қолмен тапсырылған', 'Возврат передан магазину вручную');
+  return tt('Қайтару басталған, нәтижесі белгісіз: Kaspi Pay-ден тексеріңіз', 'Возврат начат, результат неизвестен: проверьте в Kaspi Pay');
 }
 
 /** The admin's list for one shop kind. Manual only: «Шешілді» stores who dealt with it and a note; it moves no
@@ -188,6 +204,8 @@ export function KaspiLedger({ kind }: { kind: 'cafe' | 'print' }) {
     <section className="section" id="kaspiLedger">
       <p className="small muted">{tt('Kaspi күйін оқи алмаған төлемдер және тапсырысқа түспеген ақша. Байланыс қалпына келгенде жүйе өзі қайта тексереді; қалғанын қолмен шешесіз. Бұл жерден ақша қайтарылмайды.',
         'Платежи, статус которых не удалось прочитать в Kaspi, и деньги, не попавшие в заказ. Когда связь восстановится, система перепроверит сама; остальное решается вручную. Возврата денег здесь нет.')}</p>
+      <p className="small muted">{tt('Тексеріліп жатқан төлемді шешілді деп белгілеуге болмайды: Kaspi жауап бергенде не 24 сағаттан кейін тапсырыс қайтарусыз жабылғанда белгілей аласыз. Шешілген жазба бойынша төлем кейін табылса, ол осы тізімге қайта шығады.',
+        'Платёж, который ещё проверяется, нельзя отметить решённым: это можно сделать после ответа Kaspi или через 24 часа, когда заказ закрывается без возврата. Если по решённой записи позже найдётся оплата, она снова появится в этом списке.')}</p>
       <Seg items={[['open', tt('Назар керек', 'Требуют внимания')], ['done', tt('Шешілген', 'Решённые')]]} cur={tab} onPick={setTab} />
       <ErrorLine err={q.err} />
       {!q.data ? (q.err ? null : <Loading />) : !q.data.payments.length ? <p className="small muted">{tt('Жазба жоқ', 'Записей нет')}</p> : (
@@ -200,9 +218,15 @@ export function KaspiLedger({ kind }: { kind: 'cafe' | 'print' }) {
               <p className="small muted">{(p.summary.items ?? []).map(l => `${l.qty} × ${name(l)}`).concat((p.summary.lines ?? []).map(l => name(l))).join(', ') || '—'}</p>
               <p className="tiny muted num">{tt('QR ашылды', 'QR открыт')}: {p.createdAt.slice(0, 10)} {hhmm(p.createdAt)} · {tt('операция', 'операция')} {p.operationId} · Kaspi: {p.status}{p.statusRaw ? ` (${p.statusRaw})` : ''}
                 {p.lastCheckedAt ? ` · ${tt('соңғы тексеру', 'последняя проверка')} ${p.lastCheckedAt.slice(0, 10)} ${hhmm(p.lastCheckedAt)}` : ''}</p>
+              {p.refund ? <p className="small urgent" data-ledger-refund={p.refund}>{ledgerRefundLabel(p.refund, tt)}</p> : null}
+              {(p.history ?? []).map((h, i) => (
+                <p className="small muted" key={i}>{tt('Бұрын шешілді деп белгіленген, төлем табылған соң қайта ашылды', 'Ранее отмечено решённым, открыто снова после найденной оплаты')} <span className="num">{h.resolvedAt.slice(0, 10)} {hhmm(h.resolvedAt)}</span>{h.resolvedBy ? <span className="num"> · #{h.resolvedBy}</span> : null}: {h.note}</p>
+              ))}
               {p.resolvedAt
                 ? <p className="small">{tt('Шешілді', 'Решено')} <span className="num">{p.resolvedAt.slice(0, 10)} {hhmm(p.resolvedAt)}</span>{p.resolvedBy ? <span className="num"> · #{p.resolvedBy}</span> : null}: {p.resolveNote}</p>
-                : <div className="btn-row"><button className="btn ghost" type="button" onClick={() => resolve(p)}>{tt('Шешілді деп белгілеу', 'Отметить решённым')}</button></div>}
+                : p.resolvable === false
+                  ? <p className="small muted" data-ledger-waiting>{tt('Әлі тексерілуде: Kaspi жауап бергенде не 24 сағаттан кейін шешілді деп белгілей аласыз.', 'Ещё проверяется: отметить решённым можно после ответа Kaspi или через 24 часа.')}</p>
+                  : <div className="btn-row"><button className="btn ghost" type="button" onClick={() => resolve(p)}>{tt('Шешілді деп белгілеу', 'Отметить решённым')}</button></div>}
             </article>
           ))}
         </div>
