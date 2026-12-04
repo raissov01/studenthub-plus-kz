@@ -103,8 +103,8 @@ operator or hand-over.
 | `LLM_EXPERT` | none (off) | `provider:model` of the stronger model, e.g. `anthropic:claude-sonnet-5-5`; unset = no hand-over, nothing else changes |
 | `LLM_EXPERT_FALLBACK` | none | the expert's own backup; never inherits `LLM_FALLBACK` |
 | `LLM_EXPERT_EFFORT` | `medium` | thinking effort of the expert (`low`, `medium`, `high`, `xhigh`, `max`, `off`) |
-| `LLM_EXPERT_DAILY` | `40` | granted hand-overs per Almaty day, all chats together; `0` switches the feature off |
-| `LLM_EXPERT_DAILY_CHAT` | `8` | the same, per chat; `0` switches the feature off |
+| `LLM_EXPERT_DAILY` | `15` | granted hand-overs per Almaty day, all chats together; `0` switches the feature off |
+| `LLM_EXPERT_DAILY_CHAT` | `5` | the same, per chat; `0` switches the feature off |
 
 Roll-back is `WA_AGENT_V2=false`: nothing else changes.
 
@@ -120,7 +120,8 @@ checking the student's own solution, a deep explanation, a long structured text)
 - In the step where it is called, other tool calls of the cheap model are NOT executed: the expert re-runs the turn.
 - The expert starts from the original messages (system prompt, context, history, user text) and gets all normal tools
   except `think_harder`, the same executors, limits and `Final` / `Silent` rules. It has its own bound of 3 model calls
-  (the last without tools), 60 s per call and 120 s in total.
+  (the last without tools), at most 4000 answer tokens per call, 75 s per call and 150 s in total (the expert call carries
+  its own `Request.Timeout`, so the router's 45 s `LLM_TIMEOUT_SEC` does not cut it; a backup shares that expert timeout).
 - Cost guard (`wabot/agent_expert.go`): counters per Almaty day in memory, `LLM_EXPERT_DAILY` for all chats and
   `LLM_EXPERT_DAILY_CHAT` for one chat (the chat is keyed by its hash, as in the other logs). A hand-over is counted only
   when it is granted. A restart resets the counters.
@@ -129,8 +130,9 @@ checking the student's own solution, a deep explanation, a long structured text)
   tool and then failed, the turn ends as it stands (`Final` if a Final tool ran, otherwise an upstream error): the cheap
   model does not re-run tools.
 - Hard bound: 4 cheap + 3 expert = 7 model calls per turn.
-- Log: `expert=no|denied|used expert_tokens=prompt/completion` on the `agent-v2` line (`denied` = asked, but the cheap
-  model answered), so the spend can be read from `docker logs`. `tokens=` stays the total of the turn.
+- Log: `expert=no|denied|failed|used expert_tokens=prompt/completion` on the `agent-v2` line (`denied` = asked, the cap said no;
+  `failed` = granted but the expert phase failed, the cheap model may then have answered). A truncated or empty expert
+  answer also logs `chat: expert answer unusable or cut: finish= empty= tokens_out= max=` (no text), so the spend can be read from `docker logs`. `tokens=` stays the total of the turn.
 
 ## Shadow mode
 

@@ -35,7 +35,7 @@ Request rules both adapters keep:
 | `LLM_EXPERT` | `provider:model` of the expert role (the stronger model a WhatsApp turn can be handed to) | none: the role is off |
 | `LLM_EXPERT_FALLBACK` | the expert's own backup | none |
 | `LLM_EXPERT_EFFORT` | thinking effort of the expert (`low`..`max`, `off`) | `medium` |
-| `LLM_EXPERT_DAILY`, `LLM_EXPERT_DAILY_CHAT` | caps of granted hand-overs per Almaty day (all chats / one chat), `0` = off | 40 / 8 |
+| `LLM_EXPERT_DAILY`, `LLM_EXPERT_DAILY_CHAT` | caps of granted hand-overs per Almaty day (all chats / one chat), `0` = off | 15 / 5 |
 | `LLM_TIMEOUT_SEC` | wait for the primary before trying the backup | 45 |
 | `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | endpoints | official |
 
@@ -56,7 +56,8 @@ the turn back to the cheap agent model, it never silently runs on some other pai
 
 Caveat: models that reject a forced `tool_choice` (Claude Sonnet 5.5, Opus 5.5) cannot serve roles whose calls pass a
 JSON `Schema` (the layer forces a tool for those, see `llm/anthropic.go`); the expert role only uses `tool_choice: auto`,
-so it is fine there.
+so it is fine there. The loop gives the expert call its own `Request.Timeout` (75 s), so the 45 s `LLM_TIMEOUT_SEC` cut
+on a primary with a backup does not apply to it; `LLM_EXPERT_FALLBACK` shares that timeout.
 
 ## Fallback rule
 
