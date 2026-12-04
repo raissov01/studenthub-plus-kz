@@ -16,6 +16,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // ---------- the shop's own Kaspi cashier session ----------
@@ -111,6 +112,21 @@ type KaspiAdmin struct {
 	Cashier func() CashierLogin
 	// Broken is called after a failed check (the caller marks the session broken and tells the managers).
 	Broken func(ctx context.Context, shopID int64, cause error)
+	// Recovered is called once a shop's session works again (a new login, a check that passed): the caller
+	// re-checks the payments nobody could verify meanwhile. Optional; runs in the background.
+	Recovered func(ctx context.Context, shopID int64)
+}
+
+func (k KaspiAdmin) recovered(ctx context.Context, shopIDs ...int64) {
+	if k.Recovered == nil {
+		return
+	}
+	bg := context.WithoutCancel(ctx)
+	safego.Go(k.Sessions.Name+": re-check after Kaspi login", func() {
+		for _, id := range shopIDs {
+			k.Recovered(bg, id)
+		}
+	})
 }
 
 func pathID(r *http.Request) (int64, bool) {
@@ -212,7 +228,9 @@ func (k KaspiAdmin) LoginVerify(w http.ResponseWriter, r *http.Request, u *auth.
 	}
 	hash := payments.PhoneHash(l.Phone, key)
 	t, col := k.Sessions.Table, k.Sessions.Key
+	working := []int64{id}
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		working = working[:1]
 		if _, err := tx.Exec(ctx, `insert into `+t+` (`+col+`, ciphertext, phone_hash, phone_masked, org_name, created_by)
 			values ($1, $2, $3, $4, $5, $6) on conflict (`+col+`) do update set ciphertext = excluded.ciphertext, phone_hash = excluded.phone_hash,
 			phone_masked = excluded.phone_masked, org_name = excluded.org_name, broken = false, last_error = null, created_by = excluded.created_by, updated_at = now()`,
@@ -250,6 +268,7 @@ func (k KaspiAdmin) LoginVerify(w http.ResponseWriter, r *http.Request, u *auth.
 			if _, err := tx.Exec(ctx, `update `+t+` set ciphertext = $2, broken = false, last_error = null, updated_at = now() where `+col+` = $1`, o.id, nct); err != nil {
 				return err
 			}
+			working = append(working, o.id)
 		}
 		return nil
 	})
@@ -258,6 +277,7 @@ func (k KaspiAdmin) LoginVerify(w http.ResponseWriter, r *http.Request, u *auth.
 		return
 	}
 	log.Printf("%s: admin %d logged in the Kaspi cashier of shop %d (%s)", k.Sessions.Name, u.ID, id, payments.MaskPhone(l.Phone))
+	k.recovered(ctx, working...)
 	httpx.JSON(w, http.StatusOK, map[string]any{"phoneMasked": payments.MaskPhone(l.Phone), "orgName": orgName})
 }
 
@@ -297,6 +317,7 @@ func (k KaspiAdmin) Check(w http.ResponseWriter, r *http.Request, _ *auth.User) 
 		_, err := tx.Exec(ctx, `update `+k.Sessions.Table+` set broken = false, last_error = null, updated_at = now() where `+k.Sessions.Key+` = $1`, id)
 		return err
 	})
+	k.recovered(ctx, id)
 	httpx.JSON(w, http.StatusOK, map[string]any{"active": true})
 }
 

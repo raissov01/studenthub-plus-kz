@@ -32,7 +32,7 @@ import {
   pollDays, pollInputs, pollLeft, pollView, POLL_DAYS, type PollDays,
   type CommentNode, type MuteTarget, type SocialMute, type CommentSort, type FeedPeriod, type FeedSort, type FeedTopic, type PostDraft, type ReactAction, type ReactionVariant,
   trustLock, type ReportReason, type SocialAuthor, type SocialComment, type SocialMe, type SocialPost, type SocialTopic, type SocialTopicRef,
-  KZ_HELPLINES, REPORT_REASONS, type SocialModeration,
+  KZ_HELPLINES, REASON_TEXT, REPORT_REASONS, type SocialModeration,
 } from '@/lib/social';
 
 export function SocialScreen() {
@@ -412,17 +412,6 @@ function share(id: string, title: string, tt: Tt, toast: (m: string) => void) {
 
 /* ---------- report and the item menu ---------- */
 
-const REASON_TEXT: Record<ReportReason, [string, string]> = {
-  spam: ['Спам не жарнама', 'Спам или реклама'],
-  abuse: ['Қорлау, дөрекілік', 'Оскорбления, грубость'],
-  bullying: ['Буллинг: біреуді әдейі қудалау', 'Травля: целенаправленные нападки на человека'],
-  personal_data: ['Жеке дерек: телефон, ЖСН, мекенжай', 'Личные данные: телефон, ИИН, адрес'],
-  self_harm: ['Өзіне зиян келтіру не дағдарыс белгісі', 'Признаки самоповреждения или кризиса'],
-  scam: ['Алаяқтық не жалған мүмкіндік', 'Мошенничество или фейковая возможность'],
-  cheating: ['Емтихан жауабы, академиялық алаяқтық', 'Ответы на экзамен, академическое мошенничество'],
-  wrong: ['Қате не ескі ақпарат', 'Неверная или устаревшая информация'],
-  other: ['Басқа себеп', 'Другая причина'],
-};
 
 /** after a «self-harm» report: the reporter sees whom to call. POST /report answers 204 without saying whether the item
     was hidden (a channel post never is, a report of a new account does not count, Deviation 30), so the card promises

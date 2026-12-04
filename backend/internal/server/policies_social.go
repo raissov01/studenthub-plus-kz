@@ -38,8 +38,8 @@ func init() {
 		"GET /api/cron/social-rec":                      {"cron (CRON_SECRET)", "no", "no (no input)", "social_feed"},
 		"GET /api/admin/social/queue":                   {"admin, moderator (admin_grants)", "no", "no (no input)", "social_feed"},
 		"POST /api/admin/social/{target}/{id}/decision": {"admin, moderator (admin_grants); not on an own item (own_submission); an admin's removal only by an admin", "yes", "yes", "social_feed"},
-		"GET /api/admin/social/appeals":                 {"admin", "no", "no (no input)", "social_feed"},
-		"POST /api/admin/social/appeals/{id}/decision":  {"admin (not on an own item)", "yes", "yes", "social_feed"},
+		"GET /api/admin/social/appeals":                 {"admin (open or decided appeals; report reasons and notes, never who reported)", "no", "yes", "social_feed"},
+		"POST /api/admin/social/appeals/{id}/decision":  {"admin (not on an own item); optional note to the author ≤ 500", "yes", "yes", "social_feed"},
 		"GET /api/admin/social/experiment":              {"admin", "no", "yes", "social_feed"},
 	} {
 		routePolicies[k] = v

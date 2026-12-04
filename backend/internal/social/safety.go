@@ -254,16 +254,20 @@ func reportReceipt(reporter int64, it item, outcome, key string) receipt {
 	return rc
 }
 
-// appealReceipt: the admin decided the author's appeal.
-func appealReceipt(it item, reversed bool, reason string, appealID int64) receipt {
+// appealReceipt: the admin decided the author's appeal; note is the admin's optional explanation to the author.
+func appealReceipt(it item, reversed bool, reason, note string, appealID int64) receipt {
 	return receipt{user: *it.owner, key: fmt.Sprintf("social-appeal:%d", appealID), link: it.link(), text: func(lang string) string {
+		extra := ""
+		if note != "" {
+			extra = "\n" + tr3(lang, "Әкімшінің түсіндірмесі: ", "Комментарий администратора: ", "The admin's note: ") + html.EscapeString(note)
+		}
 		if reversed {
 			return "<b>" + tr3(lang, "Қайта қарау: жазбаңыз қайтарылды", "Пересмотр: ваша запись восстановлена", "Review: your post is restored") + "</b>\n" +
-				tr3(lang, "Әкімші шешімді өзгертті. Рақмет, күттіңіз.", "Администратор изменил решение. Спасибо за ожидание.", "An admin changed the decision. Thanks for waiting.")
+				tr3(lang, "Әкімші шешімді өзгертті. Рақмет, күттіңіз.", "Администратор изменил решение. Спасибо за ожидание.", "An admin changed the decision. Thanks for waiting.") + extra
 		}
 		why := html.EscapeString(reasonLabel(lang, reason))
 		return "<b>" + tr3(lang, "Қайта қарау: шешім өзгеріссіз", "Пересмотр: решение оставлено", "Review: the decision stands") + "</b>\n" +
-			tr3(lang, "Себебі: "+why+". Бұл шешім түпкілікті.", "Причина: "+why+". Это решение окончательное.", "Reason: "+why+". This decision is final.")
+			tr3(lang, "Себебі: "+why+". Бұл шешім түпкілікті.", "Причина: "+why+". Это решение окончательное.", "Reason: "+why+". This decision is final.") + extra
 	}}
 }
 

@@ -445,7 +445,7 @@ func registerAccountHooks() {
 		"socialTopicFollows": "select * from social_topic_follows where user_id = app_user_id() order by created_at",
 		"socialReports":      "select * from social_reports where reporter_id = app_user_id() order by id",
 		// the student's appeals; who decided one (another account's id) is not the student's data
-		"socialAppeals":    "select id, post_id, comment_id, note, status, decided_at, created_at from social_appeals where user_id = app_user_id() order by id",
+		"socialAppeals":    "select id, post_id, comment_id, note, status, decision_note, decided_at, created_at from social_appeals where user_id = app_user_id() order by id",
 		"socialImages":     "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
 		"socialNotifyLast": "select post_id, sent_at from social_notify_last where user_id = app_user_id() order by sent_at",
 		// another student's account id is not the exporter's data: only whether a mute is of a student

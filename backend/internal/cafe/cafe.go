@@ -67,6 +67,14 @@ func noShowGrace() int     { return config.Int("CAFE_NO_SHOW_GRACE_MIN", 10) }
 func payTimeout() int      { return config.Int("CAFE_PAY_TIMEOUT_MIN", 10) }
 func unpaidCancelMin() int { return config.Int("CAFE_UNPAID_CANCEL_MIN", 30) }
 
+// unverifiedCloseHours: how long an order whose Kaspi payment could not be verified keeps waiting before it is
+// closed without a refund and handed to the admin list.
+func unverifiedCloseHours() int { return config.Int("CAFE_UNVERIFIED_CLOSE_HOURS", 24) }
+
+// restoreMaxLate: a late payment brings back an order cancelled as unpaid only while its pickup time is not
+// further in the past than this.
+const restoreMaxLate = 2 * time.Hour
+
 var (
 	MsgClosed     = httpx.Msg{KK: "Кофейня қазір тапсырыс қабылдамайды.", RU: "Кофейня сейчас не принимает заказы."}
 	MsgSlot       = httpx.Msg{KK: "Бұл уақыт қолжетімсіз. Басқа уақытты таңдаңыз.", RU: "Это время недоступно. Выберите другое."}
@@ -122,6 +130,7 @@ func Routes(mux httpx.Router) {
 	})
 	staffRoutes(h)
 	adminRoutes(h)
+	kaspiLedgerRoutes(mux)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {

@@ -301,6 +301,8 @@ var routePolicies = map[string]RoutePolicy{
 	"POST /api/admin/cafes/{id}/kaspi/login/verify":        {"admin", "yes", "yes", "cafe"},
 	"POST /api/admin/cafes/{id}/kaspi/check":               {"admin", "yes", "yes", "cafe"},
 	"DELETE /api/admin/cafes/{id}/kaspi":                   {"admin", "yes", "yes", "cafe"},
+	"GET /api/admin/kaspi/payments":                        {"admin (Kaspi payment ledger: unverified and paid-without-order operations; personal data)", "no", "yes", "cafe or print"},
+	"POST /api/admin/kaspi/payments/{id}/resolve":          {"admin (bookkeeping note only: moves no money, changes no order)", "yes", "yes", "cafe or print"},
 	"GET /api/print/shops":                                 {"anonymous", "no", "no (no input)", "print"},
 	"GET /api/print/shops/{id}":                            {"anonymous", "no", "yes", "print"},
 	"POST /api/print/uploads":                              {"signed-in (consented; magic bytes, 20 MB, daily file/byte quota; private file)", "yes (+ per-user upload limit)", "yes", "print"},

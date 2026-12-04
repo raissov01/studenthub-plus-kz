@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/shopkit"
 )
@@ -28,6 +29,20 @@ func adminRoutes(h func(string, http.HandlerFunc)) {
 	h("POST /api/admin/cafes/{id}/kaspi/login/verify", auth.Write(admin(kaspiAdmin.LoginVerify)))
 	h("POST /api/admin/cafes/{id}/kaspi/check", auth.Write(admin(kaspiAdmin.Check)))
 	h("DELETE /api/admin/cafes/{id}/kaspi", auth.Write(admin(kaspiAdmin.Logout)))
+}
+
+// kaspiLedgerRoutes: the admin list of Kaspi payments that need a person (shopkit.LedgerRoutes), for cafés and
+// print shops alike, so it answers while either feature is on (like the shared webhook).
+func kaspiLedgerRoutes(mux httpx.Router) {
+	shopkit.LedgerRoutes(func(pattern string, fn http.HandlerFunc) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !features.Enabled(Feature) && !features.Enabled("print") {
+				httpx.Error(w, r, http.StatusNotFound, "not_found", httpx.MsgNotFound)
+				return
+			}
+			fn(w, r)
+		})
+	})
 }
 
 // ---------- cafés ----------
@@ -332,4 +347,6 @@ var kaspiAdmin = shopkit.KaspiAdmin{
 	OrgID:    cafeExists,
 	Cashier:  func() shopkit.CashierLogin { return Cashier() },
 	Broken:   markBroken,
+	// a working session again: ask Kaspi about the payments nobody could verify meanwhile
+	Recovered: Recover,
 }

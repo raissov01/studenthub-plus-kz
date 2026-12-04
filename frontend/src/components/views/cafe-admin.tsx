@@ -6,7 +6,7 @@ import { useApp } from '@/components/app';
 import { Row, SectionHead, Seg } from '@/components/ui';
 import { AdminOnly, ErrorLine, Feature, Loading, errText, hhmm, useLoad } from '@/components/views/common';
 import { StaffMenu } from '@/components/views/cafe';
-import { AuditTrail, KaspiPanel, StaffPanel } from '@/components/views/shop-common';
+import { AuditTrail, KaspiLedger, KaspiPanel, StaffPanel } from '@/components/views/shop-common';
 import { useQueryId } from '@/components/views/subjects';
 import { api } from '@/lib/account';
 import { hoursLabel, money, paymentLabel, statusLabel, type Cafe, type Order } from '@/lib/cafe';
@@ -22,8 +22,8 @@ function AdminCafeBody() {
     <div className="cafe">
       <p className="note">{tt('Ақша әрқашан кофехананың өз Kaspi Pay шотына түседі. Біз тек кассир сессиясымен QR жасап, төлем күйін оқимыз.',
         'Деньги всегда идут на собственный Kaspi Pay-счёт кофейни. Мы только создаём QR через сессию кассира и читаем статус оплаты.')}</p>
-      <Seg items={[['cafes', tt('Кофеханалар', 'Кофейни')], ['orders', tt('Тапсырыстар', 'Заказы')]]} cur={tab} onPick={setTab} />
-      {tab === 'cafes' ? <Cafes /> : <Audit />}
+      <Seg items={[['cafes', tt('Кофеханалар', 'Кофейни')], ['orders', tt('Тапсырыстар', 'Заказы')], ['kaspi', tt('Kaspi төлемдері', 'Платежи Kaspi')]]} cur={tab} onPick={setTab} />
+      {tab === 'cafes' ? <Cafes /> : tab === 'orders' ? <Audit /> : <KaspiLedger kind="cafe" />}
     </div>
   );
 }
