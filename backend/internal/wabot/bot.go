@@ -84,6 +84,9 @@ var allow = ratelimit.Allow
 // resetLimit forgets a rate-limit counter (tests may replace it).
 var resetLimit = ratelimit.Reset
 
+// used reads a rate-limit counter without taking from it (tests may replace it).
+var used = ratelimit.Used
+
 func abuse(kind, chat, sender, msg string) {
 	log.Printf("wabot: refused %s chat=%s sender=%s msg=%s/%d", kind, chat, sender, excerptHash(msg), len([]rune(msg)))
 }

@@ -198,7 +198,7 @@ func TestStickerPrivateOnlyIsNotReplayed(t *testing.T) {
 	allStickers(t)
 	useModel(t, callStep("sticker", `{"key":"bravo"}`), sayStep("no_reply"))
 	who := nextChat(false)
-	in := Incoming{ID: "st-priv-2", Chat: who, Sender: who, Text: "мен сессияны жаптым!"}
+	in := Incoming{ID: "st-priv-2", Chat: who, Sender: who, Text: "сен керемет, жарайсың!"}
 	out := Handle(context.Background(), s, in)
 	if len(out) != 1 || out[0].Sticker == nil || out[0].Text != "" {
 		t.Fatalf("sticker only: %+v", out)
@@ -236,28 +236,12 @@ func TestStickerNoteEchoIsNeverSent(t *testing.T) {
 	}
 }
 
-func TestStickerNotForKeywordMatchesAndDryRuns(t *testing.T) {
+func TestStickerDryRunSetsNoMark(t *testing.T) {
 	s := v2env(t, true)
 	allStickers(t)
-	t.Setenv("WA_GROUP_KEYWORDS", "true")
-	m := useModel(t, callStep("sticker", `{"key":"luck"}`), callStep("no_reply", `{}`))
 	g := nextChat(true)
-	out := groupAgentV2(context.Background(), s, groupIn(g, nextChat(false), "ертең емтихан қашан?"), "ертең емтихан қашан?", false, true, "kk", s.HashHex("chat", g), nextChat(false))
-	if m.calls() == 0 || contains(m.toolNames(0), "sticker") {
-		t.Fatal("offered for a keyword-only match")
-	}
-	for _, r := range out {
-		if r.Sticker != nil {
-			t.Fatalf("sticker for a keyword match: %+v", out)
-		}
-	}
 	e := stickerTurn(s, g, true)
 	e.dry = true
-	for _, tl := range e.toolSet(context.Background()) {
-		if tl.Tool.Name == "sticker" {
-			t.Fatal("offered in a dry run")
-		}
-	}
 	if _, _ = e.runSticker(context.Background(), json.RawMessage(`{"key":"luck"}`)); e.sticker != nil {
 		t.Fatal("dry run sent a sticker")
 	}
@@ -270,32 +254,47 @@ func TestStickerLimits(t *testing.T) {
 	s := v2env(t, true)
 	allStickers(t)
 	g := nextChat(true)
-	run := func(key string) (*v2Turn, string) {
+	run := func(key string, send bool) (*Sticker, string) {
 		e := stickerTurn(s, g, true)
 		res, err := e.runSticker(context.Background(), json.RawMessage(`{"key":"`+key+`"}`))
 		if err != nil || res.Final || res.Silent {
 			t.Fatalf("run: %+v %v", res, err)
 		}
-		return e, res.Output
+		if e.sticker == nil {
+			return nil, res.Output
+		}
+		if !send {
+			return e.sticker, res.Output
+		}
+		out := e.finishReplies(context.Background(), nil)
+		if len(out) != 1 || out[0].Sticker == nil {
+			return nil, "dropped"
+		}
+		return out[0].Sticker, res.Output
+	}
+	// chosen but never sent: costs nothing
+	for i := 0; i < 5; i++ {
+		if st, _ := run("hello", false); st == nil {
+			t.Fatal("limited although nothing was sent")
+		}
 	}
 	// the same key at most once per 6 hours in a chat
-	if e, _ := run("hello"); e.sticker == nil {
+	if st, _ := run("hello", true); st == nil {
 		t.Fatal("first hello")
 	}
-	if e, out := run("hello"); e.sticker != nil || !strings.Contains(out, "not now") {
+	if st, out := run("hello", true); st != nil || !strings.Contains(out, "not now") {
 		t.Fatalf("repeat key: %q", out)
 	}
 	// 3 per chat per hour
-	if e, _ := run("thanks"); e.sticker == nil {
+	if st, _ := run("thanks", true); st == nil {
 		t.Fatal("second sticker")
 	}
-	if e, _ := run("done"); e.sticker == nil {
+	if st, _ := run("done", true); st == nil {
 		t.Fatal("third sticker")
 	}
-	if e, out := run("luck"); e.sticker != nil || !strings.Contains(out, "not now") {
+	if st, out := run("luck", true); st != nil || !strings.Contains(out, "not now") {
 		t.Fatalf("fourth in an hour: %q", out)
 	}
-	// the refused key did not burn its 6-hour mark
 	if !noticeOnce(context.Background(), stickerMark(s, g, "luck"), stickerRepeat) {
 		t.Fatal("over the hourly cap the key mark was set")
 	}

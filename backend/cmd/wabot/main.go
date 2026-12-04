@@ -224,9 +224,11 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 		return
 	}
 	reaction := ""
+	textFailed := false // a text that did not go (or a cancelled send): no sticker after it, no reaction for the turn
 	defer func() {
-		// after the text, so a failed reaction never costs the answer; with presence work Finish sends it last
-		if reaction != "" && !wk.SetReaction(reaction) {
+		// after the text, so a failed reaction never costs the answer; with presence work Finish sends it last. It goes
+		// on in, the message the reply quotes (the last one of a merged window).
+		if reaction != "" && !textFailed && !wk.SetReaction(in, reaction) {
 			sendReaction(ctx, log, tr, in, reaction)
 		}
 	}()
@@ -262,6 +264,7 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				select {
 				case <-time.After(bubbleGap()):
 				case <-ctx.Done():
+					textFailed = true
 					return
 				}
 			}
@@ -272,14 +275,16 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 					fallback := Outgoing{Text: out.Text, QuoteID: out.QuoteID, QuoteSender: out.QuoteSender, QuoteText: out.QuoteText}
 					if err := tr.Send(ctx, in.Chat, fallback); err != nil {
 						log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+						textFailed = true
 					}
 					break
 				}
 				log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+				textFailed = true
 				break
 			}
 		}
-		if r.Sticker != nil {
+		if r.Sticker != nil && !textFailed {
 			// after the text, never retried; a failure costs only the sticker
 			out := Outgoing{Sticker: r.Sticker}
 			if len(parts) == 0 {

@@ -65,7 +65,18 @@ func memLimits(t *testing.T) func(key string) {
 		delete(hits, key)
 		mu.Unlock()
 	}
-	t.Cleanup(func() { allow, resetLimit = old, oldReset })
+	oldUsed := used
+	used = func(_ context.Context, key string, _ time.Duration) int {
+		mu.Lock()
+		defer mu.Unlock()
+		for p := range deny {
+			if strings.HasPrefix(key, p) {
+				return 1 << 30
+			}
+		}
+		return hits[key]
+	}
+	t.Cleanup(func() { allow, resetLimit, used = old, oldReset, oldUsed })
 	return func(prefix string) { mu.Lock(); deny[prefix] = true; mu.Unlock() }
 }
 

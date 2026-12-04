@@ -122,14 +122,16 @@ func stickerMark(s Settings, chatID, key string) string {
 }
 
 // stickerOffered: the flag is on, the turn is real and the bot was called (private chats always are).
-func (e *v2Turn) stickerOffered() bool {
-	return stickersOn() && !e.dry && (!e.group || e.called)
+func (e *v2Turn) stickerOffered(ctx context.Context) bool {
+	return stickersOn() && !e.dry && !softGuarded(ctx) && (!e.group || e.called)
 }
+
+func (e *v2Turn) stickerHourKey() string { return "wa:stickers:" + e.s.HashHex("chat", e.in.Chat) }
 
 func (e *v2Turn) stickerTool(keys []string) (string, map[string]any) {
 	next := "send it with your text answer, or alone and then call no_reply"
 	if !e.group {
-		next = "send it with your text answer, or alone and then reply with just no_reply"
+		next = "a question or a request ALWAYS gets a text answer with it; only thanks, ok, a greeting, praise or an emoji may get the sticker alone (then reply with just no_reply)"
 	}
 	var meaning []string
 	for _, k := range keys {
@@ -148,7 +150,7 @@ func (e *v2Turn) runSticker(ctx context.Context, raw json.RawMessage) (chat.Agen
 		return chat.AgentToolResult{Output: "not sent: unknown sticker"}, nil
 	}
 	e.kinds = append(e.kinds, "sticker")
-	if e.dry || !e.stickerOffered() {
+	if e.dry || !e.stickerOffered(ctx) {
 		return chat.AgentToolResult{Output: "(dry-run) no sticker"}, nil
 	}
 	if e.sticker != nil {
@@ -160,17 +162,12 @@ func (e *v2Turn) runSticker(ctx context.Context, raw json.RawMessage) (chat.Agen
 		return unavailable, nil
 	}
 	notNow := chat.AgentToolResult{Output: "not now: no sticker is sent. Answer in words only if the message needs words, otherwise stay silent."}
-	mark := stickerMark(e.s, e.in.Chat, a.Key)
-	if !noticeOnce(ctx, mark, stickerRepeat) {
-		return notNow, nil
-	}
-	if ok, _ := allow(ctx, "wa:stickers:"+e.s.HashHex("chat", e.in.Chat), stickerPerHour, time.Hour); !ok {
-		resetLimit(ctx, mark)
+	// only looked at here: the marks are taken when the sticker really goes out (finishReplies)
+	if used(ctx, stickerMark(e.s, e.in.Chat, a.Key), stickerRepeat) > 0 || used(ctx, e.stickerHourKey(), time.Hour) >= stickerPerHour {
 		return notNow, nil
 	}
 	st, err := loadSticker(a.Key)
 	if err != nil {
-		resetLimit(ctx, mark)
 		log.Printf("wabot: sticker unavailable key=%s", a.Key)
 		return unavailable, nil
 	}
@@ -194,9 +191,38 @@ func withSticker(replies []Reply, st *Sticker, quote bool) []Reply {
 	return append(replies, Reply{Sticker: st, Quote: quote})
 }
 
-// finishReplies adds the turn's sticker and reaction to its replies.
-func (e *v2Turn) finishReplies(replies []Reply) []Reply {
+// finishReplies adds the turn's sticker and reaction to the replies that are about to be returned. Only here are the
+// limiter marks taken (the tools only look), so a reaction or sticker that is dropped on the way costs nothing; one that
+// loses a race for the last slot is dropped.
+func (e *v2Turn) finishReplies(ctx context.Context, replies []Reply) []Reply {
+	if e.sticker != nil {
+		mark := stickerMark(e.s, e.in.Chat, e.sticker.Key)
+		if !noticeOnce(ctx, mark, stickerRepeat) {
+			e.sticker = nil
+		} else if ok, _ := allow(ctx, e.stickerHourKey(), stickerPerHour, time.Hour); !ok {
+			resetLimit(ctx, mark)
+			e.sticker = nil
+		}
+	}
+	if e.reaction != "" {
+		if ok, _ := allow(ctx, e.reactKey(), reactPerHour, time.Hour); !ok {
+			e.reaction = ""
+		}
+	}
 	return withReaction(withSticker(replies, e.sticker, e.group), e.reaction)
+}
+
+// dropExtras forgets the turn's reaction and sticker (nothing of them is sent).
+func (e *v2Turn) dropExtras() { e.reaction, e.sticker = "", nil }
+
+// toolReplies are the replies of a turn a tool answered. A tool that produced nothing leaves none (the caller says it
+// could not answer) and the reaction or sticker is dropped with it: never a bare 👍 instead of an answer.
+func (e *v2Turn) toolReplies(ctx context.Context) []Reply {
+	if len(e.replies) == 0 {
+		e.dropExtras()
+		return nil
+	}
+	return e.finishReplies(ctx, e.replies)
 }
 
 // textWithNote is the history of a text answer: the text itself, with the sticker's note after it.

@@ -44,7 +44,8 @@ type work struct {
 	typing   bool
 	reacted  bool
 	finished bool
-	final    string // the reply's reaction: Finish sends it instead of clearing the ack
+	final    string   // the reply's reaction: Finish sends it instead of clearing the ack
+	finalIn  Incoming // the message it goes on (the last of a merged window; w.in is the first)
 }
 
 var noWork = &work{}
@@ -177,20 +178,21 @@ func (w *work) Finish() {
 	// the parent context may be cancelled at shutdown; cleanup gets its own short deadline
 	ctx := context.Background()
 	w.mu.Lock()
-	typing, reacted, final := w.typing, w.reacted, w.final
+	typing, reacted, final, finalIn := w.typing, w.reacted, w.final, w.finalIn
 	w.mu.Unlock()
 	if typing {
 		w.call(ctx, "paused", func(c context.Context) error { return w.p.Typing(c, w.in, false) })
 	}
 	if final != "" {
-		// the ack timer is stopped: the reply's emoji is the last reaction call, so nothing clears it afterwards
+		// the ack timer is stopped: the reply's emoji is set now, and on the ack's own message nothing clears it later
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := w.p.React(cctx, w.in, final)
+		err := w.p.React(cctx, finalIn, final)
 		cancel()
-		if err == nil {
-			return
+		if err != nil {
+			w.log.Warn("reaction failed", "chat", shortHash(w.in.Chat), "kind", reactErrKind(err))
+		} else if finalIn.ID == w.in.ID {
+			return // it replaced the ack
 		}
-		w.log.Warn("reaction failed", "chat", shortHash(w.in.Chat), "kind", reactErrKind(err))
 	}
 	if reacted {
 		emoji := ""
@@ -201,9 +203,9 @@ func (w *work) Finish() {
 	}
 }
 
-// SetReaction hands the reply's reaction to Finish, which sends it after stopping the ack timer (the 👀 removal cannot
-// wipe it). False when no presence work runs (noWork, or already finished): the caller sends it itself.
-func (w *work) SetReaction(emoji string) bool {
+// SetReaction hands the reply's reaction for message in to Finish, which sends it after stopping the ack timer (the 👀
+// removal cannot wipe it). False when no presence work runs (noWork, or already finished): the caller sends it itself.
+func (w *work) SetReaction(in Incoming, emoji string) bool {
 	if w == nil || w.p == nil {
 		return false
 	}
@@ -212,7 +214,7 @@ func (w *work) SetReaction(emoji string) bool {
 	if w.finished {
 		return false
 	}
-	w.final = emoji
+	w.final, w.finalIn = emoji, in
 	return true
 }
 

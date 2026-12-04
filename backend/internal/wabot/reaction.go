@@ -9,7 +9,6 @@ package wabot
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -32,20 +31,54 @@ func reactionNote(lang, emoji string) string {
 	return tr(lang, "[реакция: "+emoji+"]", "[реакция: "+emoji+"]", "[reaction: "+emoji+"]")
 }
 
-// reBotNote: a line that only repeats a reaction or sticker note (the model copies it from the history); never sent.
-var reBotNote = regexp.MustCompile(`(?i)^\[\s*(реакция|reaction|стикер|sticker)\s*:[^\]\n]{0,32}\]$`)
+// botNotes are the exact notes the history keeps (a reaction from the allow-list or a sticker label, in kk/ru/en).
+var botNotes = func() []string {
+	var out []string
+	for _, lang := range []string{"kk", "ru", "en"} {
+		for _, e := range append(append([]string{}, reactionEmojis...), "❤") {
+			out = append(out, reactionNote(lang, e))
+		}
+		for _, s := range stickerSet {
+			out = append(out, stickerNote(s.key, lang))
+		}
+	}
+	return out
+}()
 
-// stripBotNotes drops such note lines from the model's answer ("" = nothing else was written).
+// leadingBotNote is the length of the exact note a line starts with (case-insensitive), 0 = none.
+func leadingBotNote(l string) int {
+	for _, n := range botNotes {
+		if len(l) >= len(n) && strings.EqualFold(l[:len(n)], n) {
+			return len(n)
+		}
+	}
+	return 0
+}
+
+// stripBotNotes drops the notes the model copied from the history: a line that is a note, or a note at the start of a
+// line before the real text. Any other bracketed text («[Реакция: 2H₂ + O₂ → 2H₂O]») stays. "" = nothing else was written.
 func stripBotNotes(text string) string {
 	if !strings.Contains(text, "[") {
 		return text
 	}
 	lines := strings.Split(text, "\n")
 	kept := lines[:0]
+	changed := false
 	for _, l := range lines {
-		if !reBotNote.MatchString(strings.TrimSpace(l)) {
-			kept = append(kept, l)
+		t := strings.TrimSpace(l)
+		for n := leadingBotNote(t); n > 0; n = leadingBotNote(t) {
+			t, changed = strings.TrimSpace(t[n:]), true
 		}
+		if t == "" && strings.TrimSpace(l) != "" {
+			continue
+		}
+		if t != strings.TrimSpace(l) {
+			l = t
+		}
+		kept = append(kept, l)
+	}
+	if !changed {
+		return text
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
@@ -62,15 +95,24 @@ func normalizeReaction(s string) string {
 	return ""
 }
 
-// reactOffered: the flag is on, the turn is real and the bot was called (private chats always are).
-func (e *v2Turn) reactOffered() bool {
-	return reactionsOn() && !e.dry && (!e.group || e.called)
+// softGuarded: the turn runs under the soft guard (an insult, a prompt probe): no reaction or sticker then.
+func softGuarded(ctx context.Context) bool {
+	on, _ := ctx.Value(softGuardKey{}).(bool)
+	return on
 }
+
+// reactOffered: the flag is on, the turn is real, not under the soft guard, and the bot was called (private chats
+// always are).
+func (e *v2Turn) reactOffered(ctx context.Context) bool {
+	return reactionsOn() && !e.dry && !softGuarded(ctx) && (!e.group || e.called)
+}
+
+func (e *v2Turn) reactKey() string { return "wa:react:" + e.s.HashHex("chat", e.in.Chat) }
 
 func (e *v2Turn) reactTool() (string, map[string]any) {
 	next := "then answer in words if the message also needs words, or call no_reply if the reaction is the whole response"
 	if !e.group {
-		next = "then answer in words if the message also needs words, or reply with just no_reply if the reaction is the whole response"
+		next = "a question or a request ALWAYS gets a text answer after it; only thanks, ok, a greeting, praise or an emoji may get the reaction alone (then reply with just no_reply)"
 	}
 	desc := "Put ONE emoji reaction on the user's message when a reaction is the natural human response: thanks, praise, a greeting, good news, a joke; an apology or a complaint gets 🙏. Do NOT react to every ordinary question or request. At most one reaction per message. It does not answer by itself: " + next + "."
 	return desc, map[string]any{"emoji": pEnum("The reaction.", reactionEmojis...)}
@@ -89,13 +131,14 @@ func (e *v2Turn) runReact(ctx context.Context, raw json.RawMessage) (chat.AgentT
 		return chat.AgentToolResult{Output: "not sent: the emoji must be one of " + strings.Join(reactionEmojis, " ")}, nil
 	}
 	e.kinds = append(e.kinds, "react")
-	if e.dry || !e.reactOffered() {
+	if e.dry || !e.reactOffered(ctx) {
 		return chat.AgentToolResult{Output: "(dry-run) no reaction"}, nil
 	}
 	if e.reaction != "" {
 		return chat.AgentToolResult{Output: "already reacted to this message; do not react again"}, nil
 	}
-	if ok, _ := allow(ctx, "wa:react:"+e.s.HashHex("chat", e.in.Chat), reactPerHour, time.Hour); !ok {
+	// only looked at here: the count is taken when the reaction really goes out (finishReplies)
+	if used(ctx, e.reactKey(), time.Hour) >= reactPerHour {
 		return chat.AgentToolResult{Output: "not now: no reaction is sent. Answer in words only if the message needs words, otherwise stay silent."}, nil
 	}
 	e.reaction = emoji

@@ -185,37 +185,53 @@ func TestReactNoteWrittenAsTextIsNeverSent(t *testing.T) {
 	}
 }
 
-func TestReactNotOfferedForKeywordMatchesAndDryRuns(t *testing.T) {
+func TestReactAndStickerNotForUnaddressedGroupMessages(t *testing.T) {
+	for _, kw := range []string{"true", "false"} {
+		s := reactEnv(t)
+		allStickers(t)
+		t.Setenv("WA_GROUP_KEYWORDS", kw)
+		m := useModel(t, callStep("react", `{"emoji":"👍"}`), callStep("sticker", `{"key":"luck"}`), callStep("no_reply", `{}`))
+		ai := useAI(t)
+		ai.answer = "Ескі жол."
+		for _, text := range []string{"грантқа қалай өтінемін?", "ертең емтихан қашан?", "рахмет бәріне"} {
+			out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), text))
+			for _, r := range out {
+				if r.Reaction != "" || r.Sticker != nil {
+					t.Fatalf("keywords=%s %q: %+v", kw, text, out)
+				}
+			}
+		}
+		for i := 0; i < m.calls(); i++ {
+			if contains(m.toolNames(i), "react") || contains(m.toolNames(i), "sticker") {
+				t.Fatalf("keywords=%s: offered for an unaddressed message", kw)
+			}
+		}
+	}
+}
+
+func TestReactAndStickerNotInDryRunsOrSoftGuard(t *testing.T) {
 	s := reactEnv(t)
-	t.Setenv("WA_GROUP_KEYWORDS", "true")
-	m := useModel(t, callStep("react", `{"emoji":"👍"}`), callStep("no_reply", `{}`))
-	g, snd := nextChat(true), nextChat(false)
-	out := groupAgentV2(context.Background(), s, groupIn(g, nextChat(false), "ертең емтихан қашан?"), "ертең емтихан қашан?", false, true, "kk", s.HashHex("chat", g), snd)
-	if m.calls() == 0 || contains(m.toolNames(0), "react") {
-		t.Fatal("offered for a keyword-only match")
-	}
-	for _, r := range out {
-		if r.Reaction != "" {
-			t.Fatalf("reacted to a keyword-only match: %+v", out)
+	allStickers(t)
+	g := nextChat(true)
+	check := func(name string, ctx context.Context, e *v2Turn) {
+		for _, tl := range e.toolSet(ctx) {
+			if tl.Tool.Name == "react" || tl.Tool.Name == "sticker" {
+				t.Fatalf("%s: %s offered", name, tl.Tool.Name)
+			}
+		}
+		_, _ = e.runReact(ctx, json.RawMessage(`{"emoji":"👍"}`))
+		_, _ = e.runSticker(ctx, json.RawMessage(`{"key":"luck"}`))
+		if e.reaction != "" || e.sticker != nil {
+			t.Fatalf("%s: executor set %q %+v", name, e.reaction, e.sticker)
 		}
 	}
-	// dry run (shadow): not offered, and the executor itself never sets a reaction
-	e := &v2Turn{s: s, in: groupIn(g, snd, "x"), lang: "kk", group: true, called: true, dry: true, senderKey: "k"}
-	for _, tl := range e.toolSet(context.Background()) {
-		if tl.Tool.Name == "react" {
-			t.Fatal("offered in a dry run")
-		}
-	}
-	if res, _ := e.runReact(context.Background(), json.RawMessage(`{"emoji":"👍"}`)); e.reaction != "" || res.Final {
-		t.Fatalf("dry run reacted: %+v", res)
-	}
-	// a group turn that was not a call is not offered it either
-	e = &v2Turn{s: s, in: groupIn(g, snd, "x"), lang: "kk", group: true, senderKey: "k"}
-	for _, tl := range e.toolSet(context.Background()) {
-		if tl.Tool.Name == "react" {
-			t.Fatal("offered without a call")
-		}
-	}
+	dry := &v2Turn{s: s, in: groupIn(g, nextChat(false), "x"), lang: "kk", group: true, called: true, dry: true, senderKey: "k"}
+	check("dry run", context.Background(), dry)
+	check("not called", context.Background(), &v2Turn{s: s, in: groupIn(g, nextChat(false), "x"), lang: "kk", group: true, senderKey: "k"})
+	soft := withSoftGuard(context.Background())
+	check("soft guard group", soft, &v2Turn{s: s, in: groupIn(g, nextChat(false), "x"), lang: "kk", group: true, called: true, senderKey: "k"})
+	who := nextChat(false)
+	check("soft guard private", soft, &v2Turn{s: s, in: Incoming{Chat: who, Sender: who}, lang: "kk", senderKey: "k"})
 }
 
 func TestReactLimiter(t *testing.T) {
@@ -228,24 +244,158 @@ func TestReactLimiter(t *testing.T) {
 		if err != nil || res.Final || res.Silent {
 			t.Fatalf("run: %+v %v", res, err)
 		}
-		if e.reaction != "" {
-			got++
-		} else if !strings.Contains(res.Output, "not now") {
+		if e.reaction == "" && !strings.Contains(res.Output, "not now") {
 			t.Fatalf("over the cap: %q", res.Output)
+		}
+		if out := e.finishReplies(context.Background(), nil); len(out) == 1 && out[0].Reaction == "👍" {
+			got++
 		}
 	}
 	if got != reactPerHour {
 		t.Fatalf("reactions within the hour: %d, want %d", got, reactPerHour)
 	}
-	// another chat has its own cap
-	e := &v2Turn{s: s, in: groupIn(nextChat(true), nextChat(false), "x"), lang: "kk", group: true, called: true, senderKey: "k"}
-	if _, _ = e.runReact(context.Background(), json.RawMessage(`{"emoji":"👍"}`)); e.reaction != "👍" {
-		t.Fatal("another chat was limited")
+	// a reaction that is chosen but never returned costs nothing
+	g2 := nextChat(true)
+	for i := 0; i < reactPerHour+2; i++ {
+		e := &v2Turn{s: s, in: groupIn(g2, nextChat(false), "x"), lang: "kk", group: true, called: true, senderKey: "k"}
+		if _, _ = e.runReact(context.Background(), json.RawMessage(`{"emoji":"👍"}`)); e.reaction != "👍" {
+			t.Fatalf("turn %d: limited although nothing was sent", i)
+		}
 	}
 	// over the cap a group reaction-only turn stays silent
 	useModel(t, callStep("react", `{"emoji":"👍"}`), callStep("no_reply", `{}`))
 	if out := Handle(context.Background(), s, groupIn(g, nextChat(false), "Сива, рахмет")); len(out) != 0 {
 		t.Fatalf("over the cap: %+v", out)
+	}
+}
+
+func TestToolTurnWithoutRepliesDropsReactionAndSticker(t *testing.T) {
+	s := reactEnv(t)
+	allStickers(t)
+	who := nextChat(false)
+	e := &v2Turn{s: s, in: Incoming{Chat: who, Sender: who}, lang: "kk", senderKey: "k"}
+	_, _ = e.runReact(context.Background(), json.RawMessage(`{"emoji":"👍"}`))
+	_, _ = e.runSticker(context.Background(), json.RawMessage(`{"key":"done"}`))
+	if e.reaction == "" || e.sticker == nil {
+		t.Fatal("setup")
+	}
+	if out := e.toolReplies(context.Background()); out != nil || e.expressive() {
+		t.Fatalf("a Final turn without replies: %+v", out)
+	}
+	if e.historyAnswer("kk") != "" {
+		t.Fatalf("history of nothing: %q", e.historyAnswer("kk"))
+	}
+	if used(context.Background(), e.reactKey(), 0) != 0 || used(context.Background(), stickerMark(s, who, "done"), 0) != 0 {
+		t.Fatal("a dropped reaction/sticker took a limiter mark")
+	}
+}
+
+func TestPrivateQuestionNeverGetsOnlyReactionOrSticker(t *testing.T) {
+	s := reactEnv(t)
+	allStickers(t)
+	for _, step := range []string{`react|{"emoji":"👍"}`, `sticker|{"key":"wake"}`} {
+		name, args, _ := strings.Cut(step, "|")
+		useModel(t, callStep(name, args), sayStep("no_reply"))
+		who := nextChat(false)
+		out := Handle(context.Background(), s, Incoming{ID: "react-q-" + who, Chat: who, Sender: who, Text: "ертең сабақ бар ма"})
+		if len(out) != 1 || out[0].Text != agentUnavailable("kk") || out[0].Reaction != "" || out[0].Sticker != nil {
+			t.Fatalf("%s: %+v", name, out)
+		}
+		if used(context.Background(), "wa:react:"+s.HashHex("chat", who), 0) != 0 || used(context.Background(), stickerMark(s, who, "wake"), 0) != 0 {
+			t.Fatalf("%s: limiter taken", name)
+		}
+	}
+	// a greeting or praise may get one alone
+	for _, text := range []string{"сәлем", "Привет!", "жарайсың 🔥"} {
+		useModel(t, callStep("react", `{"emoji":"👍"}`), sayStep("no_reply"))
+		who := nextChat(false)
+		out := Handle(context.Background(), s, Incoming{ID: "react-g-" + who, Chat: who, Sender: who, Text: text})
+		if len(out) != 1 || out[0].Reaction != "👍" || out[0].Text != "" {
+			t.Fatalf("%q: %+v", text, out)
+		}
+	}
+	for _, q := range []string{"сәлем, кесте қайда?", "привет скинь расписание", "сәлем?"} {
+		if privateExpressiveOK(q) {
+			t.Fatalf("%q counted as a greeting", q)
+		}
+	}
+	// the private tool description keeps questions from getting a bare reaction
+	desc, _ := (&v2Turn{}).reactTool()
+	if !strings.Contains(desc, "question or a request ALWAYS gets a text answer") {
+		t.Fatalf("private description: %s", desc)
+	}
+}
+
+func TestGroupSilentGuardsWinOverReaction(t *testing.T) {
+	s := reactEnv(t)
+	for _, text := range []string{"Сива, менің бағаларым қандай?", "Сива, квиз жасап берші"} {
+		useModel(t, callStep("react", `{"emoji":"👍"}`), callStep("no_reply", `{}`))
+		g := nextChat(true)
+		out := Handle(context.Background(), s, groupIn(g, nextChat(false), text))
+		if len(out) != 1 || out[0].Text == "" || out[0].Reaction != "" {
+			t.Fatalf("%q: %+v", text, out)
+		}
+		if used(context.Background(), "wa:react:"+s.HashHex("chat", g), 0) != 0 {
+			t.Fatalf("%q: limiter taken", text)
+		}
+	}
+	// a timetable command is answered by its executor, not with a bare reaction
+	useModel(t, callStep("react", `{"emoji":"👍"}`), callStep("no_reply", `{}`))
+	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, кестені тоқтат"))
+	for _, r := range out {
+		if r.Reaction != "" {
+			t.Fatalf("timetable command: %+v", out)
+		}
+	}
+	if len(out) != 1 || out[0].Text == "" {
+		t.Fatalf("timetable command not answered: %+v", out)
+	}
+}
+
+func TestGroupReactionOnlyRepeatIsSilent(t *testing.T) {
+	s := reactEnv(t)
+	noCooldown(t) // past the sender cooldown, inside the 10-minute duplicate window
+	g, who := nextChat(true), nextChat(false)
+	useModel(t, callStep("react", `{"emoji":"❤️"}`), callStep("no_reply", `{}`))
+	if out := Handle(context.Background(), s, groupIn(g, who, "Сива, рахмет!")); len(out) != 1 || out[0].Reaction != "❤️" {
+		t.Fatalf("first: %+v", out)
+	}
+	m := useModel(t, sayStep("should not be called"))
+	if out := Handle(context.Background(), s, groupIn(g, who, "Сива, рахмет!")); len(out) != 0 {
+		t.Fatalf("repeat: %+v", out)
+	}
+	if m.calls() != 0 {
+		t.Fatal("the repeat reached the model")
+	}
+}
+
+func TestBotNoteFilter(t *testing.T) {
+	for in, want := range map[string]string{
+		"[реакция: ❤️]":                       "",
+		"[Реакция: 👍]":                        "",
+		"[reaction: 🙏]\nОк":                   "Ок",
+		"[реакция: ❤️] Рахмет!":               "Рахмет!",
+		"[стикер: Сәлем!] Сәлем, қалайсың?":   "Сәлем, қалайсың?",
+		"Жауап\n[sticker: Good luck!]":        "Жауап",
+		"[Реакция: 2H₂ + O₂ → 2H₂O]":          "[Реакция: 2H₂ + O₂ → 2H₂O]",
+		"Теңдеу:\n[Реакция: 2H₂ + O₂ → 2H₂O]": "Теңдеу:\n[Реакция: 2H₂ + O₂ → 2H₂O]",
+		"[стикер: бір нәрсе]":                 "[стикер: бір нәрсе]",
+		"[реакция: 🤡]":                        "[реакция: 🤡]",
+	} {
+		if got := stripBotNotes(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+	s := reactEnv(t)
+	useModel(t, sayStep("[реакция: ❤️] Рахмет саған да!"))
+	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, рахмет"))
+	if len(out) != 1 || out[0].Text != "Рахмет саған да!" {
+		t.Fatalf("leading note: %+v", out)
+	}
+	useModel(t, sayStep("Теңдеу:\n[Реакция: 2H₂ + O₂ → 2H₂O]"))
+	out = Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, сутегі жану теңдеуі"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "2H₂O") {
+		t.Fatalf("chemistry: %+v", out)
 	}
 }
 
