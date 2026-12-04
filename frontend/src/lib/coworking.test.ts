@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addDays, almatyDate, bookingDays, daySchedule, hm, minutesLeft, planMinWidth, seatState, seatStates, seatUrl, selectableHours, slotIso, slotStartMs,
+  addDays, almatyDate, bookingDays, daySchedule, effectiveDate, hm, minutesLeft, planMinWidth, seatState, seatStates, seatUrl, selectableHours, slotIso, slotStartMs,
   spaceName, splitMine,
 } from "./coworking";
 import type { Booking, BusyInterval } from "./coworking-api";
@@ -37,11 +37,24 @@ test("selectable hours: open hours and duration bound the start", () => {
   assert.deepEqual(selectableHours(SPACE, "2026-12-05", now, 2), [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
 });
 
-test("selectable hours: past slots drop out by the server clock, the current one lives 15 minutes", () => {
-  assert.deepEqual(selectableHours(SPACE, "2026-12-04", "2026-12-04T14:10:00+05:00", 1).slice(0, 3), [14, 15, 16]);
-  assert.deepEqual(selectableHours(SPACE, "2026-12-04", "2026-12-04T14:15:00+05:00", 1).slice(0, 2), [15, 16]);
-  assert.deepEqual(selectableHours(SPACE, "2026-12-04", "2026-12-04T20:30:00+05:00", 1), []);
-  assert.deepEqual(selectableHours(SPACE, "2026-12-04", "2026-12-04T19:30:00+05:00", 2), []);
+test("selectable hours: the running hour stays bookable until it ends, earlier ones drop out by the server clock", () => {
+  const h = (now: string, hours = 1) => selectableHours(SPACE, "2026-12-04", now, hours);
+  assert.deepEqual(h("2026-12-04T14:10:00+05:00").slice(0, 3), [14, 15, 16]);
+  assert.deepEqual(h("2026-12-04T14:15:00+05:00").slice(0, 2), [14, 15], "past the old 15-minute mark: still bookable");
+  assert.deepEqual(h("2026-12-04T14:59:59+05:00").slice(0, 2), [14, 15]);
+  assert.deepEqual(h("2026-12-04T15:00:00+05:00").slice(0, 2), [15, 16], "the hour is over at 15:00");
+  assert.deepEqual(h("2026-12-04T20:30:00+05:00"), [20]);
+  assert.deepEqual(h("2026-12-04T21:00:00+05:00"), []);
+  assert.deepEqual(h("2026-12-04T19:30:00+05:00", 2), [19], "two hours from the running 19:00 slot fit before closing");
+  assert.deepEqual(h("2026-12-04T20:30:00+05:00", 2), [], "20:00 + 2h passes closing");
+});
+
+test("selected date moves to the server's today once the pick is in the past (page open over midnight)", () => {
+  assert.equal(effectiveDate(null, "2026-12-04T10:00:00+05:00"), null);
+  assert.equal(effectiveDate("2026-12-05", "2026-12-04T10:00:00+05:00"), "2026-12-05");
+  assert.equal(effectiveDate("2026-12-04", "2026-12-04T23:59:00+05:00"), "2026-12-04");
+  assert.equal(effectiveDate("2026-12-04", "2026-12-05T00:01:00+05:00"), null);
+  assert.equal(effectiveDate("2026-12-04", null), "2026-12-04", "no server answer yet: keep the pick");
 });
 
 test("selectable hours: nothing outside the window", () => {

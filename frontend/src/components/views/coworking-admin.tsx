@@ -35,9 +35,9 @@ function AdminInner() {
   const sel = spaces.find(s => s.id === selId) ?? spaces[0] ?? null;
   const add = () => openSheet(<SpaceForm onDone={q.reload} />);
   const remove = (s: AdminSpace) => openSheet(
-    <ConfirmSheet msg={tt(`«${spaceName(s, lang)}» коворкингін жоясыз ба? Орындары мен брондаулары да өшеді.`, `Удалить коворкинг «${spaceName(s, lang)}»? Места и брони тоже удалятся.`)}
+    <ConfirmSheet msg={tt(`«${spaceName(s, lang)}» коворкингін жоясыз ба? Брондары жоқ болса — орындарымен жойылады, брондары болса — тек өшіріледі (жасырылады). Белсенді брондаулар бас тартылады.`, `Удалить коворкинг «${spaceName(s, lang)}»? Если броней нет — он удалится вместе с местами, если есть — будет только выключен. Активные брони будут отменены.`)}
       yes={async () => {
-        try { const r = await adminDeleteSpace(s.id, lang); toast(r.soft ? tt('Брондары бар: жойылмады, өшірілді (жасырылды).', 'Есть брони: не удалено, а выключено.') : tt('Жойылды', 'Удалено')); setSelId(null); } catch (e) { toast(adminErr(e, tt)); }
+        try { const r = await adminDeleteSpace(s.id, lang); toast((r.soft ? tt('Брондары бар: жойылмады, өшірілді (жасырылды).', 'Есть брони: не удалено, а выключено.') : tt('Жойылды', 'Удалено')) + cancelledNote(r.cancelled_bookings, tt)); setSelId(null); } catch (e) { toast(adminErr(e, tt)); }
         q.reload();
       }} />,
   );
@@ -91,6 +91,10 @@ function adminErr(e: unknown, tt: (kk: string, ru: string) => string): string {
   }
   return errText(e);
 }
+/** «n active bookings were cancelled» after an action that switched something off */
+const cancelledNote = (n: number | undefined, tt: (kk: string, ru: string) => string) =>
+  n ? ' ' + tt(`Бас тартылған белсенді брондау: ${n}.`, `Отменено активных броней: ${n}.`) : '';
+const WARN_CANCEL = ['Белсенді брондаулар бас тартылады: студенттер брондарынан айырылады.', 'Активные брони будут отменены: студенты потеряют свои места.'] as const;
 const num = (v: string) => (v.trim() === '' ? NaN : Number(v));
 
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
@@ -108,7 +112,9 @@ function SpaceForm({ space, onDone }: { space?: AdminSpace; onDone: () => void }
   const [err, setErr] = useState('');
   const set = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v });
   const open = num(f.open_hour), close = num(f.close_hour), lw = num(f.layout_w), lh = num(f.layout_h);
-  const ok = /^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug) && f.name_kk.trim().length >= 2 && Number.isInteger(open) && Number.isInteger(close)
+  const len = (v: string) => v.trim().length;
+  const ok = /^[a-z0-9][a-z0-9-]{1,47}$/.test(f.slug) && len(f.name_kk) >= 2 && len(f.name_kk) <= 120 && len(f.name_ru) >= 2 && len(f.name_ru) <= 120
+    && (len(f.name_en) === 0 || len(f.name_en) >= 2) && Number.isInteger(open) && Number.isInteger(close)
     && open >= 0 && close <= 24 && open < close && lw >= 100 && lw <= 5000 && lh >= 100 && lh <= 5000;
   const submit = async () => {
     setBusy(true); setErr('');
@@ -117,8 +123,8 @@ function SpaceForm({ space, onDone }: { space?: AdminSpace; onDone: () => void }
       open_hour: open, close_hour: close, layout_w: lw, layout_h: lh, active: f.active,
     };
     try {
-      if (space) await adminUpdateSpace(space.id, body, lang); else await adminCreateSpace(body, lang);
-      closeSheet(); toast(tt('Сақталды', 'Сохранено')); onDone();
+      const r = space ? await adminUpdateSpace(space.id, body, lang) : await adminCreateSpace(body, lang);
+      closeSheet(); toast(tt('Сақталды', 'Сохранено') + cancelledNote((r as { cancelled_bookings?: number }).cancelled_bookings, tt)); onDone();
     } catch (e) { setErr(adminErr(e, tt)); } finally { setBusy(false); }
   };
   return (
@@ -127,7 +133,7 @@ function SpaceForm({ space, onDone }: { space?: AdminSpace; onDone: () => void }
       <Field id="cwSlug" label={tt('Сілтеме атауы (латынша, мысалы main-hall)', 'Адрес (латиницей, например main-hall)')}>
         <input className="input" id="cwSlug" maxLength={60} value={f.slug} onChange={e => set('slug', e.target.value.toLowerCase())} required /></Field>
       <Field id="cwNameKk" label={tt('Атауы (қазақша)', 'Название (на казахском)')}><input className="input" id="cwNameKk" maxLength={120} value={f.name_kk} onChange={e => set('name_kk', e.target.value)} required /></Field>
-      <Field id="cwNameRu" label={tt('Атауы (орысша)', 'Название (на русском)')}><input className="input" id="cwNameRu" maxLength={120} value={f.name_ru} onChange={e => set('name_ru', e.target.value)} /></Field>
+      <Field id="cwNameRu" label={tt('Атауы (орысша)', 'Название (на русском)')}><input className="input" id="cwNameRu" maxLength={120} value={f.name_ru} onChange={e => set('name_ru', e.target.value)} required /></Field>
       <Field id="cwNameEn" label={tt('Атауы (ағылшынша)', 'Название (на английском)')}><input className="input" id="cwNameEn" maxLength={120} value={f.name_en} onChange={e => set('name_en', e.target.value)} /></Field>
       <Field id="cwLoc" label={tt('Орналасқан жері', 'Где находится')}><input className="input" id="cwLoc" maxLength={160} value={f.location} onChange={e => set('location', e.target.value)} /></Field>
       <div className="cw-grid2">
@@ -137,6 +143,7 @@ function SpaceForm({ space, onDone }: { space?: AdminSpace; onDone: () => void }
         <Field id="cwLh" label={tt('Жоспар биіктігі', 'Высота плана')}><input className="input" id="cwLh" type="number" min="100" max="5000" step="1" value={f.layout_h} onChange={e => set('layout_h', e.target.value)} /></Field>
       </div>
       <label className="check"><input type="checkbox" checked={f.active} onChange={e => set('active', e.target.checked)} /><span className="small">{tt('Студенттерге көрсету', 'Показывать студентам')}</span></label>
+      {space && ((space.active && !f.active) || open !== space.open_hour || close !== space.close_hour) ? <p className="small urgent" id="cwCancelWarn" role="status">{tt(...WARN_CANCEL)}</p> : null}
       <ErrorLine err={err} />
       <div className="btn-row">
         <button className="btn ghost" type="button" onClick={closeSheet}>{tt('Бас тарту', 'Отмена')}</button>
@@ -179,7 +186,8 @@ function SeatForm({ space, seat, onDone }: { space: AdminSpace; seat?: AdminSeat
   const [err, setErr] = useState('');
   const set = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v });
   const x = num(f.x), y = num(f.y), w = num(f.w), h = num(f.h);
-  const inside = x >= 0 && y >= 0 && w >= 1 && h >= 1 && x + w <= space.layout_w && y + h <= space.layout_h;
+  const whole = [x, y, w, h].every(Number.isInteger);
+  const inside = whole && x >= 0 && y >= 0 && w >= 1 && h >= 1 && x + w <= space.layout_w && y + h <= space.layout_h;
   const ok = f.label.trim().length > 0 && f.label.trim().length <= 20 && inside;
   const others = space.seats.filter(s => s.id !== seat?.id);
   const preview = [...others.map(s => ({ ...s })), { label: f.label || '?', x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, w: Number.isFinite(w) ? w : 0, h: Number.isFinite(h) ? h : 0 }];
@@ -187,8 +195,8 @@ function SeatForm({ space, seat, onDone }: { space: AdminSpace; seat?: AdminSeat
     setBusy(true); setErr('');
     const body: SeatInput = { label: f.label.trim(), capacity: f.capacity === '2' ? 2 : 1, x, y, w, h, has_socket: f.has_socket, active: f.active };
     try {
-      if (seat) await adminUpdateSeat(seat.id, body, lang); else await adminCreateSeat(space.id, body, lang);
-      closeSheet(); toast(tt('Сақталды', 'Сохранено')); onDone();
+      const r = seat ? await adminUpdateSeat(seat.id, body, lang) : await adminCreateSeat(space.id, body, lang);
+      closeSheet(); toast(tt('Сақталды', 'Сохранено') + cancelledNote((r as { cancelled_bookings?: number }).cancelled_bookings, tt)); onDone();
     } catch (e) { setErr(adminErr(e, tt)); } finally { setBusy(false); }
   };
   return (
@@ -201,12 +209,13 @@ function SeatForm({ space, seat, onDone }: { space: AdminSpace; seat?: AdminSeat
           <select className="input" id="cwSeatCap" value={f.capacity} onChange={e => set('capacity', e.target.value)}>
             <option value="1">{tt('1 адам', '1 человек')}</option><option value="2">{tt('2 адам (үстел)', '2 человека (стол)')}</option>
           </select></Field>
-        <Field id="cwSeatX" label="x"><input className="input" id="cwSeatX" type="number" min="0" step="any" value={f.x} onChange={e => set('x', e.target.value)} /></Field>
-        <Field id="cwSeatY" label="y"><input className="input" id="cwSeatY" type="number" min="0" step="any" value={f.y} onChange={e => set('y', e.target.value)} /></Field>
-        <Field id="cwSeatW" label={tt('Ені (w)', 'Ширина (w)')}><input className="input" id="cwSeatW" type="number" min="0" step="any" value={f.w} onChange={e => set('w', e.target.value)} /></Field>
-        <Field id="cwSeatH" label={tt('Биіктігі (h)', 'Высота (h)')}><input className="input" id="cwSeatH" type="number" min="0" step="any" value={f.h} onChange={e => set('h', e.target.value)} /></Field>
+        <Field id="cwSeatX" label="x"><input className="input" id="cwSeatX" type="number" min="0" step="1" value={f.x} onChange={e => set('x', e.target.value)} /></Field>
+        <Field id="cwSeatY" label="y"><input className="input" id="cwSeatY" type="number" min="0" step="1" value={f.y} onChange={e => set('y', e.target.value)} /></Field>
+        <Field id="cwSeatW" label={tt('Ені (w)', 'Ширина (w)')}><input className="input" id="cwSeatW" type="number" min="1" step="1" value={f.w} onChange={e => set('w', e.target.value)} /></Field>
+        <Field id="cwSeatH" label={tt('Биіктігі (h)', 'Высота (h)')}><input className="input" id="cwSeatH" type="number" min="1" step="1" value={f.h} onChange={e => set('h', e.target.value)} /></Field>
       </div>
-      {!inside ? <p className="small urgent" role="alert">{tt(`Орын жоспар шегінде болуы керек: ${space.layout_w} × ${space.layout_h}`, `Место должно помещаться в план: ${space.layout_w} × ${space.layout_h}`)}</p> : null}
+      {!inside ? <p className="small urgent" role="alert">{tt(`Орын жоспар шегінде болуы керек: ${space.layout_w} × ${space.layout_h}. x, y, w, h — бүтін сандар.`, `Место должно помещаться в план: ${space.layout_w} × ${space.layout_h}. x, y, w, h — целые числа.`)}</p> : null}
+      {seat && seat.active && !f.active ? <p className="small urgent" id="cwCancelWarn" role="status">{tt(...WARN_CANCEL)}</p> : null}
       <label className="check"><input type="checkbox" checked={f.has_socket} onChange={e => set('has_socket', e.target.checked)} /><span className="small">{tt('Розетка бар', 'Есть розетка')}</span></label>
       <label className="check"><input type="checkbox" checked={f.active} onChange={e => set('active', e.target.checked)} /><span className="small">{tt('Брондауға ашық', 'Доступно для брони')}</span></label>
       <ErrorLine err={err} />
@@ -245,8 +254,8 @@ function SeatsPanel({ space, onChanged }: { space: AdminSpace; onChanged: () => 
                     yesLabel={tt('Иә, жаңарту', 'Да, обновить')} yes={() => { void run(() => adminRotateQr(s.id, lang), tt('QR жаңартылды', 'QR обновлён')); }} />,
                 )}>{tt('QR жаңарту', 'Обновить QR')}</button>
                 <button className="btn ghost danger" type="button" onClick={() => openSheet(
-                  <ConfirmSheet msg={tt(`${s.label} орнын жоясыз ба?`, `Удалить место ${s.label}?`)} yes={() => { void (async () => {
-                    try { const r = await adminDeleteSeat(s.id, lang); toast(r.soft ? tt('Брондары бар: орын жойылмады, өшірілді.', 'Есть брони: место не удалено, а выключено.') : tt('Жойылды', 'Удалено')); } catch (e) { toast(adminErr(e, tt)); }
+                  <ConfirmSheet msg={tt(`${s.label} орнын жоясыз ба? Брондары жоқ болса — жойылады, брондары болса — тек өшіріледі. Белсенді брондаулар бас тартылады.`, `Удалить место ${s.label}? Если броней нет — оно удалится, если есть — будет только выключено. Активные брони будут отменены.`)} yes={() => { void (async () => {
+                    try { const r = await adminDeleteSeat(s.id, lang); toast((r.soft ? tt('Брондары бар: орын жойылмады, өшірілді.', 'Есть брони: место не удалено, а выключено.') : tt('Жойылды', 'Удалено')) + cancelledNote(r.cancelled_bookings, tt)); } catch (e) { toast(adminErr(e, tt)); }
                     onChanged();
                   })(); }} />,
                 )}>{tt('Жою', 'Удалить')}</button>
