@@ -19,7 +19,7 @@ function useNav(): { primary: Item[]; groups: [string, string, Item[]][] } {
   const { tt } = useApp();
   const acc = useAccount();
   const f = {
-    cafe: useFeature('cafe'), print: useFeature('print'), clubs: useFeature('clubs'), feeds: useFeature('feeds'), market: useFeature('market'),
+    cafe: useFeature('cafe'), print: useFeature('print'), clubs: useFeature('clubs'), coworking: useFeature('coworking'), feeds: useFeature('feeds'), market: useFeature('market'),
     verify: useFeature('verify'), social: useFeature('social_feed'), katu: useFeature('katu_timetable'), docreq: useFeature('docreq'), dean: useFeature('deandash'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
   };
   const surveys = useFeature('surveys'), feedback = useFeature('feedback'), wellbeing = useFeature('wellbeing');
@@ -59,6 +59,7 @@ function useNav(): { primary: Item[]; groups: [string, string, Item[]][] } {
     ...(f.cafe ? [{ view: 'admin:cafe', icon: 'cup' as IconName, label: tt('Кофеханалар', 'Кофейни') }] : []),
     ...(f.print ? [{ view: 'admin:print', icon: 'file' as IconName, label: tt('Полиграфиялар', 'Полиграфии') }] : []),
     ...(f.clubs ? [{ view: 'admin:clubs', icon: 'user' as IconName, label: tt('Клубтар', 'Клубы') }] : []),
+    ...(f.coworking ? [{ view: 'admin:coworking', icon: 'building' as IconName, label: tt('Коворкингтер', 'Коворкинги') }] : []),
     ...(f.b2b ? [{ view: 'admin:employers', icon: 'briefcase' as IconName, label: tt('Жұмыс берушілер', 'Работодатели') },
       { view: 'admin:staff', icon: 'cap' as IconName, label: tt('Университет қызметкерлері', 'Сотрудники университетов') }] : []),
     ...(f.amb ? [{ view: 'admin:ambassadors', icon: 'award' as IconName, label: tt('Амбассадорлар', 'Амбассадоры') }] : []),

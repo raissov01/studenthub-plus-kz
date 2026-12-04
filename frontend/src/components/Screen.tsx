@@ -30,6 +30,7 @@ import { QAScreen } from '@/components/views/qa';
 import { RoommatesScreen } from '@/components/views/roommates';
 import { CampusScreen } from '@/components/views/campus-feed';
 import { ClubScreen, ClubsScreen } from '@/components/views/clubs';
+import { CoworkingScreen } from '@/components/views/coworking';
 import { GroupScreen } from '@/components/views/group';
 import { BoothScreen } from '@/components/views/fairs';
 import { parseView } from '@/lib/routes';
@@ -70,6 +71,7 @@ const AdminCafe = dynamic(() => import('@/components/views/cafe-admin').then(m =
 const AdminPrint = dynamic(() => import('@/components/views/print-admin').then(m => m.AdminPrint), { loading: () => <ScreenLoading /> });
 const VoiceStaff = dynamic(() => import('@/components/views/voice').then(m => m.VoiceStaff), { loading: () => <ScreenLoading /> });
 const AdminClubs = dynamic(() => import('@/components/views/clubs').then(m => m.AdminClubs), { loading: () => <ScreenLoading /> });
+const AdminCoworking = dynamic(() => import('@/components/views/coworking-admin').then(m => m.AdminCoworking), { loading: () => <ScreenLoading /> });
 const VerifyQueue = dynamic(() => import('@/components/views/verify').then(m => m.VerifyQueue), { loading: () => <ScreenLoading /> });
 const DocQueue = dynamic(() => import('@/components/views/docreq').then(m => m.DocQueue), { loading: () => <ScreenLoading /> });
 const DeanDash = dynamic(() => import('@/components/views/deandash').then(m => m.DeanDash), { loading: () => <ScreenLoading /> });
@@ -114,6 +116,7 @@ function adminScreen(prm: string) {
   if (prm === 'cafe' || prm.startsWith('cafe?')) return <AdminCafe />;
   if (prm === 'print' || prm.startsWith('print?')) return <AdminPrint />;
   if (prm === 'clubs') return <AdminClubs />;
+  if (prm === 'coworking') return <AdminCoworking />;
   if (prm === 'feeds') return <AdminFeeds />;
   if (prm === 'content' || prm.startsWith('content/') || prm.startsWith('content?')) return <AdminContent prm={prm} />;
   return <NotFound />;
@@ -181,6 +184,7 @@ export function Screen({ v }: { v: string }) {
     case 'feed': return <SocialScreen />;
     case 'roommates': return <RoommatesScreen />;
     case 'clubs': return <ClubsScreen />;
+    case 'coworking': return <CoworkingScreen prm={prm} />;
     case 'club': return <ClubScreen />;
     case 'group': return <GroupScreen />;
     case 'booth': return <BoothScreen />;

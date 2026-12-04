@@ -69,6 +69,8 @@ export interface Config {
     campus?: boolean;
     /** «Клубтар»: university clubs catalogue, club pages, join requests (FEATURE_CLUBS) */
     clubs: boolean;
+    /** «Коворкинг»: seat booking with a QR sticker per seat (FEATURE_COWORKING, lib/coworking-api.ts) */
+    coworking?: boolean;
     /** automatic opportunity feed from Telegram channels and websites (FEATURE_FEEDS, docs/feeds.md) */
     feeds: boolean;
     /** spec 08 «kind streak»: evening reminder, milestones, session pause, 2 freezes (FEATURE_STREAK, needs points) */
@@ -140,7 +142,7 @@ export const CONFIG: Config = {
   sampleShops: false,
   mapSatellite: null,
   socialWrite: true,
-  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false, focus: false, studylog: false, mistakecards: false, weakspots: false, social_feed: false, social_rec: false },
+  features: { events: false, ambassador: false, mentors: false, market: false, portfolio: false, b2b: false, quiz: false, points: false, cafe: false, print: false, surveys: false, feedback: false, wellbeing: false, lostfound: false, courseqa: false, roommates: false, clubs: false, coworking: false, feeds: false, streak: false, fairs: false, assignments: false, verify: false, groups: false, campus: false, studyai: false, alerts: false, docreq: false, quizhw: false, offline: true, deandash: false, feed: false, journey: true, reader: true, examsim: false, notebook: false, subject_reviews: false, katu_timetable: false, whatsapp: false, whatsapp_private: false, wa_signup: false, focus: false, studylog: false, mistakecards: false, weakspots: false, social_feed: false, social_rec: false },
 };
 
 export type FeatureName = keyof Config['features'];
