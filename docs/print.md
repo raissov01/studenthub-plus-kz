@@ -200,6 +200,28 @@ webhook арқылы бір рет `paid` болады (`cafe_kaspi_webhooks.out
 кофейнядағы экрандардың өзі (`shopkit.KaspiAdmin`), тек бөлек кесте `print_kaspi_sessions`. Бір кассир нөмірін
 кофейня мен полиграфия бөліспеуі керек (әр бизнестің өз нөмірі).
 
+Төлем журналы да ортақ ([cafe.md](./cafe.md) «Төлем журналы», кесте `kaspi_payments`): Kaspi оқылмаса тапсырыс
+`failed` болмайды, «тексерілуде» күйінде күтеді (`paymentUnverified`), оператор оны баса алмайды; сессия оралғанда
+және әр sweep айналымында қайта тексеріледі. Айырмашылығы: «төленбеді» деп жабылған тапсырыс файлдары әлі өшірілмеген
+болса ғана қайта ашылады (кезекке қайта тұрады); файлдар өшіп кетсе — журналда `paid_no_order`, әкімші қолмен шешеді
+(Әкімші → Полиграфиялар → Kaspi төлемдері). Қайта тексеру ешқашан ақша қайтармайды.
+
+Кофейнядағы ережелердің бәрі мұнда да бірдей (толық сипаттама, күй машинасы және деплой реті — cafe.md):
+
+- «Тексерілуде» күйінде жабылған тапсырысқа (студент болдырған, оператор бас тартқан, 24 сағаттан соң жабылған)
+  кейін төлем табылса — автоматты қайтару жоқ: журналда `paid_no_order`, әкімші қолмен шешеді.
+- 24 сағат ережесі: `PRINT_UNVERIFIED_CLOSE_HOURS` (әдепкі 24) сағат «тексерілуде» тұрған тапсырыс қайтарусыз
+  жабылады (`cancel_reason = 'unverified'`, төлем `failed` емес), менеджерге бір хабар, журналда
+  `unverified_closed`.
+- Қайта тексеру үзілісі өседі: 5 минут → 30 минут → 2 сағат (24 сағат бойы).
+- «Төленбеді» деп жабылған тапсырыс таңдалған алу уақыты 2 сағаттан артық өтіп кетсе қайта ашылмайды
+  (`pickup_passed`); алу уақыты таңдалмаған («мүмкіндігінше тез») тапсырысқа бұл шек қолданылмайды — тек файлдар
+  шарты.
+- Sidecar өзі есептеген `expired` (`synthetic`) — `timed_out`, қайта тексеріледі.
+- Әкімші тізімі: тексеріліп жатқан жолды шешілді деп белгілеуге болмайды; шешілген жолға төлем табылса, ол қайта
+  ашылады.
+- Деплой реті: миграция → kaspi-pos → API → web.
+
 ## Деплой және баптау
 
 1. `/opt/studenthub/.env`: `FEATURE_PRINT=true` (Kaspi керек болса — кофейнядағы `CAFE_KASPI_*` және
@@ -256,7 +278,7 @@ webhook арқылы бір рет `paid` болады (`cafe_kaspi_webhooks.out
 | Студент | `POST /api/print/uploads`, `DELETE /api/print/uploads/{id}`, `POST /api/print/quote`, `POST /api/print/jobs`, `GET /api/print/jobs/mine`, `GET /api/print/jobs/{id}`, `POST …/{id}/cancel`, `POST …/{id}/price` (`{"accept":true\|false}`), `POST …/{id}/pay` (`{"method":"pickup"}` — кассаға ауысу) |
 | Қол қойылған сілтеме | `GET /api/print/files/{id}?v=&e=&s=` |
 | Қызметкер | `GET /api/print/staff/jobs?shop=&status=`, `GET /api/print/staff/lookup?shop=&q=`, `POST /api/print/staff/jobs/bulk`, `GET /api/print/staff/report?shop=&day=`, `POST /api/print/staff/jobs/{id}/printing\|ready\|picked-up\|no-show\|decline\|price\|refunded`, `GET /api/print/staff/catalog`, `POST/PUT /api/print/staff/services[/{id}]`, `POST/PUT /api/print/staff/goods[/{id}]` (менеджер), `POST …/goods/{id}/stock` |
-| Әкімші | `GET/POST /api/admin/print/shops`, `PUT …/{id}`, қызметкерлер, `GET /api/admin/print/jobs[/{id}]`, Kaspi логин (`…/kaspi/login/start`, `…/verify`, `…/check`, `DELETE …/kaspi`) |
+| Әкімші | `GET/POST /api/admin/print/shops`, `PUT …/{id}`, қызметкерлер, `GET /api/admin/print/jobs[/{id}]`, Kaspi логин (`…/kaspi/login/start`, `…/verify`, `…/check`, `DELETE …/kaspi`), төлем журналы (`GET /api/admin/kaspi/payments?kind=print`, `POST …/{id}/resolve`) |
 | kaspi-pos | кофейняның `POST /api/cafe/kaspi/webhook` |
 
 ## Тесттер

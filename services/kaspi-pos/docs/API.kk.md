@@ -591,7 +591,7 @@ curl "http://localhost:3000/api/session/check" \
 | `payment.success` | Төлем сәтті өтті | QR: `Processed` статусы; Invoice: `Processed` статусы |
 | `payment.failed` | Төлем қабылданбады / бас тартылды | QR: `CancelledByUser`, `Rejected`, `Error` және т.б.; Invoice: `RemotePaymentCanceled`, `RemotePaymentRejected` |
 | `payment.expired` | Төлем уақыты аяқталды | QR: `QrTokenDiscarded`, `Expired`; Invoice: `Expired` |
-| `payment.lost` | Төлем статусы белгісіз — қолмен тексеру қажет | Kaspi сессиясы ығыстырылды (`SessionExpired`) немесе сұрау әрекеттері таусылды (`PollingFailed`) |
+| `payment.lost` | Төлем статусы белгісіз — қолмен тексеру қажет | Kaspi сессиясы ығыстырылды (`SessionExpired`) сұрау әрекеттері таусылды (`PollingFailed`) немесе Kaspi сервис білмейтін статус қайтарады (`UnknownStatus`, QR салыстыру терезесінен кейін). Белгісіз статус ешқашан `payment.failed` болмайды |
 
 ### Payload форматы
 
@@ -604,6 +604,7 @@ curl "http://localhost:3000/api/session/check" \
   "type": "qr",
   "status": "Processed",
   "statusDesc": "Операция сәтті өтті",
+  "synthetic": false,
   "amount": 5000,
   "qrToken": "QR-TOKEN-...",
   "receiptUrl": "https://...",
@@ -620,6 +621,7 @@ curl "http://localhost:3000/api/session/check" \
 | `type` | `string` | Төлем түрі: `qr` немесе `invoice` |
 | `status` | `string` | Kaspi API-ден финалды статус |
 | `statusDesc` | `string` | Статус сипаттамасы |
+| `synthetic` | `boolean` | `true` болса, статусты Kaspi емес, сервистің өзі есептеген: қазір бұл тек QR-дың өмір сүру уақыты сервис сағаты бойынша біткен, ал Kaspi әлі «күту» деп жауап берген кездегі `payment.expired`. Мұндай төлем кейін өтуі мүмкін, сондықтан қабылдаушы оны түпкілікті төленбеген деп санамауы керек |
 | `amount` | `number\|null` | Төлем сомасы теңгемен |
 | `qrToken` | `string\|null` | QR-токен (тек QR-төлемдер үшін) |
 | `receiptUrl` | `string\|null` | Чекке сілтеме |

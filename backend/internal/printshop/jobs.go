@@ -43,15 +43,17 @@ type Job struct {
 	PaymentMethod string     `json:"paymentMethod"`
 	PaymentStatus string     `json:"paymentStatus"`
 	RefundManual  bool       `json:"refundManual"`
-	Pay           *PayInfo   `json:"pay"`
-	CancelReason  *string    `json:"cancelReason"`
-	QueuedAt      time.Time  `json:"queuedAt"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	PrintingAt    *time.Time `json:"printingAt"`
-	ReadyAt       *time.Time `json:"readyAt"`
-	ClosedAt      *time.Time `json:"closedAt"`
-	FilesDeleted  bool       `json:"filesDeleted"`
-	Files         []Upload   `json:"files"`
+	// the payment timeout passed but Kaspi could not be asked: neither paid nor failed, being verified
+	PaymentUnverified bool       `json:"paymentUnverified"`
+	Pay               *PayInfo   `json:"pay"`
+	CancelReason      *string    `json:"cancelReason"`
+	QueuedAt          time.Time  `json:"queuedAt"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	PrintingAt        *time.Time `json:"printingAt"`
+	ReadyAt           *time.Time `json:"readyAt"`
+	ClosedAt          *time.Time `json:"closedAt"`
+	FilesDeleted      bool       `json:"filesDeleted"`
+	Files             []Upload   `json:"files"`
 	// the student's view: jobs ahead in the shop's queue (0 = next), the signed counter QR of an open job
 	Ahead       *int   `json:"ahead,omitempty"`
 	EtaMin      *int   `json:"etaMin,omitempty"` // a rough «ready in ≈ N min» while it waits in an open shop
@@ -80,7 +82,8 @@ type Event struct {
 
 const jobCols = `j.id, j.shop_id, s.name_kk, s.name_ru, s.place_kk, s.place_ru, j.lines, j.total, j.price_state, j.proposed_total, j.adjust_reason,
 	j.pickup_at, j.pickup_code, j.note, j.status, j.payment_method, j.payment_status, j.refund_manual, j.kaspi_pay_url, j.kaspi_qr, j.kaspi_expires_at,
-	j.cancel_reason, j.queued_at, j.created_at, j.printing_at, j.ready_at, j.closed_at, j.files_deleted_at is not null, j.kaspi_operation_id, j.user_id`
+	j.cancel_reason, j.queued_at, j.created_at, j.printing_at, j.ready_at, j.closed_at, j.files_deleted_at is not null, j.kaspi_operation_id, j.user_id,
+	(j.payment_status = 'pending' and j.pay_unverified_at is not null)`
 
 const jobFrom = ` from print_jobs j join print_shops s on s.id = j.shop_id `
 
@@ -90,7 +93,7 @@ func scanJob(row pgx.Row, extra ...any) (*Job, error) {
 	err := row.Scan(append([]any{&j.ID, &j.ShopID, &j.ShopNameKK, &j.ShopNameRU, &j.PlaceKK, &j.PlaceRU, &lines, &j.Total, &j.PriceState,
 		&j.ProposedTotal, &j.AdjustReason, &j.PickupAt, &j.PickupCode, &j.Note, &j.Status, &j.PaymentMethod, &j.PaymentStatus, &j.RefundManual,
 		&j.kaspiPayURL, &j.kaspiQR, &j.kaspiExpires, &j.CancelReason, &j.QueuedAt, &j.CreatedAt, &j.PrintingAt, &j.ReadyAt, &j.ClosedAt,
-		&j.FilesDeleted, &j.operationID, &j.userID}, extra...)...)
+		&j.FilesDeleted, &j.operationID, &j.userID, &j.PaymentUnverified}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +102,8 @@ func scanJob(row pgx.Row, extra ...any) (*Job, error) {
 	}
 	j.Files = []Upload{}
 	j.paymentStatus = j.PaymentStatus
-	if j.PaymentStatus == "pending" && j.kaspiPayURL != nil {
+	// an unverified payment shows no QR: the first one may already be paid
+	if j.PaymentStatus == "pending" && j.kaspiPayURL != nil && !j.PaymentUnverified {
 		j.Pay = &PayInfo{URL: *j.kaspiPayURL, ExpiresAt: j.kaspiExpires}
 		if j.kaspiQR != nil {
 			j.Pay.QR = *j.kaspiQR
@@ -445,7 +449,7 @@ func getJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if j.paymentStatus == "pending" && j.operationID != nil && j.userID != nil && *j.userID == u.ID && refreshDue(j.ID) {
-		if changed := checkPayment(ctx, j.ID, j.ShopID, *j.operationID, "status_read"); changed {
+		if changed, _ := checkPayment(ctx, j.ID, j.ShopID, *j.operationID, "status_read"); changed {
 			if fresh, err := visibleJob(ctx, u.ID, id); err == nil {
 				j = fresh
 			}

@@ -29,6 +29,8 @@ export interface Order {
   id: number; cafeId: number; cafeNameKk: string; cafeNameRu: string; placeKk: string; placeRu: string; items: Line[]; total: number;
   pickupAt: string; pickupCode: string; note: string; status: OrderStatus; paymentMethod: PaymentMethod; paymentStatus: PaymentStatus;
   refundManual: boolean; pay: { url: string; qr: string; expiresAt: string | null } | null; cancelReason: string | null;
+  /** the payment timeout passed but Kaspi could not be asked: neither paid nor failed (docs/cafe.md «Төлем журналы») */
+  paymentUnverified?: boolean;
   createdAt: string; acceptedAt: string | null; readyAt: string | null; closedAt: string | null;
   customer?: string; userId?: number;
   events?: { id: number; actorId: number | null; actorKind: string; kind: string; detail: Record<string, unknown>; createdAt: string }[];
@@ -136,8 +138,9 @@ export function statusLabel(s: OrderStatus, tt: TT): string {
   } as Record<OrderStatus, string>)[s] ?? s;
 }
 
-export function paymentLabel(o: Pick<Order, 'paymentMethod' | 'paymentStatus' | 'refundManual'>, tt: TT): string {
+export function paymentLabel(o: Pick<Order, 'paymentMethod' | 'paymentStatus' | 'refundManual' | 'paymentUnverified'>, tt: TT): string {
   if (o.refundManual) return tt('Ақшаны кофехана қайтарады', 'Деньги вернёт кофейня');
+  if (o.paymentUnverified) return tt('Kaspi: төлем тексерілуде', 'Kaspi: оплата проверяется');
   if (o.paymentMethod === 'pickup') return o.paymentStatus === 'paid' ? tt('Кассада төленді', 'Оплачено на кассе') : tt('Кассада төлейсіз', 'Оплата на кассе');
   return ({
     unpaid: tt('Kaspi: төленбеген', 'Kaspi: не оплачен'), pending: tt('Kaspi: төлем күтілуде', 'Kaspi: ждём оплату'),

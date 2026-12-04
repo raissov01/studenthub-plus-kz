@@ -68,6 +68,10 @@ test('labels, steps, polling and what blocks the operator', () => {
   assert.equal(workable({ ...base, priceState: 'review' }), false);
   assert.match(blocker({ ...base, priceState: 'review' } as Job, tt), /растаңыз/);
   assert.match(blocker({ ...base, paymentMethod: 'kaspi' } as Job, tt), /Kaspi/);
+  // an unverified payment is neither paid nor failed: the operator may not print, and is told why
+  assert.match(blocker({ ...base, paymentMethod: 'kaspi', paymentStatus: 'pending', paymentUnverified: true } as Job, tt), /расталмаған/);
+  assert.equal(workable({ ...base, paymentMethod: 'kaspi', paymentStatus: 'pending' }), false);
+  assert.equal(paymentLabel({ ...base, paymentMethod: 'kaspi', paymentStatus: 'pending', paymentUnverified: true }, tt), 'Kaspi: төлем тексерілуде');
   assert.equal(paymentLabel({ ...base, paymentStatus: 'paid' }, tt), 'Кассада төленді');
   assert.deepEqual(newArrivals(new Set([1]), [{ id: 1, status: 'new' }, { id: 2, status: 'new' }, { id: 3, status: 'ready' }]), [2]);
   assert.deepEqual(newArrivals(null, [{ id: 2, status: 'new' }]), []);

@@ -85,7 +85,9 @@ select jsonb_build_object(
 		'redemptions', (select count(*) from reward_redemptions where status = 'pending'),
 		'employers', (select count(*) from employers where status = 'pending'),
 		'cafeRefunds', (select count(*) from cafe_orders where refund_manual and payment_status = 'paid'),
-		'printRefunds', (select count(*) from print_jobs where refund_manual and payment_status = 'paid')
+		'printRefunds', (select count(*) from print_jobs where refund_manual and payment_status = 'paid'),
+		'cafeKaspi', (select count(*) from kaspi_payments where shop_kind = 'cafe' and resolved_at is null and (status = 'unverified' or outcome in ('paid_no_order', 'amount_mismatch'))),
+		'printKaspi', (select count(*) from kaspi_payments where shop_kind = 'print' and resolved_at is null and (status = 'unverified' or outcome in ('paid_no_order', 'amount_mismatch')))
 	),
 	'shops', jsonb_build_object(
 		'cafe', (select jsonb_build_object('orders', count(*) filter (where created_at >= (select ts from t0)),

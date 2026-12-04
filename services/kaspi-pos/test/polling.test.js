@@ -213,6 +213,9 @@ it('continues checking an expired QR with its original merchant after a replacem
   poller.trackPayment('104', 'qr', session, { expireDate: new Date(now - 1000).toISOString() });
   await poller.pollOnce();
   assert.equal(payloads()[0].event, 'payment.expired');
+  // worked out from the sidecar's clock while Kaspi still said «Wait»: marked, so the receiver re-checks it
+  assert.equal(payloads()[0].status, 'Expired');
+  assert.equal(payloads()[0].synthetic, true);
   assert.ok(persisted()['104'].reconcileUntil > now);
 
   const restored = await restartPoller();
@@ -244,6 +247,9 @@ it('bounds reconciliation polling for a QR that remains expired', async () => {
   providerStatuses.set('106', { Status: 'QrTokenDiscarded' });
   await poller.pollOnce();
   assert.equal(payloads()[0].status, 'QrTokenDiscarded');
+  // read from Kaspi itself: not synthetic
+  assert.equal(payloads()[0].event, 'payment.expired');
+  assert.equal(payloads()[0].synthetic, false);
   now = persisted()['106'].reconcileUntil;
   await poller.pollOnce();
   assert.equal(providerRequests.length, 2);
@@ -462,4 +468,101 @@ it('validates operation IDs and saves tracking before returning a payable QR or 
     assert.equal(payload.paymentId, op);
     assert.equal(payload.data.QrOperationId, op);
   }
+});
+
+// ─── Student Hub patch (audit 2026-12-04 M5): unknown or unreadable is never «failed» ───
+
+it('keeps polling a status it does not know and never reports it as failed', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('120', 'qr', session, { expireDate: new Date(now + 60_000).toISOString() });
+  providerStatuses.set('120', { Status: 'SomethingKaspiAdded' });
+  await poller.pollOnce();
+  await poller.pollOnce();
+  assert.equal(deliveries.length, 0);
+  assert.equal(persisted()['120'].status, 'SomethingKaspiAdded');
+  assert.ok(!persisted()['120'].pollComplete);
+
+  // the customer had in fact paid: the next readable answer still settles the payment
+  settle('120');
+  await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, paymentId }) => [event, paymentId]),
+    [['payment.success', '120']],
+  );
+  assert.deepEqual(persisted(), {});
+});
+
+it('hands an unknown status over as unresolved once the QR is past its reconciliation window', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('121', 'qr', session, { expireDate: new Date(now + 60_000).toISOString() });
+  providerStatuses.set('121', { Status: 'SomethingKaspiAdded' });
+  await poller.pollOnce();
+  now += 60_000; // the QR's own lifetime ends: no expiry is invented for an unknown status
+  await poller.pollOnce();
+  assert.equal(deliveries.length, 0);
+  now += 10 * 60_000;
+  await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, status }) => [event, status]),
+    [['payment.lost', 'UnknownStatus']],
+  );
+  assert.match(payloads()[0].statusDesc, /SomethingKaspiAdded/);
+  assert.deepEqual(persisted(), {});
+});
+
+it('does not invent an expiry while Kaspi cannot be read', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('122', 'qr', session, { expireDate: new Date(now - 1000).toISOString() });
+  providerStatuses.set('122', 'this is not JSON');
+  await poller.pollOnce();
+  await poller.pollOnce();
+  assert.equal(deliveries.length, 0);
+  assert.ok(!persisted()['122'].reconcileUntil);
+
+  // readable again and Kaspi still waits: now our clock may expire the QR, and a late payment still lands
+  providerStatuses.delete('122');
+  await poller.pollOnce();
+  settle('122');
+  await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, synthetic }) => [event, synthetic]),
+    [
+      ['payment.expired', true],
+      ['payment.success', false],
+    ],
+  );
+});
+
+it('does not invent an expiry from failed polls, however many, and hands the payment over as unresolved', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('125', 'qr', session, { expireDate: new Date(now - 60 * 60_000).toISOString() });
+  providerStatuses.set('125', 'this is not JSON');
+  for (let i = 0; i < 11; i++) await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, status, synthetic }) => [event, status, synthetic]),
+    [['payment.lost', 'PollingFailed', false]],
+  );
+});
+
+it('reports a payment whose session can no longer be read as unresolved, not failed', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('123', 'qr', { ...session, vtokenSecret: 'not-a-valid-secret' });
+  for (let i = 0; i < 4; i++) await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, status }) => [event, status]),
+    [['payment.lost', 'SessionExpired']],
+  );
+  assert.equal(providerRequests.length, 0);
+});
+
+it('still fails a payment on an explicit refusal from Kaspi', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('124', 'qr', session);
+  providerStatuses.set('124', { Status: 'CancelledByUser' });
+  await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, status }) => [event, status]),
+    [['payment.failed', 'CancelledByUser']],
+  );
+  assert.deepEqual(persisted(), {});
 });

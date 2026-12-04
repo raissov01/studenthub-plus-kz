@@ -537,12 +537,14 @@ function JobView({ id }: { id: number }) {
       ) : null}
       {needsPay ? (
         <div className="card cafe-paycard">
-          <h2>{tt('Kaspi арқылы төлеу', 'Оплата через Kaspi')}</h2>
+          <h2>{j.paymentUnverified ? tt('Төлем тексерілуде', 'Оплата проверяется') : tt('Kaspi арқылы төлеу', 'Оплата через Kaspi')}</h2>
+          {j.paymentUnverified ? <div role="status" id="payUnverified"><p className="small">{tt('Төлеміңіз тексеріліп жатыр. Kaspi-мен байланыс уақытша үзілді, сондықтан төлем күйін әзір көре алмай тұрмыз. Төлеген болсаңыз, Kaspi түбіртегін сақтап қойыңыз: байланыс қалпына келгенде тапсырыс өзі расталады. Қайта төлемеңіз.', 'Оплата проверяется. Связь с Kaspi временно прервалась, поэтому мы пока не видим статус платежа. Если вы оплатили, сохраните чек Kaspi: когда связь восстановится, заказ подтвердится сам. Не платите повторно.')}</p>
+            <p className="small muted">{tt('Әлі төлемеген болсаңыз, кассада төлеуді таңдай аласыз.', 'Если вы ещё не платили, можно выбрать оплату на кассе.')}</p></div> : null}
           {j.paymentStatus === 'failed' ? <p className="small urgent">{tt('Төлем өтпеді не уақыты бітті. Қайта көріңіз.', 'Оплата не прошла или истекла. Попробуйте снова.')}</p> : null}
           {j.pay ? <KaspiPay pay={j.pay} /> : <p className="small muted">{busy ? tt('Kaspi сілтемесі жасалып жатыр…', 'Создаём ссылку Kaspi…') : ''}</p>}
           <ErrorLine err={perr} />
           <div className="btn-row">
-            {!j.pay || j.paymentStatus === 'failed' ? <button className="btn" type="button" disabled={busy} onClick={() => void call('pay', {})}>{tt('Kaspi QR алу', 'Получить Kaspi QR')}</button> : null}
+            {!j.paymentUnverified && (!j.pay || j.paymentStatus === 'failed') ? <button className="btn" type="button" disabled={busy} onClick={() => void call('pay', {})}>{tt('Kaspi QR алу', 'Получить Kaspi QR')}</button> : null}
             <button className="btn ghost" type="button" disabled={busy} onClick={() => void call('pay', { method: 'pickup' })}>{tt('Кассада төлеймін', 'Оплачу на кассе')}</button>
           </div>
           <p className="tiny muted">{tt('Төлем полиграфияның Kaspi шотына тікелей түседі. Бұл бет өзі жаңарады.', 'Оплата идёт прямо на Kaspi-счёт полиграфии. Страница обновится сама.')}</p>
@@ -561,6 +563,7 @@ function JobView({ id }: { id: number }) {
         <p className="cafe-total"><span>{tt('Барлығы', 'Итого')}</span><b className="num">{money(j.total)}</b></p>
         <p className="small muted">{paymentLabel(j, tt)}{j.note ? ' · ' + j.note : ''}</p>
         {j.cancelReason && j.cancelReason !== 'student' ? <p className="small">{j.cancelReason === 'unpaid' ? tt('Төленбегендіктен болдырылмады.', 'Отменён: не оплачен.')
+          : j.cancelReason === 'unverified' ? tt('Тапсырыс жабылды: Kaspi төлемін 24 сағат ішінде тексеру мүмкін болмады. Ақша автоматты түрде қайтарылған жоқ. Төлеген болсаңыз, Kaspi түбіртегімен кассаға хабарласыңыз.', 'Заказ закрыт: оплату Kaspi не удалось проверить за 24 часа. Деньги автоматически не возвращались. Если вы платили, обратитесь на кассу с чеком Kaspi.')
           : j.cancelReason === 'price_rejected' ? tt('Жаңа бағадан бас тарттыңыз.', 'Вы отказались от новой цены.') : j.cancelReason}</p> : null}
         {j.files.length ? (
           <ul className="print-files">

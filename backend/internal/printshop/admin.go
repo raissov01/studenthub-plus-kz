@@ -29,6 +29,8 @@ var kaspiAdmin = shopkit.KaspiAdmin{
 	OrgID:    shopExists,
 	Cashier:  func() shopkit.CashierLogin { return Cashier() },
 	Broken:   markBroken,
+	// a working session again: ask Kaspi about the payments nobody could verify meanwhile
+	Recovered: Recover,
 }
 
 func adminRoutes(h func(string, http.HandlerFunc)) {

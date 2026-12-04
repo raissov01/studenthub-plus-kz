@@ -82,6 +82,7 @@ type fakeKaspi struct {
 	state     payments.State
 	refundErr error
 	refunds   []string
+	statusErr error // Kaspi cannot be read
 }
 
 func (f *fakeKaspi) Name() string { return "fake" }
@@ -100,6 +101,9 @@ func (f *fakeKaspi) CreateInvoice(_ context.Context, m payments.Merchant, _ int6
 func (f *fakeKaspi) Status(_ context.Context, _ payments.Merchant, op string) (*payments.Status, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.statusErr != nil {
+		return nil, f.statusErr
+	}
 	st := f.state
 	if st == "" {
 		st = payments.StatePending

@@ -65,6 +65,7 @@ type fakeKaspi struct {
 	refundErr error
 	refunds   []string
 	delay     time.Duration
+	statusErr error // Kaspi cannot be read
 }
 
 func (f *fakeKaspi) Name() string { return "fake" }
@@ -85,6 +86,9 @@ func (f *fakeKaspi) Status(_ context.Context, _ payments.Merchant, op string) (*
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.statuses++
+	if f.statusErr != nil {
+		return nil, f.statusErr
+	}
 	st := f.state
 	if st == "" {
 		st = payments.StatePending
@@ -657,7 +661,7 @@ func TestWebhookMarksPaidExactlyOnce(t *testing.T) {
 			case 0:
 				webhookCall(t, map[string]any{"event": "payment.success", "paymentId": op, "status": "Processed", "amount": float64(o.Total) / 100})
 			case 1:
-				checkPayment(bg(), o.ID, f.cafe, op, "test")
+				checkPayment(bg(), o.ID, f.cafe, op, "status_read")
 			default:
 				do(t, "GET", fmt.Sprintf("/api/cafe/orders/%d", o.ID), student, nil)
 			}

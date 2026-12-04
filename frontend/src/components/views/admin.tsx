@@ -26,7 +26,7 @@ interface Dashboard {
   active: { dau: number; wau: number; mau: number; since: string | null; days: DayCount[] };
   devices: { dau: number; wau: number };
   content: Record<string, number>;
-  pending: { queue: number; queueModerator: number; reports: number; feedbackHeld: number; feedbackOverdue: number; redemptions: number; employers: number; cafeRefunds: number; printRefunds: number };
+  pending: { queue: number; queueModerator: number; reports: number; feedbackHeld: number; feedbackOverdue: number; redemptions: number; employers: number; cafeRefunds: number; printRefunds: number; cafeKaspi?: number; printKaspi?: number };
   shops: { cafe: { orders: number; done: number; revenue: number }; print: { orders: number; done: number; revenue: number } };
   features: Record<string, boolean>;
 }
@@ -209,6 +209,8 @@ function AdminOverview() {
     ...(f.b2b ? [[pend.employers, tt('Тексеруді күткен компаниялар', 'Компании ждут проверки'), 'admin:employers']] : []),
     ...(f.cafe ? [[pend.cafeRefunds, tt('Кофе: қолмен қайтару', 'Кофе: вернуть деньги вручную'), 'admin:cafe']] : []),
     ...(f.print ? [[pend.printRefunds, tt('Полиграфия: қолмен қайтару', 'Полиграфия: вернуть деньги вручную'), 'admin:print']] : []),
+    ...(f.cafe ? [[pend.cafeKaspi ?? 0, tt('Кофе: тексерілмеген Kaspi төлемдері', 'Кофе: непроверенные платежи Kaspi'), 'admin:cafe']] : []),
+    ...(f.print ? [[pend.printKaspi ?? 0, tt('Полиграфия: тексерілмеген Kaspi төлемдері', 'Полиграфия: непроверенные платежи Kaspi'), 'admin:print']] : []),
   ] as [number, string, string][]);
   const content: [string, number, string][] = ([
     ['adminContent', x.content.adminContent, tt('Ресми жазбалар', 'Официальные записи')],
