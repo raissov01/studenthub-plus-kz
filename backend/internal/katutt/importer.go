@@ -64,6 +64,13 @@ type RunStats struct {
 	Stale      int   `json:"stale_groups"`
 	Problems   int   `json:"problems"`
 	Notified   int   `json:"notified"`
+	// exam archives («Расписание экзаменов»): their failures (a link to a host that does not resolve) are kept in
+	// katu_tt_sources and here, never in the run's problems, so the lesson import's status does not depend on them
+	ExamArchives   int `json:"exam_archives"`
+	ExamDownloaded int `json:"exam_downloaded"`
+	ExamFailed     int `json:"exam_failed"`
+	ExamGroups     int `json:"exam_groups"`
+	ExamEntries    int `json:"exam_entries"`
 }
 
 // change is one official group whose classes changed: who to tell after the commit.
@@ -135,8 +142,16 @@ func (im *Importer) Run(ctx context.Context, trigger string, by *int64, force bo
 		problems = append(problems, Problem{Reason: "save links: " + err.Error()})
 	}
 	for _, l := range links {
+		if l.Kind == "exams" {
+			st.ExamArchives++
+			if err := im.importExamLink(ctx, l, prev[l.URL], force, &st); err != nil {
+				st.ExamFailed++
+				log.Printf("katutt: exams %s: %v", l.URL, err)
+			}
+			continue
+		}
 		if l.Kind != "lessons" {
-			im.setSource(ctx, l.URL, "skipped", nil, "", nil) // exam and distance archives: listed in the report, not imported yet
+			im.setSource(ctx, l.URL, "skipped", nil, "", nil) // distance archives: listed in the report, not imported
 			continue
 		}
 		st.Institutes++

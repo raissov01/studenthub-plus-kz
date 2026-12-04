@@ -74,6 +74,7 @@ type site struct {
 	srv   *httptest.Server
 	mu    sync.Mutex
 	zip   []byte
+	exams []byte // /files/exam.zip; nil = 404
 	date  string
 	gets  map[string]int
 	extra string
@@ -97,6 +98,12 @@ func newSite(t *testing.T) *site {
 </body></html>`, s.date, s.extra)
 		case "/files/ibdt.zip":
 			_, _ = w.Write(s.zip)
+		case "/files/exam.zip":
+			if s.exams == nil {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write(s.exams)
 		default:
 			http.NotFound(w, r)
 		}
@@ -283,8 +290,9 @@ func TestImportIdempotentAndChanges(t *testing.T) {
 	if st.Institutes != 1 || st.Downloaded != 1 || st.Groups != 4 || st.NewGroups != 4 || st.Changed != 0 || st.Entries == 0 {
 		t.Fatalf("first run %+v", st)
 	}
-	if s.count("/files/exam.zip") != 0 {
-		t.Fatal("an exam archive was downloaded")
+	// the exam archive is fetched too; its 404 stays in its source row and is not a problem of the lesson import
+	if s.count("/files/exam.zip") != 1 || st.ExamArchives != 1 || st.ExamFailed != 1 || st.Problems != 0 {
+		t.Fatalf("exam archive: gets %d, %+v", s.count("/files/exam.zip"), st)
 	}
 	var kinds map[string]string
 	_ = db.QueryRow(ctx, `select jsonb_object_agg(url, kind) from katu_tt_sources`).Scan(&kinds)

@@ -230,6 +230,9 @@ func examLookup(ctx context.Context, s Settings, scope, sender, code, lang strin
 		answer := examAskText(lang)
 		return text(answer), answer, examAsked
 	}
+	if r, answer, ok := examFromDB(ctx, code, lang); ok { // the imported schedule (exam_db.go); else the web search
+		return r, answer, examAnswered
+	}
 	prompt := tr(lang, "ҚазАТУ-дың ", "Для группы КазАТИУ ", "For KATU group ") + code + tr(lang, " тобының қазіргі сессия емтихандарының кестесін ресми сайттан тексер. Кәдімгі сабақ кестесін берме. Нақты расталмаса, оны ашық айт.", " проверь актуальное расписание экзаменов сессии на официальном сайте. Не подменяй его расписанием занятий. Если подтвердить не удалось, скажи прямо.", ", check the current session exam schedule on the official site. Do not substitute the class timetable. Clearly state when it cannot be verified.")
 	r, ok := answerAIResult(chat.WithWhatsAppExamAnswer(ctx), s, lang, chat.WAPublic, prompt, sender, false)
 	if !ok || len(r) == 0 {

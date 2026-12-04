@@ -38,7 +38,16 @@ const (
 type rawRows interface{ Raw() []commonxl.Cell }
 
 // ReadWorkbook returns every sheet of an .xls / .xlsx file as text. name only picks the extension.
-func ReadWorkbook(name string, data []byte) (sheets []Sheet, err error) {
+func ReadWorkbook(name string, data []byte) ([]Sheet, error) {
+	sheets, err := readSheets(name, data)
+	for i := range sheets {
+		sheets[i].programmeHeadings = resolveMerged(sheets[i].Rows)
+	}
+	return sheets, err
+}
+
+// readSheets reads every sheet with grate's merge markers still in place (the callers resolve them).
+func readSheets(name string, data []byte) (sheets []Sheet, err error) {
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext != ".xls" && ext != ".xlsx" {
 		return nil, fmt.Errorf("not an Excel file (%s)", ext)
@@ -86,7 +95,6 @@ func ReadWorkbook(name string, data []byte) (sheets []Sheet, err error) {
 		for col.Next() && len(sh.Rows) < maxRows {
 			sh.Rows = append(sh.Rows, rowText(col))
 		}
-		sh.programmeHeadings = resolveMerged(sh.Rows)
 		sheets = append(sheets, sh)
 	}
 	return sheets, nil
@@ -111,6 +119,12 @@ func rowText(col grate.Collection) []string {
 			case time.Time:
 				// a time typed as an Excel time («8:00»): keep HH:MM
 				txt[i] = v.Format("15:04")
+			case string:
+				// text in a cell with a number or date format: grate formats it as an error message («MUST BE
+				// time.Time OR numeric TO FORMAT CORRECTLY») or as «0»; Excel shows the text itself
+				if v != "" {
+					txt[i] = v
+				}
 			}
 		}
 	}

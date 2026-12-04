@@ -6,6 +6,12 @@
 // With -import it runs one real import instead (the university page -> DATABASE_URL), like the daily timer:
 //
 //	DATABASE_URL=postgres://… go run ./cmd/katu-tt -import [-force]
+//
+// import-exams writes exam schedule workbooks that are not on the university page (sent by an institute) into
+// DATABASE_URL; every file (.xls, .xlsx, or a .zip of them) is one source, a directory is read file by file. With
+// -dry-run nothing is written. Per file it prints sheets read / skipped (with the reason), groups and entries:
+//
+//	DATABASE_URL=postgres://… go run ./cmd/katu-tt import-exams [-dry-run] [-json] [-institute name] file-or-dir ...
 package main
 
 import (
@@ -22,6 +28,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "import-exams" {
+		os.Exit(importExams(os.Args[2:]))
+	}
 	asJSON := flag.Bool("json", false, "print the parsed groups as JSON")
 	date := flag.String("date", "", "the import date (YYYY-MM-DD, default today)")
 	doImport := flag.Bool("import", false, "run one import from the university page into DATABASE_URL")
