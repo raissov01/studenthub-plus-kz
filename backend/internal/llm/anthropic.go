@@ -47,7 +47,13 @@ func anthropicBody(model string, req Request) map[string]any {
 	// tool_use / tool_result blocks are only accepted next to tool definitions; the final "answer now" round of the
 	// tool loop has none, so the earlier tool turns go in as plain text.
 	flat := len(req.Tools) == 0
+	// lastUser: the caller's last non-system message is a user turn. Its blocks may all be blank (and dropped), and then
+	// the request would be empty or end with the assistant: both are a 400 for the API.
+	lastUser := false
 	for _, m := range req.Messages {
+		if m.Role != "system" {
+			lastUser = m.Role != "assistant" && m.Role != "tool"
+		}
 		switch m.Role {
 		case "system":
 			if strings.TrimSpace(m.Text) != "" {
@@ -79,6 +85,9 @@ func anthropicBody(model string, req Request) map[string]any {
 		default:
 			push("user", anthropicUserBlocks(m))
 		}
+	}
+	if lastUser && (len(msgs) == 0 || msgs[len(msgs)-1]["role"] != "user") {
+		push("user", []map[string]any{{"type": "text", "text": "(empty message)"}})
 	}
 	// the API wants the first turn to be the user's
 	if len(msgs) > 0 && msgs[0]["role"] == "assistant" {

@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -429,5 +430,87 @@ func TestEffortIsSentOnlyToModelsThatKnowIt(t *testing.T) {
 	b := anthropicBody("claude-haiku-5-5", Request{Messages: []Message{{Role: "user", Text: "x"}}, Effort: "xhigh"})
 	if oc, _ := b["output_config"].(map[string]any); oc["effort"] != "xhigh" {
 		t.Fatalf("xhigh must be passed as it is: %v", b["output_config"])
+	}
+}
+
+// anthropicRoles is the role sequence of a built Anthropic request.
+func anthropicRoles(b map[string]any) []string {
+	var roles []string
+	for _, m := range b["messages"].([]map[string]any) {
+		roles = append(roles, m["role"].(string))
+	}
+	return roles
+}
+
+func TestAnthropicBodyBlankFinalUserTurnStillEndsWithTheUser(t *testing.T) {
+	// The API answers 400 to «messages: []» and to a conversation that ends with the assistant. A blank final user turn
+	// (silently dropped as an empty block) must not produce either.
+	for name, req := range map[string]Request{
+		"no history":   {Messages: []Message{{Role: "system", Text: "s"}, {Role: "user", Text: "  "}}},
+		"with history": {Messages: []Message{{Role: "system", Text: "s"}, {Role: "user", Text: "сәлем"}, {Role: "assistant", Text: "Сәлем!"}, {Role: "user", Text: ""}}},
+		"with tools":   {Messages: []Message{{Role: "user", Text: "q"}, {Role: "assistant", Text: "a"}, {Role: "user"}}, Tools: []Tool{{Name: "no_reply"}}},
+	} {
+		b := anthropicBody("claude-haiku-5-5", req)
+		roles := anthropicRoles(b)
+		if len(roles) == 0 || roles[0] != "user" || roles[len(roles)-1] != "user" {
+			t.Errorf("%s: roles %v", name, roles)
+		}
+		for _, m := range b["messages"].([]map[string]any) {
+			for _, blk := range m["content"].([]map[string]any) {
+				if txt, ok := blk["text"].(string); ok && strings.TrimSpace(txt) == "" {
+					t.Errorf("%s: an empty text block was sent", name)
+				}
+			}
+		}
+	}
+}
+
+func TestAnthropicBodyKeepsAnIntendedTrailingAssistantTurnAndMergesUserTurns(t *testing.T) {
+	// a caller that ends with its own assistant turn is not changed (the fix is only for a dropped user turn)
+	b := anthropicBody("m", Request{Messages: []Message{{Role: "user", Text: "q"}, {Role: "assistant", Text: "prefill"}}})
+	if roles := anthropicRoles(b); len(roles) != 2 || roles[1] != "assistant" {
+		t.Errorf("roles %v", roles)
+	}
+	// two user turns in a row (an assistant turn dropped from the history) become one user message with both texts
+	b = anthropicBody("m", Request{Messages: []Message{{Role: "user", Text: "бірінші"}, {Role: "user", Text: "екінші"}}})
+	ms := b["messages"].([]map[string]any)
+	if len(ms) != 1 || ms[0]["role"] != "user" || len(ms[0]["content"].([]map[string]any)) != 2 {
+		t.Errorf("messages %+v", ms)
+	}
+}
+
+func TestStatus4xxKeepsTheProvidersMessageForTheLog(t *testing.T) {
+	long := strings.Repeat("x", 400)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required\nsecond line `+long+`"}}`)
+	}))
+	defer srv.Close()
+	var lines []string
+	r := &Router{Role: RolePlanner, Log: func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) },
+		Targets: []Target{{&Anthropic{Key: "k", BaseURL: srv.URL, HTTP: http.DefaultClient}, "claude-haiku-5-5"}}}
+	_, err := r.Complete(context.Background(), Request{Messages: []Message{{Role: "user", Text: "SECRET-TEXT"}}})
+	le, _ := err.(*Error)
+	if le == nil || le.Status != 400 || !strings.HasPrefix(le.Message, "messages: at least one message is required second line") ||
+		strings.ContainsAny(le.Message, "\n\r") || len([]rune(le.Message)) > 200 {
+		t.Fatalf("message %q err %v", le.Message, err)
+	}
+	if strings.Contains(le.Error(), "at least one") {
+		t.Error("the provider's message must not leak into Error() (it is printed by callers)")
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "FAIL") || !strings.Contains(lines[0], `msg="messages: at least one message is required`) || strings.Contains(lines[0], "SECRET") {
+		t.Fatalf("log: %v", lines)
+	}
+}
+
+func TestStatus5xxLogHasNoProviderMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(500)
+		_, _ = io.WriteString(w, `{"error":{"type":"api_error","message":"internal"}}`)
+	}))
+	defer srv.Close()
+	_, err := (&Anthropic{Key: "k", BaseURL: srv.URL, HTTP: http.DefaultClient}).Call(context.Background(), "m", Request{Messages: msgs()})
+	if le, _ := err.(*Error); le == nil || le.Status != 500 || le.Message != "" {
+		t.Fatalf("%+v", err)
 	}
 }

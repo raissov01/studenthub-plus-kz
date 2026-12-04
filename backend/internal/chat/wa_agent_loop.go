@@ -67,7 +67,7 @@ type AgentCall struct {
 // AgentLoopResult is the outcome of a turn.
 type AgentLoopResult struct {
 	Text     string
-	Silent   bool
+	Silent   bool // the model chose silence (the no_reply tool, or its name written as text); Text is empty
 	Final    bool // a tool produced the reply; Text is empty
 	Rounds   int  // model calls made
 	Calls    []AgentCall
@@ -92,6 +92,10 @@ func AgentReady() bool { return router(llm.RolePlanner).Configured() }
 // RunAgentLoop runs the tool-calling cycle.
 func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, error) {
 	start := time.Now()
+	if strings.TrimSpace(r.User) == "" {
+		// nothing to answer: a request without a final user turn is invalid for the provider (400)
+		return AgentLoopResult{}, ErrBlankTurn
+	}
 	rounds := r.MaxRounds
 	if rounds <= 0 || rounds > MaxAgentRounds {
 		rounds = MaxAgentRounds
@@ -159,8 +163,14 @@ func RunAgentLoop(ctx context.Context, r AgentLoopRequest) (AgentLoopResult, err
 				res.Latency = time.Since(start)
 				return res, ErrUpstream
 			}
-			res.Text = text
 			res.Latency = time.Since(start)
+			if IsSilenceMarker(text) {
+				// the model wrote the no_reply tool's name instead of calling it: silence, whether or not the tool was
+				// offered (the marker must never be sent, nor stored as an answer)
+				res.Silent = true
+				return res, nil
+			}
+			res.Text = text
 			return res, nil
 		}
 		msgs = append(msgs, llm.Message{Role: "assistant", Text: resp.Text, ToolCalls: resp.ToolCalls})

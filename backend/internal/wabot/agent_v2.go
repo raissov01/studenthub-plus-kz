@@ -890,12 +890,22 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	if thread.Source != "" && (in.Document != nil || refersToMaterial(q)) {
 		material = thread.Source // the photo read in this turn (or earlier) or the pasted material
 	}
-	res, err := e.run(ctx, mode, userWithQuote(userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), in.QuotedText), actx, state, chat.Tone{})
+	user := userWithQuote(userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), in.QuotedText)
+	if strings.TrimSpace(user) == "" && in.Document != nil {
+		// a file without a caption (its content is stored, see the state line): the model still needs a user turn
+		user = "(The user sent a file without any text.)"
+	}
+	res, err := e.run(ctx, mode, user, actx, state, chat.Tone{})
 	logAgentTurn("private", mode, res, err, e.replyLen(res))
 	if err != nil {
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: agent-v2 private: %v", err)
 		}
+		return text(agentUnavailable(lang)), true
+	}
+	if res.Silent {
+		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
+		// never stored; the student gets the same «could not answer» as on a failure.
 		return text(agentUnavailable(lang)), true
 	}
 	var replies []Reply
@@ -905,7 +915,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		replies = e.replies
 		answer = e.historyAnswer(lang)
 	default:
-		out, fail := e.answerWithRetry(ctx, mode, userWithQuote(userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), in.QuotedText), actx, state, chat.Tone{}, res, false)
+		out, fail := e.answerWithRetry(ctx, mode, user, actx, state, chat.Tone{}, res, false)
 		if fail != nil {
 			return fail, true
 		}
@@ -1355,13 +1365,18 @@ func certOrgAnswer(q string) bool {
 
 // agentHistory is the conversation window the model sees: the last 16 messages within about 9000 characters, each of the
 // bot's own long answers cut to 600 so that the window reaches further back without costing more tokens.
+// An assistant turn that is only the silence marker («no_reply» written as text, stored before that was caught) is
+// dropped: shown again, it teaches the model to repeat it. Two user turns in a row are fine (the adapters merge them).
 func agentHistory(recent []chat.Msg) []chat.Msg {
-	clipped := make([]chat.Msg, len(recent))
-	for i, m := range recent {
-		clipped[i] = m
+	clipped := make([]chat.Msg, 0, len(recent))
+	for _, m := range recent {
 		if c, ok := m.Content.(string); ok && m.Role == "assistant" {
-			clipped[i].Content = clipRunes(c, 600)
+			if chat.IsSilenceMarker(c) {
+				continue
+			}
+			m.Content = clipRunes(c, 600)
 		}
+		clipped = append(clipped, m)
 	}
 	return trimHistory(clipped, 16, 9000)
 }

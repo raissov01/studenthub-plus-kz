@@ -152,6 +152,9 @@ type Error struct {
 	Kind     string
 	Status   int
 	Code     string
+	// Message is the provider's own error.message for a 4xx answer (clipped, one line), for the router's FAIL log only:
+	// it explains a rejected request. Error() never includes it.
+	Message string
 	// RetryAfter is the provider's Retry-After hint on a throttled call (0 = none).
 	RetryAfter time.Duration
 	Err        error

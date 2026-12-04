@@ -197,7 +197,7 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	if in.Document == nil && !in.Forwarded && in.Sender == in.Chat {
 		jobCommand = agentJobCommand(q)
 	}
-	shortcut := in.Document == nil && (pref != "" || jobCommand != "" || exactAgentCommand(q) || word(q) == "5" || certOpen && agentCertChoice(sess, q, true))
+	shortcut := in.Document == nil && (pref != "" || jobCommand != "" || q == "" || exactAgentCommand(q) || word(q) == "5" || certOpen && agentCertChoice(sess, q, true))
 	if shortcut {
 		if ok, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute); !ok && pref != "disable" {
 			if agentV2On() && noticeOnce(ctx, "wa:floodnote:"+key, time.Minute) {
@@ -267,6 +267,13 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 			voiceShortcut = true
 		case mode == 1:
 			plan.Actions = []chat.WAAction{{Kind: "voice", Request: spoken, Lang: lang}}
+		case q == "":
+			// a bare «Сива» (the name only): the greeting, like the menu words; the model is never given an empty turn
+			if u != nil {
+				simple = text(menu(lang))
+			} else {
+				simple = text(publicHello(lang))
+			}
 		case command == "5":
 			plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "quiz", Lang: lang, Source: "topic"}}}
 		case exactAgentCommand(q):
