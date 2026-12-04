@@ -184,8 +184,9 @@ sheet, `show_raw`). Entries are readable by every `app_user` (public data); sour
   to the last one's end (`katuBells` in `wabot/exam_db.go`: lesson n = (7+n):00–(7+n):50, lessons 1…13, read from the
   official class timetables: 797 groups, all on one hourly grid, 2026-12-04). «7,8» is shown as «🕐 14:00–15:50» in
   every language; non-consecutive or unreadable lesson numbers, or a number outside 1…13, keep «1,2 / 5,6-сабақ».
-  The turn kept for follow-ups is a compact line per exam with its time («17.12 Философия — 08:00–09:50, ауд. 2501»),
-  so «философия нешеде?» / «во сколько экзамен?» goes back to `exam_schedule` or is answered from it.
+  In a private chat the turn kept for follow-ups is a compact line per exam with its time («17.12 Философия —
+  08:00–09:50, ауд. 2501», up to 1500 characters), so «философия нешеде?» / «во сколько экзамен?» goes back to
+  `exam_schedule` or is answered from it; a group keeps the usual 300 (a code given there is never reused).
 - **Day cells typed as Excel dates** are read as «14.12.2026» (grate gave «00:00», or the bare serial number for an
   .xls «DD.MM.YYYY» cell whose format it does not apply).
 - **Bot**: `exam_schedule` answers from these tables first (today's academic period, else the latest one before today,

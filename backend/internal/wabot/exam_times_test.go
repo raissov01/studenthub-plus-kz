@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 )
 
@@ -110,6 +109,17 @@ func TestExamHistoryKeepsTheTimes(t *testing.T) {
 	if got := turn.historyAnswerOf("kk", r); got != h || utf8.RuneCountInString(got) <= 300 {
 		t.Fatalf("the turn's history is not the schedule's history text:\n%s", got)
 	}
+	// another text of the same turn keeps its own 300 (a sticker note after the schedule is not a long text)
+	long := strings.Repeat("сөз ", 200)
+	got := turn.historyAnswerOf("kk", []Reply{{Text: msgs[0], historyText: h}, {Text: long}})
+	if !strings.HasPrefix(got, h+"\n") || utf8.RuneCountInString(got) > utf8.RuneCountInString(h)+1+300 {
+		t.Fatalf("the other text was not kept to 300: %d", utf8.RuneCountInString(got))
+	}
+	// in a group the schedule's history text is not used: the old 300 of the sent text (a code is never reused there)
+	group := &v2Turn{group: true}
+	if got := group.historyAnswerOf("kk", r); utf8.RuneCountInString(got) > 300 || strings.Contains(got, h) {
+		t.Fatalf("group history: %d runes\n%s", utf8.RuneCountInString(got), got)
+	}
 	// a plain long text reply is still shortened
 	if got := turn.historyAnswerOf("kk", []Reply{{Text: strings.Repeat("сөз ", 200)}}); utf8.RuneCountInString(got) > 300 {
 		t.Fatalf("%d", utf8.RuneCountInString(got))
@@ -153,14 +163,26 @@ func TestV2PrivateExamTimeFollowUp(t *testing.T) {
 func TestV2GroupExamTimeWithCode(t *testing.T) {
 	s := v2env(t, true)
 	noCooldown(t)
-	useLiveMemory(t)
+	mem := useLiveMemory(t)
 	useExamAsk(t)
 	fixClock(t, "2026-12-16")
-	seedExams(t, "06-057-25-11", "kk", winterExams...)
+	var es []examEntry
+	for i, d := range []string{"2026-12-14", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"} {
+		es = append(es, examEntry{Date: examDate(d), Subject: fmt.Sprintf("Ақпараттық-коммуникациялық технологиялар %d", i+1), Slot: "7,8", Room: "2408", Year: 2026, Term: 1})
+	}
+	seedExams(t, "06-057-25-11", "kk", es...)
 	useModel(t, callStep("exam_schedule", `{"request":"во сколько экзамен","code":"06-057-25-11"}`))
 	out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, во сколько экзамен у 06-057-25-11?"))
 	if len(out) != 1 || !strings.Contains(out[0].Text, "🕐 14:00–15:50") {
 		t.Fatalf("replies %+v", out)
+	}
+	// what the group remembers stays short: another sender's later question cannot be answered from it
+	if len(mem.remember) != 1 {
+		t.Fatalf("remembered %v", mem.remember)
+	}
+	_, answer, _ := strings.Cut(mem.remember[0], "|")
+	if n := utf8.RuneCountInString(answer); n > 300 || strings.Contains(answer, "25.12 Ақпараттық") {
+		t.Fatalf("a group exam turn remembered %d runes:\n%s", n, answer)
 	}
 }
 
@@ -168,11 +190,17 @@ func TestExamToolDescriptionMentionsTheTime(t *testing.T) {
 	s := v2env(t, true)
 	for _, group := range []bool{false, true} {
 		e := &v2Turn{s: s, lang: "kk", group: group, dry: true, thread: &agentThread{}}
+		found := false
 		for _, tl := range e.toolSet(context.Background()) {
-			if tl.Tool.Name == "exam_schedule" && !strings.Contains(tl.Tool.Description, "what time") {
-				t.Fatalf("group=%v: %s", group, tl.Tool.Description)
+			if tl.Tool.Name == "exam_schedule" {
+				found = true
+				if !strings.Contains(tl.Tool.Description, "what time") {
+					t.Fatalf("group=%v: %s", group, tl.Tool.Description)
+				}
 			}
 		}
+		if !found {
+			t.Fatalf("group=%v: no exam_schedule tool", group)
+		}
 	}
-	_ = time.Now
 }

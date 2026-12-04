@@ -808,17 +808,18 @@ func (e *v2Turn) historyAnswerOf(lang string, replies []Reply) string {
 	if e.personal {
 		return tr(lang, "Жеке деректер көрсетілді (мәндері сақталмайды).", "Показаны личные данные (значения не сохраняются).", "Personal data was shown (the values are not stored).")
 	}
-	var parts []string
-	voice, limit := false, 300
+	var parts, hist []string
+	voice := false
 	for _, r := range replies {
 		if r.Video != nil {
 			parts = append(parts, howtoNote(r.Video.Key, lang)) // the note, never the text, the caption or the bytes
 			continue
 		}
-		if t := strings.TrimSpace(r.Text); t != "" && r.historyText != "" {
-			// a text reply with its own history text (the exam schedule's compact lines with every time): that text,
-			// kept whole up to examHistoryRunes, so a follow-up about a shown exam can be answered from the conversation
-			parts, limit = append(parts, r.historyText), examHistoryRunes
+		if t := strings.TrimSpace(r.Text); t != "" && r.historyText != "" && !e.group {
+			// a private text reply with its own history text (the exam schedule's compact lines with every time): that
+			// text, kept whole up to examHistoryRunes, so a follow-up about a shown exam can be answered from the
+			// conversation. A group keeps the sent text within the usual 300: a code given there is never reused.
+			hist = append(hist, r.historyText)
 		} else if t != "" {
 			parts = append(parts, t)
 		}
@@ -827,13 +828,20 @@ func (e *v2Turn) historyAnswerOf(lang string, replies []Reply) string {
 		}
 		voice = voice || r.Audio != nil
 	}
+	if len(hist) > 0 {
+		out := clipRunes(strings.Join(hist, "\n"), examHistoryRunes)
+		if len(parts) > 0 {
+			out += "\n" + clipRunes(strings.Join(parts, "\n"), 300) // the turn's other text keeps its own 300
+		}
+		return out
+	}
 	if len(parts) == 0 && voice {
 		return tr(lang, "(дауыстық жауап жіберілді)", "(отправлено голосовое сообщение)", "(a voice reply was sent)")
 	}
 	if len(parts) == 0 && e.reaction != "" {
 		return reactionNote(lang, e.reaction) // a reaction-only turn: the note, never text that could be sent
 	}
-	return clipRunes(strings.Join(parts, "\n"), limit)
+	return clipRunes(strings.Join(parts, "\n"), 300)
 }
 
 // examHistoryRunes caps a turn's history text when a reply brings its own (a whole session, ten exams with their times,
