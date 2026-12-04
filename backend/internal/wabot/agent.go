@@ -281,6 +281,9 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 			voiceShortcut = true
 		case mode == 1:
 			plan.Actions = []chat.WAAction{{Kind: "voice", Request: spoken, Lang: lang}}
+		case q == "" && sess != nil && (sess.Flow == "grades" || certOpen):
+			// a bare «Сива» during an open dialog: no numbered menu (the next «1» belongs to the dialog), only its question
+			simple = text(openDialogLine(lang, sess))
 		case q == "":
 			// a bare «Сива» (the name only): the greeting, like the menu words; the model is never given an empty turn
 			if u != nil {
@@ -552,6 +555,23 @@ func agentGradeSelection(q string, sess *Session) bool {
 		}
 	}
 	return false
+}
+
+// openDialogLine repeats where an open dialog stands: the subject list of the journal, or that the certificate dialog
+// waits for an answer to its last question (*жоқ* cancels it, as in stepCert).
+func openDialogLine(lang string, sess *Session) string {
+	if sess.Flow == "grades" && len(sess.GradeChoices) > 0 {
+		var b strings.Builder
+		b.WriteString(tr(lang, "Пәнді таңдаңыз (нөмірін жазыңыз):", "Выберите предмет (напишите номер):", "Pick a subject (send its number):"))
+		for i, name := range sess.GradeChoices {
+			fmt.Fprintf(&b, "\n%d. %s", i+1, name)
+		}
+		return b.String()
+	}
+	if sess.Flow == "grades" {
+		return tr(lang, "Бағалар ашық тұр: пәнді немесе кезеңді жазыңыз.", "Оценки открыты: напишите предмет или период.", "Your grades are open: name a subject or a period.")
+	}
+	return tr(lang, "Справка рәсімдеу ашық тұр: соңғы сұраққа жауап беріңіз немесе тоқтату үшін *жоқ* деп жазыңыз.", "Оформление справки открыто: ответьте на последний вопрос или напишите *нет*, чтобы отменить.", "The certificate request is open: answer its last question, or send *no* to cancel.")
 }
 
 func agentCertChoice(sess *Session, q string, textOnly bool) bool {

@@ -174,6 +174,7 @@ type v2Turn struct {
 	exam       *examState      // the chat's exam schedule state (private: the thread's; group: this sender's)
 	knownCode  string          // the group code the server knows for this chat (examKnownCode)
 	clarified  bool            // a tool's reply was only a clarifying question (which group, which of several)
+	examFailed bool            // the exam lookup for a code failed (timeout, AI limit): the request stays retryable
 
 	replies   []Reply
 	summaries []string
@@ -610,6 +611,7 @@ func (e *v2Turn) examReply(ctx context.Context, code string) chat.AgentToolResul
 	scope := e.s.HashHex("agent-exam-schedule", e.s.HashHex("chat", e.in.Chat)+strconv.FormatInt(uid, 10))
 	out, summary, outcome := examLookup(ctx, e.s, scope, e.senderKey, code, e.lang)
 	e.exam.after(code, outcome, e.lang, time.Now())
+	e.examFailed = e.examFailed || code != "" && outcome == examNone
 	e.executed++
 	if len(out) == 0 {
 		return chat.AgentToolResult{Output: summary} // the reason, so the model does not invent a question
@@ -967,12 +969,12 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	}
 	if res.Silent {
 		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
-		// never stored. After «рахмет» or «ок» silence is right; a real question gets the same «could not answer» as a
-		// failure, so it is never met with nothing.
-		if reOrgQuestion.MatchString(strings.ToLower(q)) {
-			return text(agentUnavailable(lang)), true
+		// never stored. Only a clear acknowledgement («рахмет», «ок», an emoji) is met with silence; any other message
+		// (a request, a question, a group code) gets the same «could not answer» as a failure.
+		if privateAck(q) {
+			return nil, true
 		}
-		return nil, true
+		return text(agentUnavailable(lang)), true
 	}
 	var replies []Reply
 	answer := ""
@@ -1227,8 +1229,15 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	// that worked is kept; written back whatever this turn ends with.
 	examKey := g + ":" + snd
 	exam := groupExamStates.load(examKey)
-	examPending := exam.pending(time.Now())
+	examPending, askedAt := exam.pending(time.Now()), exam.AskedAt
 	exam.AskedAt = 0
+	// A failed lookup (timeout, AI limit) leaves the request as it was: retryable and, if it was pending, still pending.
+	examRetryable := func() {
+		resetLimit(ctx, dupKey)
+		if examPending && exam.AskedAt == 0 {
+			exam.AskedAt = askedAt
+		}
+	}
 	e.exam = &exam
 	defer func() { groupExamStates.store(examKey, exam) }()
 	gt, _ := loadGT(ctx, g)
@@ -1246,6 +1255,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 			}
 			e.examReply(ctx, code)
 			logAgentTurn("group-exam", chat.WAGroup, chat.AgentLoopResult{Final: true}, nil, replyLen(e.replies))
+			if e.examFailed {
+				examRetryable()
+			}
 			if len(e.replies) > 0 {
 				for i := range e.replies {
 					e.replies[i].Quote = true
@@ -1324,6 +1336,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		if e.clarified {
 			resetLimit(ctx, dupKey)
 		}
+		if e.examFailed {
+			examRetryable()
+		}
 		// A tool's turn is remembered like a text answer, so the next turn sees what the bot asked or showed (groups have
 		// no personal tools; the answer is the shortened reply itself).
 		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
@@ -1349,6 +1364,17 @@ var (
 	reAsk     = regexp.MustCompile(`(?i)(\?|қандай|қанша|қалай|көрсет|көрші|айтшы|бер(ші|ш)?$|покажи|какие|какая|какой|скажи|сколько|show|what|tell)`)
 	reThanks  = regexp.MustCompile(`(?i)(рахмет|рақмет|спасибо|благодар|thanks|thank you)`)
 )
+
+// privateAck: the private message only acknowledges («рахмет», «ок», «жарайды», an emoji, a bare yes/no): no answer is
+// owed to it.
+func privateAck(q string) bool {
+	if strings.Contains(q, "?") {
+		return false
+	}
+	t := strings.ToLower(Normalize(q))
+	return GroupChatter(q) || reThanks.MatchString(t) && len(strings.Fields(t)) <= 4 ||
+		anyOf(q, "жарайды", "жарайды рахмет", "хорошо", "понял", "поняла", "түсіндім", "good", "great", "cool", "супер", "класс")
+}
 
 // asksOwnData: the sender ASKS for their own personal data. A possessive marker is required, so «жоқ», «2», «спасибо за
 // справку», «бағалар қашан шығады» or «айфонның бағасы қанша» never match; thanks and chatter are excluded first.

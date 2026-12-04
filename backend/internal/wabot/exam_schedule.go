@@ -3,6 +3,7 @@ package wabot
 import (
 	"context"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +19,11 @@ func publicExamSchedule(q string) bool {
 	return calcContains(q, "сесси", "сеси", "экзам", "емтихан", "exam", "session") && calcContains(q, "распис", "кесте", "schedule", "timetable")
 }
 
-// reExamCode: a KATU group code as students type it: 06-057-25-02, 01077-26-24, 0107726 24, 01-077-26-24ру, with an
-// optional language suffix. examGroupCode checks the neighbours, so a fragment of a longer number never matches.
-var reExamCode = regexp.MustCompile(`(\d{2})[-\s.]?(\d{3})[-\s.]?(\d{2})[-\s.]?(\d{2})(?:\s?([a-zа-яәіңғүұқөһ]{1,2}))?(?:$|[^\p{L}\d])`)
+// reExamCode: a KATU group code as students type it: 06-057-25-02, 01077-26-24, 0107726 24, 01-077-26-24ру. A letter
+// suffix counts when it is attached («24ру») or, after a space, one of the known ones («24 ру»), so a following word
+// («06-057-25-02 на завтра», «… ма?») never sticks to the code. examGroupCode checks the neighbours, so a fragment of a
+// longer number never matches.
+var reExamCode = regexp.MustCompile(`(\d{2})[-\s.]?(\d{3})[-\s.]?(\d{2})[-\s.]?(\d{2})(?:([a-zа-яәіңғүұқөһ]{1,2})|\s(ру|р|қ|к|kz|ru))?(?:$|[^\p{L}\d])`)
 
 // examGroupCode is the group code in the text in the form 06-057-25-02 (plus « ру» when a suffix was given), "" when
 // there is none. A phone number is never a group code: a candidate preceded by a digit or «+» (the separators between
@@ -34,17 +37,19 @@ func examGroupCode(text string) string {
 		if unicode.IsDigit(prev) || prev == '+' {
 			continue
 		}
-		end := m[9]
-		if m[10] >= 0 {
-			end = m[11]
+		end, suffix := m[9], ""
+		for _, g := range []int{10, 12} {
+			if m[g] >= 0 {
+				end, suffix = m[g+1], t[m[g]:m[g+1]]
+			}
 		}
 		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(t[end:], " -.()"))
 		if unicode.IsDigit(next) {
 			continue
 		}
 		code := t[m[2]:m[3]] + "-" + t[m[4]:m[5]] + "-" + t[m[6]:m[7]] + "-" + t[m[8]:m[9]]
-		if m[10] >= 0 {
-			code += " " + t[m[10]:m[11]]
+		if suffix != "" {
+			code += " " + suffix
 		}
 		return code
 	}
@@ -116,6 +121,9 @@ func examStateLines(pending bool, known string) []string {
 }
 
 // groupExamStates keeps the examState of a group per sender, in process only (short-lived, like a rate limit).
+// examMemoCap is the hard cap of groupExamStates (entries are tiny; the oldest are evicted first).
+const examMemoCap = 4096
+
 var groupExamStates = &examMemo{m: map[string]examState{}}
 
 type examMemo struct {
@@ -133,18 +141,40 @@ func (m *examMemo) store(key string, x examState) {
 	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.m) > 4096 {
-		for k, v := range m.m {
-			if !v.pending(now) && v.known(now) == "" {
-				delete(m.m, k)
-			}
-		}
-	}
 	if !x.pending(now) && x.known(now) == "" {
 		delete(m.m, key)
 		return
 	}
+	if _, ok := m.m[key]; !ok && len(m.m) >= examMemoCap {
+		m.evict(now)
+	}
 	m.m[key] = x
+}
+
+// evict makes room under the cap: the expired entries go, then the oldest until a quarter is free, so the scan runs
+// once per examMemoCap/4 new entries, not on every store.
+func (m *examMemo) evict(now time.Time) {
+	for k, v := range m.m {
+		if !v.pending(now) && v.known(now) == "" {
+			delete(m.m, k)
+		}
+	}
+	keep := examMemoCap * 3 / 4
+	if len(m.m) <= keep {
+		return
+	}
+	type aged struct {
+		key string
+		at  int64
+	}
+	all := make([]aged, 0, len(m.m))
+	for k, v := range m.m {
+		all = append(all, aged{k, max(v.AskedAt, v.CodeAt)})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].at < all[j].at })
+	for _, a := range all[:len(all)-keep] {
+		delete(m.m, a.key)
+	}
 }
 
 func examAskText(lang string) string {
