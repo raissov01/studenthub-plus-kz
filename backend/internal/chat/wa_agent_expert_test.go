@@ -117,7 +117,7 @@ func TestAgentLoopExpertDefaults(t *testing.T) {
 	if _, err := RunAgentLoop(context.Background(), AgentLoopRequest{User: "q", Expert: &AgentExpert{Tool: handoverTool(), Allow: yes}}); err != nil {
 		t.Fatal(err)
 	}
-	if x.reqs[0].MaxTokens != 6000 || x.reqs[0].Effort != "" {
+	if x.reqs[0].MaxTokens != 4000 || x.reqs[0].Effort != "" {
 		t.Fatalf("defaults: %+v", x.reqs[0])
 	}
 }
@@ -214,39 +214,126 @@ func TestAgentLoopOnlyOneHandOverPerTurn(t *testing.T) {
 	}
 }
 
-func TestAgentLoopHandOverKeepsAHardBoundOfModelCalls(t *testing.T) {
-	m := &loopModel{steps: []llm.Response{toolCalls(llm.ToolCall{ID: "a", Name: "search", Args: `{"q":"1"}`}), askExpert(), toolCalls(llm.ToolCall{ID: "b", Name: "search", Args: `{"q":"2"}`})}}
-	useLoopModel(t, m)
-	x := &expertModel{steps: []llm.Response{toolCalls(llm.ToolCall{ID: "c", Name: "search", Args: `{"q":"3"}`})}}
-	useExpertModel(t, x)
-	runs := 0
-	res, _ := RunAgentLoop(context.Background(), expertReq(yes, echoTool("search", AgentToolResult{}, &runs)))
-	if len(m.reqs)+len(x.reqs) > MaxAgentRounds+MaxExpertRounds || len(x.reqs) > MaxExpertRounds {
-		t.Fatalf("calls: cheap=%d expert=%d", len(m.reqs), len(x.reqs))
-	}
-	if x.tools[len(x.tools)-1] != nil {
-		t.Fatalf("the last expert call must have no tools")
-	}
-	_ = res
+func call(id, name, args string) llm.Response {
+	return toolCalls(llm.ToolCall{ID: id, Name: name, Args: args})
 }
 
-func TestAgentLoopExpertBudgetIsSeparate(t *testing.T) {
-	m := &loopModel{steps: []llm.Response{askExpert(), {Text: "cheap"}}}
+// The worst path: the cheap model works for two rounds, asks for the hand-over on round index 2, the expert spends all its
+// three calls without executing anything and fails, and the cheap model has exactly one tools-less call left.
+func TestAgentLoopHandOverWorstPathIsThreePlusThreePlusOne(t *testing.T) {
+	m := &loopModel{steps: []llm.Response{call("a", "search", `{"q":"1"}`), call("b", "search", `{"q":"2"}`), askExpert(), {Text: "cheap last words"}}}
 	useLoopModel(t, m)
-	old := AgentExpertModel
-	AgentExpertModel = func(ctx context.Context, _ llm.Request, _ []llm.Tool) (llm.Response, error) {
-		dl, ok := ctx.Deadline()
-		if !ok || time.Until(dl) > 3*time.Second {
-			t.Errorf("expert call needs its own timeout, deadline ok=%v", ok)
-		}
-		return llm.Response{}, context.DeadlineExceeded
+	x := &expertModel{steps: []llm.Response{call("x", "nope", `{"n":1}`), call("y", "nope", `{"n":2}`), call("z", "nope", `{"n":3}`)}}
+	useExpertModel(t, x)
+	runs := 0
+	res, err := RunAgentLoop(context.Background(), expertReq(yes, echoTool("search", AgentToolResult{Output: "r"}, &runs)))
+	if err != nil || res.Text != "cheap last words" || res.Escalated || !res.ExpertFailed || !res.ExpertAsked {
+		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	t.Cleanup(func() { AgentExpertModel = old })
+	if len(m.reqs) != 4 || len(x.reqs) != 3 || res.Rounds != 7 || runs != 2 {
+		t.Fatalf("cheap=%d expert=%d rounds=%d runs=%d", len(m.reqs), len(x.reqs), res.Rounds, runs)
+	}
+	if x.tools[2] != nil || len(x.tools[0]) != 1 {
+		t.Fatalf("expert tools per call: %v", x.tools)
+	}
+	if m.tools[3] != nil {
+		t.Fatalf("the single fallback call must be offered no tools: %v", m.tools[3])
+	}
+}
+
+// A hand-over after the cheap model already ran a non-final tool: the expert starts clean; the cheap fallback keeps what
+// it had and gets the rest of its rounds (rounds - used, here 4 - 2 = 2: one with tools, the last without).
+func TestAgentLoopHandOverAfterAToolAndFallbackRounds(t *testing.T) {
+	m := &loopModel{steps: []llm.Response{call("a", "search", `{"q":"1"}`), askExpert(), call("b", "search", `{"q":"2"}`), {Text: "answer"}}}
+	useLoopModel(t, m)
+	x := &expertModel{steps: []llm.Response{{}}, errs: []error{ErrUpstream}}
+	useExpertModel(t, x)
+	runs := 0
+	res, err := RunAgentLoop(context.Background(), expertReq(yes, echoTool("search", AgentToolResult{Output: "SECRET-RESULT"}, &runs)))
+	if err != nil || res.Text != "answer" || runs != 2 || len(m.reqs) != 4 {
+		t.Fatalf("res=%+v err=%v runs=%d cheap=%d", res, err, runs, len(m.reqs))
+	}
+	for _, msg := range x.reqs[0].Messages {
+		if msg.Role == "tool" || len(msg.ToolCalls) > 0 || strings.Contains(msg.Text, "SECRET-RESULT") {
+			t.Fatalf("the expert must start from the original messages: %+v", msg)
+		}
+	}
+	fb := m.reqs[2].Messages
+	var hasResult, hasHandover bool
+	for _, msg := range fb {
+		hasResult = hasResult || (msg.Role == "tool" && msg.Text == "SECRET-RESULT")
+		for _, c := range msg.ToolCalls {
+			hasHandover = hasHandover || c.Name == handoverName
+		}
+	}
+	if !hasResult || hasHandover {
+		t.Fatalf("the cheap fallback keeps its earlier tool results (%v) and not the hand-over step (%v)", hasResult, hasHandover)
+	}
+	if names(m.tools[2]) != "search" || m.tools[3] != nil {
+		t.Fatalf("fallback tools: %v / %v", names(m.tools[2]), m.tools[3])
+	}
+}
+
+// Expert time never eats the cheap model's budget and the other way round; the expert call carries its own Timeout.
+func TestAgentLoopExpertAndCheapBudgetsAreSeparate(t *testing.T) {
+	remaining := func(ctx context.Context) time.Duration {
+		dl, ok := ctx.Deadline()
+		if !ok {
+			return -1
+		}
+		return time.Until(dl)
+	}
+	var cheapLeft []time.Duration
+	calls := 0
+	oldC := AgentModel
+	AgentModel = func(ctx context.Context, _ llm.Request, _ []llm.Tool) (llm.Response, error) {
+		cheapLeft = append(cheapLeft, remaining(ctx))
+		calls++
+		time.Sleep(300 * time.Millisecond)
+		if calls == 1 {
+			return askExpert(), nil
+		}
+		return llm.Response{Text: "cheap"}, nil
+	}
+	t.Cleanup(func() { AgentModel = oldC })
+	var expertLeft time.Duration
+	var expertReqTimeout time.Duration
+	oldE := AgentExpertModel
+	AgentExpertModel = func(ctx context.Context, req llm.Request, _ []llm.Tool) (llm.Response, error) {
+		expertLeft, expertReqTimeout = remaining(ctx), req.Timeout
+		time.Sleep(300 * time.Millisecond)
+		return llm.Response{}, ErrUpstream
+	}
+	t.Cleanup(func() { AgentExpertModel = oldE })
 	req := expertReq(yes)
-	req.Expert.ModelTimeout = 2 * time.Second
-	req.ModelBudget = time.Hour
+	req.ModelBudget = time.Second
+	req.Expert.ModelTimeout = 30 * time.Second
+	req.Expert.ModelBudget = 40 * time.Second
 	res, err := RunAgentLoop(context.Background(), req)
 	if err != nil || res.Text != "cheap" {
 		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if expertLeft < 25*time.Second || expertLeft > 30*time.Second || expertReqTimeout < 25*time.Second || expertReqTimeout > 30*time.Second {
+		t.Fatalf("the expert call must be bound by its own timeout, not the cheap budget: ctx %s, request %s", expertLeft, expertReqTimeout)
+	}
+	// cheap budget 1 s: first call slept 0.3 s; the expert's 0.3 s must NOT count, so about 0.7 s is left for the fallback
+	if len(cheapLeft) != 2 || cheapLeft[1] > 700*time.Millisecond || cheapLeft[1] < 450*time.Millisecond {
+		t.Fatalf("cheap deadlines %v", cheapLeft)
+	}
+}
+
+func TestAgentLoopExpertFailedIsReportedAndDeniedIsNot(t *testing.T) {
+	m := &loopModel{steps: []llm.Response{askExpert(), {Text: "cheap"}}}
+	useLoopModel(t, m)
+	useExpertModel(t, &expertModel{steps: []llm.Response{{}}, errs: []error{ErrUpstream}})
+	res, _ := RunAgentLoop(context.Background(), expertReq(yes))
+	if !res.ExpertFailed || res.Escalated {
+		t.Fatalf("%+v", res)
+	}
+	m2 := &loopModel{steps: []llm.Response{askExpert(), {Text: "cheap"}}}
+	useLoopModel(t, m2)
+	res, _ = RunAgentLoop(context.Background(), expertReq(func() bool { return false }))
+	if res.ExpertFailed || !res.ExpertAsked {
+		t.Fatalf("%+v", res)
 	}
 }

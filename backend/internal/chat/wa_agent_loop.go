@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -70,9 +71,9 @@ type AgentExpert struct {
 	Tool llm.Tool
 	// Allow is asked once, when the cheap model calls the tool; false = the budget is spent, the cheap model answers.
 	Allow func() bool
-	// MaxTokens is the answer bound of an expert call (0 = 6000). Not clamped like the cheap model's.
+	// MaxTokens is the answer bound of an expert call (0 = 4000). Not clamped like the cheap model's.
 	MaxTokens int
-	// ModelTimeout bounds each expert call (0 = 60 s); ModelBudget the total of the expert calls (0 = 120 s),
+	// ModelTimeout bounds each expert call (0 = 75 s); ModelBudget the total of the expert calls (0 = 150 s),
 	// tracked apart from the cheap model's.
 	ModelTimeout time.Duration
 	ModelBudget  time.Duration
@@ -100,8 +101,10 @@ type AgentLoopResult struct {
 	Provider string
 	Model    string
 	// Escalated: the expert model produced the result. ExpertAsked: the cheap model asked for it, whatever came of it.
-	Escalated   bool
-	ExpertAsked bool
+	// ExpertFailed: the hand-over was granted and the expert phase failed (the cheap model may have answered after it).
+	Escalated    bool
+	ExpertAsked  bool
+	ExpertFailed bool
 	// ExpertUsage is the tokens of the expert calls only; Usage stays the total.
 	ExpertUsage llm.Usage
 }
@@ -234,7 +237,13 @@ func (a *agentRun) phase(p *phaseCfg) error {
 			mctx, cancel = context.WithTimeout(a.ctx, limit)
 		}
 		t0 := time.Now()
-		resp, err := p.model(mctx, llm.Request{Messages: p.msgs, MaxTokens: p.maxTok, Temperature: llm.Temp(0.3), Effort: p.effort(), CacheHistory: true}, offered)
+		req := llm.Request{Messages: p.msgs, MaxTokens: p.maxTok, Temperature: llm.Temp(0.3), Effort: p.effort(), CacheHistory: true}
+		if p.expert {
+			// the router cuts an attempt that has a backup after LLM_TIMEOUT_SEC (45 s) unless the request says
+			// otherwise: the expert's own bound must be the real one
+			req.Timeout = limit
+		}
+		resp, err := p.model(mctx, req, offered)
 		cancel()
 		p.spent += time.Since(t0)
 		res.Rounds++
@@ -259,6 +268,10 @@ func (a *agentRun) phase(p *phaseCfg) error {
 		}
 		if len(resp.ToolCalls) == 0 || offered == nil {
 			text := strings.TrimSpace(resp.Text)
+			if p.expert && (text == "" || resp.FinishReason == "length") {
+				// thinking can eat the whole token budget: visible in the logs, never with any text
+				log.Printf("chat: expert answer unusable or cut: finish=%s empty=%t tokens_out=%d max=%d", resp.FinishReason, text == "", resp.Usage.CompletionTokens, p.maxTok)
+			}
 			if text == "" {
 				return ErrUpstream
 			}
@@ -322,14 +335,14 @@ func (a *agentRun) handOver(cheap *phaseCfg, original []llm.Message, rounds int)
 		ran := a.ran
 		maxTok := x.MaxTokens
 		if maxTok <= 0 {
-			maxTok = 6000
+			maxTok = 4000
 		}
 		timeout, budget := x.ModelTimeout, x.ModelBudget
 		if timeout <= 0 {
-			timeout = 60 * time.Second
+			timeout = 75 * time.Second
 		}
 		if budget <= 0 {
-			budget = 120 * time.Second
+			budget = 150 * time.Second
 		}
 		ex := phaseCfg{
 			msgs: original, specs: a.specs, rounds: MaxExpertRounds,
@@ -343,6 +356,7 @@ func (a *agentRun) handOver(cheap *phaseCfg, original []llm.Message, rounds int)
 			a.res.Escalated = true
 			return nil
 		}
+		a.res.ExpertFailed = true
 		if a.ctx.Err() != nil {
 			return err
 		}
