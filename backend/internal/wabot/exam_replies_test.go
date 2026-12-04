@@ -38,7 +38,7 @@ func TestExamRepliesNeverDropAnExam(t *testing.T) {
 			msgs := formatGroupExams(lang, "04-050-24-08", es, examDate(today))
 			all := strings.Join(msgs, "\n\n")
 			for _, m := range msgs {
-				if n := utf8.RuneCountInString(m); n > MaxReply {
+				if n := utf8.RuneCountInString(m); n > examMaxReply {
 					t.Fatalf("%s %s: a reply of %d characters", lang, today, n)
 				}
 				if strings.HasSuffix(strings.TrimSpace(m), "…") {
@@ -112,7 +112,7 @@ func TestExamFromDBRepliesPerSubgroup(t *testing.T) {
 		t.Fatalf("%d replies", len(r))
 	}
 	for _, x := range r {
-		if utf8.RuneCountInString(x.Text) > MaxReply || strings.HasSuffix(x.Text, "…") {
+		if utf8.RuneCountInString(x.Text) > examMaxReply || strings.HasSuffix(x.Text, "…") {
 			t.Fatalf("%q", x.Text)
 		}
 	}
@@ -120,4 +120,17 @@ func TestExamFromDBRepliesPerSubgroup(t *testing.T) {
 		t.Fatalf("answer %s", answer)
 	}
 	_ = time.Now
+}
+
+// a usual session (two weeks, ten exams with every detail) is one message
+func TestExamScheduleOfTwoWeeksIsOneMessage(t *testing.T) {
+	var es []examEntry
+	for i, d := range []string{"2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"} {
+		es = append(es, examEntry{Code: "06-057-25-11", Date: examDate(d), Subject: fmt.Sprintf("Ақпараттық-коммуникациялық технологиялар және бағдарламалау негіздері %d", i+1),
+			Slot: "1,2", Room: "2408, 2501", Teacher: "Сапарова А.Б., Әлиев Н.Т., Кенжеева Г.Н.", Format: "Platonus жүйесінде тест, ауызша билет", Year: 2026, Term: 1})
+	}
+	msgs := formatGroupExams("kk", "06-057-25-11", es, examDate("2026-12-04"))
+	if len(msgs) != 1 || !strings.Contains(msgs[0], "🗓 *1-апта*") || !strings.Contains(msgs[0], "🗓 *2-апта*") {
+		t.Fatalf("%d messages (%d characters in the first)", len(msgs), utf8.RuneCountInString(msgs[0]))
+	}
 }

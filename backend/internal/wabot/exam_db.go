@@ -228,7 +228,7 @@ func examWeekHead(lang string, n int, from, to time.Time) string {
 // formatGroupExams builds the WhatsApp replies: one schedule per group code (a base code with subgroups «а», «б» gets
 // one per subgroup), upcoming exams first (by date), then the past ones (a split exam, two lessons of one subject on
 // one day, once); a session whose last exam is before today is said to be over. Nothing is ever cut: a schedule longer
-// than one message (MaxReply) continues in the next one, split between entries.
+// than one message (examMaxReply) continues in the next one, split between entries.
 func formatGroupExams(lang, code string, es []examEntry, today time.Time) []string {
 	by := map[string][]examEntry{}
 	var codes []string
@@ -241,14 +241,14 @@ func formatGroupExams(lang, code string, es []examEntry, today time.Time) []stri
 	sort.Strings(codes)
 	var out []string
 	for _, c := range codes {
-		out = append(out, packExamBlocks(examBlocks(lang, c, by[c], today))...)
+		out = append(out, packBlocks(examBlocks(lang, c, by[c], today), examMaxReply)...)
 	}
 	return out
 }
 
 // examBlock is a piece of a schedule that is never split; sep goes before it when it follows another block in the
-// same message.
-type examBlock struct{ sep, text string }
+// same message, cont before it when it starts a message (a continued heading, «📅 … (жалғасы)»).
+type examBlock struct{ sep, text, cont string }
 
 func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock {
 	var upcoming, past []examEntry
@@ -290,7 +290,7 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 			n := int(w.Sub(examWeekStart(first)).Hours()/(24*7)+0.5) + 1
 			text = examWeekHead(lang, n, firstIn[w], last[w]) + "\n\n" + text // the week's name never parts from its first exam
 		}
-		blocks = append(blocks, examBlock{"\n\n", text})
+		blocks = append(blocks, examBlock{sep: "\n\n", text: text})
 	}
 	seen := map[string]bool{}
 	for _, e := range past {
@@ -301,27 +301,31 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 		seen[line] = true
 		switch {
 		case len(seen) > 1:
-			blocks = append(blocks, examBlock{"\n", line})
+			blocks = append(blocks, examBlock{sep: "\n", text: line})
 		case len(upcoming) > 0:
-			blocks = append(blocks, examBlock{"\n\n", "✅ " + tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line})
+			blocks = append(blocks, examBlock{sep: "\n\n", text: "✅ " + tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line})
 		default:
-			blocks = append(blocks, examBlock{"\n\n", line})
+			blocks = append(blocks, examBlock{sep: "\n\n", text: line})
 		}
 	}
 	return blocks
 }
 
-// packExamBlocks fills messages of at most MaxReply characters with whole blocks, in order.
-func packExamBlocks(blocks []examBlock) []string {
+// examMaxReply caps one exam schedule message: a group's whole session (both weeks) goes out as one message; only a
+// far longer schedule continues in a second one.
+const examMaxReply = 4000
+
+// packBlocks fills messages of at most limit characters with whole blocks, in order.
+func packBlocks(blocks []examBlock, limit int) []string {
 	var out []string
 	cur := ""
 	for _, b := range blocks {
-		if cur != "" && utf8.RuneCountInString(cur)+utf8.RuneCountInString(b.sep+b.text) > MaxReply {
+		if cur != "" && utf8.RuneCountInString(cur)+utf8.RuneCountInString(b.sep+b.text) > limit {
 			out = append(out, cur)
 			cur = ""
 		}
 		if cur == "" {
-			cur = b.text // one entry is far shorter than a message (a whole cell is at most 600 characters)
+			cur = b.cont + b.text // one entry is far shorter than a message (a whole cell is at most 600 characters)
 			continue
 		}
 		cur += b.sep + b.text

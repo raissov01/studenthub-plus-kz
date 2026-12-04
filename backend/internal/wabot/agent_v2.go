@@ -325,8 +325,8 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 			return e.runAction(c, chat.WAAction{Kind: "cancel"}, false)
 		})
 	}
-	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02) for today or tomorrow. Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
-		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", "today", "tomorrow")}, "code"), e.runGroupSchedule)
+	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02); day = a named weekday for that day, week for the full / whole / weekly timetable («толық кесте», «апталық кесте», «вся неделя», «на неделю»). Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
+		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", groupScheduleDays...)}, "code"), e.runGroupSchedule)
 	examDesc, examCode := "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code, also one given earlier in the conversation. Not the class timetable.", "The group code like 06-057-25-02 if known from this conversation, else empty."
 	if e.group {
 		// a mixed group: a code somebody gave earlier is not this sender's group
@@ -343,6 +343,10 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 	if !e.materialTurn() {
 		add(tool("voice", "Answer by a voice message. Use when the user asks for a spoken answer (гс, голосом, дауыспен). literal=false: answer the question aloud with a short explanation; literal=true: read the given text word for word.",
 			map[string]any{"request": pStr("The question to answer aloud, or the exact text to read."), "literal": pBool("Read the text verbatim.")}, "request"), e.runVoice)
+	}
+	if topics := howtoTopicsAvailable(); len(topics) > 0 {
+		add(tool("howto_video", "Send a short how-to video ONLY when the user asks HOW to do one of these (add you to a group, get the session schedule, get or turn on the class timetable in a group, make a quiz on the site); never when they ask for the thing itself (a schedule request with a group code is not a how-to).",
+			map[string]any{"topic": pEnum("Which how-to.", topics...)}, "topic"), e.runHowto)
 	}
 	if !e.dry {
 		allowFn := toolAllow(ctx, e.s, e.senderKey)
@@ -537,6 +541,7 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 	}
 	exact, near, err := findTTGroups(ctx, code)
 	var out string
+	var replies []Reply
 	switch {
 	case err != nil:
 		out = gtError(e.lang)
@@ -552,22 +557,8 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 		out = tr(e.lang, "Бірнешеуі бар, нақтылаңыз: ", "Их несколько, уточните: ", "There are several, pick one: ") + strings.Join(codes, ", ")
 		e.clarified = true
 	default:
-		tomorrow := a.Day == "tomorrow"
-		day := Now().In(almaty)
-		if tomorrow {
-			day = day.AddDate(0, 0, 1)
-		}
-		classes, off, derr := GroupDay(ctx, exact[0].ID, day)
-		switch {
-		case derr != nil:
-			out = gtError(e.lang)
-		case off:
-			out = fmt.Sprintf("*%s*\n", exact[0].Code) + tr(e.lang, "Демалыс күні.", "Выходной.", "A day off.")
-		case len(classes) == 0:
-			out = fmt.Sprintf("*%s*\n", exact[0].Code) + tr(e.lang, "Сабақ жоқ.", "Пар нет.", "No classes.")
-		default:
-			out = GroupDigest(e.lang, exact[0].Code, day, tomorrow, classes, false)
-		}
+		var derr error
+		replies, derr = e.groupScheduleReplies(ctx, exact[0], a.Day)
 		if derr == nil {
 			// the code resolved to exactly one official group: exam_schedule may use it later in this chat
 			known := examGroupCode(exact[0].Code)
@@ -577,8 +568,11 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 			e.exam.after(known, examAnswered, e.lang, time.Now())
 		}
 	}
+	if replies == nil {
+		replies = []Reply{{Text: out, Quote: e.group}}
+	}
 	e.executed++
-	e.replies = append(e.replies, Reply{Text: out, Quote: e.group})
+	e.replies = append(e.replies, replies...)
 	e.summaries = append(e.summaries, "A group timetable was shown.")
 	return chat.AgentToolResult{Output: "The timetable was sent to the chat.", Final: true}, nil
 }
@@ -801,6 +795,10 @@ func (e *v2Turn) historyAnswer(lang string) string {
 	var parts []string
 	voice := false
 	for _, r := range e.replies {
+		if r.Video != nil {
+			parts = append(parts, howtoNote(r.Video.Key, lang)) // the note, never the text, the caption or the bytes
+			continue
+		}
 		if t := strings.TrimSpace(r.Text); t != "" {
 			parts = append(parts, t)
 		}
@@ -1198,7 +1196,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	if hasImage {
 		dupText += "\x00photo:" + in.ID
 	}
-	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+dupText)
+	// The same words are a repeat only in the same chat and as an answer to the same message: the same question in another
+	// group, or the same group code given again after another question of the bot, is a new request.
+	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+g+"\x00"+in.QuotedText+"\x00"+dupText)
 	// The duplicate mark is set when the question is taken and cleared again whenever nothing was said (a failure or a
 	// deliberate silence), so a retried message is always processed.
 	// A voice request is never a duplicate (the old path did not filter it either): it is retried freely.

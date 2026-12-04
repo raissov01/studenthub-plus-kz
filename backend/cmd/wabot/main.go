@@ -229,15 +229,15 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
 			}
 		}
-		if r.Text == "" && r.Document == nil && r.Audio == nil {
+		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil {
 			continue
 		}
 		parts := []string{r.Text}
-		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil {
+		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil && r.Video == nil {
 			parts = splitBubbles(r.Text)
 		}
 		for i, part := range parts {
-			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio}
+			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio, Video: r.Video}
 			if i == 0 {
 				quote(&out) // only the first bubble quotes the question
 			} else {
@@ -249,6 +249,15 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				}
 			}
 			if err := tr.Send(ctx, in.Chat, out); err != nil {
+				if out.Video != nil && out.Text != "" {
+					// the video did not go: the plain answer goes instead (the API's 6-hour mark already counts it)
+					log.Warn("video send failed", "chat", shortHash(in.Chat), "key", out.Video.Key, "kind", videoErrKind(err))
+					fallback := Outgoing{Text: out.Text, QuoteID: out.QuoteID, QuoteSender: out.QuoteSender, QuoteText: out.QuoteText}
+					if err := tr.Send(ctx, in.Chat, fallback); err != nil {
+						log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+					}
+					break
+				}
 				log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
 				break
 			}
@@ -339,4 +348,17 @@ func handleJoined(ctx context.Context, log *slog.Logger, api *API, chat string) 
 		case <-time.After(time.Duration(attempt+1) * time.Second):
 		}
 	}
+}
+
+// videoErrKind names a failed video send without its data or connection details.
+func videoErrKind(err error) string {
+	switch {
+	case errors.Is(err, errVideoInvalid):
+		return "invalid"
+	case errors.Is(err, errVideoUpload):
+		return "upload"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return "timeout"
+	}
+	return "send"
 }

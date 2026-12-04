@@ -23,6 +23,7 @@ import (
 // Class is one class of a day.
 type Class struct {
 	Starts, Ends, Subject, Room, Teacher, Note string
+	Kind                                       string // lecture | practice | lab ("" = not known)
 	Cancelled, Changed                         bool
 }
 

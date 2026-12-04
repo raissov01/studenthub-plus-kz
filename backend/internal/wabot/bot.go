@@ -63,6 +63,7 @@ type Reply struct {
 	Audio       *Audio    `json:"audio,omitempty"`
 	Text        string    `json:"text,omitempty"`
 	Document    *Document `json:"document,omitempty"`
+	Video       *Video    `json:"video,omitempty"` // a how-to clip (howto.go); Text is the plain answer sent if the video cannot be
 	Quote       bool      `json:"quote,omitempty"`
 }
 
@@ -259,7 +260,9 @@ func handleGroup(ctx context.Context, s Settings, in Incoming) []Reply {
 	if hasImage {
 		dupText += "\x00photo:" + in.ID
 	}
-	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+dupText)
+	// The same words are a repeat only in the same chat and as an answer to the same message: the same question in another
+	// group, or the same group code given again after another question of the bot, is a new request.
+	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+g+"\x00"+in.QuotedText+"\x00"+dupText)
 	if !explicitVoice(q) {
 		if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok {
 			return nil

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -282,6 +283,10 @@ func (w *WA) Send(ctx context.Context, chat string, m Outgoing) error {
 			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
 			Mimetype: proto.String(m.Audio.Mime), Seconds: proto.Uint32(m.Audio.Seconds), PTT: proto.Bool(true), ContextInfo: ci,
 		}}
+	} else if m.Video != nil {
+		if msg, err = videoMessage(ctx, w.cli.Upload, m.Video, ci); err != nil {
+			return err
+		}
 	} else if m.Document != nil {
 		up, err := w.cli.Upload(ctx, m.Document.Data, whatsmeow.MediaDocument)
 		if err != nil {
@@ -378,4 +383,45 @@ func (w *WA) React(ctx context.Context, in Incoming, emoji string) error {
 	}
 	_, err = w.cli.SendMessage(ctx, jid, w.cli.BuildReaction(jid, sender.ToNonAD(), types.MessageID(in.ID), emoji))
 	return err
+}
+
+const (
+	outgoingVideoLimit = 8 << 20
+	outgoingThumbLimit = 100 << 10
+)
+
+var (
+	errVideoInvalid = errors.New("invalid video message")
+	errVideoUpload  = errors.New("video upload failed")
+)
+
+type uploadFunc func(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+
+// videoMessage uploads a how-to clip and builds its WhatsApp video message. An oversized thumbnail is left out.
+func videoMessage(ctx context.Context, upload uploadFunc, v *Video, ci *waE2E.ContextInfo) (*waE2E.Message, error) {
+	if v.Mime != "video/mp4" || len(v.Data) == 0 || len(v.Data) > outgoingVideoLimit {
+		return nil, errVideoInvalid
+	}
+	up, err := upload(ctx, v.Data, whatsmeow.MediaVideo)
+	if err != nil {
+		return nil, errVideoUpload
+	}
+	vm := &waE2E.VideoMessage{
+		URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey,
+		FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+		Mimetype: proto.String(v.Mime), ContextInfo: ci,
+	}
+	if v.Seconds > 0 {
+		vm.Seconds = proto.Uint32(v.Seconds)
+	}
+	if v.Width > 0 && v.Height > 0 {
+		vm.Width, vm.Height = proto.Uint32(v.Width), proto.Uint32(v.Height)
+	}
+	if len(v.Thumb) > 0 && len(v.Thumb) <= outgoingThumbLimit {
+		vm.JPEGThumbnail = v.Thumb
+	}
+	if v.Caption != "" {
+		vm.Caption = proto.String(v.Caption)
+	}
+	return &waE2E.Message{VideoMessage: vm}, nil
 }

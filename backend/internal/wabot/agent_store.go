@@ -147,7 +147,7 @@ func (t *agentThread) record(id string, replies []Reply) {
 	}
 	var replay []Reply
 	for _, r := range replies {
-		if r.Text != "" && r.Audio == nil && r.Document == nil {
+		if r.Text != "" && r.Audio == nil && r.Document == nil && r.Video == nil {
 			replay = append(replay, Reply{Text: r.Text, Quote: r.Quote})
 		}
 	}
@@ -217,7 +217,7 @@ func (t *agentThread) bound() error {
 		}
 		var safe []Reply
 		for _, r := range e.Replies {
-			if r.Audio == nil && r.Document == nil && r.Text != "" && len(safe) < 16 && len(r.Text) <= replayBudget {
+			if r.Audio == nil && r.Document == nil && r.Video == nil && r.Text != "" && len(safe) < 16 && len(r.Text) <= replayBudget {
 				safe = append(safe, Reply{Text: r.Text, Quote: r.Quote})
 				replayBudget -= len(r.Text)
 			}
@@ -269,7 +269,7 @@ func (t *agentThread) bound() error {
 	var replies []Reply
 	replayBytes := 0
 	for _, r := range t.LastReplies {
-		if r.Audio != nil || r.Document != nil || r.Text == "" {
+		if r.Audio != nil || r.Document != nil || r.Video != nil || r.Text == "" {
 			continue
 		}
 		replayBytes += len(r.Text)
