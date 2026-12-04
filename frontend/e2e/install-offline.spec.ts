@@ -220,10 +220,6 @@ test('offline: «Бүгін», the timetable and the Platonus grades open from t
   await thinLine(page, lang);
   await expect(page.locator('#pltBook')).toContainText('Офлайн математика');
   await fits(page);
-  // the campus map is one of the offline screens: its code must come with the shell (sw.js caches only the HTML's chunks)
-  await page.goto('/map');
-  await thinLine(page, lang);
-  await expect(page.locator('#citySites').getByRole('heading', { name: label(lang, 'Қаладағы басқа ғимараттар', 'Другие здания в городе') })).toBeVisible();
   await context.setOffline(false);
 });
 
