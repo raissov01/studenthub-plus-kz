@@ -63,8 +63,10 @@ test('appeals: list, reverse leaves the open list, uphold a deleted comment with
   await onboard(page, lang);
   await page.goto('/admin/appeals');
 
-  await expect(page.locator('.net-state')).toBeVisible();
-  await page.getByRole('button', { name: t('Қайталау', 'Повторить') }).click();
+  // the screen's own error card (the app-wide offline bar may show its own «Қайталау» too)
+  const failed = page.locator('#adminAppeals .net-state');
+  await expect(failed).toBeVisible();
+  await failed.getByRole('button', { name: t('Қайталау', 'Повторить') }).click();
 
   const list = page.getByRole('list', { name: t('Шешілмеген апелляциялар', 'Нерассмотренные апелляции') });
   const first = list.getByRole('article', { name: 'Жатақхана туралы' });
