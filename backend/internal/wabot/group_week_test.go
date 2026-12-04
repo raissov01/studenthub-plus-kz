@@ -64,51 +64,92 @@ func allText(out []Reply) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func TestGroupScheduleFullWeekIsTheWholeWeekSplitWithinTheLimit(t *testing.T) {
+func TestGroupScheduleFullWeekIsOneMessage(t *testing.T) {
 	s := v2env(t, true)
 	ttFixture(t)
-	big := weekFixture()
-	// a heavy Saturday so the week needs more than one message
-	for i := 0; i < 6; i++ {
-		big[time.Saturday] = append(big[time.Saturday], Class{Starts: "08:00", Ends: "09:50", Subject: "Шет тілі және кәсіби қазақ тілі практикумы", Kind: "practice", Room: "4405", Teacher: "Саматанова А.Р."})
-	}
-	asked := useWeek(t, big, friday)
+	asked := useWeek(t, weekFixture(), friday)
 	m := useModel(t, callStep("group_schedule", `{"code":"06-057-25-02","day":"week"}`))
 	out := Handle(context.Background(), s, Incoming{ID: "gw1", Chat: nextChat(false), Text: "06-057-25-02 толық кесте"})
-	if m.calls() != 1 || len(out) < 2 {
-		t.Fatalf("week: %d replies, calls %d: %+v", len(out), m.calls(), out)
+	if m.calls() != 1 || len(out) != 1 || utf8.RuneCountInString(out[0].Text) > ttMaxReply {
+		t.Fatalf("a usual week is one message: %d replies, calls %d: %+v", len(out), m.calls(), out)
 	}
 	if len(*asked) != 7 || (*asked)[0] != "2026-11-30" || (*asked)[6] != "2026-12-06" {
 		t.Fatalf("the week asked: %v", *asked)
 	}
-	for _, r := range out {
-		if n := utf8.RuneCountInString(r.Text); n > MaxReply {
-			t.Fatalf("a message of %d runes", n)
-		}
-	}
-	all := allText(out)
-	for _, want := range []string{"🎓 *06-057-25-02 · сабақ кестесі*", "🗓 *Осы апта*", "📅 *30.11, дүйсенбі*", "📅 *01.12, сейсенбі*",
-		"📅 *04.12, жұма*", "📅 *05.12, сенбі*", "🕐 10:00–10:50", "📚 Имитациялық моделдеу · дәріс", "🏫 ауд. 1421 · 👤 Айдынов З.П.", "🏫 онлайн"} {
+	all := out[0].Text
+	for _, want := range []string{"🎓 *06-057-25-02 · сабақ кестесі*\n🗓 *Осы апта* (30.11 – 04.12)\n\n📅 *30.11, дүйсенбі*\n\n🕐 10:00–10:50", "📅 *01.12, сейсенбі*",
+		"📅 *04.12, жұма*", "📚 Имитациялық моделдеу\n🏫 ауд. 1421 · 👤 Айдынов З.П.", "📚 Имитациялық моделдеу (Б) · зертханалық", "🏫 онлайн"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in\n%s", want, all)
 		}
 	}
-	// nothing cut: every class of the week is there
-	n := 0
-	for _, cs := range big {
-		n += len(cs)
+	if got := strings.Count(all, "🕐 "); got != 15 {
+		t.Fatalf("%d classes shown of 15", got)
 	}
-	if got := strings.Count(all, "🕐 "); got != n {
-		t.Fatalf("%d classes shown of %d", got, n)
+	if strings.Contains(all, "дәріс") || strings.Contains(all, "жексенбі") || strings.Contains(all, "05.12") || strings.Contains(all, "Толық кесте") {
+		t.Fatalf("a lecture label, an empty day or the link in the week:\n%s", all)
 	}
-	// a message break falls between days: every continuation starts with a day heading
-	for _, r := range out[1:] {
-		if !strings.HasPrefix(r.Text, "📅 *") {
-			t.Fatalf("a continuation does not start at a day: %q", r.Text[:40])
+}
+
+// longWeek: n lab classes a day, Monday to Saturday, the subject repeat times «Ұзын пән атауы».
+func longWeek(n, repeat int) map[time.Weekday][]Class {
+	w := map[time.Weekday][]Class{}
+	for wd := time.Monday; wd <= time.Saturday; wd++ {
+		for i := 0; i < n; i++ {
+			w[wd] = append(w[wd], Class{Starts: "08:00", Ends: "08:50", Subject: strings.Repeat("Ұзын пән атауы ", repeat), Kind: "lab", Room: "1421", Teacher: "Айдынов З.П."})
 		}
 	}
-	if strings.Contains(all, "жексенбі") || strings.Contains(all, "Толық кесте") {
-		t.Fatalf("an empty Sunday or the link in the week:\n%s", all)
+	return w
+}
+
+func checkMessages(t *testing.T, out []Reply, classes int) string {
+	t.Helper()
+	for _, r := range out {
+		if n := utf8.RuneCountInString(r.Text); n > ttMaxReply {
+			t.Fatalf("a message of %d runes (limit %d)", n, ttMaxReply)
+		}
+	}
+	if !strings.Contains(out[0].Text, "🕐 ") {
+		t.Fatalf("the head was left alone:\n%s", out[0].Text)
+	}
+	all := allText(out)
+	if got := strings.Count(all, "🕐 "); got != classes {
+		t.Fatalf("%d classes shown of %d", got, classes)
+	}
+	return all
+}
+
+func TestGroupScheduleLongWeekSplitsBetweenDays(t *testing.T) {
+	ttFixture(t)
+	useWeek(t, longWeek(8, 7), friday)
+	out := gsr(t, &v2Turn{lang: "kk"}, "week")
+	if len(out) < 2 {
+		t.Fatalf("a long week: %d messages", len(out))
+	}
+	all := checkMessages(t, out, 48)
+	for _, r := range out[1:] {
+		if !strings.HasPrefix(r.Text, "📅 *") || strings.Contains(r.Text, "(жалғасы)") {
+			t.Fatalf("a continuation does not start at a whole day: %q", r.Text[:60])
+		}
+	}
+	if !strings.Contains(all, "(30.11 – 05.12)") {
+		t.Fatal("span")
+	}
+}
+
+func TestGroupScheduleDayLongerThanAMessageIsContinued(t *testing.T) {
+	ttFixture(t)
+	w := map[time.Weekday][]Class{time.Friday: longWeek(30, 7)[time.Monday]}
+	useWeek(t, w, friday)
+	for day, cont := range map[string]string{"today": "📅 *Бүгін, 04.12, жұма* (жалғасы)\n\n🕐 ", "week": "📅 *04.12, жұма* (жалғасы)\n\n🕐 "} {
+		out := gsr(t, &v2Turn{lang: "kk"}, day)
+		checkMessages(t, out, 30)
+		if len(out) < 2 || !strings.HasPrefix(out[1].Text, cont) {
+			t.Fatalf("%s: %d messages, second %q", day, len(out), out[min(1, len(out)-1)].Text[:60])
+		}
+	}
+	if ru := gsr(t, &v2Turn{lang: "ru"}, "week"); !strings.HasPrefix(ru[1].Text, "📅 *04.12, пятница* (продолжение)") {
+		t.Fatalf("ru: %q", ru[1].Text[:60])
 	}
 }
 
@@ -148,9 +189,9 @@ func TestGroupScheduleTodayAndTomorrowKeepTheirContent(t *testing.T) {
 	out := gsr(t, e, "today")
 	want := "🎓 *06-057-25-02 · сабақ кестесі*\n📅 *Бүгін, 04.12, жұма*\n\n" +
 		"🕐 14:00–15:50\n📚 Машиналық оқыту технологиялары (Б) · зертханалық\n🏫 ауд. 2512 · 👤 Сулейменова К.К.\n\n" +
-		"🕐 16:00–16:50\n📚 Бағдарламалық жүйелердің сәулетін жобалау · дәріс\n🏫 ауд. 1221 · 👤 Таныкпаева Б.Е.\n\n" +
-		"🕐 17:00–17:50\n📚 Визуалды бағдарламалау және деректерді интеллектуалды талдау · дәріс\n🏫 ауд. 1221 · 👤 Таныкпаева Б.Е.\n\n" +
-		"🕐 18:00–18:50\n📚 Машиналық оқыту технологиялары · дәріс\n🏫 онлайн · 👤 Омарханова Д.Ж.\n\n" +
+		"🕐 16:00–16:50\n📚 Бағдарламалық жүйелердің сәулетін жобалау\n🏫 ауд. 1221 · 👤 Таныкпаева Б.Е.\n\n" +
+		"🕐 17:00–17:50\n📚 Визуалды бағдарламалау және деректерді интеллектуалды талдау\n🏫 ауд. 1221 · 👤 Таныкпаева Б.Е.\n\n" +
+		"🕐 18:00–18:50\n📚 Машиналық оқыту технологиялары\n🏫 онлайн · 👤 Омарханова Д.Ж.\n\n" +
 		"Толық кесте: "
 	if len(out) != 1 || !strings.HasPrefix(out[0].Text, want) || !strings.HasSuffix(out[0].Text, "/timetable") {
 		t.Fatalf("today:\n%s", out[0].Text)
@@ -180,31 +221,77 @@ func TestGroupScheduleTodayAndTomorrowKeepTheirContent(t *testing.T) {
 
 func TestGroupScheduleWeekInAGroupChatIsCapped(t *testing.T) {
 	ttFixture(t)
-	huge := map[time.Weekday][]Class{}
-	for wd := time.Monday; wd <= time.Saturday; wd++ {
-		for i := 0; i < 8; i++ {
-			huge[wd] = append(huge[wd], Class{Starts: "08:00", Ends: "08:50", Subject: strings.Repeat("Ұзын пән атауы ", 7), Kind: "lecture", Room: "1421", Teacher: "Айдынов З.П."})
-		}
-	}
-	useWeek(t, huge, time.Date(2026, 12, 2, 9, 0, 0, 0, almaty)) // Wednesday
-	priv := gsr(t, &v2Turn{lang: "kk"}, "week")
-	if len(priv) <= groupWeekMaxMsgs || strings.Count(allText(priv), "🕐 ") != 48 {
+	wednesday := time.Date(2026, 12, 2, 9, 0, 0, 0, almaty)
+	// a long week: the whole week is three messages; the group gets Wednesday to Saturday in two, nothing ahead dropped,
+	// so no hint
+	useWeek(t, longWeek(8, 7), wednesday)
+	if priv := gsr(t, &v2Turn{lang: "kk"}, "week"); len(priv) <= groupWeekMaxMsgs {
 		t.Fatalf("a private chat gets the whole week: %d messages", len(priv))
 	}
 	grp := gsr(t, &v2Turn{lang: "kk", group: true}, "week")
-	all := allText(grp)
-	if len(grp) > groupWeekMaxMsgs || strings.Contains(all, "30.11, дүйсенбі") || !strings.Contains(all, "📅 *02.12, сәрсенбі*") ||
-		!strings.Contains(grp[len(grp)-1].Text, "«Сива, 06-057-25-02 ") || !strings.HasSuffix(grp[len(grp)-1].Text, "кестесі»") {
+	all := checkMessages(t, grp, 32)
+	if len(grp) > groupWeekMaxMsgs || strings.Contains(all, "дүйсенбі") || strings.Contains(all, "01.12") ||
+		!strings.Contains(all, "🗓 *Осы апта* (02.12 – 05.12)") || strings.Contains(all, "«Сива") {
 		t.Fatalf("group cap: %d messages\n%s", len(grp), all)
 	}
-	for _, r := range grp {
-		if utf8.RuneCountInString(r.Text) > MaxReply {
-			t.Fatal("over MaxReply")
-		}
+	// a longer week: only Wednesday and Thursday fit; the span is theirs and the hint names Friday (the first day
+	// ahead that was left out), never a past day
+	useWeek(t, longWeek(8, 14), wednesday)
+	grp = gsr(t, &v2Turn{lang: "kk", group: true}, "week")
+	all = checkMessages(t, grp, 16)
+	if len(grp) > groupWeekMaxMsgs || !strings.Contains(all, "🗓 *Осы апта* (02.12 – 03.12)") ||
+		!strings.HasSuffix(grp[len(grp)-1].Text, "\n\nБасқа күнді жеке сұраңыз, мысалы: «Сива, 06-057-25-02 жұма кестесі»") {
+		t.Fatalf("group cap with a hint: %d messages\n%s", len(grp), all)
 	}
 	// a shown day is never shown half
-	if strings.Count(all, "🕐 ")%8 != 0 {
-		t.Fatalf("a day was cut: %d classes", strings.Count(all, "🕐 "))
+	if strings.Contains(all, "(жалғасы)") {
+		t.Fatal("a day was split")
+	}
+}
+
+func TestGroupScheduleWeekWithAHolidayAndAnEmptyWeek(t *testing.T) {
+	ttFixture(t)
+	w := weekFixture()
+	useWeek(t, w, friday)
+	GroupDay = func(_ context.Context, _ int64, d time.Time) ([]Class, bool, error) {
+		if d.Weekday() == time.Tuesday || d.Weekday() == time.Sunday {
+			return nil, true, nil
+		}
+		return w[d.Weekday()], false, nil
+	}
+	all := allText(gsr(t, &v2Turn{lang: "kk"}, "week"))
+	if !strings.Contains(all, "📅 *01.12, сейсенбі*\nДемалыс күні.\n\n📅 *02.12, сәрсенбі*") || strings.Contains(all, "Микропроцессорлық") || strings.Contains(all, "жексенбі") {
+		t.Fatalf("holiday:\n%s", all)
+	}
+	GroupDay = func(context.Context, int64, time.Time) ([]Class, bool, error) { return nil, false, nil }
+	if out := gsr(t, &v2Turn{lang: "kk"}, "week"); len(out) != 1 || out[0].Text != "🎓 *06-057-25-02 · сабақ кестесі*\n🗓 *Осы апта* (30.11 – 05.12)\nБұл аптада сабақ жоқ." {
+		t.Fatalf("empty week: %+v", out)
+	}
+}
+
+func TestGroupScheduleUnknownDayIsToday(t *testing.T) {
+	ttFixture(t)
+	asked := useWeek(t, weekFixture(), friday)
+	for _, day := range []string{"", "someday", "next week"} {
+		*asked = nil
+		out := gsr(t, &v2Turn{lang: "kk"}, day)
+		if len(*asked) != 1 || (*asked)[0] != "2026-12-04" || !strings.Contains(out[0].Text, "📅 *Бүгін, 04.12, жұма*") {
+			t.Fatalf("%q: %v", day, *asked)
+		}
+	}
+}
+
+func TestGroupScheduleWeekRemembersTheCodeForExams(t *testing.T) {
+	s := v2env(t, true)
+	ttFixture(t)
+	useWeek(t, weekFixture(), friday)
+	e := &v2Turn{s: s, lang: "kk", exam: &examState{}, thread: &agentThread{}}
+	res, err := e.runGroupSchedule(context.Background(), []byte(`{"code":"06-057-25-02","day":"week"}`))
+	if err != nil || !res.Final || len(e.replies) != 1 || !strings.Contains(e.replies[0].Text, "🗓 *Осы апта*") {
+		t.Fatalf("week: %+v %v %+v", res, err, e.replies)
+	}
+	if e.exam.Code != "06-057-25-02" {
+		t.Fatalf("exam_schedule did not learn the code: %+v", e.exam)
 	}
 }
 
