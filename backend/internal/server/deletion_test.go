@@ -387,6 +387,11 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		// another student's learned taste for the deleted author goes too; for anyone else it stays
 		exec(`insert into social_user_author_aff(user_id,target,score) values ($2,'u:'||$1::bigint,1),($2,'ch:1',1)`, uid, other)
 		exec(`insert into social_feed_sessions(id,user_id,algo,ids,sources,reasons,propensity) values (gen_random_uuid(),$1,'rec_v1','{}','{}','{}','{}')`, uid)
+		cwSpace := id(`insert into coworking_spaces(slug,name_kk,name_ru,open_hour,close_hour) values ('del-fixture','Fixture','Fixture',9,18) returning id`)
+		cwSeat := id(`insert into coworking_seats(space_id,label,capacity,x,y,w,h,qr_token) values ($1,'A1',1,0,0,10,10,repeat('q',22)) returning id`, cwSpace)
+		exec(`insert into coworking_bookings(seat_id,user_id,starts_at,ends_at,booking_date,party_size,checkin_deadline)
+			values ($1,$2,'2026-12-10 10:00+05','2026-12-10 11:00+05','2026-12-10',1,'2026-12-10 10:15+05'),
+			($1,$3,'2026-12-10 11:00+05','2026-12-10 12:00+05','2026-12-10',1,'2026-12-10 11:15+05')`, cwSeat, uid, other)
 		return nil
 	})
 	if err != nil {

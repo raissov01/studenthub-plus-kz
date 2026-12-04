@@ -106,6 +106,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/admin/campus-map/fixes/{target}` | moderator scope; deletes every correction of one target (back to the static data); audit_log | yes | yes (target shape) | — |
 | DELETE | `/api/admin/clubs/{id}/admins/{userId}` | admin | yes | yes | clubs |
 | DELETE | `/api/admin/content/{id}` | admin, moderator (admin_grants) | yes | yes | — |
+| DELETE | `/api/admin/coworking/seats/{id}` | admin | yes | yes | coworking |
+| DELETE | `/api/admin/coworking/spaces/{id}` | admin | yes | yes | coworking |
 | DELETE | `/api/admin/market/bans/{userId}` | admin, moderator (admin_grants) | yes | yes | market |
 | DELETE | `/api/admin/print/shops/{id}/kaspi` | admin | yes | yes | print |
 | DELETE | `/api/admin/print/shops/{id}/staff/{userId}` | admin | yes | yes | print |
@@ -117,6 +119,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | DELETE | `/api/clubs/{id}/members/{userId}` | club admin of this club (RLS), admin | yes | yes | clubs |
 | DELETE | `/api/console/cafe/{id}/team/{userId}` | manager of the café (baristas only), admin; not self; audited | yes | yes | cafe |
 | DELETE | `/api/console/print/{id}/team/{userId}` | manager of the shop (operators only), admin; not self; audited | yes | yes | print |
+| DELETE | `/api/coworking/bookings/{id}` | signed-in (own booking, RLS; another's is 404) | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes | coworking |
 | DELETE | `/api/employer/members/{userId}` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | DELETE | `/api/events/{id}/exhibitors/{employerId}` | ambassador, university_staff (own university), admin | yes | yes | fairs |
 | DELETE | `/api/events/{id}/register` | signed-in | yes | yes | events |
@@ -161,6 +164,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/clubs` | admin | no | no (no input) | clubs |
 | GET | `/api/admin/content` | admin, moderator (admin_grants) | no | yes | — |
 | GET | `/api/admin/content/{id}` | admin, moderator (admin_grants) | no | yes | — |
+| GET | `/api/admin/coworking/bookings` | admin | no | yes | coworking |
+| GET | `/api/admin/coworking/spaces` | admin | no | no (no input) | coworking |
 | GET | `/api/admin/dashboard` | admin; counts only | no | no (no input) | — |
 | GET | `/api/admin/employers` | admin | no | yes | b2b |
 | GET | `/api/admin/exam/forms` | admin (role + RLS app_is_site_admin) | no | yes | examsim |
@@ -235,6 +240,10 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/console/verifications` | admin (all); university_staff (bound university) | no | yes | verify |
 | GET | `/api/console/verifications/{id}/photo` | admin; university_staff (bound university); never a starosta; not the own request; no-store, sandbox CSP | no | yes | verify |
 | GET | `/api/content` | anonymous | no | no (no input) | — |
+| GET | `/api/coworking/bookings/mine` | signed-in (own rows, RLS) | no | no (no input) | coworking |
+| GET | `/api/coworking/seat/{token}` | anonymous (128-bit sticker token; seat state and busy times, never a booker; own booking when signed in) | COWORKING_QR_PER_MIN per IP | yes (token shape) | coworking |
+| GET | `/api/coworking/spaces` | anonymous (active spaces; seat counts only) | no | no (no input) | coworking |
+| GET | `/api/coworking/spaces/{slug}` | anonymous (active seats and busy times, never a booker; «mine» on own rows when signed in) | no | yes (date window) | coworking |
 | GET | `/api/cron` | cron (CRON_SECRET) | no | yes | — |
 | GET | `/api/cron/ambassador` | cron (CRON_SECRET) | no | yes | ambassador |
 | GET | `/api/cron/b2b` | cron (CRON_SECRET) | no | yes | b2b |
@@ -432,6 +441,10 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/content/validate` | admin, moderator (admin_grants) | yes | yes | — |
 | POST | `/api/admin/content/{id}/hide` | admin, moderator (admin_grants) | yes | yes | — |
 | POST | `/api/admin/content/{id}/unhide` | admin, moderator (admin_grants) | yes | yes | — |
+| POST | `/api/admin/coworking/bookings/{id}/cancel` | admin | yes | yes | coworking |
+| POST | `/api/admin/coworking/seats/{id}/rotate-qr` | admin | yes | yes | coworking |
+| POST | `/api/admin/coworking/spaces` | admin | yes | yes | coworking |
+| POST | `/api/admin/coworking/spaces/{id}/seats` | admin | yes | yes | coworking |
 | POST | `/api/admin/employers/{id}/restore` | admin | yes | yes | b2b |
 | POST | `/api/admin/employers/{id}/suspend` | admin | yes | yes | b2b |
 | POST | `/api/admin/exam/forms/{id}/archive` | admin (RLS) | yes | yes | examsim |
@@ -533,6 +546,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/console/print/{id}/team` | manager of the shop (operators only), admin (managers too); not self; audited | yes | yes | print |
 | POST | `/api/console/verifications/{id}` | reviewer: admin; university_staff (bound university); a verified starosta for their group's members (same university, 60/semester, method starosta); not the own request; audited | yes | yes | verify |
 | POST | `/api/console/verifications/{id}/revoke` | admin; audited; student notified | yes | yes | verify |
+| POST | `/api/coworking/bookings` | signed-in (consented); one active booking per Almaty day (DB index); seat overlap refused by an exclusion constraint | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes | coworking |
+| POST | `/api/coworking/seat/{token}/check-in` | signed-in (own booking on that seat today, RLS) | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes (token shape) | coworking |
 | POST | `/api/discounts/{id}/check` | signed-in (consented) | yes | yes | — |
 | POST | `/api/employer/applications/{id}/status` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | POST | `/api/employer/apply` | signed-in | yes | yes | b2b |
@@ -708,6 +723,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/university/posts` | university_staff (bound university) | yes | yes | b2b |
 | PUT | `/api/admin/cafes/{id}` | admin | yes | yes | cafe |
 | PUT | `/api/admin/content/{id}` | admin, moderator (admin_grants) | yes | yes | — |
+| PUT | `/api/admin/coworking/seats/{id}` | admin | yes | yes | coworking |
+| PUT | `/api/admin/coworking/spaces/{id}` | admin | yes | yes | coworking |
 | PUT | `/api/admin/feedback/recipients/{id}/staff` | admin | yes | yes | feedback |
 | PUT | `/api/admin/points/rewards/{id}` | admin | yes | yes | points |
 | PUT | `/api/admin/print/shops/{id}` | admin | yes | yes | print |
