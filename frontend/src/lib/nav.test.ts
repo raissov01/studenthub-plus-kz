@@ -83,7 +83,7 @@ test('the category lists: academic first, rarely used ones in «Тағы»; «О
   for (const h of ['opportunities', 'campus-life'] as const) assert.ok(ids(h).primary.length <= (h === 'opportunities' ? 7 : 6), `${h}: ${ids(h).primary.length} primary entries`);
   assert.deepEqual(ids('opportunities', { ...ALL_ON, features: { ...ALL_ON.features, feed: false } }).primary, ['grants', 'internships', 'events', 'jobs', 'courses', 'applications']);
   assert.deepEqual(ids('opportunities'), { primary: ['foryou', 'grants', 'internships', 'events', 'jobs', 'courses', 'applications'], more: ['mentors', 'discounts', 'ambassador', 'suggest'], console: [] });
-  assert.deepEqual(ids('campus-life'), { primary: ['services', 'map', 'clubs', 'campus', 'social', 'feedback'], more: ['cafe', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
+  assert.deepEqual(ids('campus-life'), { primary: ['services', 'map', 'clubs', 'campus', 'social', 'feedback'], more: ['cafe', 'coworking', 'print', 'lostfound', 'market', 'roommates', 'wellbeing'], console: [] });
   // «Мен»: Platonus only while the server offers it to a signed-in account; «Хабарламалар» lives here (and the bell)
   assert.deepEqual(ids('profile'), { primary: ['edit', 'platonus', 'portfolio', 'saved', 'notif', 'settings', 'privacy'], more: [], console: ['admin'] });
   assert.ok(!ids('profile', { ...ALL_ON, platonus: false }).primary.includes('platonus'));
@@ -320,7 +320,7 @@ test('menu cleanup 2026-11-27: every old module id, view and URL resolves to its
   }
   // visible entries per hub (every switch on, signed in, a full feed)
   const n = (h: Parameters<typeof hubMenu>[0]) => { const m = hubMenu(h, ALL_ON); return m.primary.length + m.more.length; };
-  assert.deepEqual(HUB_IDS.map(n), [13, 11, 12, 7]);
+  assert.deepEqual(HUB_IDS.map(n), [13, 11, 13, 7]);
   // old pins and recents are cleaned to the new ids, once
   assert.deepEqual(cleanIds(['assignments', 'calendar', 'roadmap', 'nope', 'docs', 'certificates'], 8), ['calendar', 'journey', 'certificates']);
 });

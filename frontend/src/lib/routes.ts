@@ -15,17 +15,18 @@ export const PLAIN = [
   'roadmap', 'useful', 'privacy', 'admin', 'market', 'mentors', 'ambassador', 'checkin', 'organize',
   'employer', 'university', 'announcements', 'suggest', 'suggestions', 'calendar', 'points',
   'subjects', 'notes', 'review', 'timetable', 'cafe', 'print', 'surveys', 'feedback', 'wellbeing',
-  'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'grades', 'applications', 'group',
+  'voice', 'lostfound', 'qa', 'campus', 'roommates', 'clubs', 'club', 'coworking', 'grades', 'applications', 'group',
   'booth', 'v', 'certificates', 'alerts', 'tools', 'opportunities', 'learn', 'campus-life', 'foryou', 'journey', 'masters', 'grad-internships', 'all', 'sim', 'focus', 'feed',
 ] as const;
 /** screens that need an id */
-export const WITH_ID = ['quiz', 'sim', 'journey', 'prep', 'docguide', 'job', 'opp', 'event', 'plan', 'deck', 'read', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print'] as const;
+export const WITH_ID = ['quiz', 'sim', 'journey', 'prep', 'docguide', 'job', 'opp', 'event', 'plan', 'deck', 'read', 'doc', 'match', 'market', 'mentors', 'ambassador', 'admin', 'certificate', 'organize', 'employer', 'cafe', 'print', 'coworking'] as const;
 /** fixed sub-screens served by the catch-all route (market/<id>, organize/<id>, certificate/<code> have their own dynamic routes) */
 export const SUB_SCREENS = [
   'admin:health', 'admin:queue', 'admin:reports', 'admin:mentors', 'admin:ambassadors', 'admin:market',
   'ambassador:apply', 'ambassador:mentors', 'ambassador:rating', 'mentors:become', 'mentors:me',
   'admin:employers', 'admin:staff', 'admin:content', 'admin:points', 'admin:cafe', 'cafe:staff', 'cafe:orders', 'admin:clubs',
   'admin:print', 'print:staff', 'print:jobs',
+  'admin:coworking', 'coworking:seat',
   'admin:feeds', 'admin:appeals',
   'admin:users', 'admin:audit', 'admin:roles', 'admin:exports', 'admin:voice', 'admin:moderation', 'admin:shop',
   'admin:verify', 'admin:docs', 'admin:university', 'admin:timetable',
@@ -74,6 +75,12 @@ export function pathOf(v: string): string {
   // café: a menu is /cafe?id=<café>, an order /cafe/orders?id=<order> ('cafe:o12'): static pages, the id rides in the query
   if (n === 'cafe' && /^\d+$/.test(prm)) return '/cafe?id=' + prm;
   if (n === 'cafe' && /^o\d+$/.test(prm)) return '/cafe/orders?id=' + prm.slice(1);
+  // coworking: a space is /coworking?id=<slug> ('coworking:<slug>'), a seat sticker's page /coworking/seat?t=<token> ('coworking:seat/<token>'):
+  // static pages, the slug and the token ride in the query
+  if (n === 'coworking' && prm && prm !== 'seat') {
+    const seat = /^seat\/(.+)$/.exec(prm);
+    return seat ? '/coworking/seat?t=' + encodeURIComponent(seat[1]) : '/coworking?id=' + encodeURIComponent(prm);
+  }
   // print shop: a shop is /print?id=<shop>, a job /print/jobs?id=<job> ('print:j7')
   if (n === 'print' && /^\d+$/.test(prm)) return '/print?id=' + prm;
   if (n === 'print' && /^j\d+$/.test(prm)) return '/print/jobs?id=' + prm.slice(1);
