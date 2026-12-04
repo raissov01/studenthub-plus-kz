@@ -3,6 +3,7 @@ package coworking
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -77,13 +78,15 @@ func createBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	now := clock(r)
 	var id int64
-	err = db.Tx(ctx, func(tx pgx.Tx) error {
+	create := func(tx pgx.Tx) error {
 		var capacity, openHour, closeHour int
-		// FOR SHARE: an admin edit (FOR UPDATE) of the seat or its space cannot interleave with this booking, so a
-		// capacity change, a deactivation or an hours change sees it and this booking sees theirs
+		// Lock order is seat, then student+day, then booking rows (check-in takes the seat first too). The seat row
+		// FOR NO KEY UPDATE serialises every writer on one seat: with a self-compatible lock two creators both insert
+		// and each waits on the other's uncommitted row in the exclusion check (deadlock). The space row FOR SHARE: an
+		// admin edit (FOR UPDATE) of the seat or space cannot interleave with this booking.
 		err := tx.QueryRow(ctx, `select s.capacity, sp.open_hour, sp.close_hour from coworking_seats s
 			join coworking_spaces sp on sp.id = s.space_id where s.id = $1 and s.active and sp.active
-			for share of s, sp`, in.SeatID).Scan(&capacity, &openHour, &closeHour)
+			for no key update of s for share of sp`, in.SeatID).Scan(&capacity, &openHour, &closeHour)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNoSeat
 		}
@@ -98,20 +101,21 @@ func createBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		start = start.In(Almaty)
 		ends := start.Add(time.Duration(in.Hours) * time.Hour)
+		date := dateStr(start)
+		// one student's bookings for one day are decided one at a time (the per-day count below is race-safe)
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('coworking:' || $1::text || ':' || $2, 0))`, u.ID, date); err != nil {
+			return err
+		}
 		// release unconfirmed bookings past their deadline that would block this seat or this student's day
 		if _, err := tx.Exec(ctx, `update coworking_bookings set status = 'no_show'
 			where status = 'booked' and (checkin_deadline < $1 or ends_at <= $1) and (seat_id = $2 or user_id = $3)`,
 			now, in.SeatID, u.ID); err != nil {
 			return err
 		}
-		date := dateStr(start)
-		// one student's bookings for one day are decided one at a time (the per-day count below is race-safe)
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('coworking:' || $1::text || ':' || $2, 0))`, u.ID, date); err != nil {
-			return err
-		}
 		var noShow bool
 		var made, active int
-		if err := tx.QueryRow(ctx, `select coalesce(bool_or(status = 'no_show'), false), count(*),
+		// admin-cancelled bookings do not count against the student's 3 a day
+		if err := tx.QueryRow(ctx, `select coalesce(bool_or(status = 'no_show'), false), count(*) filter (where not cancelled_by_admin),
 			count(*) filter (where status in ('booked', 'checked_in'))
 			from coworking_bookings where user_id = $1 and booking_date = $2::date`, u.ID, date).Scan(&noShow, &made, &active); err != nil {
 			return err
@@ -129,7 +133,16 @@ func createBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return tx.QueryRow(ctx, `insert into coworking_bookings (seat_id, user_id, starts_at, ends_at, booking_date, party_size,
 			checkin_deadline, created_at) values ($1, $2, $3, $4, $5::date, $6, $7, $8) returning id`,
 			in.SeatID, u.ID, start, ends, date, in.PartySize, base.Add(checkinGrace), now).Scan(&id)
-	})
+	}
+	err = db.Tx(ctx, create)
+	if code, _ := pgCode(err); code == "40P01" { // defence in depth: one retry, then the seat counts as taken
+		err = db.Tx(ctx, create)
+		if code, _ := pgCode(err); code == "40P01" {
+			log.Printf("coworking: create: deadlock twice on seat %d", in.SeatID)
+			httpx.Error(w, r, http.StatusConflict, "seat_taken", MsgSeatTaken)
+			return
+		}
+	}
 	code, constraint := pgCode(err)
 	switch {
 	case errors.Is(err, errNoSeat):

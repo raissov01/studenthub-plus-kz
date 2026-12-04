@@ -302,7 +302,7 @@ func cancelLive(ctx context.Context, tx pgx.Tx, actor int64, now time.Time, seat
 		if !b.blocking(now) || (keep != nil && keep(b)) {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `update coworking_bookings set status = 'cancelled', cancelled_at = $2 where id = $1`, b.ID, now); err != nil {
+		if _, err := tx.Exec(ctx, `update coworking_bookings set status = 'cancelled', cancelled_at = $2, cancelled_by_admin = true where id = $1`, b.ID, now); err != nil {
 			return 0, err
 		}
 		if err := audit(ctx, tx, actor, "coworking_booking_cancel", &b.UserID, map[string]any{"booking": b.ID, "reason": reason}); err != nil {
@@ -727,8 +727,20 @@ func adminRotateQR(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "token", err)
 		return
 	}
+	now := clock(r)
 	var s AdminSeat
+	cancelled := 0
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSeat(ctx, tx, id); err != nil {
+			return err
+		}
+		// the old sticker stops working: a booking not yet confirmed could no longer be checked in (and would end as
+		// a no-show), so it is cancelled by the admin; checked-in ones stay
+		var err error
+		cancelled, err = cancelLive(ctx, tx, u.ID, now, id, 0, "qr_rotated", func(b *row) bool { return b.effective(now) == "checked_in" })
+		if err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `update coworking_seats set qr_token = $2 where id = $1`, id, token)
 		if err != nil {
 			return err
@@ -736,7 +748,7 @@ func adminRotateQR(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if tag.RowsAffected() != 1 {
 			return pgx.ErrNoRows
 		}
-		if err := audit(ctx, tx, u.ID, "coworking_seat_rotate_qr", nil, map[string]any{"seat": id}); err != nil {
+		if err := audit(ctx, tx, u.ID, "coworking_seat_rotate_qr", nil, map[string]any{"seat": id, "cancelled_bookings": cancelled}); err != nil {
 			return err
 		}
 		s, err = loadSeat(ctx, tx, id)
@@ -745,7 +757,7 @@ func adminRotateQR(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if writeSeatErr(w, r, "admin rotate qr", err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"qr_token": s.QRToken, "seat": s})
+	httpx.JSON(w, http.StatusOK, map[string]any{"qr_token": s.QRToken, "seat": s, "cancelled_bookings": cancelled})
 }
 
 // ---------- bookings ----------
@@ -824,7 +836,7 @@ func adminCancelBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			return nil
 		}
 		cancellable = true
-		if _, err := tx.Exec(ctx, `update coworking_bookings set status = 'cancelled', cancelled_at = $2 where id = $1`, id, now); err != nil {
+		if _, err := tx.Exec(ctx, `update coworking_bookings set status = 'cancelled', cancelled_at = $2, cancelled_by_admin = true where id = $1`, id, now); err != nil {
 			return err
 		}
 		b.Status, b.CancelledAt = "cancelled", &now

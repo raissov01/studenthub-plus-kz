@@ -948,3 +948,74 @@ func TestServerClockInResponses(t *testing.T) {
 		t.Fatalf("default date: %v", out["date"])
 	}
 }
+
+func TestAdminCancelsDoNotUseUpTheDay(t *testing.T) {
+	at(t, "2026-12-10 09:30")
+	f := newSpace(t, 1)
+	admin, u := newUser(t, "admin"), newUser(t, "student")
+	for i := 0; i < 3; i++ {
+		bk := bookingOf(t, book(t, u, f.seats[0], "2026-12-10 10:00", 1, 1))
+		out := want(t, do(t, "POST", fmt.Sprintf("/api/admin/coworking/bookings/%v/cancel", bk["id"]), admin, nil), 200)
+		if out["booking"].(map[string]any)["status"] != "cancelled" {
+			t.Fatalf("admin cancel: %v", out)
+		}
+		if strings.Contains(fmt.Sprint(out), "by_admin") {
+			t.Fatalf("admin flag leaks: %v", out)
+		}
+	}
+	// three admin cancels, plus one by the student and the student still has creations left
+	bk := bookingOf(t, book(t, u, f.seats[0], "2026-12-10 10:00", 1, 1))
+	want(t, do(t, "DELETE", fmt.Sprintf("/api/coworking/bookings/%v", bk["id"]), u, nil), 200)
+	mine := want(t, do(t, "GET", "/api/coworking/bookings/mine", u, nil), 200)
+	if strings.Contains(fmt.Sprint(mine), "by_admin") {
+		t.Fatalf("mine leaks the admin flag: %v", mine)
+	}
+	bookingOf(t, book(t, u, f.seats[0], "2026-12-10 11:00", 1, 1))
+	var byAdmin, all int
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select count(*) filter (where cancelled_by_admin), count(*) from coworking_bookings where user_id = $1`, u).Scan(&byAdmin, &all)
+	}); err != nil || byAdmin != 3 || all != 5 {
+		t.Fatalf("rows: %d by admin of %d (%v)", byAdmin, all, err)
+	}
+	// a deactivation counts as an admin cancel too
+	g := newSpace(t, 1)
+	v := newUser(t, "student")
+	vb := bookingOf(t, book(t, v, g.seats[0], "2026-12-10 12:00", 1, 1))
+	want(t, do(t, "PUT", fmt.Sprintf("/api/admin/coworking/seats/%d", g.seats[0]), admin, map[string]any{"active": false}), 200)
+	var flag bool
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select cancelled_by_admin from coworking_bookings where id = $1`, int64(vb["id"].(float64))).Scan(&flag)
+	}); err != nil || !flag {
+		t.Fatalf("deactivation flag %v %v", flag, err)
+	}
+}
+
+func TestRotateQRCancelsUnconfirmedBookings(t *testing.T) {
+	at(t, "2026-12-10 09:30")
+	f := newSpace(t, 1, 1)
+	admin := newUser(t, "admin")
+	a, b, c := newUser(t, "student"), newUser(t, "student"), newUser(t, "student")
+	confirmed := bookingOf(t, book(t, a, f.seats[0], "2026-12-10 09:00", 1, 1))
+	want(t, do(t, "POST", "/api/coworking/seat/"+f.tokens[0]+"/check-in", a, nil), 200)
+	later := bookingOf(t, book(t, b, f.seats[0], "2026-12-10 14:00", 1, 1))
+	other := bookingOf(t, book(t, c, f.seats[1], "2026-12-10 14:00", 1, 1))
+	out := want(t, do(t, "POST", fmt.Sprintf("/api/admin/coworking/seats/%d/rotate-qr", f.seats[0]), admin, nil), 200)
+	if out["cancelled_bookings"].(float64) != 1 || out["qr_token"] == f.tokens[0] || out["seat"].(map[string]any)["qr_token"] != out["qr_token"] {
+		t.Fatalf("rotate: %v", out)
+	}
+	if dbStatus(t, confirmed["id"]) != "checked_in" || dbStatus(t, later["id"]) != "cancelled" || dbStatus(t, other["id"]) != "booked" {
+		t.Fatal("rotate cancelled the wrong bookings")
+	}
+	var audits int
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select count(*) from audit_log where action = 'coworking_booking_cancel' and meta->>'reason' = 'qr_rotated'
+			and target_id = $1`, b).Scan(&audits)
+	}); err != nil || audits != 1 {
+		t.Fatalf("audit %d %v", audits, err)
+	}
+	// b is not stuck: the cancel is the admin's, so b can book again the same day (no no_show_limit)
+	bookingOf(t, book(t, b, f.seats[0], "2026-12-10 15:00", 1, 1))
+	if out = want(t, do(t, "POST", fmt.Sprintf("/api/admin/coworking/seats/%d/rotate-qr", f.seats[1]), admin, nil), 200); out["cancelled_bookings"].(float64) != 1 {
+		t.Fatalf("second rotate: %v", out)
+	}
+}

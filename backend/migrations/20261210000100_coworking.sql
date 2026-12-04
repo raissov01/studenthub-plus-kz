@@ -58,9 +58,11 @@ create table coworking_bookings (
   checkin_deadline  timestamptz not null,
   checked_in_at     timestamptz,
   cancelled_at      timestamptz,
+  cancelled_by_admin boolean not null default false,  -- an admin cancelled it: not counted in the student's 3 a day
   created_at        timestamptz not null default now(),
   check (ends_at > starts_at and ends_at - starts_at <= interval '2 hours'),
   check ((status = 'checked_in') = (checked_in_at is not null) or status = 'cancelled'),
+  check (not cancelled_by_admin or status = 'cancelled'),
   constraint coworking_bookings_no_overlap exclude using gist (
     int8range(seat_id, seat_id, '[]') with &&,
     tstzrange(starts_at, ends_at, '[)') with &&
