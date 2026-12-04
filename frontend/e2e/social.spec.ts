@@ -40,9 +40,9 @@ const comment = (id: string, parent: string | null, body: string, depth = 0) => 
 const WHY = { code: 'follow_topic', text_kk: 'сен «Гранттар» тақырыбына жазылғансың', text_ru: 'вы подписаны на тему «Гранты»' };
 const REC_SESSION = '11111111-1111-4111-8111-111111111111';
 
-async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean; switchOff?: boolean; rec?: boolean } = {}) {
-  // `features.social_feed` of /api/config is the first switch (docs/api/social.md, Deviation 1)
-  await page.route('**/api/config', route => route.fulfill({ json: { ...config, features: { ...config.features, social_feed: !opts.switchOff, social_rec: !!opts.rec } } }));
+async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: { off?: boolean; switchOff?: boolean; rec?: boolean; readOnly?: boolean } = {}) {
+  // `features.social_feed` of /api/config is the first switch (docs/api/social.md, Deviation 1); `socialWrite` the kill switch
+  await page.route('**/api/config', route => route.fulfill({ json: { ...config, socialWrite: !opts.readOnly, features: { ...config.features, social_feed: !opts.switchOff, social_rec: !!opts.rec } } }));
   await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 501, name: 'Аружан Тест', role: 'student', lang, consentAt: '2026-01-01', isAdult: true, university: 'KATU', faculty: 'IT', username: 'aru_test' }, needsConsent: false, inboxUnread: 0 } }));
   const calls: Call[] = [];
   const posts: Record<string, ReturnType<typeof P1> | ReturnType<typeof P2>> = { p1: P1(), p2: P2(), p3: P3() };
@@ -98,6 +98,13 @@ async function setup(page: Page, lang: Lang, variant: 'votes' | 'likes', opts: {
     return route.fulfill({ status: 501, json: { error: { code: 'unmocked_social' } } });
   });
   return { calls };
+}
+
+/** the notification settings of Параметрлер (components/views/notify.tsx), with the feed's category on */
+async function notifyPrefs(page: Page) {
+  await page.route('**/api/me/notifications', route => route.fulfill({ json: { prefs: {
+    categories: { deadlines: true, digest: true, events: true, mentors: true, market: true, jobs: true, community: true, moderation: true, groups: true, grades: true, social: true },
+    quietHours: { enabled: false, start: '22:00', end: '08:00', timezone: 'Asia/Almaty' }, dailyCap: 3, locked: [] } } }));
 }
 
 test('social feed, «votes» variant: menu entry, cards, optimistic ▲, topic chip, next page', async ({ page, lang }) => {
@@ -245,18 +252,79 @@ test('social feed off (404): no menu entry, /feed is the neutral not-found scree
 test('social switch off in /api/config: no /api/social request anywhere, /feed is not found', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const { calls } = await setup(page, lang, 'votes', { switchOff: true });
+  await notifyPrefs(page);
   const asked: string[] = [];
   page.on('request', r => { const p = new URL(r.url()).pathname; if (p.startsWith('/api/social')) asked.push(p); });
   await onboard(page, lang);
-  for (const path of ['/campus-life', '/all', '/search']) {
+  for (const path of ['/campus-life', '/all', '/search', '/settings']) {
     await page.goto(path);
     await expect(page.locator('main#main')).toBeVisible();
     await page.waitForTimeout(300);
   }
+  // Параметрлер → Хабарламалар: no row for the feed's replies
+  await expect(page.locator('#notify-settings')).toContainText(t('Тыныш уақыт', 'Тихие часы'));
+  await expect(page.locator('#notify-settings')).not.toContainText(t('Студент ағыны: жауаптар', 'Студенческая лента: ответы'));
   await page.goto('/feed');
   await expect(page.getByRole('heading', { name: t('Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
   expect(asked).toEqual([]);
   expect(calls).toEqual([]);
+});
+
+test('social switch on, the account outside the preview (probe 404): Параметрлер asks /api/social nothing and shows no feed rows', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang, 'votes', { off: true, rec: true });
+  await notifyPrefs(page);
+  await onboard(page, lang);
+  // a fresh tab: no answer of the probe is cached, so a request would show here
+  await page.evaluate(() => sessionStorage.clear());
+  const asked: string[] = [];
+  page.on('request', r => { const p = new URL(r.url()).pathname; if (p.startsWith('/api/social')) asked.push(p); });
+  await page.goto('/settings');
+  await expect(page.locator('#notify-settings')).toContainText(t('Тыныш уақыт', 'Тихие часы'));
+  await page.waitForTimeout(500);
+  await expect(page.locator('#notify-settings')).not.toContainText(t('Студент ағыны: жауаптар', 'Студенческая лента: ответы'));
+  await expect(page.getByText(t('Жекелендірілген ұсыныстар', 'Персональные рекомендации'))).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
+test('social open to the account: after the feed answered, Параметрлер shows the replies row', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang, 'votes');
+  await notifyPrefs(page);
+  await onboard(page, lang);
+  await page.goto('/feed');
+  await expect(page.locator('article.sf-card').first()).toBeVisible();
+  await page.goto('/settings');
+  await expect(page.locator('#notify-settings')).toContainText(t('Студент ағыны: жауаптар', 'Студенческая лента: ответы'));
+});
+
+test('social kill switch (socialWrite false): counts without buttons, no vote in a poll, no composer', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang, 'votes', { readOnly: true });
+  const poll = { ...P2(), id: 'p4', body: 'Кітапханаға қай уақытта барған ыңғайлы?',
+    poll: { options: [{ id: 1, text: 'Таңертең', votes: null }, { id: 2, text: 'Кешке', votes: null }], total: null, closes_at: new Date(Date.now() + 86_400_000).toISOString(), closed: false, my_choice: null } };
+  await page.route(u => u.pathname === '/api/social/feed', route => route.fulfill({ json: { posts: [P1(), poll], next_cursor: null, reaction_variant: 'votes' } }));
+  await onboard(page, lang);
+  await page.goto('/feed');
+  await expect(page.locator('.sf-paused')).toBeVisible();
+  await expect(page.getByRole('button', { name: t('Пост жазу', 'Написать пост') })).toHaveCount(0);
+  const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
+  await expect(card.locator('.sf-score')).toHaveText('8');
+  await expect(card.getByRole('button', { name: t('Жоғары дауыс', 'Голос за') })).toHaveCount(0);
+  const pc = page.locator('article.sf-card').filter({ hasText: 'Кітапханаға қай уақытта барған ыңғайлы?' });
+  await expect(pc.getByRole('radio')).toHaveCount(2);
+  await expect(pc.getByRole('button', { name: t('Дауыс беру', 'Проголосовать'), exact: true })).toHaveCount(0);
+});
+
+test('social «Сен үшін» answering 404 (personalization switched off meanwhile): the common feed, not the not-found screen', async ({ page, lang }) => {
+  const t = (kk: string, ru: string) => label(lang, kk, ru);
+  await setup(page, lang, 'votes', { rec: true });
+  await page.route(u => u.pathname === '/api/social/feed' && u.searchParams.get('topic') === 'foryou', route => route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'not found' } } }));
+  await onboard(page, lang);
+  await page.goto('/feed');
+  await expect(page.getByRole('group', { name: t('Тақырыптар', 'Темы') }).getByRole('button', { name: t('Ортақ', 'Общая') })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: t('Мұндай бет жоқ.', 'Такой страницы нет.') })).toHaveCount(0);
 });
 
 test('social: a failed reaction puts the count back; a failed next page does not load again by itself', async ({ page, lang }) => {
@@ -397,6 +465,9 @@ test('social poll: a radio group (arrow keys) and a final vote show the results;
   await expect(group.getByRole('radio', { name: 'Кешке' })).toBeChecked();
   await vote.click();
   await expect(card.getByText('67%')).toBeVisible();
+  // the focus moves to the results and the vote is announced
+  await expect(card.locator('section.sf-poll')).toBeFocused();
+  await expect(card.getByRole('status')).toHaveText(t('Дауысыңыз қабылданды', 'Ваш голос принят'));
   await expect(card.getByText(t('3 дауыс', 'Голосов: 3'))).toBeVisible();
   await expect(card.getByRole('radio')).toHaveCount(0);
   await expect(card.locator('.sf-poll-row.mine')).toContainText('Кешке');

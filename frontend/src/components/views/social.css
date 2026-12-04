@@ -62,11 +62,17 @@ button.sf-topic { cursor: pointer; }
 .sf-down[aria-pressed="true"] { color: var(--danger); }
 .sf-votes { display: inline-flex; align-items: center; }
 .sf-score { min-width: 2ch; text-align: center; font-weight: 600; font-size: var(--fs-sm); }
+/* the write kill switch: the counts only, no buttons */
+.sf-ro { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 8px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.sf-actions.sm .sf-ro { min-height: 36px; padding: 4px 6px; }
 .sf-act-t { font-weight: 500; }
 .sf-sentinel { height: 1px; }
 
 /* poll: flat result bars (a solid tint behind the text), a native radio group to vote */
 .sf-poll { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+/* the results take the focus after a vote (tabindex -1): a ring for keyboards only */
+section.sf-poll:focus { outline: none; }
+section.sf-poll:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--r-sm); }
 .sf-poll-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sf-poll-row { position: relative; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line);
   border-radius: var(--r-sm); background: var(--surface); overflow: hidden; min-width: 0; }
@@ -162,11 +168,22 @@ button.sf-topic { cursor: pointer; }
 .sf-paused { margin: 0; }
 .sf-foryoubar { justify-content: flex-end; }
 .sf-rules { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); padding: 0 12px; }
-.sf-rules > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-size: var(--fs-sm); font-weight: 600; color: var(--primary); }
+.sf-rules > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--primary); }
+.sf-rules > summary::-webkit-details-marker { display: none; }
+/* the disclosure's state: a flat chevron, down while closed, up while open */
+.sf-rules > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 2px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+.sf-rules[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.sf-rules > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .sf-rules > summary::after { transition: none; } }
 .sf-rules ul { margin: 0 0 10px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .sf-modnote { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .sf-modnote p { margin: 0; }
 .sf-appeal { align-self: flex-start; min-height: 40px; }
+/* the crisis card's heading takes the focus when the card replaces the report form */
+.sf-crisis h2:focus { outline: none; }
+.sf-crisis h2:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .sf-helplines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .sf-helpline { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
   background: var(--surface); color: var(--text); text-decoration: none; }

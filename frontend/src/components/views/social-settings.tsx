@@ -11,7 +11,8 @@ import { socialApi, useSocial } from '@/lib/social-api';
 export function SocialPersonalize() {
   const { tt, lang, toast } = useApp();
   const rec = useConfigState().config.features.social_rec === true;
-  const s = useSocial(lang, rec);
+  // the cached probe only: every student opens Параметрлер, and this row is not worth a request to /api/social
+  const s = useSocial(lang, false);
   const show = rec && s.state === 'on' && s.uid > 0;
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +33,7 @@ export function SocialPersonalize() {
   return (
     <label className="row toggle-row">
       <span className="row-main"><span className="row-title">{tt('Жекелендірілген ұсыныстар', 'Персональные рекомендации')}</span>
-        <span className="row-sub">{tt('«Студент ағынындағы» «Сен үшін» лентасы нені оқығаныңа қарай құрылады. Өшірсең, жиналған дерек жойылып, жалпы лента көрсетіледі.', 'Лента «Для вас» в «Студенческой ленте» строится по тому, что вы читаете. Если выключить, собранные данные удаляются и показывается общая лента.')}</span></span>
+        <span className="row-sub">{tt('«Студент ағынындағы» «Сен үшін» лентасы нені оқығаныңызға қарай құрылады. Өшірсеңіз, жиналған дерек жойылып, жалпы лента көрсетіледі.', 'Лента «Для вас» в «Студенческой ленте» строится по тому, что вы читаете. Если выключить, собранные данные удаляются и показывается общая лента.')}</span></span>
       <input type="checkbox" id="socialPersonalize" checked={on} disabled={busy} onChange={e => void turn(e.target.checked)} />
     </label>
   );

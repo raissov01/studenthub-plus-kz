@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui';
 import { ErrorLine, errText, hasAccount, Loading, useLoad } from '@/components/views/common';
 import { api, useAccount } from '@/lib/account';
 import { useConfig } from '@/lib/config';
+import { useSocialOn } from '@/lib/social-api';
 import { StreakReminderSetting } from '@/components/views/streak';
 import { PushToggle } from '@/components/views/push';
 import { WhatsAppSettings } from '@/components/views/whatsapp';
@@ -32,7 +33,7 @@ const CATS: [Cat, [string, string], [string, string]][] = [
   ['moderation', ['Модерация шешімдері', 'Решения модерации'], ['Өз өтінімдерің туралы шешімдер', 'Решения по вашим заявкам']],
   ['jobs', ['Жұмыс ұсыныстары', 'Вакансии'], ['Жұмыс берушілердің ұсыныстары', 'Предложения от работодателей']],
   ['groups', ['Топ: кесте өзгерісі', 'Группа: изменения расписания'], ['Сабақ ауысса не болмаса, старостаның хабарламалары', 'Перенос или отмена пары, объявления старосты']],
-  ['social', ['Студент ағыны: жауаптар', 'Лента: ответы'], ['Пікіріңізге жауап не постыңызға пікір келгенде. Бір постқа сағатына бір хабарлама', 'Когда ответили на ваш комментарий или прокомментировали ваш пост. Не чаще раза в час на пост']],
+  ['social', ['Студент ағыны: жауаптар', 'Студенческая лента: ответы'], ['Пікіріңізге жауап не постыңызға пікір келгенде. Бір постқа сағатына бір хабарлама', 'Когда ответили на ваш комментарий или прокомментировали ваш пост. Не чаще раза в час на пост']],
 ];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -90,6 +91,9 @@ function NotifySection_() {
   const { tt, lang } = useApp();
   const acc = useAccount();
   const cfg = useConfig();
+  // the feed's row only for a student the feed is open to: `features.social_feed` is on for everyone during an
+  // owner-only preview, so the cached answer of /api/social/topics decides (no request from here)
+  const socialOn = useSocialOn(lang, false);
   const { data, err } = useLoad<{ prefs: NotifyPrefs }>('/api/me/notifications');
   // the server's copy until the first change; after that the last PUT reply (or the optimistic value meanwhile)
   const [local, setPrefs] = useState<NotifyPrefs | null>(null);
@@ -126,7 +130,7 @@ function NotifySection_() {
           <StudyAlerts grades={prefs.categories.grades !== false} disabled={saving}
             onGrades={v => save({ categories: { grades: v } }, { ...prefs, categories: { ...prefs.categories, grades: v } })} />
           <div className="group">
-            {CATS.filter(([k]) => k !== 'social' || !!cfg.features.social_feed).map(([k, name, sub]) => (
+            {CATS.filter(([k]) => k !== 'social' || socialOn).map(([k, name, sub]) => (
               <label key={k} className="row toggle-row">
                 <span className="row-main"><span className="row-title">{tt(...name)}</span><span className="row-sub">{tt(...sub)}</span></span>
                 <input type="checkbox" checked={!!prefs.categories[k]} disabled={saving}

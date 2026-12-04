@@ -225,11 +225,16 @@ const me = (over: Partial<SocialMe> = {}): SocialMe => ({
 });
 
 test('trust lock: a new account is told what unlocks links and images, TL1+ and signed-out see none', () => {
-  assert.deepEqual(trustLock(me()), { demoted: false, days: 2, comments: 3 });
-  assert.deepEqual(trustLock(me({ demoted_until: '2026-12-10T10:00:00Z' })), { demoted: true, days: 2, comments: 3 });
+  const both = { links: true, images: true };
+  assert.deepEqual(trustLock(me()), { demoted: false, days: 2, comments: 3, ...both });
+  assert.deepEqual(trustLock(me({ demoted_until: '2026-12-10T10:00:00Z' })), { demoted: true, days: 2, comments: 3, ...both });
   assert.equal(trustLock(null), null);
   assert.equal(trustLock(me({ trust_level: 1, limits: { posts_per_day: 5, comments_per_day: 60, posts_left: 5, comments_left: 60, links: true, images: true }, next_level_hint: null })), null);
-  assert.deepEqual(trustLock(me({ next_level_hint: null })), { demoted: false, days: 0, comments: 0 });
+  assert.deepEqual(trustLock(me({ next_level_hint: null })), { demoted: false, days: 0, comments: 0, ...both });
+  // the server's two limits are separate: only the closed one is locked
+  const lim = (links: boolean, images: boolean) => me({ limits: { posts_per_day: 1, comments_per_day: 10, posts_left: 1, comments_left: 10, links, images } });
+  assert.deepEqual(trustLock(lim(true, false)), { demoted: false, days: 2, comments: 3, links: false, images: true });
+  assert.deepEqual(trustLock(lim(false, true)), { demoted: false, days: 2, comments: 3, links: true, images: false });
 });
 
 test('mute: a channel leaves the list by name and handle, a student only with the post itself', () => {

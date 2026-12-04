@@ -69,9 +69,12 @@ export function sendImpressions(sessionId: string, items: ImpressionItem[], leav
   if (!items.length || typeof window === 'undefined') return;
   const body = JSON.stringify(surface ? { session_id: sessionId, surface, items } : { session_id: sessionId, items });
   const auth = authHeaders();
+  // a beacon that throws (a policy, a body over the quota) or is refused falls through to the keepalive fetch
   try {
     if (leaving && !auth.authorization && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
       && navigator.sendBeacon('/api/social/impressions', new Blob([body], { type: 'application/json' }))) return;
+  } catch { /* try the fetch */ }
+  try {
     void fetch('/api/social/impressions', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { ...auth, 'content-type': 'application/json' }, body }).catch(() => { /* a lost batch */ });
   } catch { /* storage or network policy: nothing to do */ }
 }

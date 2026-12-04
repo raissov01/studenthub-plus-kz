@@ -170,17 +170,25 @@ function Deadline({ ymd }: { ymd: string | null }) {
 /** A post's poll. Results (bars with percents and the total) once the server sends the counts: after the viewer voted,
     to the author, and to everyone after it closed. Before that a signed-in student picks one option (a native radio
     group: arrows move, space picks) and sends it with «Дауыс беру»; the vote is final, as on Threads. A visitor sees
-    the options and «Дауыс беру үшін кіріңіз». A post that is not published takes no votes. */
+    the options and «Дауыс беру үшін кіріңіз». A post that is not published, or the write kill switch, takes no votes.
+    After the vote the focus moves to the results and «Дауысыңыз қабылданды» is announced (the live region is the
+    first child in both branches, so it stays mounted across the switch). */
 function PollBlock({ post, patch, variant }: { post: SocialPost; patch: Patch<SocialPost>; variant: ReactionVariant | null }) {
   const { tt, lang, toast } = useApp();
   const acc = useAccount();
   const need = useNeedAccount();
   const fail = useSocialFail();
+  const writable = useConfigState().config.socialWrite;
   const [pick, setPick] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [voted, setVoted] = useState(false);
+  const results = useRef<HTMLElement>(null);
   const poll = post.poll;
-  if (!poll || !Array.isArray(poll.options) || !poll.options.length) return null;
-  const v = pollView(poll);
+  const v = poll && Array.isArray(poll.options) && poll.options.length ? pollView(poll) : null;
+  const showsResults = v?.kind === 'results';
+  useEffect(() => { if (voted && showsResults) results.current?.focus(); }, [voted, showsResults]);
+  if (!poll || !v) return null;
+  const said = <span className="visually-hidden" role="status">{voted ? tt('Дауысыңыз қабылданды', 'Ваш голос принят') : ''}</span>;
   const left = pollLeft(poll);
   const name = `sfPoll-${post.id}`;
   const status = !left ? tt('Аяқталды', 'Завершён')
@@ -189,7 +197,9 @@ function PollBlock({ post, patch, variant }: { post: SocialPost; patch: Patch<So
         : tt(`${left.n} мин қалды`, `Осталось ${left.n} мин`);
   if (v.kind === 'results') {
     return (
-      <section className="sf-poll" aria-label={tt('Сауалнама нәтижесі', 'Результаты опроса')}>
+      <>
+      {said}
+      <section ref={results} tabIndex={-1} className="sf-poll" aria-label={tt('Сауалнама нәтижесі', 'Результаты опроса')}>
         <ul className="sf-poll-rows">
           {v.rows.map(r => (
             <li key={r.id} className={`sf-poll-row${r.mine ? ' mine' : ''}${r.lead ? ' lead' : ''}`}>
@@ -209,22 +219,26 @@ function PollBlock({ post, patch, variant }: { post: SocialPost; patch: Patch<So
           {v.closed || !left ? <b className="sf-poll-done">{tt('Аяқталды', 'Завершён')}</b> : <span>{status}</span>}
         </p>
       </section>
+      </>
     );
   }
-  const open = post.status === 'published' && !!left;
+  // SOCIAL_WRITE_ENABLED=false: the options are shown, the vote is not offered (the server would answer 503)
+  const open = post.status === 'published' && !!left && writable;
   const signedIn = !!acc.user;
   const send = async () => {
     if (pick === null || busy || !need()) return;
     setBusy(true);
     try {
       const r = await socialApi.pollVote(post.id, pick, lang);
-      if (r && r.poll) patch(p => ({ ...p, poll: r.poll }));
+      if (r && r.poll) { setVoted(true); patch(p => ({ ...p, poll: r.poll })); }
       trackSocial('social_poll_vote', variant, {});
     } catch (e) {
       toast(fail(e, 'poll'));
     } finally { setBusy(false); }
   };
   return (
+    <>
+    {said}
     <form className="sf-poll" onSubmit={e => { e.preventDefault(); void send(); }}>
       <fieldset className="sf-poll-set" disabled={!open || !signedIn || busy}>
         <legend className="visually-hidden">{tt('Сауалнама', 'Опрос')}</legend>
@@ -242,6 +256,7 @@ function PollBlock({ post, patch, variant }: { post: SocialPost; patch: Patch<So
           : <button className="btn secondary sf-poll-btn" type="button" onClick={() => need()}>{tt('Дауыс беру үшін кіріңіз', 'Войдите, чтобы проголосовать')}</button>}
       </div>
     </form>
+    </>
   );
 }
 
@@ -322,10 +337,16 @@ function useImpressionLog(session: string | null): ImpressionLog | null {
 interface ReactCounts { up: number; down: number; likes: number }
 interface ReactMy { vote: -1 | 0 | 1; liked: boolean }
 
-function Reactions({ variant, counts, my, onReact, small }: { variant: ReactionVariant; counts: ReactCounts; my: ReactMy; onReact: (a: ReactAction) => void; small?: boolean }) {
+/** `readOnly` (the write kill switch): the counts without buttons */
+function Reactions({ variant, counts, my, onReact, small, readOnly }: { variant: ReactionVariant; counts: ReactCounts; my: ReactMy; onReact: (a: ReactAction) => void; small?: boolean; readOnly?: boolean }) {
   const { tt } = useApp();
   const v = reactionView(variant, counts, my);
   const s = small ? 16 : 18;
+  if (readOnly) {
+    return v.kind === 'votes'
+      ? <span className="sf-ro"><span className="visually-hidden">{tt('Рейтинг', 'Рейтинг')} </span><span className="sf-score num">{v.score}</span></span>
+      : <span className="sf-ro"><Icon n="heart" s={s} /><span className="visually-hidden">{tt('Ұнатқандар', 'Нравится')}:</span> <span className="num">{v.likes}</span></span>;
+  }
   if (v.kind === 'votes') {
     return (
       <span className="sf-votes" role="group" aria-label={tt('Дауыс беру', 'Голосование')}>
@@ -403,18 +424,22 @@ const REASON_TEXT: Record<ReportReason, [string, string]> = {
   other: ['Басқа себеп', 'Другая причина'],
 };
 
-/** after a «self-harm» report: the reporter sees whom to call (the item is already hidden from everyone) */
+/** after a «self-harm» report: the reporter sees whom to call. POST /report answers 204 without saying whether the item
+    was hidden (a channel post never is, a report of a new account does not count, Deviation 30), so the card promises
+    only the review. The heading takes the focus when the card replaces the form. */
 function CrisisCard({ onClose }: { onClose: () => void }) {
   const { tt } = useApp();
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { head.current?.focus(); }, []);
   const lines: Record<(typeof KZ_HELPLINES)[number], [string, string]> = {
     '150': ['Балалар мен жасөспірімдерге арналған ұлттық сенім телефоны', 'Национальный телефон доверия для детей и молодёжи'],
     '111': ['Отбасы, әйелдер мен балалар мәселелері бойынша байланыс орталығы', 'Контакт-центр по вопросам семьи, женщин и детей'],
     '112': ['Төтенше жағдай: өмірге қауіп болса', 'Экстренная служба: если есть угроза жизни'],
   };
   return (
-    <div className="form sf-crisis" role="status" aria-labelledby="sfCrisisH">
-      <h2 id="sfCrisisH">{tt('Шағымыңыз қабылданды', 'Ваша жалоба принята')}</h2>
-      <p className="small">{tt('Жазба бәріне көрінбейді, оны модератор қарайды. Егер біреу қазір қауіпте болса, күтпеңіз — осы нөмірлерге хабарласыңыз:', 'Запись скрыта от всех, её проверит модератор. Если кому-то угрожает опасность прямо сейчас, не ждите — позвоните:')}</p>
+    <div className="form sf-crisis" aria-labelledby="sfCrisisH">
+      <h2 id="sfCrisisH" ref={head} tabIndex={-1}>{tt('Шағымыңыз қабылданды', 'Ваша жалоба принята')}</h2>
+      <p className="small">{tt('Модератор тез арада қарайды. Егер біреу қазір қауіпте болса, күтпеңіз — осы нөмірлерге хабарласыңыз:', 'Модератор скоро проверит запись. Если кому-то угрожает опасность прямо сейчас, не ждите — позвоните:')}</p>
       <ul className="sf-helplines">
         {KZ_HELPLINES.map(n => (
           <li key={n}><a className="sf-helpline" href={`tel:${n}`}><b className="num">{n}</b><span className="small">{tt(lines[n][0], lines[n][1])}</span></a></li>
@@ -651,8 +676,9 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
   const headId = `sfp-${post.id}`;
   const linkHref = post.link ? safeHref(post.link.url) : null;
   const sourceHref = post.kind === 'channel' ? safeHref(post.source_url) : null;
-  // a pending or hidden post takes no reactions (the server refuses them)
+  // a pending or hidden post takes no reactions (the server refuses them); the write kill switch shows the counts only
   const live = post.status === 'published';
+  const writable = useConfigState().config.socialWrite;
   return (
     <article ref={watch} className={`sf-card${detail ? ' detail' : ''}`} aria-labelledby={titleText ? headId : undefined} aria-label={titleText ? undefined : post.author.name}
       // «opened» for the impression log: the post page, «толығырақ» or the post's link
@@ -701,7 +727,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
       <AlsoIn post={post} />
       {why ? <p className="tiny muted sf-why">{tt(`Неге көрсетілді: ${why}`, `Почему показано: ${why}`)}</p> : null}
       <div className="sf-actions">
-        {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} /> : null}
+        {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} readOnly={!writable} /> : null}
         <button type="button" className="sf-act sf-open" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
           onClick={() => { if (detail) document.getElementById('sfCommentBox')?.focus(); else open(); }}>
           <Icon n="chat" s={18} /> <span className="num">{post.counts.comments}</span>
@@ -721,6 +747,7 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
 
 /** `personalized`: the answer of the «Сен үшін» tab said so (false = the plain feed: personalization is switched off);
     `session`: the id the impressions of this list are logged under (the server's for a personalized ranking) */
+const NONE: ReadonlySet<string> = new Set();
 interface ListState { key: string; posts: SocialPost[]; next: string | null; err: string; off: boolean; personalized: boolean; session: string | null }
 
 function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) {
@@ -735,8 +762,9 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const [picked, setTopic] = useState<FeedTopic | null>(null);
   const topic: FeedTopic = picked === 'foryou' && !rec ? 'all' : picked ?? (rec ? 'foryou' : 'all');
   const forYou = topic === 'foryou';
-  // posts the student marked «Қызық емес» here: a line with «Қайтару» stays in their place
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  // posts the student marked «Қызық емес» in this list: a line with «Қайтару» stays in their place (another list, a
+  // reload or another tab starts clean: the marks belong to the list they were made in)
+  const [hiddenIn, setHidden] = useState<{ key: string; ids: ReadonlySet<string> }>(() => ({ key: '', ids: new Set() }));
   const [sort, setSort] = useState<FeedSort>('hot');
   const [period, setPeriod] = useState<FeedPeriod>('week');
   const [rev, setRev] = useState(0);
@@ -748,6 +776,7 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const variant = useVariant();
   const viewed = useRef(false);
   const key = JSON.stringify([topic, sort, sort === 'top' ? period : '', rev]);
+  const hidden: ReadonlySet<string> = hiddenIn.key === key ? hiddenIn.ids : NONE;
 
   useEffect(() => {
     const ac = new AbortController();
@@ -760,7 +789,12 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
         setPaused(false);
         if (!viewed.current) { viewed.current = true; trackSocial('social_feed_view', r.reaction_variant, { topic, sort }); }
       },
-      e => { if (!ac.signal.aborted) setSt({ key, posts: [], next: null, err: errText(e), off: isOff(e), personalized: false, session: null }); },
+      e => {
+        if (ac.signal.aborted) return;
+        // a 404 of the personalized tab (FEATURE_SOCIAL_REC turned off meanwhile) is not the feed being off: the common feed
+        if (topic === 'foryou' && isOff(e)) { setTopic('all'); return; }
+        setSt({ key, posts: [], next: null, err: errText(e), off: isOff(e), personalized: false, session: null });
+      },
     );
     return () => ac.abort();
   }, [key, topic, sort, period, lang, rec]);
@@ -801,16 +835,23 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
   const patchPost = (id: string): Patch<SocialPost> => f => setSt(s => (s ? { ...s, posts: s.posts.map(p => (p.id === id ? f(p) : p)) } : s));
   const dropPost = (id: string) => setSt(s => (s ? { ...s, posts: s.posts.filter(p => p.id !== id) } : s));
   // a muted author leaves the list at once; «Қайтару» puts the posts back where they were (pages loaded since stay)
-  const beforeMute = useRef<SocialPost[] | null>(null);
-  const muted = (p: SocialPost) => setSt(s => { if (!s) return s; beforeMute.current = s.posts; return { ...s, posts: withoutAuthor(s.posts, p) }; });
+  // (only into the list they were taken from: after a switch of the tab or the sort the undo restores nothing here)
+  const beforeMute = useRef<{ key: string; posts: SocialPost[] } | null>(null);
+  const muted = (p: SocialPost) => setSt(s => { if (!s) return s; beforeMute.current = { key: s.key, posts: s.posts }; return { ...s, posts: withoutAuthor(s.posts, p) }; });
   const unmuted = () => {
     const before = beforeMute.current;
     beforeMute.current = null;
-    if (before) setSt(s => (s ? { ...s, posts: mergePage(before, s.posts) } : s));
+    if (before) setSt(s => (s && s.key === before.key ? { ...s, posts: mergePage(before.posts, s.posts) } : s));
   };
   const openMutes = () => { if (need()) openSheet(<MutesSheet onChange={() => setRev(x => x + 1)} />); };
   const setHide = async (id: string, on: boolean) => {
-    const mark = (v: boolean) => setHidden(h => { const n = new Set(h); if (v) n.add(id); else n.delete(id); return n; });
+    const mark = (v: boolean) => setHidden(h => {
+      // an answer that comes back after the student moved to another list changes nothing there
+      if (page.current.key !== key) return h;
+      const n = new Set(h.key === key ? h.ids : NONE);
+      if (v) n.add(id); else n.delete(id);
+      return { key, ids: n };
+    });
     mark(on);
     try { await socialApi.hide(id, on, lang); } catch (e) { mark(!on); toast(errText(e)); }
   };
@@ -859,7 +900,7 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
           {mutesBtn ? <div className="sf-sortbar sf-foryoubar">{mutesBtn}</div> : null}
           {cur && !cur.err && !cur.personalized ? (
             <p className="note sf-recoff">{tt('Жекелендірілген ұсыныстар өшірулі, сондықтан мұнда жалпы лента көрсетіледі.', 'Персональные рекомендации выключены, поэтому здесь показана общая лента.')}{' '}
-              <ViewLink to="settings">{tt('Параметрлерде қосу', 'Включить в параметрах')}</ViewLink></p>
+              <ViewLink to="settings?s=privacy">{tt('Баптауларда қосу', 'Включить в настройках')}</ViewLink></p>
           ) : null}
         </>
       ) : (
@@ -887,7 +928,7 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
       ) : null}
       {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={() => setRev(x => x + 1)} /> : posts.length ? (
         <div className="sf-list" aria-label={tt('Жазбалар', 'Записи')}>
-          {posts.map(p => hidden.has(p.id) ? (
+          {posts.map(p => cur.personalized && hidden.has(p.id) ? (
             <div key={p.id} className="sf-hidden" role="status">
               <span className="small muted">{tt('Жазба жасырылды. Мұндайлар азырақ ұсынылады.', 'Запись скрыта. Такие будут предлагаться реже.')}</span>
               <button type="button" className="link-btn" onClick={() => void setHide(p.id, false)}>{tt('Қайтару', 'Вернуть')}</button>
@@ -979,11 +1020,16 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
   const draft = useDraft('social.post', d, setD);
   useEffect(() => { let live = true; socialApi.me(lang).then(m => { if (live) setMe(m); }, () => undefined); return () => { live = false; }; }, [lang]);
   const lock = trustLock(me);
+  // links and images are locked separately (me.limits.links / .images). A link restored from a draft while links are
+  // locked stays visible and editable, so it can be cleared, but it is neither checked nor sent
+  const linkLocked = !!lock?.links;
+  const imagesLocked = !!lock?.images;
+  const sendable: PostDraft = linkLocked ? { ...d, link: '' } : d;
   const picsRef = useRef(pics);
   useEffect(() => { picsRef.current = pics; }, [pics]);
   useEffect(() => () => picsRef.current.forEach(p => URL.revokeObjectURL(p.preview)), []);
   const set = (p: Partial<PostDraft>) => setD(x => ({ ...x, ...p }));
-  const issues = draftIssues(d, pics.length, up);
+  const issues = draftIssues(sendable, pics.length, up);
   const show = (k: string) => issues.includes(k as never) && (tried || (k === 'link' && !!d.link.trim()) || (k === 'body_long') || (k === 'title') || (k === 'poll_long') || (k === 'poll_dup'));
   const n = Array.from(d.body.trim()).length;
   const opts = pollInputs(d);
@@ -1022,7 +1068,7 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
       if (issues.length || busy) return;
       setBusy(true); setErr('');
       try {
-        const r = await socialApi.create(draftBody(d, pics.map(p => p.id)), lang);
+        const r = await socialApi.create(draftBody(sendable, imagesLocked ? [] : pics.map(p => p.id)), lang);
         draft.clear();
         onCreated(r.post);
         trackSocial('social_post_create', variant, {});
@@ -1048,11 +1094,17 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
         {show('body_long') ? <span className="small urgent" role="alert">{tt(`Мәтін ${SOCIAL_LIMITS.body} таңбадан аспасын`, `Текст не длиннее ${SOCIAL_LIMITS.body} символов`)}</span> : null}</div>
       {lock ? (
         <p className="small sf-lock" role="note">{lock.demoted
-          ? tt(`Модератор жазбаңызды өшіргендіктен ${lock.days} күн ішінде сілтеме мен сурет қосуға болмайды.`, `Модератор удалил вашу запись, поэтому ещё ${lock.days} дн. нельзя добавлять ссылки и изображения.`)
-          : tt(`Жаңа аккаунтта сілтеме мен сурет жоқ. Ашылады: ${lock.days} күннен және ${lock.comments} пікір жариялағаннан кейін.`, `В новом аккаунте нет ссылок и изображений. Откроется через ${lock.days} дн. и после ${lock.comments} опубликованных комментариев.`)}</p>
+          ? (lock.links && lock.images ? tt(`Модератор жазбаңызды өшіргендіктен ${lock.days} күн ішінде сілтеме мен сурет қосуға болмайды.`, `Модератор удалил вашу запись, поэтому ещё ${lock.days} дн. нельзя добавлять ссылки и изображения.`)
+            : lock.links ? tt(`Модератор жазбаңызды өшіргендіктен ${lock.days} күн ішінде сілтеме қосуға болмайды.`, `Модератор удалил вашу запись, поэтому ещё ${lock.days} дн. нельзя добавлять ссылки.`)
+              : tt(`Модератор жазбаңызды өшіргендіктен ${lock.days} күн ішінде сурет қосуға болмайды.`, `Модератор удалил вашу запись, поэтому ещё ${lock.days} дн. нельзя добавлять изображения.`))
+          : (lock.links && lock.images ? tt(`Жаңа аккаунтта сілтеме мен сурет жоқ. Ашылады: ${lock.days} күннен және ${lock.comments} пікір жариялағаннан кейін.`, `В новом аккаунте нет ссылок и изображений. Откроется через ${lock.days} дн. и после ${lock.comments} опубликованных комментариев.`)
+            : lock.links ? tt(`Жаңа аккаунтта сілтеме жоқ. Ашылады: ${lock.days} күннен және ${lock.comments} пікір жариялағаннан кейін.`, `В новом аккаунте нет ссылок. Откроются через ${lock.days} дн. и после ${lock.comments} опубликованных комментариев.`)
+              : tt(`Жаңа аккаунтта сурет жоқ. Ашылады: ${lock.days} күннен және ${lock.comments} пікір жариялағаннан кейін.`, `В новом аккаунте нет изображений. Откроются через ${lock.days} дн. и после ${lock.comments} опубликованных комментариев.`))}</p>
       ) : null}
       <div className="field"><label htmlFor="sfLink">{tt('Сілтеме (міндетті емес)', 'Ссылка (необязательно)')}</label>
-        <input className="input" id="sfLink" type="url" inputMode="url" placeholder="https://" value={d.link} disabled={!!lock} onChange={e => set({ link: e.target.value })} aria-invalid={show('link')} />
+        <input className="input" id="sfLink" type="url" inputMode="url" placeholder="https://" value={d.link} disabled={linkLocked && !d.link} onChange={e => set({ link: e.target.value })}
+          aria-invalid={show('link')} aria-describedby={linkLocked && d.link ? 'sfLinkLocked' : undefined} />
+        {linkLocked && d.link ? <span id="sfLinkLocked" className="small muted">{tt('Сілтеме жарияланбайды: оны өшіре аласыз.', 'Ссылка не будет опубликована: её можно стереть.')}</span> : null}
         {show('link') ? <span className="small urgent" role="alert">{tt('Сілтеме https:// деп басталып, кодталған түрі 500 таңбадан аспауы керек (кирилл әріптері ұзартады)', 'Ссылка должна начинаться с https://, а в закодированном виде быть не длиннее 500 символов (кириллица удлиняет)')}</span> : null}</div>
       <div className="field"><span className="lbl">{tt(`Суреттер (${SOCIAL_LIMITS.images}-ке дейін)`, `Изображения (до ${SOCIAL_LIMITS.images})`)}</span>
         <div className="sf-thumbs">
@@ -1063,7 +1115,7 @@ function Composer({ topics, topic, variant, onCreated }: { topics: SocialTopic[]
               <button type="button" className="sf-x" aria-label={tt(`${i + 1}-суретті алып тастау`, `Убрать изображение ${i + 1}`)}
                 onClick={() => { URL.revokeObjectURL(p.preview); setPics(ps => ps.filter(x => x.id !== p.id)); }}><Icon n="x" s={14} /></button></span>
           ))}
-          {pics.length + up < SOCIAL_LIMITS.images && !lock ? (
+          {pics.length + up < SOCIAL_LIMITS.images && !imagesLocked ? (
             <label className="sf-thumb sf-add"><Icon n="image" s={22} /><span className="tiny">{up ? tt('Жүктелуде…', 'Загрузка…') : tt('Қосу', 'Добавить')}</span>
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="visually-hidden" onChange={e => void pick(e.target.files)} /></label>
           ) : null}
@@ -1216,24 +1268,24 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
     trackSocial('social_comment', variant, {});
   }, [onCount, variant]);
   const reload = () => setRev(x => x + 1);
-  // the reply notification's link /feed?id=<post>#c-<comment>: once the list is in, that comment is scrolled to and
-  // marked (once per page; a comment that is gone or hidden is simply not found)
-  const [hl, setHl] = useState<string | null>(null);
+  // the reply notification's link /feed?id=<post>#c-<comment>: once the list is in, that comment is marked, scrolled to
+  // and focused (once per page; a comment that is gone or hidden is simply not found). The mark comes from the list
+  // itself, before any element is looked up, so a muted author's comment renders expanded with its id first.
+  // (This screen renders only in the browser: the probe is 'unknown' while prerendering.)
+  const [target] = useState(() => (typeof window === 'undefined' ? null : anchoredComment(window.location.hash)));
+  const hl = target && cur && !cur.err && cur.items.some(c => c.id === target) ? target : null;
   const anchored = useRef(false);
   useEffect(() => {
-    if (anchored.current || !cur || cur.err) return;
-    anchored.current = true;
-    const id = anchoredComment(window.location.hash);
-    if (!id || !cur.items.some(c => c.id === id)) return;
+    if (anchored.current || !hl) return;
     const raf = requestAnimationFrame(() => {
-      const el = document.getElementById(commentDomId(id));
+      anchored.current = true;
+      const el = document.getElementById(commentDomId(hl));
       if (!el) return;
       el.scrollIntoView({ block: 'center' });
       el.focus({ preventScroll: true });
-      setHl(id);
     });
     return () => cancelAnimationFrame(raf);
-  }, [cur]);
+  }, [hl]);
   // a deleted published comment leaves the post's counter (a «[deleted]» placeholder kept for its replies too)
   const removed = (c: SocialComment) => { if (c.status === 'published') onCount(-1); reload(); };
   return (
@@ -1365,7 +1417,7 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved, onMuteChange
         {deleted ? <p className="small muted sf-cbody">{tt('Пікір өшірілді', 'Комментарий удалён')}</p> : <p className="sf-cbody"><Linked text={c.body} /></p>}
         {!deleted ? (
           <div className="sf-actions sm">
-            {variant ? <Reactions small variant={variant} counts={c.counts} my={c.my} onReact={a => void react(a)} /> : null}
+            {variant ? <Reactions small variant={variant} counts={c.counts} my={c.my} onReact={a => void react(a)} readOnly={!writable} /> : null}
             {post.status === 'published' && c.status === 'published' && writable ? (
               <button ref={replyBtn} type="button" className="sf-act" aria-expanded={replying} aria-label={tt('Жауап беру', 'Ответить')} onClick={() => { if (need()) setReplying(r => !r); }}>
                 <Icon n="reply" s={16} /> <span className="sf-act-t">{tt('Жауап', 'Ответ')}</span>
