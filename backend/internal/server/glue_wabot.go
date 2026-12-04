@@ -42,7 +42,7 @@ func init() {
 		}
 		out := make([]wabot.Class, 0, len(list))
 		for _, o := range list {
-			out = append(out, wabot.Class{Starts: o.Starts, Ends: o.Ends, Subject: o.Title(), Room: o.Room, Teacher: o.Teacher, Note: o.Note, Cancelled: o.Cancelled, Changed: o.Changed})
+			out = append(out, wabot.Class{Starts: o.Starts, Ends: o.Ends, Subject: o.Title(), Room: o.Room, Teacher: o.Teacher, Kind: o.Kind, Note: o.Note, Cancelled: o.Cancelled, Changed: o.Changed})
 		}
 		return out, false, nil
 	}

@@ -325,8 +325,8 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 			return e.runAction(c, chat.WAAction{Kind: "cancel"}, false)
 		})
 	}
-	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02) for today or tomorrow. Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
-		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", "today", "tomorrow")}, "code"), e.runGroupSchedule)
+	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02); day = a named weekday for that day, week for the full / whole / weekly timetable («толық кесте», «апталық кесте», «вся неделя», «на неделю»). Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
+		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", groupScheduleDays...)}, "code"), e.runGroupSchedule)
 	examDesc, examCode := "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code, also one given earlier in the conversation. Not the class timetable.", "The group code like 06-057-25-02 if known from this conversation, else empty."
 	if e.group {
 		// a mixed group: a code somebody gave earlier is not this sender's group
@@ -537,6 +537,7 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 	}
 	exact, near, err := findTTGroups(ctx, code)
 	var out string
+	var replies []Reply
 	switch {
 	case err != nil:
 		out = gtError(e.lang)
@@ -552,22 +553,8 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 		out = tr(e.lang, "Бірнешеуі бар, нақтылаңыз: ", "Их несколько, уточните: ", "There are several, pick one: ") + strings.Join(codes, ", ")
 		e.clarified = true
 	default:
-		tomorrow := a.Day == "tomorrow"
-		day := Now().In(almaty)
-		if tomorrow {
-			day = day.AddDate(0, 0, 1)
-		}
-		classes, off, derr := GroupDay(ctx, exact[0].ID, day)
-		switch {
-		case derr != nil:
-			out = gtError(e.lang)
-		case off:
-			out = fmt.Sprintf("*%s*\n", exact[0].Code) + tr(e.lang, "Демалыс күні.", "Выходной.", "A day off.")
-		case len(classes) == 0:
-			out = fmt.Sprintf("*%s*\n", exact[0].Code) + tr(e.lang, "Сабақ жоқ.", "Пар нет.", "No classes.")
-		default:
-			out = GroupDigest(e.lang, exact[0].Code, day, tomorrow, classes, false)
-		}
+		var derr error
+		replies, derr = e.groupScheduleReplies(ctx, exact[0], a.Day)
 		if derr == nil {
 			// the code resolved to exactly one official group: exam_schedule may use it later in this chat
 			known := examGroupCode(exact[0].Code)
@@ -577,8 +564,11 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 			e.exam.after(known, examAnswered, e.lang, time.Now())
 		}
 	}
+	if replies == nil {
+		replies = []Reply{{Text: out, Quote: e.group}}
+	}
 	e.executed++
-	e.replies = append(e.replies, Reply{Text: out, Quote: e.group})
+	e.replies = append(e.replies, replies...)
 	e.summaries = append(e.summaries, "A group timetable was shown.")
 	return chat.AgentToolResult{Output: "The timetable was sent to the chat.", Final: true}, nil
 }
