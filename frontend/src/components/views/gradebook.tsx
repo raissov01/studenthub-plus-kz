@@ -1,14 +1,17 @@
 'use client';
 /* The Platonus gradebook («Бағалар» when Platonus is connected, and «Журнал» of the Platonus tab): per subject the 15
    weekly marks, ТК/РК/Р, admission rating, exam and the final result (docs/PLATONUS.md, lib/gradebook.ts).
-   A phone gets one card per subject (a two-row week strip, chips, tap → detail sheet); a laptop gets a full table with a
-   sticky subject column that scrolls sideways inside its card. Data is Platonus' own, read-only. */
+   A phone gets one card per subject: the full name, the one number that matters now with its meaning in words and a
+   plain status (жақсы / шекте / қауіпті, lib/gradebook.ts subjectStatus); a tap opens the detail sheet with the marks by
+   their plain names and the weekly marks per group as a wrap grid (week numbers, «н» and «н.п.» explained). A laptop gets
+   a full table with a sticky subject column that scrolls sideways inside its card. Data is Platonus' own, read-only. */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useApp, type App } from '@/components/app';
 import { almatyWall, hhmm } from '@/components/views/common';
+import { Icon } from '@/components/ui';
 import {
-  absences, averageRating, band, currentResult, FIRST_HALF, groupAbsences, groupKind, groupTeacher, mark, nextBoundary, sortedGroups, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
-  type GroupKind,
+  absences, averageRating, band, currentResult, FIRST_HALF, groupAbsences, groupKind, groupTeacher, mark, nextBoundary, sortedGroups, subjectStatus, teacherLine, termParts, totalAbsences, weekStrip, WEEKS,
+  type GroupKind, type Status, type StatusWhy,
   type Cell, type Result,
 } from '@/lib/gradebook';
 import { termChoices, type CalendarEvent, type Gradebook, type GradeSubject } from '@/lib/platonus-view';
@@ -33,15 +36,6 @@ const todayAlmaty = () => { const d = almatyWall(new Date().toISOString()); retu
 const dm = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}`;
 const shown = (v: number) => String(Math.round(v * 10) / 10);
 
-/** one weekly cell: a score tinted by its band, «н.п.» (no mark provided) a grey «н.п», «н» a red-outlined cell, a future week empty */
-function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
-  const label = c.kind === 'num' ? tt(`${c.week}-апта: ${c.raw}`, `${c.week}-я неделя: ${c.raw}`)
-    : c.kind === 'np' ? tt(`${c.week}-апта: баға қарастырылмаған (н.п.)`, `${c.week}-я неделя: оценка не предусмотрена (н.п.)`)
-      : c.kind === 'abs' ? tt(`${c.week}-апта: қатыспады (н)`, `${c.week}-я неделя: отсутствие (н)`)
-        : c.kind === 'text' ? `${c.week}: ${c.raw}` : tt(`${c.week}-апта: әлі жоқ`, `${c.week}-я неделя: ещё нет`);
-  const cls = c.kind === 'num' ? `gb-c gb-b-${band(c.value!)}` : `gb-c gb-${c.kind}`;
-  return <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>{c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 3) : ''}</li>;
-}
 /** «Дәріс» / «Практика» / «Зертханалық» / «ОСӨЖ» from the group code's suffix; an unknown suffix is shown as it is */
 function groupLabel(code: string, tt: TT): string {
   const { kind, suffix } = groupKind(code);
@@ -51,43 +45,66 @@ function groupLabel(code: string, tt: TT): string {
   return kind === 'other' ? suffix || tt('Топ', 'Группа') : names[kind];
 }
 
-/** one subject's groups, each with its own 15-week strip (weeks 1–7 | 8–15), the lecture first; РК/Р stay subject-level chips */
-function GroupStrips({ s, detail }: { s: GradeSubject; detail?: boolean }) {
+/** one week of one group in the detail sheet: the week number above, the mark below (≥15 px); «н» outlined in red,
+    «н.п.» grey and spelled out, a week still to come dashed and empty */
+function WeekCell({ c, tt }: { c: Cell; tt: TT }) {
+  const label = c.kind === 'num' ? tt(`${c.week}-апта: ${c.raw}`, `${c.week}-я неделя: ${c.raw}`)
+    : c.kind === 'np' ? tt(`${c.week}-апта: баға қарастырылмаған (н.п.)`, `${c.week}-я неделя: оценка не предусмотрена (н.п.)`)
+      : c.kind === 'abs' ? tt(`${c.week}-апта: қатыспады (н)`, `${c.week}-я неделя: отсутствие (н)`)
+        : c.kind === 'text' ? `${c.week}: ${c.raw}` : tt(`${c.week}-апта: әлі жоқ`, `${c.week}-я неделя: ещё нет`);
+  const cls = c.kind === 'num' ? `gb-wc gb-b-${band(c.value!)}` : `gb-wc gb-${c.kind}`;
+  const v = c.kind === 'num' ? Math.round(c.value!) : c.kind === 'np' ? 'н.п.' : c.kind === 'abs' ? 'н' : c.kind === 'text' ? c.raw.slice(0, 4) : '';
+  return (
+    <li className={cls} aria-label={label} data-week={c.week} data-kind={c.kind}>
+      <span className="gb-wc-n" aria-hidden="true">{c.week}</span>
+      <b className="gb-wc-v" aria-hidden="true">{v}</b>
+    </li>
+  );
+}
+
+/** one subject's groups (the lecture first), each with its weeks as a wrap grid in two halves: 1–7 (→ Р1) and 8–15 (→ Р2) */
+function WeekGrids({ s }: { s: GradeSubject }) {
   const { tt } = useApp();
   const real = sortedGroups(s.groups);
-  const groups = real.length ? real : [{ code: '', teacher: '', weeks: {}, tk1: '', tk2: '' }];
-  const lead = real;
+  if (!real.length) return <p className="small muted">{tt('Апталық баға әлі жоқ', 'Оценок по неделям пока нет')}</p>;
   return (
     <div className="gb-groups">
-      <ol className="gb-row15 gb-wkhead" aria-hidden="true">
-        {Array.from({ length: WEEKS }, (_, i) => <li key={i} className="gb-wkn" data-gap={i === FIRST_HALF - 1 ? 'after' : undefined}>{i + 1}</li>).flatMap((n, i) => (i === FIRST_HALF ? [<li key="g" className="gb-gap" />, n] : [n]))}
-      </ol>
-      {groups.map((g, gi) => {
+      {real.map((g, gi) => {
         const cells = weekStrip([g]);
         const kind = groupKind(g.code).kind;
-        const teacher = groupTeacher(lead, g);
+        const teacher = groupTeacher(real, g) || (gi === 0 ? g.teacher.trim() : '');
         const abs = groupAbsences(g);
-        const label = g.code ? groupLabel(g.code, tt) : '';
-        return (
-          <div key={gi} className="gb-grp-row" data-group={kind} data-code={g.code}>
-            {label || teacher || detail ? (
-              <p className="gb-grp-h tiny">
-                {label ? <b className="gb-grp-t">{label}</b> : null}
-                {teacher ? <span className="muted"> · {teacher}</span> : null}
-                {detail && g.code ? <span className="muted"> · {g.code}</span> : null}
-                {detail && g.tk1 && mark(g.tk1) != null ? <span className="muted"> · ТК1 {g.tk1}</span> : null}
-                {detail && g.tk2 && mark(g.tk2) ? <span className="muted"> · ТК2 {g.tk2}</span> : null}
-                {detail ? <span className="gb-grp-abs" data-abs={abs}> · {tt(`қатыспаған (н): ${abs}`, `Пропусков (н): ${abs}`)}</span> : null}
-              </p>
-            ) : null}
-            <ol className="gb-row15" aria-label={label ? tt(`${label}: апталық бағалар`, `${label}: оценки по неделям`) : tt('Апталық бағалар', 'Оценки по неделям')}>
-              {cells.flatMap(c => (c.week === FIRST_HALF + 1 ? [<li key="g" className="gb-gap" aria-hidden="true" />, <WeekCell key={c.week} c={c} tt={tt} />] : [<WeekCell key={c.week} c={c} tt={tt} />]))}
+        const label = groupLabel(g.code, tt);
+        const half = (from: number, to: number, title: string) => (
+          <div className="gb-half">
+            <p className="gb-half-h tiny muted">{title}</p>
+            <ol className="gb-wkgrid" aria-label={tt(`${label}: ${title}`, `${label}: ${title}`)}>
+              {cells.slice(from, to).map(c => <WeekCell key={c.week} c={c} tt={tt} />)}
             </ol>
           </div>
+        );
+        return (
+          <section key={gi} className="gb-grp-row" data-group={kind} data-code={g.code} aria-label={label}>
+            <h4 className="gb-grp-h"><b className="gb-grp-t">{label}</b></h4>
+            <p className="gb-grp-meta tiny muted">
+              {teacher ? <span>{teacher}</span> : null}
+              {g.code ? <span className="gb-grp-code">{tt(`Топ коды: ${g.code}`, `Код группы: ${g.code}`)}</span> : null}
+            </p>
+            <p className="gb-grp-abs small" data-abs={abs}>{tt(`Қатыспаған сабақ (н): ${abs}`, `Пропуски (н): ${abs}`)}</p>
+            {half(0, FIRST_HALF, tt('1–7 апта → 1-рейтинг (Р1)', 'Недели 1–7 → рейтинг 1 (Р1)'))}
+            {half(FIRST_HALF, WEEKS, tt('8–15 апта → 2-рейтинг (Р2)', 'Недели 8–15 → рейтинг 2 (Р2)'))}
+          </section>
         );
       })}
     </div>
   );
+}
+
+/** what the big number is, in words */
+function resultName(r: Result, tt: TT): string {
+  if (r.kind === 'final') return tt('Қорытынды балл', 'Итоговый балл');
+  if (r.kind === 'rating') return r.label === 'Р2' ? tt('2-рейтинг (Р2)', 'Рейтинг 2 (Р2)') : tt('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)');
+  return tt('Нәтиже әлі жоқ', 'Результата пока нет');
 }
 
 function ResultBadge({ r, tt }: { r: Result; tt: TT }) {
@@ -101,6 +118,25 @@ function ResultBadge({ r, tt }: { r: Result; tt: TT }) {
   );
 }
 
+const STATUS_ICON: Record<Status, 'check' | 'info' | 'flag'> = { good: 'check', edge: 'info', risk: 'flag' };
+/** «Жақсы» / «Шекте» / «Қауіпті»: a word and an icon, never the colour alone */
+function StatusPill({ status, tt }: { status: Status; tt: TT }) {
+  const word = status === 'good' ? tt('Жақсы', 'Хорошо') : status === 'edge' ? tt('Шекте', 'На грани') : tt('Қауіпті', 'Опасно');
+  return <span className={`gb-status gb-st-${status}`} data-status={status}><Icon n={STATUS_ICON[status]} s={16} />{word}</span>;
+}
+/** one plain sentence: what the status means for this subject */
+function statusText(why: StatusWhy, r: Result, tt: TT): string {
+  const min = GRADING.minAdmission;
+  switch (why) {
+    case 'final-pass': return tt(`Пән жабылды${r.kind === 'final' && r.letter ? `: ${r.letter}` : ''}.`, `Предмет закрыт${r.kind === 'final' && r.letter ? `: ${r.letter}` : ''}.`);
+    case 'final-fail': return tt(`Қорытынды өту шегінен (${GRADING.minFinal}) төмен: пән жабылмады.`, `Итог ниже проходного (${GRADING.minFinal}): предмет не закрыт.`);
+    case 'not-admitted': return tt('Platonus-та «недоп.»: емтиханға жіберілмегенсіз. Эдвайзерге хабарласыңыз.', 'В Platonus «недоп.»: вы не допущены к экзамену. Свяжитесь с эдвайзером.');
+    case 'below-admission': return tt(`Рейтинг ${min}-ден төмен. Рұқсат рейтингі кемінде ${min} болмаса, емтиханға жіберілмейсіз.`, `Рейтинг ниже ${min}. Если рейтинг допуска будет ниже ${min}, к экзамену не допустят.`);
+    case 'near-admission': return tt(`Рейтинг ${min}–74: емтиханға рұқсат шегіне жақын.`, `Рейтинг ${min}–74: близко к порогу допуска к экзамену.`);
+    default: return tt('Рейтинг 75 және одан жоғары.', 'Рейтинг 75 и выше.');
+  }
+}
+
 /** the labelled marks of a subject; only those Platonus has filled */
 function chipsOf(s: GradeSubject, tt: TT, all = false): { k: string; label: string; v: string; bad?: boolean }[] {
   const rows: [string, string, string][] = [
@@ -109,13 +145,8 @@ function chipsOf(s: GradeSubject, tt: TT, all = false): { k: string; label: stri
     ['fin', tt('Қорытынды', 'Итог'), [s.finalPercent && s.finalPercent !== '0' ? s.finalPercent : '', s.finalLetter && s.finalPercent !== '0' ? s.finalLetter : ''].filter(Boolean).join(' · ')],
   ];
   if (all) rows.push(['cw', tt('Курстық жұмыс', 'Курсовая'), s.coursework], ['pr', tt('Практика', 'Практика'), s.practice], ['rs', tt('Зерттеу жұмысы', 'Исследоват. работа'), s.research]);
-  return rows.filter(([, , v]) => v.trim()).map(([k, label, v]) => ({ k, label, v: v.trim(), bad: k === 'exam' && mark(v) == null }));
-}
-function Chips({ s, all }: { s: GradeSubject; all?: boolean }) {
-  const { tt } = useApp();
-  const rows = chipsOf(s, tt, all);
-  if (!rows.length) return <p className="tiny muted">{tt('Баға әлі қойылмаған', 'Оценок пока нет')}</p>;
-  return <ul className="gb-chips">{rows.map(c => <li key={c.k} className={`gb-chip${c.bad ? ' gb-chip-bad' : ''}`} data-chip={c.k}><b>{c.label}</b> <span className="num">{c.v}</span></li>)}</ul>;
+  // a text in the exam column is flagged unless it is a pass («зачет»): «недоп.», «неявка»…
+  return rows.filter(([, , v]) => v.trim()).map(([k, label, v]) => ({ k, label, v: v.trim(), bad: k === 'exam' && mark(v) == null && !/зач|сынақ|pass/i.test(v) }));
 }
 
 /** the detail sheet's marks with their plain names (the abbreviation in brackets) and a «бұл не?» on each kind */
@@ -145,20 +176,29 @@ function PlainMarks({ s }: { s: GradeSubject }) {
 function SubjectCard({ s, open, reviews }: { s: GradeSubject; open: () => void; reviews?: Summary['items'][string] }) {
   const { tt } = useApp();
   const title = useSubjectTitle()(s.name).title;
-  const t = teacherLine(s);
+  const r = currentResult(s);
+  const st = subjectStatus(s, GRADING.minAdmission);
   const abs = absences(s.groups);
+  const exam = s.finalControl.trim();
   return (
-    <article className="gb-card" data-subject={s.name} onClick={open}>
-      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${title}: толық мәлімет`, `${title}: подробности`)}>
-        <span className="gb-main">
-          <SubjectName className="gb-name" raw={s.name} />
-          {t.teacher || t.code ? <span className="gb-sub tiny muted">{[t.teacher, t.code].filter(Boolean).join(' · ')}</span> : null}
+    <article className="gb-card" data-subject={s.name} data-status={st?.status ?? 'none'} onClick={open}>
+      <button className="gb-head" type="button" onClick={e => { e.stopPropagation(); open(); }} aria-label={tt(`${title}: апталық бағалар мен толық мәлімет`, `${title}: оценки по неделям и подробности`)}>
+        <SubjectName className="gb-name" raw={s.name} />
+        <span className="gb-now">
+          <ResultBadge r={r} tt={tt} />
+          <span className="gb-now-t">
+            <span className="gb-now-l small">{resultName(r, tt)}</span>
+            {st ? <StatusPill status={st.status} tt={tt} /> : null}
+          </span>
         </span>
-        <ResultBadge r={currentResult(s)} tt={tt} />
+        {st ? <span className="gb-why small">{statusText(st.why, r, tt)}</span>
+          : <span className="gb-why small muted">{tt('Баға әлі қойылмаған', 'Оценок пока нет')}</span>}
+        {exam && mark(exam) == null && st?.why !== 'not-admitted' && r.kind !== 'final' ? <span className="gb-why small" data-chip="exam">{tt(`Емтихан: ${exam}`, `Экзамен: ${exam}`)}</span> : null}
+        <span className="gb-meta small">
+          {abs ? <span className="gb-meta-abs" data-abs={abs}>{tt(`Қатыспаған (н): ${abs}`, `Пропуски (н): ${abs}`)}</span> : null}
+          <span className="gb-more">{tt('Апталық бағалар', 'Оценки по неделям')}<Icon n="chev" s={16} /></span>
+        </span>
       </button>
-      <GroupStrips s={s} />
-      <Chips s={s} />
-      {abs ? <p className="tiny muted gb-abs-note">{tt(`Қатыспаған сабақ: ${abs}`, `Пропусков: ${abs}`)}</p> : null}
       <ReviewLine s={reviews} />
     </article>
   );
@@ -246,6 +286,7 @@ function DetailSheet({ s }: { s: GradeSubject }) {
   const { tt } = useApp();
   const names = useSubjectNames();
   const r = currentResult(s);
+  const st = subjectStatus(s, GRADING.minAdmission);
   const abs = absences(s.groups);
   // «what do I need on the exam»: the same maths as the device sheet (lib/scores.ts), fed by Platonus' ratings Р1 and Р2
   // (admission = (Р1 + Р2) / 2 on the real pages); the РК columns only when a rating is missing
@@ -260,13 +301,12 @@ function DetailSheet({ s }: { s: GradeSubject }) {
       <SubjectRename raw={s.name} />
       <div className="gb-det-top">
         <ResultBadge r={r} tt={tt} />
-        <div className="tiny muted gb-det-who">{s.groups.length ? sortedGroups(s.groups).map((g, i) => <span key={i}>{[groupLabel(g.code, tt), g.teacher].filter(Boolean).join(' · ')}</span>) : null}</div>
+        <div className="gb-now-t">
+          <span className="gb-now-l small">{resultName(r, tt)}</span>
+          {st ? <StatusPill status={st.status} tt={tt} /> : null}
+        </div>
       </div>
-      <PlainMarks s={s} />
-      <p className="small" id="gbAbsCount">{tt(`Қатыспаған сабақ (н): ${abs}`, `Пропуски (н): ${abs}`)}</p>
-      <section className="gb-det-group" aria-label={tt('Топтар бойынша апталық бағалар', 'Оценки по неделям по группам')}>
-        <GroupStrips s={s} detail />
-      </section>
+      {st && !(adm != null && adm < GRADING.minAdmission && !examIn) ? <p className="small gb-why" id="gbStatus">{statusText(st.why, r, tt)}</p> : null}
       {need ? (
         <section aria-labelledby="gbNeedH">
           <h3 id="gbNeedH">{tt('Емтиханнан қанша керек', 'Сколько нужно на экзамене')}</h3>
@@ -280,6 +320,16 @@ function DetailSheet({ s }: { s: GradeSubject }) {
       ) : adm != null && adm < GRADING.minAdmission && !examIn ? (
         <p className="small" role="status">{tt(`Рұқсат рейтингі ${fmtScore(adm)}: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission} керек.`, `Рейтинг допуска ${fmtScore(adm)}: для допуска к экзамену нужно не меньше ${GRADING.minAdmission}.`)}</p>
       ) : null}
+      <section className="gb-det-sec" aria-labelledby="gbMarksH">
+        <h3 id="gbMarksH">{tt('Бақылау бағалары', 'Контрольные оценки')}</h3>
+        <PlainMarks s={s} />
+        <p className="small" id="gbAbsCount">{tt(`Қатыспаған сабақ (н): ${abs}`, `Пропуски (н): ${abs}`)}</p>
+      </section>
+      <section className="gb-det-sec gb-det-group" aria-labelledby="gbWeeksH">
+        <h3 id="gbWeeksH">{tt('Апталық бағалар', 'Оценки по неделям')}</h3>
+        <Legend id="gbLegendDet" />
+        <WeekGrids s={s} />
+      </section>
       <HowButton id="gbHowDet" />
       <SubjectReviewsBlock code={codeFor(names, s.name) || undefined} name={s.name} />
     </>
@@ -296,17 +346,15 @@ function Tile({ id, label, value, sub }: { id: string; label: ReactNode; value: 
   );
 }
 
-function Legend() {
+function Legend({ id = 'gbLegend' }: { id?: string }) {
   const { tt } = useApp();
   return (
-    <ul className="gb-legend tiny" id="gbLegend" aria-label={tt('Түс белгілері', 'Обозначения цветов')}>
-      <li><span className="gb-c gb-b-a" aria-hidden="true">90</span>≥ 90</li>
-      <li><span className="gb-c gb-b-b" aria-hidden="true">80</span>75–89</li>
-      <li><span className="gb-c gb-b-c" aria-hidden="true">60</span>50–74</li>
-      <li><span className="gb-c gb-b-d" aria-hidden="true">40</span>&lt; 50</li>
-      <li><span className="gb-c gb-np" aria-hidden="true">н.п</span>{tt('н.п. — бұл аптаға баға қарастырылмаған', 'н.п. — оценка не предусмотрена')}</li>
-      <li><span className="gb-c gb-abs" aria-hidden="true">н</span>{tt('н — қатыспады', 'н — отсутствие')}</li>
-      <li><span className="gb-c gb-empty" aria-hidden="true" />{tt('әлі жоқ', 'ещё нет')}</li>
+    <ul className="gb-legend small" id={id} aria-label={tt('Белгілер', 'Обозначения')}>
+      <li><span className="gb-c gb-abs" aria-hidden="true">н</span>{tt('н — сабаққа қатыспадыңыз (0 балл)', 'н — вы отсутствовали (0 баллов)')}</li>
+      <li><span className="gb-c gb-np" aria-hidden="true">н.п.</span>{tt('н.п. — бұл аптаға баға қарастырылмаған (есепке кірмейді)', 'н.п. — оценка за неделю не предусмотрена (не считается)')}</li>
+      <li><span className="gb-c gb-empty" aria-hidden="true" />{tt('бос — баға әлі қойылмаған', 'пусто — оценки ещё нет')}</li>
+      <li className="gb-legend-bands"><span className="gb-c gb-b-a" aria-hidden="true">90</span><span className="gb-c gb-b-b" aria-hidden="true">80</span><span className="gb-c gb-b-c" aria-hidden="true">60</span><span className="gb-c gb-b-d" aria-hidden="true">40</span>
+        {tt('түсі: ≥ 90 · 75–89 · 50–74 · 50-ден төмен', 'цвет: ≥ 90 · 75–89 · 50–74 · ниже 50')}</li>
     </ul>
   );
 }
@@ -315,17 +363,19 @@ function Legend() {
 function Abbr() {
   const { tt } = useApp();
   return (
-    <ul className="gb-abbr tiny" id="gbAbbr" aria-label={tt('Қысқартулар', 'Сокращения')}>
+    <ul className="gb-abbr small" id="gbAbbr" aria-label={tt('Қысқартулар', 'Сокращения')}>
       <li><b>ТК</b> — {tt('ағымдағы бақылау: сабақ түрлерінің орташа бағалары салмақпен (дәріс 0,2, ОСӨЖ 0,3, қалғаны практика / зертхана)', 'текущий контроль: средние по видам занятий с весами (лекция 0,2, СРСП 0,3, остальное — практика / лабораторные)')}</li>
       <li><b>РК</b> — {tt('аралық бақылау: сол орташалардың салмақсыз орташасы', 'рубежный контроль: те же средние без весов')}</li>
       <li><b>Р1, Р2</b> — {tt('1- және 2-рейтинг, (ТК + РК) / 2: 1–7 және 8–15 апталар', 'рейтинги 1 и 2, (ТК + РК) / 2: недели 1–7 и 8–15')}</li>
       <li><b>{tt('Рұқсат', 'Допуск')}</b> — {tt(`(Р1 + Р2) / 2: емтиханға жіберілу үшін кемінде ${GRADING.minAdmission}`, `(Р1 + Р2) / 2: для допуска к экзамену не меньше ${GRADING.minAdmission}`)}</li>
+      <li><b>{tt('ОСӨЖ', 'СРСП')}</b> — {termText('srsp', tt).text}</li>
+      <li><b>{tt('Жақсы · Шекте · Қауіпті', 'Хорошо · На грани · Опасно')}</b> — {tt(`рейтинг 75 және жоғары · ${GRADING.minAdmission}–74 · ${GRADING.minAdmission}-ден төмен (емтиханға рұқсат шегі)`, `рейтинг 75 и выше · ${GRADING.minAdmission}–74 · ниже ${GRADING.minAdmission} (порог допуска к экзамену)`)}</li>
     </ul>
   );
 }
 
 /** the whole gradebook: term, summary, legend and the cards or the table */
-export function GradebookView({ book, events, header }: { book: Gradebook; events?: CalendarEvent[]; header?: ReactNode }) {
+export function GradebookView({ book, events, header, note }: { book: Gradebook; events?: CalendarEvent[]; header?: ReactNode; note?: ReactNode }) {
   const { tt, openSheet } = useApp();
   const wide = useWide();
   const subjects = book.subjects;
@@ -348,6 +398,7 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
           <span className="small">{term.additional ? tt(`Қосымша кезең ${term.term}`, `Дополнительный период ${term.term}`) : tt(`${term.term}-семестр`, `${term.term}-й семестр`)}</span>
         </p>
       )}
+      {note}
       <div className="gb-tiles">
         <Tile id="avg" label={<>{tt('Орташа рейтинг', 'Средний рейтинг')} <Tip k="avg" /></>} value={avg == null ? '—' : shown(avg)} />
         <Tile id="count" label={tt('Пәндер', 'Предметы')} value={subjects.length} />
@@ -357,8 +408,13 @@ export function GradebookView({ book, events, header }: { book: Gradebook; event
       {subjects.length > 0 && !calc ? (
         <button type="button" className="btn ghost sc-open" id="scOpen" onClick={() => setCalcFor(termKey)}>{tt('Сессия калькуляторы', 'Калькулятор сессии')}<span className="tiny muted">{tt('Емтиханға жіберілесіз бе, емтиханнан қанша керек — тексеру', 'Допустят ли к экзамену и сколько на нём нужно — проверить')}</span></button>
       ) : null}
-      {calc ? null : <HowButton />}
-      {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : <><Legend /><Abbr /></>}
+      {calc ? <SessionCalc key={termKey} book={book} onClose={() => setCalcFor('')} /> : (
+        // the legend and the abbreviations: one tap away on a phone, open on a laptop (the table needs them)
+        <details className="card gb-key" id="gbKey" open={wide || undefined}>
+          <summary className="gb-key-s">{tt('Белгілер мен қысқартулар', 'Обозначения и сокращения')} <span className="tiny muted">ТК, РК, Р, н, н.п.</span></summary>
+          <Legend /><Abbr /><HowButton />
+        </details>
+      )}
       {calc ? null : subjects.length === 0 ? <p className="small muted" id="gbEmpty">{tt('Platonus журналында бұл семестрге баға әлі жоқ', 'В журнале Platonus за этот семестр оценок пока нет')}</p>
         : wide ? <Table subjects={subjects} open={open} />
           : <div className="gb-cards">{subjects.map(s => <SubjectCard key={s.name} s={s} open={() => open(s)} reviews={reviews[codeFor(names, s.name)]} />)}</div>}
@@ -370,7 +426,7 @@ const termName = (tt: TT, n: number) => (n < 0 ? tt(`Қосымша кезең $
 
 /** the gradebook with Platonus' year / term picker («Платонустағыдай»): another term is read through
     GET /api/me/platonus/gradebook (live at most every 20 s, else the stored copy); the current term is `book` */
-export function GradebookTerms({ book, events }: { book: Gradebook; events?: CalendarEvent[] }) {
+export function GradebookTerms({ book, events, fetchedAt, stale }: { book: Gradebook; events?: CalendarEvent[]; /** when the stored current term came from Platonus */ fetchedAt?: string; /** the link has expired: the copy no longer updates */ stale?: boolean }) {
   const { tt, go, S } = useApp();
   const ch = termChoices(book);
   const [selection, setSelection] = useState<Pick<Gradebook, 'year' | 'term'> | null>(null);
@@ -407,6 +463,13 @@ export function GradebookTerms({ book, events }: { book: Gradebook; events?: Cal
   const selectedBook = current ? book : other?.data;
   const cachedAt = !current && other?.cached ? other.fetchedAt : '';
   const cachedDate = cachedAt ? almatyWall(cachedAt) : null;
+  const dmyhm = (iso: string) => { const d = almatyWall(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${hhmm(iso)}`; };
+  const fetched = current && fetchedAt ? (
+    <p className={`small gb-fetched${stale ? ' gb-stale' : ' muted'}`} id="gbFetched">
+      {stale ? tt(`Сақталған көшірме: ${dmyhm(fetchedAt)}. Platonus сессиясы аяқталғандықтан бағалар жаңармайды.`, `Сохранённая копия: ${dmyhm(fetchedAt)}. Сессия Platonus истекла, оценки не обновляются.`)
+        : tt(`Platonus-тан алынды: ${dmyhm(fetchedAt)}`, `Получено из Platonus: ${dmyhm(fetchedAt)}`)}
+    </p>
+  ) : null;
   const toTranscript = () => {
     const el = document.getElementById('pltTranscript');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else go('grades?t=platonus');
@@ -434,7 +497,7 @@ export function GradebookTerms({ book, events }: { book: Gradebook; events?: Cal
     <div aria-busy={busy || undefined}>
       {busy ? <>{header}<p className="small muted" id="gbLoading" role="status">{tt('Platonus-тан жүктеліп жатыр…', 'Загружаем из Platonus…')}</p></> : selectedBook ? (
         <>
-          <GradebookView book={selectedBook} events={current ? events : undefined} header={header} />
+          <GradebookView book={selectedBook} events={current ? events : undefined} header={header} note={fetched} />
           {cachedDate ? <p className="tiny muted" id="gbCached">{tt('Сақталған көшірме', 'Сохранённая копия')}{' · '}{pad(cachedDate.getDate())}.{pad(cachedDate.getMonth() + 1)}.{cachedDate.getFullYear()} {hhmm(cachedAt)}</p> : null}
         </>
       ) : header}

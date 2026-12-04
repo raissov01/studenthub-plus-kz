@@ -70,10 +70,10 @@ function summary(e: ScoreEntry | undefined, g: Grading, tt: TT): string {
   const parts: string[] = [];
   const r = admission(e, g);
   const f = final(e, g);
-  if (r != null) parts.push(admissionPartial(e) ? tt(`1-рейтинг: ${fmtScore(r)}`, `рейтинг 1: ${fmtScore(r)}`) : tt(`рұқсат ${fmtScore(r)}`, `допуск ${fmtScore(r)}`));
+  if (r != null) parts.push(admissionPartial(e) ? tt(`1-рейтинг: ${fmtScore(r)}`, `рейтинг 1: ${fmtScore(r)}`) : tt(`рұқсат рейтингі ${fmtScore(r)}`, `рейтинг допуска ${fmtScore(r)}`));
   if (f != null) parts.push(tt(`қорытынды ${fmtScore(f)} · ${letter(f, g)}`, `итог ${fmtScore(f)} · ${letter(f, g)}`));
-  else if (r != null && !admissionPartial(e)) parts.push(scoreState(e, g) === 'not_admitted' ? tt('рұқсат жоқ', 'нет допуска') : tt('емтихан күтілуде', 'ждёт экзамена'));
-  if (e.absences || e.absenceLimit) parts.push(tt(`жоқ: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`, `пропуски: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`));
+  else if (r != null && !admissionPartial(e)) parts.push(scoreState(e, g) === 'not_admitted' ? tt('емтиханға рұқсат жоқ', 'нет допуска к экзамену') : tt('емтихан күтілуде', 'ждёт экзамена'));
+  if (e.absences || e.absenceLimit) parts.push(tt(`қатыспаған: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`, `пропуски: ${e.absences}${e.absenceLimit ? ' / ' + e.absenceLimit : ''}`));
   return parts.join(' · ') || tt('Балл енгізілмеген', 'Баллы не введены');
 }
 
@@ -87,7 +87,10 @@ function useGradesPlatonus() {
   const subjects: GradeSubject[] = book?.subjects ?? [];
   return {
     loading: pl.loading, error: pl.error, status: pl.data?.status ?? null, subjects, book, events: pl.data?.data.calendar?.data.events, names: pl.data?.data.names?.data, reload: pl.reload,
+    fetchedAt: pl.data?.data.gradebook?.fetchedAt ?? '',
     signedIn: hasAccount(acc), offered: cfg.platonusConnect && universityOffered(acc.user?.university, cfg.platonusUniversities),
+    // the account is linked to Platonus but the server has the Platonus switches off: nothing new comes, say so
+    paused: !!acc.user?.platonusLinked && !cfg.platonusConnect,
   };
 }
 type GradesPlatonus = ReturnType<typeof useGradesPlatonus>;
@@ -136,6 +139,12 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
   const sync = gp.status === 'active' ? (
     <div className="grades-sync" id="gradesSyncBar"><span className="small muted">{tt('Бағалар Platonus-тан күн сайын келеді', 'Оценки приходят из Platonus каждый день')}</span><PlatonusSyncButton onUpdated={gp.reload} /></div>
   ) : null;
+  const paused = gp.paused ? (
+    <p className="card small gb-paused" id="gradesPltPaused" role="status">
+      {tt('Platonus-тан бағаларды алу уақытша тоқтатылған. Төменде — осы құрылғыда бұрын сақталған бағалар, олар өзі жаңармайды. Ресми бағаны Platonus-тан тексеріңіз.',
+        'Получение оценок из Platonus временно приостановлено. Ниже — оценки, сохранённые ранее на этом устройстве, сами они не обновляются. Официальные оценки проверяйте в Platonus.')}
+    </p>
+  ) : null;
   const intro = (
       <p className="small muted">{tt('Рейтингтерді (Р1, Р2), емтихан балын және қатыспаған сабақтарды өзіңіз жазып есептейсіз. Деректер тек осы құрылғыда.',
         'Вы сами вписываете рейтинги (Р1, Р2), балл экзамена и пропуски и считаете итог. Данные только на этом устройстве.')}</p>
@@ -183,11 +192,11 @@ function GradeList({ gp }: { gp: GradesPlatonus }) {
         {intro}{listEl}{desktop ? null : side}
       </details>
     );
-    const main = <>{nudge}{sync}<SubjectNamesProvider names={gp.names}><GradebookTerms book={gp.book} events={gp.events} /></SubjectNamesProvider>{own}</>;
+    const main = <>{nudge}{sync}<SubjectNamesProvider names={gp.names}><GradebookTerms book={gp.book} events={gp.events} fetchedAt={gp.fetchedAt} stale={gp.status === 'expired'} /></SubjectNamesProvider>{own}</>;
     return desktop ? <DeskDetail label={tt('Бағалар', 'Оценки')} main={main} rail={side} /> : main;
   }
-  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{failure}{nudge}{sync}{intro}{listEl}</>} rail={side} />;
-  return <>{failure}{nudge}{sync}{intro}{listEl}{side}</>;
+  if (desktop) return <DeskDetail label={tt('Баға есебі', 'Учёт оценок')} main={<>{failure}{paused}{nudge}{sync}{intro}{listEl}</>} rail={side} />;
+  return <>{failure}{paused}{nudge}{sync}{intro}{listEl}{side}</>;
 }
 
 function FormulaCard({ g }: { g: Grading }) {

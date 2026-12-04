@@ -121,3 +121,21 @@ export function groupTeacher(groups: { teacher: string }[], g: { teacher: string
   const t = g.teacher.trim();
   return t && t !== lead ? t : '';
 }
+
+/* ---------- «how am I doing» for a phone card ---------- */
+export type Status = 'good' | 'edge' | 'risk';
+export type StatusWhy = 'final-pass' | 'final-fail' | 'not-admitted' | 'below-admission' | 'near-admission' | 'on-track';
+/** a plain-language status of a subject from its current result, by the existing thresholds only: the colour bands above
+    (≥75 good, 50–74 at the edge, below 50 at risk; 50 is GRADING.minAdmission / minFinal) and Platonus' own «недоп.»
+    (not admitted) in the exam column. No result yet → null. */
+export function subjectStatus(s: Pick<GradeSubject, 'finalControl' | 'finalPercent' | 'finalLetter' | 'r1' | 'r2'>, minPass = 50): { status: Status; why: StatusWhy } | null {
+  const r = currentResult(s);
+  if (r.kind === 'final') {
+    if (r.percent < minPass || r.letter.toUpperCase() === 'F') return { status: 'risk', why: 'final-fail' };
+    return { status: band(r.percent) === 'c' ? 'edge' : 'good', why: 'final-pass' };
+  }
+  if (/недоп/i.test(s.finalControl)) return { status: 'risk', why: 'not-admitted' };
+  if (r.kind === 'none') return null;
+  if (r.value < minPass) return { status: 'risk', why: 'below-admission' };
+  return band(r.value) === 'c' ? { status: 'edge', why: 'near-admission' } : { status: 'good', why: 'on-track' };
+}

@@ -42,7 +42,7 @@ async function mock(page: Page, lang: string) {
   await page.route('**/api/me/notifications**', r => r.fulfill({ json: { items: [], unread: 0 } }));
 }
 
-test('phone: a card per subject with the week strip, chips, result, summary, legend; the table is not rendered', async ({ page, lang }) => {
+test('phone: a card per subject with the number that matters, a status in words and the full name; the weeks open in the sheet', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await mock(page, lang);
   await onboard(page, lang);
@@ -51,51 +51,83 @@ test('phone: a card per subject with the week strip, chips, result, summary, leg
   await expect(page.locator('#gbTable')).toHaveCount(0);
   await expect(page.locator('.gb-card')).toHaveCount(4);
   await expect(page.locator('#gbTerm')).toContainText('2026–2027');
+  await expect(page.locator('#gbFetched')).toContainText('23.11.2026');
   await expect(page.locator('[data-tile="count"]')).toContainText('4');
   await expect(page.locator('[data-tile="abs"]')).toContainText('4'); // н: two in the first subject (lecture + SRSP), one in Философия, one in the Python lab
   await expect(page.locator('[data-tile="rk"]')).toContainText('РК2');
+  // the legend and the abbreviations are one tap away, not in front of the subjects
+  await expect(page.locator('#gbLegend')).toBeHidden();
+  await page.locator('#gbKey > summary').click();
   await expect(page.locator('#gbLegend')).toBeVisible();
+  await expect(page.locator('#gbLegend')).toContainText(t('қатыспадыңыз', 'отсутствовали'));
+  await expect(page.locator('#gbLegend')).toContainText(t('баға қарастырылмаған', 'не предусмотрена'));
   const card = page.locator('.gb-card[data-subject^="Вероятность"]');
-  // one strip per group, the lecture first; each keeps its own marks
-  await expect(card.locator('.gb-grp-row')).toHaveCount(2);
-  await expect(card.locator('.gb-grp-row').nth(0)).toHaveAttribute('data-group', 'lecture');
-  await expect(card.locator('.gb-grp-row').nth(1)).toHaveAttribute('data-group', 'srsp');
-  await expect(card.locator('.gb-grp-row').nth(0).locator('.gb-c')).toHaveCount(15);
-  const lec = card.locator('[data-group="lecture"]'), srsp = card.locator('[data-group="srsp"]');
+  // the full name, no clamp; no week strips or abbreviation chips on the card
+  await expect(card.locator('.gb-name')).toHaveText('Вероятность и статистика в компьютерных науках');
+  await expect(card.locator('.gb-name')).toHaveCSS('-webkit-line-clamp', 'none');
+  await expect(card.locator('.gb-wc, .gb-chip')).toHaveCount(0);
+  await expect(card.locator('[data-result="rating"]')).toContainText('80.7');
+  await expect(card.locator('[data-result="rating"]')).toContainText('Р1');
+  await expect(card.locator('.gb-now-l')).toContainText(t('1-рейтинг (Р1)', 'Рейтинг 1 (Р1)'));
+  await expect(card).toHaveAttribute('data-status', 'good');
+  await expect(card.locator('.gb-status')).toHaveText(t('Жақсы', 'Хорошо'));
+  await expect(card.locator('.gb-meta-abs')).toContainText('2');
+  await expect(page.locator('.gb-card[data-subject="Философия"] .gb-status')).toHaveText(t('Шекте', 'На грани')); // Р2 64.5
+  // the final result shows % and letter; «недоп.» is a risk in words, not a number
+  const pe = page.locator('.gb-card[data-subject^="Физическая"]');
+  await expect(pe.locator('[data-result="final"]')).toContainText('96');
+  await expect(pe.locator('[data-result="final"]')).toContainText('A');
+  await expect(pe.locator('.gb-why')).toContainText(t('Пән жабылды: A', 'Предмет закрыт: A'));
+  const py = page.locator('.gb-card[data-subject^="Программирование"]');
+  await expect(py.locator('[data-result]')).toHaveCount(0);
+  await expect(py).toHaveAttribute('data-status', 'risk');
+  await expect(py.locator('.gb-status')).toHaveText(t('Қауіпті', 'Опасно'));
+  await expect(py.locator('.gb-why')).toContainText('недоп.');
+  // every tap target on the card is at least 44 px high
+  const h = await card.locator('.gb-head').evaluate(el => el.getBoundingClientRect().height);
+  expect(h).toBeGreaterThanOrEqual(44);
+  await fits(page);
+  // the weeks: per group in the sheet, the lecture first, week numbers and marks, «н» and «н.п.» told apart
+  await card.click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('.gb-grp-row')).toHaveCount(2);
+  await expect(sheet.locator('.gb-grp-row').nth(0)).toHaveAttribute('data-group', 'lecture');
+  await expect(sheet.locator('.gb-grp-row').nth(1)).toHaveAttribute('data-group', 'srsp');
+  await expect(sheet.locator('.gb-grp-row').nth(0).locator('.gb-wc')).toHaveCount(15);
+  const lec = sheet.locator('[data-group="lecture"]'), srsp = sheet.locator('[data-group="srsp"]');
   await expect(lec.locator('.gb-grp-h')).toContainText(t('Дәріс', 'Лекция'));
   await expect(srsp.locator('.gb-grp-h')).toContainText(t('ОСӨЖ', 'СРСП'));
-  // lecture: week 5 = 95 (band a), 6 = 90, 7 = 72 (c), week 4 «н», weeks 1–3 «н.п.»; SRSP: week 8 = 45 (d), week 4 «н»
   await expect(lec.locator('[data-week="5"]')).toHaveClass(/gb-b-a/);
+  await expect(lec.locator('[data-week="5"] .gb-wc-n')).toHaveText('5');
+  await expect(lec.locator('[data-week="5"] .gb-wc-v')).toHaveText('95');
   await expect(lec.locator('[data-week="7"]')).toHaveClass(/gb-b-c/);
   await expect(lec.locator('[data-week="8"]')).toHaveAttribute('data-kind', 'empty');
   await expect(srsp.locator('[data-week="8"]')).toHaveClass(/gb-b-d/);
   await expect(lec.locator('[data-week="4"]')).toHaveAttribute('data-kind', 'abs');
+  await expect(lec.locator('[data-week="4"] .gb-wc-v')).toHaveText('н');
   await expect(lec.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'np');
-  await expect(lec.locator('[data-week="1"]')).toHaveText('н.п'); // «н.п.» is labelled, unlike an empty (dashed) week
+  await expect(lec.locator('[data-week="1"] .gb-wc-v')).toHaveText('н.п.');
   await expect(srsp.locator('[data-week="1"]')).toHaveAttribute('data-kind', 'empty');
-  await expect(lec.locator('[data-week="12"]')).toHaveAttribute('data-kind', 'empty');
   await expect(lec.locator('[data-week="5"]')).toHaveAttribute('aria-label', t('5-апта: 95', '5-я неделя: 95'));
-  await expect(card.locator('[data-chip="rk1"]')).toContainText('81');
-  // the three-group subject: three labelled strips in the order lecture, lab, СРСП, none merged away
-  const py = page.locator('.gb-card[data-subject^="Программирование"]');
-  await expect(py.locator('.gb-grp-row')).toHaveCount(3);
-  await expect(py.locator('.gb-grp-row').evaluateAll(els => els.map(e => e.getAttribute('data-group')))).resolves.toEqual(['lecture', 'lab', 'srsp']);
-  await expect(py.locator('[data-group="lab"] .gb-grp-h')).toContainText(t('Зертханалық', 'Лабораторная'));
-  await expect(py.locator('[data-group="lab"] .gb-grp-h')).toContainText('Лабов');
-  await expect(py.locator('[data-group="lecture"] .gb-grp-h')).not.toContainText('Иванов');
-  await expect(py.locator('[data-group="lab"] [data-week="12"]')).toHaveAttribute('data-kind', 'num');
-  await expect(py.locator('[data-group="lecture"] [data-week="12"]')).toHaveAttribute('data-kind', 'empty');
-  await expect(py.locator('[data-group="srsp"] [data-week="9"]')).toHaveAttribute('data-kind', 'np');
-  await expect(py.locator('[data-group="srsp"] [data-week="7"]')).toHaveAttribute('aria-label', t('7-апта: 85', '7-я неделя: 85'));
-  await expect(card.locator('[data-result="rating"]')).toContainText('80.7');
-  await expect(card.locator('[data-result="rating"]')).toContainText('Р1');
-  await expect(card.locator('[data-chip="r1"]')).toContainText('80.67');
-  // the final result shows % and letter; «недоп.» is flagged, not a result
-  await expect(page.locator('.gb-card[data-subject^="Физическая"] [data-result="final"]')).toContainText('96');
-  await expect(page.locator('.gb-card[data-subject^="Физическая"] [data-result="final"]')).toContainText('A');
-  await expect(page.locator('.gb-card[data-subject^="Программирование"] .gb-chip-bad')).toContainText('недоп.');
-  await expect(page.locator('.gb-card[data-subject^="Программирование"] [data-result]')).toHaveCount(0);
+  // the marks are at least 15 px
+  const fs = await lec.locator('[data-week="5"] .gb-wc-v').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  expect(fs).toBeGreaterThanOrEqual(15);
+  await expect(sheet.locator('#gbLegendDet')).toBeVisible();
+  await expect(sheet.locator('[data-chip="r1"]')).toContainText('80.67');
   await fits(page);
+  await page.keyboard.press('Escape');
+  // the three-group subject: three labelled grids in the order lecture, lab, СРСП, none merged away
+  await py.click();
+  const ps = page.getByRole('dialog');
+  await expect(ps.locator('.gb-grp-row')).toHaveCount(3);
+  await expect(ps.locator('.gb-grp-row').evaluateAll(els => els.map(e => e.getAttribute('data-group')))).resolves.toEqual(['lecture', 'lab', 'srsp']);
+  await expect(ps.locator('[data-group="lab"] .gb-grp-h')).toContainText(t('Зертханалық', 'Лабораторная'));
+  await expect(ps.locator('[data-group="lab"] .gb-grp-meta')).toContainText('Лабов');
+  await expect(ps.locator('[data-group="lab"] [data-week="12"]')).toHaveAttribute('data-kind', 'num');
+  await expect(ps.locator('[data-group="lecture"] [data-week="12"]')).toHaveAttribute('data-kind', 'empty');
+  await expect(ps.locator('[data-group="srsp"] [data-week="9"]')).toHaveAttribute('data-kind', 'np');
+  await expect(ps.locator('[data-group="srsp"] [data-week="7"]')).toHaveAttribute('aria-label', t('7-апта: 85', '7-я неделя: 85'));
+  await expect(ps.locator('dd.bad[data-chip="exam"]')).toContainText('недоп.');
 });
 
 test('phone: tapping a card opens the detail sheet with absences, groups and the exam maths', async ({ page, lang }) => {
@@ -108,6 +140,7 @@ test('phone: tapping a card opens the detail sheet with absences, groups and the
   await expect(sheet.getByRole('heading', { name: 'Философия' })).toBeVisible();
   await expect(sheet.locator('#gbAbsCount')).toContainText('1');
   await expect(sheet.locator('[data-group="lecture"] .gb-grp-abs')).toContainText('1');
+  await expect(sheet.locator('#gbStatus')).toContainText(t('шегіне жақын', 'близко к порогу'));
   await expect(sheet.locator('#gbNeedTable')).toBeVisible();
   await expect(sheet.locator('#gbNeedTable')).toContainText('A');
   await expect(sheet).toContainText(t('Емтиханнан қанша керек', 'Сколько нужно на экзамене'));
@@ -357,6 +390,7 @@ test('«Бағалар қалай есептеледі?»: the explainer sheet, 
   await mock(page, lang);
   await onboard(page, lang);
   await page.goto('/grades');
+  await page.locator('#gbKey > summary').click();
   await expect(page.locator('#gbAbbr')).toContainText(t('ағымдағы бақылау', 'текущий контроль'));
   await page.locator('#gbHow').click();
   const sheet = page.getByRole('dialog');

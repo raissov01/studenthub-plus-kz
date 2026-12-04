@@ -2548,6 +2548,70 @@ a.side-item { color: inherit; text-decoration: none; }
 @media (min-width: 900px) { .gb-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .gb-own { margin-top: 14px; }
 .gb-own > summary { cursor: pointer; padding: 6px 0; }
+/* «Бағалар» on a phone (components/views/gradebook.tsx): a card = full name, the number that matters now, a status in
+   words, one plain sentence; the weeks live in the detail sheet as a wrap grid with week numbers */
+.gb-card { gap: 6px; padding: 0; }
+.gb-card .gb-head { flex-direction: column; align-items: stretch; gap: 8px; padding: 14px; min-height: 44px; border-radius: var(--r-sm); }
+.gb-card .gb-head:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.gb-card .gb-name { display: block; -webkit-line-clamp: unset; overflow: visible; font-size: var(--fs-lg); line-height: 1.3; overflow-wrap: break-word; hyphens: auto; }
+.gb-card > :not(.gb-head) { margin: 0 14px 12px; }
+.gb-now { display: flex; align-items: center; gap: 12px; }
+.gb-now-t { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.gb-now-l { color: var(--muted); line-height: 1.25; }
+.gb-res { min-width: 76px; }
+.gb-res b { font-size: var(--fs-3xl); line-height: 1.05; }
+.gb-res-sub { font-size: var(--fs-sm); }
+.gb-status { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 6px; border: 1px solid currentColor; border-radius: 999px; font-size: var(--fs-sm); font-weight: 700; line-height: 1.5; }
+.gb-st-good { background: var(--p-mint); color: var(--p-mint-ink); }
+.gb-st-edge { background: var(--p-peach); color: var(--p-peach-ink); }
+.gb-st-risk { background: var(--danger-soft); color: var(--danger); }
+.gb-why { display: block; margin: 0; line-height: 1.4; }
+.gb-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); }
+.gb-meta-abs { color: var(--text); }
+.gb-more { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: auto; color: var(--primary); font-weight: 600; }
+.gb-key { padding: 0; }
+.gb-key > summary { cursor: pointer; padding: 12px 14px; min-height: 44px; box-sizing: border-box; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gb-key > :not(summary) { margin: 0 14px 12px; }
+.gb-key[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.gb-legend { flex-direction: column; gap: 8px; color: var(--text); }
+.gb-legend .gb-c { width: 30px; height: 30px; font-size: var(--fs-sm); flex: none; }
+.gb-legend .gb-np { font-size: 11px; letter-spacing: -.02em; }
+.gb-legend-bands { flex-wrap: wrap; }
+.gb-legend-bands .gb-c { width: 26px; height: 26px; font-size: 11px; }
+.gb-abbr { gap: 6px; color: var(--text); }
+.gb-fetched { margin: 0; }
+.gb-stale { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); }
+.gb-paused { margin: 0 0 12px; border-color: var(--line); }
+.gb-det-top .gb-res { min-width: 84px; }
+.gb-det-sec { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.gb-det-sec > h3 { margin: 0; }
+.gb-det-list { font-size: var(--fs-body); gap: 6px 12px; }
+.gb-groups { gap: 16px; }
+.gb-grp-row { gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.gb-grp-h { margin: 0; font-size: var(--fs-lg); }
+.gb-grp-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.gb-grp-code { overflow-wrap: anywhere; }
+.gb-grp-row .gb-grp-abs { margin: 0; color: var(--text); }
+.gb-half { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.gb-half-h { margin: 0; }
+.gb-wkgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.gb-wc { list-style: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 48px; box-sizing: border-box; border-radius: var(--r-sw); border: 1px solid transparent; font-variant-numeric: tabular-nums; }
+.gb-wc-n { font-size: 11px; line-height: 1; opacity: .8; }
+.gb-wc-v { font-size: var(--fs-body); font-weight: 700; line-height: 1.15; min-height: 1.15em; }
+.gb-wc.gb-np .gb-wc-v { font-size: var(--fs-sm); font-weight: 600; }
+.gb-wc.gb-empty { color: var(--muted); }
+.gb-wc.gb-abs { border: 1.5px solid var(--danger); background: var(--surface); color: var(--danger); }
+.gb-wc.gb-empty { border: 1px dashed var(--line); background: var(--surface); }
+.gb-wc.gb-np { color: var(--muted); }
+/* the head of the screen stays short on a phone, so the first subject shows on the first screen */
+.gb-picker .gb-sel { flex: 1 1 0; width: auto; min-width: 0; }
+@media (max-width: 899px) {
+  .gb-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .gb-tile[data-tile="count"] { display: none; }
+  .gb-tile { padding: 8px 10px; }
+  .gb-tile .eyebrow { font-size: var(--fs-cap); line-height: 1.25; }
+  .gb-tile-n { font-size: var(--fs-xl); }
+}
 
 /* ---------- five tabs: «ЖИ» in the centre, a flat solid circle (components/Shell.tsx) ---------- */
 .tabbar .tab-ai .pill { width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: var(--on-primary); margin-top: -6px; }

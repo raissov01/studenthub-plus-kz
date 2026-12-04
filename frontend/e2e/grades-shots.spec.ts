@@ -1,6 +1,8 @@
 /* Review screenshots of every «Бағалар» state for the first-time-student audit (docs/design/session-calc/README.md).
    Runs only when GRADES_SHOTS points at a folder; GRADES_TAG names the set («before» / «after»). kk 360 and 390.
-     GRADES_SHOTS=../docs/design/session-calc/shots GRADES_TAG=after npx playwright test grades-shots --project=kk-360 --project=kk-390 */
+     GRADES_SHOTS=../docs/design/session-calc/shots GRADES_TAG=after npx playwright test grades-shots --project=kk-360 --project=kk-390
+   The second test («a real term on a phone») also runs in Russian: add --project=ru-390. Every shot asserts that the page
+   does not scroll sideways. */
 import type { Page } from '@playwright/test';
 import { test, expect, onboard } from './fixtures';
 import { config } from './content';
@@ -46,22 +48,24 @@ const DATA = (status: 'active' | 'expired', subjects = BOOK.subjects) => ({
   } });
 
 type State = 'guest' | 'none' | 'active' | 'expired' | 'empty';
-async function mock(page: Page, lang: string, state: State) {
+async function mock(page: Page, lang: string, state: State, data?: unknown) {
   await page.route('**/api/config', r => r.fulfill({ json: { ...config, platonusLogin: true, platonusConnect: true, platonusUniversities: UNIS } }));
   if (state === 'guest') { await page.route('**/api/me', r => r.fulfill({ json: { user: null, needsConsent: false } })); return; }
   const linked = state !== 'none';
   await page.route('**/api/me', r => r.fulfill({ json: { user: user(lang, linked), needsConsent: false, inboxUnread: 0 } }));
   await page.route('**/api/me/platonus', r => r.fulfill({ json: linked ? { connected: true, status: state === 'expired' ? 'expired' : 'active', university: 'kazatu', loginMask: '2***5', connectedAt: null, lastCheckedAt: null } : { connected: false, status: 'none' } }));
-  await page.route('**/api/me/platonus/data', r => (linked ? r.fulfill({ json: DATA(state === 'expired' ? 'expired' : 'active', state === 'empty' ? [] : BOOK.subjects) }) : r.fulfill({ status: 404, json: { error: { code: 'not_connected' } } })));
+  await page.route('**/api/me/platonus/data', r => (linked ? r.fulfill({ json: data ?? DATA(state === 'expired' ? 'expired' : 'active', state === 'empty' ? [] : BOOK.subjects) }) : r.fulfill({ status: 404, json: { error: { code: 'not_connected' } } })));
   await page.route('**/api/me/platonus/certificates', r => r.fulfill({ json: { items: [], perDay: 3, usedToday: 0, institute: 'business', serviceId: 73, cached: false } }));
   await page.route('**/api/me/notifications**', r => r.fulfill({ json: { items: [], unread: 0 } }));
   await page.route('**/api/subject-reviews**', r => r.fulfill({ json: { items: {}, reviews: [], mine: null } }));
 }
 
 /** the «skip to content» link shows up in a stitched full-page capture once focus lands on it: hidden for the shots only */
-const shot = async (page: Page, name: string, w: number, full = true) => {
+const shot = async (page: Page, name: string, w: number, full = true, lang = 'kk') => {
   await page.addStyleTag({ content: '.skip-link { display: none !important; }' });
-  await page.screenshot({ path: `${SHOTS}/${TAG}-${w}-${name}.png`, fullPage: full });
+  await page.screenshot({ path: `${SHOTS}/${TAG}-${lang === 'kk' ? '' : lang + '-'}${w}-${name}.png`, fullPage: full });
+  const o = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+  expect.soft(o.scroll, `${name}: the page scrolls sideways`).toBeLessThanOrEqual(o.client);
 };
 
 test('grades: every state a first-year student meets', async ({ page, lang }, info) => {
@@ -86,6 +90,8 @@ test('grades: every state a first-year student meets', async ({ page, lang }, in
   await shot(page, '03-subject-sheet', w, false);
   await page.keyboard.press('Escape');
   // 3. the explainer, when there is one
+  const key = page.locator('#gbKey > summary');
+  if (await key.count()) { await key.click(); await page.waitForTimeout(300); await shot(page, '04a-key-open', w, false); }
   const how = page.locator('#gbHow');
   if (await how.count()) { await how.click(); await page.waitForTimeout(700); await shot(page, '04-how-sheet', w, false); await page.keyboard.press('Escape'); }
   // 4. the session calculator: list, then a subject open
@@ -117,4 +123,97 @@ test('grades: every state a first-year student meets', async ({ page, lang }, in
   await go('guest', '/grades');
   await shot(page, '14-guest', w);
   void info;
+});
+
+/* ---------- a real first-year term: 9 subjects, long Russian names, three groups each, 15 weeks ---------- */
+const days = (pattern: string[]) => Object.fromEntries(pattern.map((v, i) => [i + 1, v]).filter(([, v]) => v !== ''));
+/** a week strip from a compact pattern: «-» empty, «np» н.п., «n» н, a number */
+const pat = (s: string) => days(s.split(' ').map(x => (x === '-' ? '' : x === 'np' ? 'н.п.' : x === 'n' ? 'н' : x)));
+const three = (code: string, t1: string, t2: string, kind2: 'P' | 'Lab', l: string, p: string, srsp: string) => [
+  grp(`${code}-11-L`, t1, pat(l)), grp(`${code}-32-${kind2}`, t2, pat(p)), grp(`${code}-17-SRSP`, t1, pat(srsp))];
+const LONG = [
+  subj('Современная история Казахстана', three('SIK 110012', 'Жумабекова Г.Т.', 'Касымов Е.Б.', 'P',
+    'np 85 90 n 88 90 85 np 80 85 90 - 88 90 85', '90 85 95 90 n 85 90 95 90 85 90 95 90 85 90', 'np np 90 90 95 np 90 np 85 90 95 np 90 90 95'),
+    { tk1: '88.4', rk1: '88', r1: '88.2', tk2: '87.9', rk2: '88', r2: '87.95', admission: '88.08', finalControl: '91', finalPercent: '89.2', finalLetter: 'B+' }),
+  subj('Информационно-коммуникационные технологии (на английском языке)', three('IKT 110103', 'Смагулов Н.А.', 'Лабораторов Д.С.', 'Lab',
+    'np 70 75 70 np 65 70 75 np 70 75 - 70 - -', '60 65 n 70 55 60 65 70 n 65 70 60 - - -', 'np np 70 np 75 70 np 65 70 np 75 - - - -'),
+    { tk1: '66.5', rk1: '67', r1: '66.75', tk2: '68.1', rk2: '68', r2: '68.05', admission: '67.4' }),
+  subj('Иностранный язык (английский) уровень B1', [grp('IYa 110021-05-P', 'Brown J.', pat('95 90 95 100 95 90 95 100 95 90 95 100 95 90 95'))],
+    { tk1: '94.3', rk1: '94', r1: '94.15', tk2: '95', rk2: '95', r2: '95', admission: '94.58', finalControl: '96', finalPercent: '95.1', finalLetter: 'A' }),
+  subj('Высшая математика (линейная алгебра и математический анализ)', three('VM 110204', 'Ахметова А.А.', 'Ахметова А.А.', 'P',
+    'np 45 50 n 40 55 50 np 45 n 50 - - - -', '40 n 45 50 n 40 45 50 n 45 40 - - - -', 'np np 50 np 45 n np 40 50 np 45 - - - -'),
+    { tk1: '45.2', rk1: '45', r1: '45.1', tk2: '44.8', rk2: '45', r2: '44.9', admission: '45' }),
+  subj('Химия', three('CHE 110305', 'Бекова Б.Б.', 'Бекова Б.Б.', 'Lab',
+    'np 60 55 60 np 55 60 50 np 55 60 - - - -', '55 50 n 60 55 50 55 n 60 55 50 - - - -', 'np np 55 np 60 55 np 50 55 np 60 - - - -'),
+    { tk1: '56.3', rk1: '56', r1: '56.15', tk2: '55.7', rk2: '56', r2: '55.85', admission: '56' }),
+  subj('Казахский (русский) язык', [grp('KRYa 110001-08-P', 'Нурланова А.К.', pat('80 85 80 n 85 80 85 80 85 80 85 - - - -'))],
+    { tk1: '82', rk1: '82', r1: '82', tk2: '83', rk2: '83', r2: '83', admission: '82.5' }),
+  subj('Физическая культура', [grp('FK 110002-21-P', 'Петров П.П.', pat('100 100 100 100 100 100 100 100 100 100 100 100 100 100 100'))],
+    { tk1: '100', rk1: '100', r1: '100', tk2: '100', rk2: '100', r2: '100', admission: '100', finalControl: 'зачет', finalPercent: '100', finalLetter: 'A' }),
+  subj('Модуль социально-политических знаний (социология, политология)', three('MSPZ 110013', 'Серикова Л.М.', 'Серикова Л.М.', 'P',
+    'np 75 80 np 75 80 75 np 80 75 - - - - -', '75 80 75 80 75 n 80 75 80 75 - - - - -', 'np np 80 np 75 80 np 75 80 np - - - - -'),
+    { tk1: '77.1', rk1: '77', r1: '77.05', admission: '' }),
+  subj('Основы экономики, предпринимательства, лидерства и инноваций', three('OEPLI 110014', 'Даулетов Р.Р.', 'Даулетов Р.Р.', 'P',
+    'np 30 n 35 np 40 n np 30 n - - - - -', 'n 35 30 n 40 30 n 35 n 30 - - - - -', 'np np n np 35 n np 30 n np - - - - -'),
+    { tk1: '31.5', rk1: '31', r1: '31.25' }),
+];
+const opt = (value: string, label: string, selected = false) => ({ value, label, selected });
+const FULL = { ...BOOK, subjects: LONG, years: [opt('2026', '2026 - 2027', true)], terms: [opt('1', '1', true), opt('2', '2'), opt('-1', 'Доп 1')] };
+const FULL_DATA = (() => { const d = DATA('active', LONG); return { ...d, data: { ...d.data, gradebook: { fetchedAt: SNAP, data: FULL } } }; })();
+/** a manual sheet (no Platonus): what the device keeps in AppState.scores; the `pl` rows came from an earlier Platonus sync */
+const SCORES = [
+  { subject: 'c-hist', name: 'История Казахстана', rk1: 85, rk2: 90, exam: null, retake: null, absences: 1, absenceLimit: null, updated: 1, source: 'self' },
+  { subject: 'c-math', name: 'Высшая математика (линейная алгебра и математический анализ)', rk1: 45, rk2: null, exam: null, retake: null, absences: 4, absenceLimit: 5, updated: 1, source: 'self' },
+  { subject: 'c-eng', name: 'Иностранный язык', rk1: 94, rk2: 95, exam: 96, retake: null, absences: 0, absenceLimit: null, updated: 1, source: 'self', pl: { rk1: 94, rk2: 95, exam: 96 } },
+  { subject: 'c-chem', name: 'Химия', rk1: 40, rk2: 45, exam: null, retake: null, absences: 2, absenceLimit: null, updated: 1, source: 'self', pl: { rk1: 40, rk2: 45, exam: null } },
+];
+async function seedScores(page: Page) {
+  await page.evaluate(list => { const s = JSON.parse(localStorage.getItem('studenthub.v1') || '{}'); s.scores = list; localStorage.setItem('studenthub.v1', JSON.stringify(s)); }, SCORES);
+}
+
+test('grades: a real term on a phone (full term, subject, picker, manual sheet, Platonus switched off)', async ({ page, lang }) => {
+  test.setTimeout(180_000);
+  const w = page.viewportSize()!.width;
+  const go = async (state: State, path: string, data?: unknown) => { await mock(page, lang, state, data); await page.goto(path); await page.waitForTimeout(900); };
+  await mock(page, lang, 'active', FULL_DATA);
+  await onboard(page, lang, '1');
+  // 1. the end of a term: 9 subjects, some with the exam in, some waiting, one at risk
+  await go('active', '/grades', FULL_DATA);
+  await expect(page.locator('#gradebook')).toBeVisible();
+  await shot(page, '20-term-top', w, false, lang);
+  await shot(page, '21-term-full', w, true, lang);
+  // 2. the term picker
+  await page.locator('#gbTerm').scrollIntoViewIfNeeded();
+  await shot(page, '22-term-picker', w, false, lang);
+  // 3. one subject opened (the one at risk: three groups, many «н»)
+  await page.locator('.gb-card[data-subject^="Высшая"]').click();
+  await page.waitForTimeout(700);
+  await shot(page, '23-subject-open', w, false, lang);
+  const sheet = page.getByRole('dialog');
+  if (await sheet.count()) {
+    await sheet.evaluate(el => { const sc = [el, ...el.querySelectorAll('*')].find(x => x.scrollHeight > x.clientHeight + 20); if (sc) sc.scrollTop = sc.scrollHeight / 2; });
+    await page.waitForTimeout(300);
+    await shot(page, '24-subject-open-weeks', w, false, lang);
+  }
+  await page.keyboard.press('Escape');
+  // 4. mid-term (weeks 11–15 empty), the earlier set
+  await go('active', '/grades');
+  await shot(page, '25-midterm', w, true, lang);
+  // 5. the manual sheet: no Platonus at all, scores on the device
+  await seedScores(page);
+  await go('none', '/grades');
+  await shot(page, '26-manual-list', w, true, lang);
+  await go('none', '/grades?id=c-hist');
+  await shot(page, '27-manual-subject', w, true, lang);
+  // 6. Platonus linked, but the server has the Platonus switches off (prod now: FEATURE_PLATONUS_LOGIN/IMPORT=false):
+  //    /api/config says platonusConnect:false, /api/me/platonus* answer 404; the device still has the earlier synced rows
+  await page.route('**/api/config', r => r.fulfill({ json: { ...config, platonusLogin: false, platonusConnect: false, platonusUniversities: [] } }));
+  await page.route('**/api/me/platonus**', r => r.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found' } } }));
+  await page.route('**/api/me', r => r.fulfill({ json: { user: user(lang, true), needsConsent: false, inboxUnread: 0 } }));
+  await page.goto('/grades');
+  await page.waitForTimeout(900);
+  await shot(page, '28-platonus-off', w, true, lang);
+  // 7. empty: Platonus connected, nothing in the gradebook yet
+  await go('empty', '/grades');
+  await shot(page, '29-empty', w, true, lang);
 });

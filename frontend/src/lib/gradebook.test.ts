@@ -110,3 +110,18 @@ test('teacher is printed beside a group only when it differs from the lead one',
   const gs = [{ teacher: 'А.' }, { teacher: 'А.' }, { teacher: 'Б.' }, { teacher: '' }];
   assert.deepEqual(gs.map(g => groupTeacher(gs, g)), ['', '', 'Б.', '']);
 });
+
+import { subjectStatus } from './gradebook';
+test('subjectStatus: the colour bands in words, the final first, «недоп.» is a risk, nothing yet is null', () => {
+  assert.equal(subjectStatus(sub({})), null);
+  assert.deepEqual(subjectStatus(sub({ r1: '80.67' })), { status: 'good', why: 'on-track' });
+  assert.deepEqual(subjectStatus(sub({ r1: '75' })), { status: 'good', why: 'on-track' });
+  assert.deepEqual(subjectStatus(sub({ r1: '74.9' })), { status: 'edge', why: 'near-admission' });
+  assert.deepEqual(subjectStatus(sub({ r1: '50' })), { status: 'edge', why: 'near-admission' });
+  assert.deepEqual(subjectStatus(sub({ r1: '80', r2: '44.9' })), { status: 'risk', why: 'below-admission' }); // the latest rating counts
+  assert.deepEqual(subjectStatus(sub({ finalControl: 'недоп.', finalPercent: '0', finalLetter: 'F', admission: '40' })), { status: 'risk', why: 'not-admitted' });
+  assert.deepEqual(subjectStatus(sub({ r2: '40', finalControl: '92', finalPercent: '96', finalLetter: 'A' })), { status: 'good', why: 'final-pass' });
+  assert.deepEqual(subjectStatus(sub({ finalControl: '60', finalPercent: '62', finalLetter: 'C-' })), { status: 'edge', why: 'final-pass' });
+  assert.deepEqual(subjectStatus(sub({ finalControl: '30', finalPercent: '45', finalLetter: 'F' })), { status: 'risk', why: 'final-fail' });
+  assert.deepEqual(subjectStatus(sub({ finalControl: 'зачет', finalPercent: '100', finalLetter: 'A' })), { status: 'good', why: 'final-pass' });
+});
