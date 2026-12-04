@@ -228,7 +228,7 @@ func examWeekHead(lang string, n int, from, to time.Time) string {
 // formatGroupExams builds the WhatsApp replies: one schedule per group code (a base code with subgroups «а», «б» gets
 // one per subgroup), upcoming exams first (by date), then the past ones (a split exam, two lessons of one subject on
 // one day, once); a session whose last exam is before today is said to be over. Nothing is ever cut: a schedule longer
-// than one message (MaxReply) continues in the next one, split between entries.
+// than one message (examMaxReply) continues in the next one, split between entries.
 func formatGroupExams(lang, code string, es []examEntry, today time.Time) []string {
 	by := map[string][]examEntry{}
 	var codes []string
@@ -311,12 +311,16 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 	return blocks
 }
 
-// packExamBlocks fills messages of at most MaxReply characters with whole blocks, in order.
+// examMaxReply caps one exam schedule message: a group's whole session (both weeks) goes out as one message; only a
+// far longer schedule continues in a second one.
+const examMaxReply = 4000
+
+// packExamBlocks fills messages of at most examMaxReply characters with whole blocks, in order.
 func packExamBlocks(blocks []examBlock) []string {
 	var out []string
 	cur := ""
 	for _, b := range blocks {
-		if cur != "" && utf8.RuneCountInString(cur)+utf8.RuneCountInString(b.sep+b.text) > MaxReply {
+		if cur != "" && utf8.RuneCountInString(cur)+utf8.RuneCountInString(b.sep+b.text) > examMaxReply {
 			out = append(out, cur)
 			cur = ""
 		}
