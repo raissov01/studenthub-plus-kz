@@ -6611,7 +6611,7 @@ export const EN: Record<string, string> = {
   "2 сағат": "2 hours",
   "QR жаңарту": "Rotate QR",
   "QR жаңартылды": "QR rotated",
-  "QR кодты жаңартасыз ба? Ескі стикер істемей қалады — жаңасын басып шығарып жабыстырыңыз.": "Rotate the QR code? The old sticker will stop working — print and stick a new one.",
+  "QR кодты жаңартасыз ба? Ескі стикер істемей қалады, жаңасын басып шығарып жабыстырыңыз. Осы орындағы әлі расталмаған брондар болдырылады.": "Rotate the QR code? The old sticker will stop working, so print and stick a new one. Unconfirmed bookings for this seat will be cancelled.",
   "QR парағы": "QR sheet",
   "QR стикерлер парағы": "Sheet of QR stickers",
   "SIVA — университеттің ресми қосымшасы емес. Брондау тек осы қосымшада көрінеді.": "SIVA is not the university's official app. A booking is visible only in this app.",

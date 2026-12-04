@@ -231,7 +231,7 @@ function SeatForm({ space, seat, onDone }: { space: AdminSpace; seat?: AdminSeat
 function SeatsPanel({ space, onChanged }: { space: AdminSpace; onChanged: () => void }) {
   const { tt, lang, toast, openSheet } = useApp();
   const run = async (fn: () => Promise<unknown>, ok: string) => {
-    try { await fn(); toast(ok); } catch (e) { toast(adminErr(e, tt)); }
+    try { const r = await fn(); toast(ok + cancelledNote((r as { cancelled_bookings?: number } | undefined)?.cancelled_bookings, tt)); } catch (e) { toast(adminErr(e, tt)); }
     onChanged();
   };
   return (
@@ -250,7 +250,7 @@ function SeatsPanel({ space, onChanged }: { space: AdminSpace; onChanged: () => 
               <div className="btn-row">
                 <button className="btn ghost" type="button" onClick={() => openSheet(<SeatForm space={space} seat={s} onDone={onChanged} />)}>{tt('Өзгерту', 'Изменить')}</button>
                 <button className="btn ghost" type="button" onClick={() => openSheet(
-                  <ConfirmSheet msg={tt('QR кодты жаңартасыз ба? Ескі стикер істемей қалады — жаңасын басып шығарып жабыстырыңыз.', 'Обновить QR-код? Старая наклейка перестанет работать — распечатайте и наклейте новую.')}
+                  <ConfirmSheet msg={tt('QR кодты жаңартасыз ба? Ескі стикер істемей қалады, жаңасын басып шығарып жабыстырыңыз. Осы орындағы әлі расталмаған брондар болдырылады.', 'Обновить QR-код? Старая наклейка перестанет работать, распечатайте и наклейте новую. Неподтверждённые брони этого места будут отменены.')}
                     yesLabel={tt('Иә, жаңарту', 'Да, обновить')} yes={() => { void run(() => adminRotateQr(s.id, lang), tt('QR жаңартылды', 'QR обновлён')); }} />,
                 )}>{tt('QR жаңарту', 'Обновить QR')}</button>
                 <button className="btn ghost danger" type="button" onClick={() => openSheet(

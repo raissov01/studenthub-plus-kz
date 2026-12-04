@@ -82,5 +82,5 @@ export const adminDeleteSpace = (id: number, lang: Lang) => api<Cancelled & { ok
 export const adminCreateSeat = (spaceId: number, b: SeatInput, lang: Lang) => api<unknown>(`${A}/spaces/${spaceId}/seats`, { method: 'POST', body: b, lang });
 export const adminUpdateSeat = (id: number, b: SeatInput, lang: Lang) => api<Cancelled>(`${A}/seats/${id}`, { method: 'PUT', body: b, lang });
 export const adminDeleteSeat = (id: number, lang: Lang) => api<Cancelled & { ok: boolean; soft: boolean }>(`${A}/seats/${id}`, { method: 'DELETE', lang });
-export const adminRotateQr = (id: number, lang: Lang) => api<{ qr_token: string; seat: AdminSeat }>(`${A}/seats/${id}/rotate-qr`, { method: 'POST', lang });
+export const adminRotateQr = (id: number, lang: Lang) => api<{ qr_token: string; seat: AdminSeat; cancelled_bookings: number }>(`${A}/seats/${id}/rotate-qr`, { method: 'POST', lang });
 export const adminCancelBooking = (id: number, lang: Lang) => api<unknown>(`${A}/bookings/${id}/cancel`, { method: 'POST', lang });
