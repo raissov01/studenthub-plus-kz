@@ -15,7 +15,7 @@ import { useDialog } from '@/lib/use-dialog';
 import { findQuote, itemRects } from './anchor';
 import { bookById, textUrl } from './books';
 import { FileLink } from './FileLink';
-import { accessOf, fileHeaders, pdfAccess } from './files';
+import { accessOf, checkFiles, fileHeaders, pdfAccess } from './files';
 import { burnIn, exportName } from './export';
 import { clampZoom, currentPage, fitScale, pinchZoom, visiblePages, type NRect } from './geometry';
 import { RIcon, type ReaderIcon } from './icons';
@@ -83,7 +83,12 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
   useEffect(() => {
     if (!book || !signedIn) return;
     let live_ = true, opened: PDFDocumentProxy | null = null;
-    openPdf(book.url, fileHeaders(), l => { if (live_) setLoaded(l); }).then(async d => {
+    // the session first: a refused book shows the sign-in screen without pdf.js ever meeting the 401
+    checkFiles().then(a => {
+      if (!live_) return Promise.reject(new Error('stale'));
+      if (a !== 'ok') { setDenied(a); return Promise.reject(new Error('denied')); }
+      return openPdf(book.url, fileHeaders(), l => { if (live_) setLoaded(l); });
+    }).then(async d => {
       if (!live_) { void d.destroy(); return; }
       opened = d;
       const p1 = await d.getPage(1);
@@ -92,7 +97,7 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
       setBase([vp.width, vp.height]);
       setDoc(d);
     }, e => {
-      if (!live_) return;
+      if (!live_ || (e instanceof Error && (e.message === 'stale' || e.message === 'denied'))) return;
       const a = pdfAccess(e);
       if (a === 'signin' || a === 'restricted') setDenied(a);
       else setErr(String((e as { name?: string })?.name || e));

@@ -3,7 +3,7 @@
    download) and for the Mini App's Bearer session (fetch with the header, then a blob). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FILES_CHECK, accessOf, downloadFile, fileNameOf, pdfAccess, type DownloadDeps } from './files';
+import { FILES_CHECK, accessOf, checkFiles, downloadFile, fileNameOf, pdfAccess, type DownloadDeps } from './files';
 
 test('accessOf: 2xx opens, 401 asks to sign in, 403 is restricted, the rest is an error', () => {
   assert.equal(accessOf(200), 'ok');
@@ -87,4 +87,22 @@ test('Bearer session: 401 asks to sign in, 403 is restricted, a network error is
     assert.equal(await downloadFile(URL_, d), want);
     assert.deepEqual(saved, []);
   }
+});
+
+test('checkFiles: only 401 and 403 stop the reader; no answer or an older API lets the file decide', async () => {
+  const seen: RequestInit[] = [];
+  const f = (answer: () => Response | Error) => (async (_u: string, init?: RequestInit) => {
+    seen.push(init!);
+    const a = answer();
+    if (a instanceof Error) throw a;
+    return a;
+  }) as typeof fetch;
+  assert.equal(await checkFiles(f(() => new Response(null, { status: 204 })), {}), 'ok');
+  assert.equal(await checkFiles(f(() => new Response('', { status: 401 })), {}), 'signin');
+  assert.equal(await checkFiles(f(() => new Response('', { status: 403 })), {}), 'restricted');
+  assert.equal(await checkFiles(f(() => new Response('', { status: 404 })), {}), 'ok');
+  assert.equal(await checkFiles(f(() => new Error('offline')), {}), 'ok');
+  // the Mini App's token goes with the check, never cached
+  await checkFiles(f(() => new Response(null, { status: 204 })), { authorization: 'Bearer t0k' });
+  assert.deepEqual(seen.at(-1), { credentials: 'same-origin', cache: 'no-store', headers: { authorization: 'Bearer t0k' } });
 });

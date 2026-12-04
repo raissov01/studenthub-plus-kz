@@ -35,7 +35,8 @@ export async function openPdf(url: string, headers: Record<string, string> = {},
     withCredentials: false, enableXfa: false,
   });
   if (onProgress) task.onProgress = (p: { loaded: number; total: number }) => onProgress(p.loaded, p.total);
-  return task.promise;
+  // a failed open (a refused or missing file) is torn down at once, so the worker's stream does not reject on its own
+  return task.promise.catch(async (e: unknown) => { await task.destroy().catch(() => {}); throw e; });
 }
 
 /** One text item of a page in page-relative coordinates (top-left origin, 0..1), horizontal text only. */

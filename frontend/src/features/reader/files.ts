@@ -36,6 +36,19 @@ export function fileNameOf(url: string): string {
   try { return decodeURIComponent(last); } catch { return last; }
 }
 
+/** Ask the session check before opening a file: 'signin' (401) / 'restricted' (403), otherwise 'ok'. Anything else (no
+    answer, an older API without the check) is 'ok' too: the check is only for a friendly answer, the server decides.
+    The reader asks it before pdf.js opens the book, so pdf.js never meets a refused first request (its worker then
+    leaves an unhandled rejection behind). */
+export async function checkFiles(f: typeof fetch = (...a) => fetch(...a), headers: Record<string, string> = fileHeaders()): Promise<'ok' | 'signin' | 'restricted'> {
+  try {
+    const a = accessOf((await f(FILES_CHECK, { credentials: 'same-origin', cache: 'no-store', headers })).status);
+    return a === 'signin' || a === 'restricted' ? a : 'ok';
+  } catch {
+    return 'ok';
+  }
+}
+
 export interface DownloadDeps {
   fetch: typeof fetch;
   headers: Record<string, string>;
@@ -72,12 +85,8 @@ export async function downloadFile(url: string, deps: DownloadDeps = browserDeps
       deps.save(deps.blobUrl(await r.blob()), name);
       return 'ok';
     }
-    let a: FileAccess = 'ok';
-    try {
-      const r = await deps.fetch(FILES_CHECK, { credentials: 'same-origin', cache: 'no-store' });
-      a = accessOf(r.status);
-    } catch { /* no answer: let the browser try the file itself */ }
-    if (a === 'signin' || a === 'restricted') return a;
+    const a = await checkFiles(deps.fetch, deps.headers);
+    if (a !== 'ok') return a;
     deps.save(url, name);
     return 'ok';
   } catch {

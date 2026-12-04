@@ -58,8 +58,10 @@ async function hasSession(req: Request) {
 }
 const refused = { status: 401, json: { error: { code: 'unauthorized', message: 'Алдымен аккаунтқа кіріңіз (Telegram не email).' } } };
 
-/** /files/* as in production: the file with a session, 401 without. `asked` collects every file request. */
+/** /files/* as in production: the file with a session, 401 without; GET /api/auth/files (the same check, which the
+    reader asks before opening a book) answers 204 / 401 alike. `asked` collects every file request. */
 async function serveBook(page: Page, asked: string[] = []) {
+  await page.route('**/api/auth/files', async route => ((await hasSession(route.request())) ? route.fulfill({ status: 204 }) : route.fulfill(refused)));
   await page.route('**/files/swr/**', async route => {
     asked.push(route.request().url());
     if (!await hasSession(route.request())) return route.fulfill(refused);
@@ -361,7 +363,8 @@ test('a session that ran out: /files answers 401, the reader asks to sign in aga
   await expect(page.locator('#rdNeedSignIn')).toHaveText(t('Қайта кіріңіз', 'Войдите снова'));
   await expect(page.locator('.rd-state')).toContainText(t('Кіру мерзімі бітті', 'Сессия истекла'));
   await expect(page.locator('.rd-page')).toHaveCount(0);
-  expect(asked.length).toBeGreaterThan(0);
+  // the check said 401 first: pdf.js never asked for the book
+  expect(asked.filter(u => u.includes('/files/swr/'))).toEqual([]);
   await expect(page.locator('#rdSignInGo')).toBeVisible();
   await fits(page);
 });
