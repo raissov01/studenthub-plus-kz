@@ -79,7 +79,7 @@ test('appeals: list, reverse leaves the open list, uphold a deleted comment with
   await expect(first).toContainText('Бұл ешкімді қудаламайды, тек сұрақ');
   await expect(first).toContainText('2026-12-03 10:00'); // Kazakhstan time
   await expect(first.getByRole('link', { name: t('Ағында ашу', 'Открыть в ленте') })).toHaveAttribute('href', '/feed?id=p1');
-  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.locator(':scope > li')).toHaveCount(2);
   await fits(page);
 
   // reverse: both buttons wait while the request runs, then the card leaves the open list
@@ -90,7 +90,7 @@ test('appeals: list, reverse leaves the open list, uphold a deleted comment with
   release();
   await expect(page.locator('.toast')).toContainText(t('жазба қайта жарияланды', 'запись снова опубликована'));
   await expect(first).toHaveCount(0);
-  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list.locator(':scope > li')).toHaveCount(1);
   expect(bodies[0]).toEqual({ id: '11', body: { action: 'reverse' } });
 
   // a comment its author deleted: no text, no reverse, uphold with a note to the student
@@ -106,10 +106,10 @@ test('appeals: list, reverse leaves the open list, uphold a deleted comment with
   // the decided ones, newest decision first, with the note sent to the student
   await page.getByRole('button', { name: t('Шешілген', 'Рассмотренные'), exact: true }).click();
   const done = page.getByRole('list', { name: t('Шешілген апелляциялар', 'Рассмотренные апелляции') });
-  await expect(done.getByRole('listitem')).toHaveCount(2);
-  await expect(done.getByRole('listitem').first()).toContainText('Ережені қайта оқыңыз');
-  await expect(done.getByRole('listitem').first()).toContainText(t('Шешім өзгеріссіз', 'Решение оставлено'));
-  await expect(done.getByRole('listitem').nth(1)).toContainText(t('Қайтарылды', 'Восстановлено'));
+  await expect(done.locator(':scope > li')).toHaveCount(2);
+  await expect(done.locator(':scope > li').first()).toContainText('Ережені қайта оқыңыз');
+  await expect(done.locator(':scope > li').first()).toContainText(t('Шешім өзгеріссіз', 'Решение оставлено'));
+  await expect(done.locator(':scope > li').nth(1)).toContainText(t('Қайтарылды', 'Восстановлено'));
   await expect(done.getByRole('button', { name: t('Шешімді қалдыру', 'Оставить решение') })).toHaveCount(0);
   await fits(page);
 });
