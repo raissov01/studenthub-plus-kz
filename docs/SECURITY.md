@@ -546,8 +546,8 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/console/print/{id}/team` | manager of the shop (operators only), admin (managers too); not self; audited | yes | yes | print |
 | POST | `/api/console/verifications/{id}` | reviewer: admin; university_staff (bound university); a verified starosta for their group's members (same university, 60/semester, method starosta); not the own request; audited | yes | yes | verify |
 | POST | `/api/console/verifications/{id}/revoke` | admin; audited; student notified | yes | yes | verify |
-| POST | `/api/coworking/bookings` | signed-in (consented); one active booking per Almaty day (DB index); seat overlap refused by an exclusion constraint | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes | coworking |
-| POST | `/api/coworking/seat/{token}/check-in` | signed-in (own booking on that seat today, RLS) | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes (token shape) | coworking |
+| POST | `/api/coworking/bookings` | signed-in (consented); one active booking and at most 3 created per Almaty day, none after a no-show that day; seat overlap refused by an exclusion constraint | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes | coworking |
+| POST | `/api/coworking/seat/{token}/check-in` | signed-in (own booking on that seat today, scoped by user_id; seat row locked) | yes (+ COWORKING_WRITES_PER_HOUR per student) | yes (token shape) | coworking |
 | POST | `/api/discounts/{id}/check` | signed-in (consented) | yes | yes | — |
 | POST | `/api/employer/applications/{id}/status` | employer (own company; owner for membership/close/transfer) | yes | yes | b2b |
 | POST | `/api/employer/apply` | signed-in | yes | yes | b2b |

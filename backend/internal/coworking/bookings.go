@@ -18,6 +18,7 @@ var (
 	errTime     = errors.New("coworking: invalid time")
 	errParty    = errors.New("coworking: invalid party")
 	errDaily    = errors.New("coworking: daily limit")
+	errNoShow   = errors.New("coworking: no-show that day")
 	errNotFound = errors.New("coworking: booking not found")
 )
 
@@ -74,12 +75,15 @@ func createBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if in.PartySize == 0 {
 		in.PartySize = 1
 	}
-	now := Now()
+	now := clock(r)
 	var id int64
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var capacity, openHour, closeHour int
+		// FOR SHARE: an admin edit (FOR UPDATE) of the seat or its space cannot interleave with this booking, so a
+		// capacity change, a deactivation or an hours change sees it and this booking sees theirs
 		err := tx.QueryRow(ctx, `select s.capacity, sp.open_hour, sp.close_hour from coworking_seats s
-			join coworking_spaces sp on sp.id = s.space_id where s.id = $1 and s.active and sp.active`, in.SeatID).Scan(&capacity, &openHour, &closeHour)
+			join coworking_spaces sp on sp.id = s.space_id where s.id = $1 and s.active and sp.active
+			for share of s, sp`, in.SeatID).Scan(&capacity, &openHour, &closeHour)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNoSeat
 		}
@@ -101,12 +105,21 @@ func createBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			return err
 		}
 		date := dateStr(start)
-		var has bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from coworking_bookings where user_id = $1 and booking_date = $2::date
-			and status in ('booked', 'checked_in'))`, u.ID, date).Scan(&has); err != nil {
+		// one student's bookings for one day are decided one at a time (the per-day count below is race-safe)
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('coworking:' || $1::text || ':' || $2, 0))`, u.ID, date); err != nil {
 			return err
 		}
-		if has {
+		var noShow bool
+		var made, active int
+		if err := tx.QueryRow(ctx, `select coalesce(bool_or(status = 'no_show'), false), count(*),
+			count(*) filter (where status in ('booked', 'checked_in'))
+			from coworking_bookings where user_id = $1 and booking_date = $2::date`, u.ID, date).Scan(&noShow, &made, &active); err != nil {
+			return err
+		}
+		switch {
+		case noShow:
+			return errNoShow
+		case made >= maxPerDay || active > 0:
 			return errDaily
 		}
 		base := start
@@ -127,6 +140,9 @@ func createBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	case errors.Is(err, errParty):
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_party", MsgParty)
+		return
+	case errors.Is(err, errNoShow):
+		httpx.Error(w, r, http.StatusConflict, "no_show_limit", MsgNoShow)
 		return
 	case errors.Is(err, errDaily) || (code == "23505" && constraint == "coworking_bookings_one_per_day"):
 		httpx.Error(w, r, http.StatusConflict, "daily_limit", MsgDaily)
@@ -151,7 +167,7 @@ const activeSQL = `b.ends_at > $1 and ((b.status = 'booked' and b.checkin_deadli
 
 func myBookings(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	ctx := r.Context()
-	now := Now()
+	now := clock(r)
 	out := []Booking{}
 	// RLS: own rows only (coworking_bookings_own_read)
 	err := db.WithUser(ctx, u.ID, func(tx pgx.Tx) error {
@@ -182,7 +198,7 @@ func myBookings(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "mine", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"bookings": out})
+	httpx.JSON(w, http.StatusOK, map[string]any{"bookings": out, "now": stamp(now)})
 }
 
 func cancelBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -195,7 +211,7 @@ func cancelBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	if limited(w, r, "w:"+itoa(u.ID), writesPerHour(), time.Hour) {
 		return
 	}
-	now := Now()
+	now := clock(r)
 	var b row
 	cancellable := false
 	// RLS: another student's booking is invisible, so it is a 404
@@ -278,7 +294,7 @@ func seatByQR(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusNotFound, "seat_not_found", MsgNoSeat)
 		return
 	}
-	now := Now()
+	now := clock(r)
 	var uid int64
 	if u := auth.Current(r); u != nil {
 		uid = u.ID
@@ -368,28 +384,26 @@ func checkIn(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusNotFound, "no_booking", MsgNoBooking)
 		return
 	}
-	now := Now()
-	var seatID int64
-	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		seat, _, err := seatByToken(ctx, tx, token)
-		seatID = seat.ID
-		return err
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		httpx.Error(w, r, http.StatusNotFound, "no_booking", MsgNoBooking)
-		return
-	}
-	if err != nil {
-		fail(w, r, "check-in seat", err)
-		return
-	}
+	now := clock(r)
 	var b row
 	outcome := "" // "" ok | no_booking | too_early | expired
-	// RLS: own rows only
-	err = db.WithUser(ctx, u.ID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select "+bookingCols+bookingFrom+` where b.seat_id = $1 and b.user_id = app_user_id()
+	// One transaction as the connection owner, scoped to the caller's user_id. The seat row is locked first (FOR NO
+	// KEY UPDATE; createBooking holds FOR SHARE): turning booked into checked_in re-checks the exclusion constraint,
+	// and without this order a check-in and an overlapping new booking on the same seat could deadlock.
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		var seatID int64
+		err := tx.QueryRow(ctx, `select s.id from coworking_seats s join coworking_spaces sp on sp.id = s.space_id
+			where s.qr_token = $1 and s.active and sp.active for no key update of s`, token).Scan(&seatID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			outcome = "no_booking"
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "select "+bookingCols+bookingFrom+` where b.seat_id = $1 and b.user_id = $3
 			and b.booking_date = $2::date and b.status in ('booked', 'checked_in', 'no_show') order by b.starts_at for update of b`,
-			seatID, dateStr(now))
+			seatID, dateStr(now), u.ID)
 		if err != nil {
 			return err
 		}

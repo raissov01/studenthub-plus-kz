@@ -276,6 +276,61 @@ func (in *seatIn) apply(s *AdminSeat, layoutW, layoutH int) string {
 	return ""
 }
 
+// ---------- live bookings on deactivation / hours change ----------
+
+// cancelLive cancels the live bookings (holding the seat and not ended) of one seat (seatID) or a whole space
+// (spaceID) that keep rejects (keep nil: all of them), with one audit_log row each (target: the booker), in the
+// caller's transaction; it returns how many. The caller holds the seat or space row FOR UPDATE, and createBooking
+// reads them FOR SHARE, so no booking slips in between.
+func cancelLive(ctx context.Context, tx pgx.Tx, actor int64, now time.Time, seatID, spaceID int64, reason string, keep func(*row) bool) (int, error) {
+	where, arg := "b.seat_id = $2", seatID
+	if seatID == 0 {
+		where, arg = "s.space_id = $2", spaceID
+	}
+	rows, err := tx.Query(ctx, "select "+bookingCols+bookingFrom+" where b.status in ('booked', 'checked_in') and b.ends_at > $1 and "+
+		where+" order by b.id for update of b", now, arg)
+	if err != nil {
+		return 0, err
+	}
+	list, err := collectRows(rows)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i := range list {
+		b := &list[i]
+		if !b.blocking(now) || (keep != nil && keep(b)) {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `update coworking_bookings set status = 'cancelled', cancelled_at = $2 where id = $1`, b.ID, now); err != nil {
+			return 0, err
+		}
+		if err := audit(ctx, tx, actor, "coworking_booking_cancel", &b.UserID, map[string]any{"booking": b.ID, "reason": reason}); err != nil {
+			return 0, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// fitsHours: the booking lies inside open..close of its own Almaty day.
+func fitsHours(openHour, closeHour int) func(*row) bool {
+	return func(b *row) bool {
+		day := dayStart(b.StartsAt)
+		return !b.StartsAt.Before(day.Add(time.Duration(openHour)*time.Hour)) && !b.EndsAt.After(day.Add(time.Duration(closeHour)*time.Hour))
+	}
+}
+
+func lockSpace(ctx context.Context, tx pgx.Tx, id int64) error {
+	var x int64
+	return tx.QueryRow(ctx, `select id from coworking_spaces where id = $1 for update`, id).Scan(&x)
+}
+
+func lockSeat(ctx context.Context, tx pgx.Tx, id int64) error {
+	var x int64
+	return tx.QueryRow(ctx, `select id from coworking_seats where id = $1 for update`, id).Scan(&x)
+}
+
 // ---------- spaces ----------
 
 func adminSpaces(w http.ResponseWriter, r *http.Request, _ *auth.User) {
@@ -384,22 +439,37 @@ func adminEditSpace(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		invalid(w, r, "")
 		return
 	}
+	now := clock(r)
 	var s *AdminSpace
 	bad := ""
+	cancelled := 0
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSpace(ctx, tx, id); err != nil {
+			return err
+		}
 		var err error
 		if s, err = loadSpace(ctx, tx, id); err != nil {
 			return err
 		}
+		wasOpen, wasClose := s.OpenHour, s.CloseHour
 		if bad = in.apply(s); bad != "" {
 			return nil
+		}
+		switch {
+		case !s.Active:
+			cancelled, err = cancelLive(ctx, tx, u.ID, now, 0, id, "space_inactive", nil)
+		case s.OpenHour != wasOpen || s.CloseHour != wasClose:
+			cancelled, err = cancelLive(ctx, tx, u.ID, now, 0, id, "hours_changed", fitsHours(s.OpenHour, s.CloseHour))
+		}
+		if err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `update coworking_spaces set slug = $2, name_kk = $3, name_ru = $4, name_en = $5, location = $6,
 			open_hour = $7, close_hour = $8, layout_w = $9, layout_h = $10, active = $11 where id = $1`,
 			id, s.Slug, s.NameKK, s.NameRU, s.NameEN, s.Location, s.OpenHour, s.CloseHour, s.LayoutW, s.LayoutH, s.Active); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, u.ID, "coworking_space_edit", nil, map[string]any{"space": id}); err != nil {
+		if err := audit(ctx, tx, u.ID, "coworking_space_edit", nil, map[string]any{"space": id, "cancelled_bookings": cancelled}); err != nil {
 			return err
 		}
 		s, err = loadSpace(ctx, tx, id)
@@ -412,7 +482,7 @@ func adminEditSpace(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		invalid(w, r, bad)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"space": s})
+	httpx.JSON(w, http.StatusOK, map[string]any{"space": s, "cancelled_bookings": cancelled})
 }
 
 func adminDeleteSpace(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -422,11 +492,22 @@ func adminDeleteSpace(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", MsgNoSpace)
 		return
 	}
+	now := clock(r)
 	soft := false
+	cancelled := 0
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSpace(ctx, tx, id); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `select exists (select 1 from coworking_bookings b join coworking_seats s on s.id = b.seat_id
 			where s.space_id = $1)`, id).Scan(&soft); err != nil {
 			return err
+		}
+		if soft {
+			var err error
+			if cancelled, err = cancelLive(ctx, tx, u.ID, now, 0, id, "space_deleted", nil); err != nil {
+				return err
+			}
 		}
 		q := `delete from coworking_spaces where id = $1`
 		if soft {
@@ -439,12 +520,12 @@ func adminDeleteSpace(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if tag.RowsAffected() != 1 {
 			return pgx.ErrNoRows
 		}
-		return audit(ctx, tx, u.ID, "coworking_space_delete", nil, map[string]any{"space": id, "soft": soft})
+		return audit(ctx, tx, u.ID, "coworking_space_delete", nil, map[string]any{"space": id, "soft": soft, "cancelled_bookings": cancelled})
 	})
 	if writeSpaceErr(w, r, "admin delete space", err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "soft": soft})
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "soft": soft, "cancelled_bookings": cancelled})
 }
 
 // ---------- seats ----------
@@ -537,10 +618,15 @@ func adminEditSeat(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		invalid(w, r, "")
 		return
 	}
-	now := Now()
+	now := clock(r)
 	var s AdminSeat
 	bad := ""
+	cancelled := 0
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		// FOR UPDATE: a booking (FOR SHARE on the seat) cannot interleave with a capacity change or a deactivation
+		if err := lockSeat(ctx, tx, id); err != nil {
+			return err
+		}
 		var err error
 		if s, err = loadSeat(ctx, tx, id); err != nil {
 			return err
@@ -562,11 +648,16 @@ func adminEditSeat(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				return errHasParty
 			}
 		}
+		if !s.Active {
+			if cancelled, err = cancelLive(ctx, tx, u.ID, now, id, 0, "seat_inactive", nil); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `update coworking_seats set label = $2, capacity = $3, x = $4, y = $5, w = $6, h = $7,
 			has_socket = $8, active = $9 where id = $1`, id, s.Label, s.Capacity, s.X, s.Y, s.W, s.H, s.HasSocket, s.Active); err != nil {
 			return err
 		}
-		return audit(ctx, tx, u.ID, "coworking_seat_edit", nil, map[string]any{"seat": id})
+		return audit(ctx, tx, u.ID, "coworking_seat_edit", nil, map[string]any{"seat": id, "cancelled_bookings": cancelled})
 	})
 	if errors.Is(err, errHasParty) {
 		httpx.Error(w, r, http.StatusConflict, "seat_has_bookings", MsgHasParty)
@@ -579,7 +670,7 @@ func adminEditSeat(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		invalid(w, r, bad)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"seat": s})
+	httpx.JSON(w, http.StatusOK, map[string]any{"seat": s, "cancelled_bookings": cancelled})
 }
 
 func adminDeleteSeat(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -589,10 +680,21 @@ func adminDeleteSeat(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", MsgNoSeat)
 		return
 	}
+	now := clock(r)
 	soft := false
+	cancelled := 0
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockSeat(ctx, tx, id); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `select exists (select 1 from coworking_bookings where seat_id = $1)`, id).Scan(&soft); err != nil {
 			return err
+		}
+		if soft {
+			var err error
+			if cancelled, err = cancelLive(ctx, tx, u.ID, now, id, 0, "seat_deleted", nil); err != nil {
+				return err
+			}
 		}
 		q := `delete from coworking_seats where id = $1`
 		if soft {
@@ -605,12 +707,12 @@ func adminDeleteSeat(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if tag.RowsAffected() != 1 {
 			return pgx.ErrNoRows
 		}
-		return audit(ctx, tx, u.ID, "coworking_seat_delete", nil, map[string]any{"seat": id, "soft": soft})
+		return audit(ctx, tx, u.ID, "coworking_seat_delete", nil, map[string]any{"seat": id, "soft": soft, "cancelled_bookings": cancelled})
 	})
 	if writeSeatErr(w, r, "admin delete seat", err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "soft": soft})
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "soft": soft, "cancelled_bookings": cancelled})
 }
 
 func adminRotateQR(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -650,7 +752,7 @@ func adminRotateQR(w http.ResponseWriter, r *http.Request, u *auth.User) {
 
 func adminBookings(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 	ctx := r.Context()
-	now := Now()
+	now := clock(r)
 	q := r.URL.Query()
 	spaceID, err := strconv.ParseInt(q.Get("space_id"), 10, 64)
 	ok := err == nil && spaceID > 0
@@ -708,7 +810,7 @@ func adminCancelBooking(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", MsgNoBooking)
 		return
 	}
-	now := Now()
+	now := clock(r)
 	var b row
 	cancellable := false
 	err := db.Tx(ctx, func(tx pgx.Tx) error {

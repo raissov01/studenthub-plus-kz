@@ -35,6 +35,9 @@ const Feature = "coworking"
 // Now is replaced by tests.
 var Now = time.Now
 
+// clock is the request's moment; tests may give two concurrent requests different clocks.
+var clock = func(*http.Request) time.Time { return Now() }
+
 // Almaty is the wall clock of every coworking.
 var Almaty = func() *time.Location {
 	if loc, err := time.LoadLocation("Asia/Almaty"); err == nil {
@@ -44,6 +47,7 @@ var Almaty = func() *time.Location {
 }()
 
 const (
+	maxPerDay    = 3                // bookings a student may create for one Almaty day, any status
 	checkinGrace = 15 * time.Minute // a booking is released this long after max(starts_at, created_at)
 	checkinEarly = 10 * time.Minute // check-in opens this long before starts_at
 	daysAhead    = 6                // today plus 6 days
@@ -57,7 +61,8 @@ var (
 	MsgNoSpace    = httpx.Msg{KK: "Коворкинг табылмады.", RU: "Коворкинг не найден."}
 	MsgNoSeat     = httpx.Msg{KK: "Орын табылмады.", RU: "Место не найдено."}
 	MsgSeatTaken  = httpx.Msg{KK: "Бұл орын осы уақытқа бос емес.", RU: "Это место на это время уже занято."}
-	MsgDaily      = httpx.Msg{KK: "Бір күнге тек бір бронь жасауға болады.", RU: "На один день можно сделать только одну бронь."}
+	MsgDaily      = httpx.Msg{KK: "Бір күнге бір белсенді бронь және ең көбі 3 брондау әрекеті.", RU: "На один день — одна активная бронь и не больше 3 попыток брони."}
+	MsgNoShow     = httpx.Msg{KK: "Бүгін броньға келмедіңіз: бұл күнге қайта брондауға болмайды.", RU: "Вы не пришли на бронь в этот день: повторно забронировать на этот день нельзя."}
 	MsgTime       = httpx.Msg{KK: "Уақыт дұрыс емес: толық сағат, жұмыс уақыты ішінде, бүгін не алдағы 6 күн.", RU: "Неверное время: целый час, в часы работы, сегодня или в ближайшие 6 дней."}
 	MsgParty      = httpx.Msg{KK: "Адам саны орынның сыйымдылығынан аспауы керек.", RU: "Число людей не должно превышать вместимость места."}
 	MsgNoBooking  = httpx.Msg{KK: "Бронь табылмады.", RU: "Бронь не найдена."}
@@ -305,7 +310,7 @@ const spaceCols = `sp.id, sp.slug, sp.name_kk, sp.name_ru, sp.name_en, sp.locati
 
 func listSpaces(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	now := Now()
+	now := clock(r)
 	out := []*Space{}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select `+spaceCols+`,
@@ -331,7 +336,7 @@ func listSpaces(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, "spaces", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"spaces": out})
+	httpx.JSON(w, http.StatusOK, map[string]any{"spaces": out, "now": stamp(now)})
 }
 
 // seatView is a seat on the space page.
@@ -362,7 +367,7 @@ func parseDate(raw string, now time.Time) (time.Time, bool) {
 
 func spaceDetail(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	now := Now()
+	now := clock(r)
 	day, ok := parseDate(r.URL.Query().Get("date"), now)
 	if !ok {
 		httpx.Error(w, r, http.StatusBadRequest, "bad_request", httpx.MsgBad)

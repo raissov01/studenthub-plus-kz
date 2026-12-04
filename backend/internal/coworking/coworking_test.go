@@ -335,8 +335,9 @@ func TestNoShowReleasesSeat(t *testing.T) {
 	}); err != nil || st != "no_show" {
 		t.Fatalf("stored status %q %v", st, err)
 	}
-	// the no-show does not use up the day
-	bookingOf(t, book(t, a, f.seats[0], "2026-12-10 14:00", 1, 1))
+	// the seat went to someone else, but the no-show closes that day for a (any seat); other days stay open
+	wantErr(t, book(t, a, f.seats[0], "2026-12-10 14:00", 1, 1), 409, "no_show_limit")
+	bookingOf(t, book(t, a, f.seats[0], "2026-12-11 14:00", 1, 1))
 }
 
 func TestCheckInWindow(t *testing.T) {
@@ -701,5 +702,249 @@ func TestDailySweep(t *testing.T) {
 	})
 	if err != nil || st != "no_show" {
 		t.Fatalf("sweep: %q %v", st, err)
+	}
+}
+
+func setClock(t *testing.T, fn func(*http.Request) time.Time) {
+	t.Helper()
+	clock = fn
+	t.Cleanup(func() { clock = func(*http.Request) time.Time { return Now() } })
+}
+
+func dbStatus(t *testing.T, id any) string {
+	t.Helper()
+	var st string
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select status from coworking_bookings where id = $1`, int64(id.(float64))).Scan(&st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestNoShowRebookCycleRefused(t *testing.T) {
+	at(t, "2026-12-10 09:30")
+	f := newSpace(t, 1, 1)
+	u := newUser(t, "student")
+	bookingOf(t, book(t, u, f.seats[0], "2026-12-10 10:00", 1, 1))
+	at(t, "2026-12-10 10:16") // no check-in: the booking lapses; rebooking the running hour with a fresh deadline is refused
+	wantErr(t, book(t, u, f.seats[0], "2026-12-10 10:00", 1, 1), 409, "no_show_limit")
+	wantErr(t, book(t, u, f.seats[1], "2026-12-10 12:00", 1, 1), 409, "no_show_limit")
+	// order: an invalid time or party still answers first
+	wantErr(t, book(t, u, f.seats[1], "2026-12-10 12:30", 1, 1), 422, "invalid_time")
+	wantErr(t, book(t, u, f.seats[1], "2026-12-10 12:00", 1, 2), 422, "invalid_party")
+}
+
+func TestCancelRebookStopsAtThree(t *testing.T) {
+	at(t, "2026-12-10 09:30")
+	f := newSpace(t, 1, 1, 1, 1, 1)
+	u := newUser(t, "student")
+	for i := 0; i < 3; i++ {
+		bk := bookingOf(t, book(t, u, f.seats[0], "2026-12-10 10:00", 1, 1))
+		if i < 2 {
+			want(t, do(t, "DELETE", fmt.Sprintf("/api/coworking/bookings/%v", bk["id"]), u, nil), 200)
+		} else {
+			want(t, do(t, "DELETE", fmt.Sprintf("/api/coworking/bookings/%v", bk["id"]), u, nil), 200)
+		}
+	}
+	wantErr(t, book(t, u, f.seats[0], "2026-12-10 10:00", 1, 1), 409, "daily_limit")
+	bookingOf(t, book(t, u, f.seats[0], "2026-12-11 10:00", 1, 1)) // another day has its own 3
+
+	// concurrent attempts after two cancellations: exactly one more booking is created
+	v := newUser(t, "student")
+	for i := 0; i < 2; i++ {
+		bk := bookingOf(t, book(t, v, f.seats[1], "2026-12-12 10:00", 1, 1))
+		want(t, do(t, "DELETE", fmt.Sprintf("/api/coworking/bookings/%v", bk["id"]), v, nil), 200)
+	}
+	var wg sync.WaitGroup
+	codes := make([]int, 4)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i] = book(t, v, f.seats[1+i], "2026-12-12 11:00", 1, 1).Code
+		}(i)
+	}
+	wg.Wait()
+	ok := 0
+	for _, c := range codes {
+		if c == 201 {
+			ok++
+		} else if c != 409 {
+			t.Fatalf("codes %v", codes)
+		}
+	}
+	var made int
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select count(*) from coworking_bookings where user_id = $1 and booking_date = '2026-12-12'`, v).Scan(&made)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ok != 1 || made != 3 {
+		t.Fatalf("concurrent: %d created, %d rows (%v)", ok, made, codes)
+	}
+}
+
+func TestDeactivationCancelsLiveBookings(t *testing.T) {
+	at(t, "2026-12-10 09:30")
+	admin := newUser(t, "admin")
+
+	// seat set inactive: its live bookings go, an ended one and another seat's stay
+	f := newSpace(t, 1, 1)
+	ended := bookingOf(t, book(t, newUser(t, "student"), f.seats[0], "2026-12-10 09:00", 1, 1))
+	at(t, "2026-12-10 10:30")
+	live := bookingOf(t, book(t, newUser(t, "student"), f.seats[0], "2026-12-11 10:00", 1, 1))
+	other := bookingOf(t, book(t, newUser(t, "student"), f.seats[1], "2026-12-11 10:00", 1, 1))
+	out := want(t, do(t, "PUT", fmt.Sprintf("/api/admin/coworking/seats/%d", f.seats[0]), admin, map[string]any{"active": false}), 200)
+	if out["cancelled_bookings"].(float64) != 1 || dbStatus(t, live["id"]) != "cancelled" || dbStatus(t, other["id"]) != "booked" || dbStatus(t, ended["id"]) == "cancelled" {
+		t.Fatalf("seat inactive: %v", out)
+	}
+	if out = want(t, do(t, "PUT", fmt.Sprintf("/api/admin/coworking/seats/%d", f.seats[1]), admin, map[string]any{"x": 60}), 200); out["cancelled_bookings"].(float64) != 0 {
+		t.Fatalf("plain edit: %v", out)
+	}
+	var audits int
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select count(*) from audit_log where action = 'coworking_booking_cancel' and meta->>'booking' = $1`, fmt.Sprint(live["id"])).Scan(&audits)
+	}); err != nil || audits != 1 {
+		t.Fatalf("audit %d %v", audits, err)
+	}
+
+	// seat soft delete
+	out = want(t, do(t, "DELETE", fmt.Sprintf("/api/admin/coworking/seats/%d", f.seats[1]), admin, nil), 200)
+	if out["soft"] != true || out["cancelled_bookings"].(float64) != 1 || dbStatus(t, other["id"]) != "cancelled" {
+		t.Fatalf("seat delete: %v", out)
+	}
+
+	// hours change: only bookings that no longer fit go; a checked-in running one inside the hours stays
+	g := newSpace(t, 1, 1, 1)
+	early := bookingOf(t, book(t, newUser(t, "student"), g.seats[0], "2026-12-11 09:00", 1, 1))
+	late := bookingOf(t, book(t, newUser(t, "student"), g.seats[1], "2026-12-11 16:00", 2, 1))
+	runner := newUser(t, "student")
+	running := bookingOf(t, book(t, runner, g.seats[2], "2026-12-10 10:00", 1, 1))
+	want(t, do(t, "POST", "/api/coworking/seat/"+g.tokens[2]+"/check-in", runner, nil), 200)
+	path := fmt.Sprintf("/api/admin/coworking/spaces/%d", g.space)
+	out = want(t, do(t, "PUT", path, admin, map[string]any{"open_hour": 10, "close_hour": 17}), 200)
+	if out["cancelled_bookings"].(float64) != 2 || dbStatus(t, early["id"]) != "cancelled" || dbStatus(t, late["id"]) != "cancelled" || dbStatus(t, running["id"]) != "checked_in" {
+		t.Fatalf("hours: %v", out)
+	}
+	if out = want(t, do(t, "PUT", path, admin, map[string]any{"name_en": "Hall"}), 200); out["cancelled_bookings"].(float64) != 0 {
+		t.Fatalf("rename: %v", out)
+	}
+	// space set inactive: everything live goes, the running checked-in one too
+	out = want(t, do(t, "PUT", path, admin, map[string]any{"active": false}), 200)
+	if out["cancelled_bookings"].(float64) != 1 || dbStatus(t, running["id"]) != "cancelled" {
+		t.Fatalf("space inactive: %v", out)
+	}
+
+	// space soft delete
+	h := newSpace(t, 1)
+	hb := bookingOf(t, book(t, newUser(t, "student"), h.seats[0], "2026-12-12 10:00", 1, 1))
+	out = want(t, do(t, "DELETE", fmt.Sprintf("/api/admin/coworking/spaces/%d", h.space), admin, nil), 200)
+	if out["soft"] != true || out["cancelled_bookings"].(float64) != 1 || dbStatus(t, hb["id"]) != "cancelled" {
+		t.Fatalf("space delete: %v", out)
+	}
+}
+
+func TestCloseHour24AndMidnight(t *testing.T) {
+	at(t, "2026-12-10 22:10")
+	testdb.Need(t)
+	f := newSpace(t, 1, 1)
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update coworking_spaces set open_hour = 0, close_hour = 24 where id = $1`, f.space)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	u := newUser(t, "student")
+	wantErr(t, book(t, u, f.seats[0], "2026-12-10 23:00", 2, 1), 422, "invalid_time")
+	bk := bookingOf(t, book(t, u, f.seats[0], "2026-12-10 23:00", 1, 1))
+	if bk["ends_at"] != "2026-12-11T00:00:00+05:00" {
+		t.Fatalf("23:00: %v", bk)
+	}
+	// 00:00 Almaty on the 11th is 19:00 UTC on the 10th: the booking belongs to the 11th (its own daily limit)
+	mid := bookingOf(t, do(t, "POST", "/api/coworking/bookings", u, map[string]any{"seat_id": f.seats[0], "starts_at": "2026-12-10T19:00:00Z", "hours": 2, "party_size": 1}))
+	if mid["starts_at"] != "2026-12-11T00:00:00+05:00" {
+		t.Fatalf("midnight: %v", mid)
+	}
+	var date string
+	if err := db.Tx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select booking_date::text from coworking_bookings where id = $1`, int64(mid["id"].(float64))).Scan(&date)
+	}); err != nil || date != "2026-12-11" {
+		t.Fatalf("booking_date %q %v", date, err)
+	}
+	wantErr(t, book(t, u, f.seats[1], "2026-12-11 05:00", 1, 1), 409, "daily_limit")
+	// the seat page of the 11th shows it; the 10th shows only 23:00
+	d := want(t, do(t, "GET", "/api/coworking/spaces/"+f.slug+"?date=2026-12-11", 0, nil), 200)
+	if busy := d["seats"].([]any)[0].(map[string]any)["busy"].([]any); len(busy) != 1 {
+		t.Fatalf("11th: %v", busy)
+	}
+	at(t, "2026-12-10 23:30")
+	q := want(t, do(t, "GET", "/api/coworking/seat/"+f.tokens[1], 0, nil), 200)
+	if q["state"] != "free" || q["free_until"] != "2026-12-11T00:00:00+05:00" {
+		t.Fatalf("free until midnight: %v", q)
+	}
+}
+
+// A check-in at its last second and a walk-in booking one second after the deadline race: the release in createBooking
+// and the check-in lock the same row, so exactly one of them wins.
+func TestCheckInRacesNoShowRelease(t *testing.T) {
+	for round := 0; round < 8; round++ {
+		clock = func(*http.Request) time.Time { return Now() }
+		at(t, "2026-12-10 09:30")
+		f := newSpace(t, 1)
+		owner, walker := newUser(t, "student"), newUser(t, "student")
+		bk := bookingOf(t, book(t, owner, f.seats[0], "2026-12-10 10:00", 1, 1))
+		deadline := time.Date(2026, 12, 10, 10, 15, 0, 0, Almaty)
+		setClock(t, func(r *http.Request) time.Time {
+			if strings.HasSuffix(r.URL.Path, "/check-in") {
+				return deadline
+			}
+			return deadline.Add(time.Second)
+		})
+		var wg sync.WaitGroup
+		var ci, cr *httptest.ResponseRecorder
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			ci = do(t, "POST", "/api/coworking/seat/"+f.tokens[0]+"/check-in", owner, nil)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			cr = book(t, walker, f.seats[0], "2026-12-10 10:00", 1, 1)
+		}()
+		close(start)
+		wg.Wait()
+		st := dbStatus(t, bk["id"])
+		switch {
+		case ci.Code == 200 && cr.Code == 409 && strings.Contains(cr.Body.String(), "seat_taken") && st == "checked_in":
+		case ci.Code == 409 && strings.Contains(ci.Body.String(), "expired") && cr.Code == 201 && st == "no_show":
+		default:
+			t.Fatalf("round %d: check-in %d %s, booking %d %s, stored %s", round, ci.Code, ci.Body, cr.Code, cr.Body, st)
+		}
+		var blocking int
+		if err := db.Tx(ctx, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `select count(*) from coworking_bookings where seat_id = $1 and status in ('booked', 'checked_in')`, f.seats[0]).Scan(&blocking)
+		}); err != nil || blocking != 1 {
+			t.Fatalf("round %d: %d blocking rows %v", round, blocking, err)
+		}
+	}
+}
+
+func TestServerClockInResponses(t *testing.T) {
+	at(t, "2026-12-10 09:30")
+	f := newSpace(t, 1)
+	u := newUser(t, "student")
+	if out := want(t, do(t, "GET", "/api/coworking/spaces", 0, nil), 200); out["now"] != "2026-12-10T09:30:00+05:00" {
+		t.Fatalf("spaces now: %v", out["now"])
+	}
+	if out := want(t, do(t, "GET", "/api/coworking/bookings/mine", u, nil), 200); out["now"] != "2026-12-10T09:30:00+05:00" {
+		t.Fatalf("mine now: %v", out["now"])
+	}
+	at(t, "2026-12-10 23:59") // the device may already think it is tomorrow; the server's today wins
+	if out := want(t, do(t, "GET", "/api/coworking/spaces/"+f.slug, 0, nil), 200); out["date"] != "2026-12-10" {
+		t.Fatalf("default date: %v", out["date"])
 	}
 }
