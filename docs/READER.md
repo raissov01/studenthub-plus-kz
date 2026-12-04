@@ -25,6 +25,68 @@ PDF ішіне ештеңе жазылмайды: белгілер бөлек с
 тек сан, кітап статикалық каталогтан ізделеді → бөтен сайтқа сұраныс (SSRF / ашық прокси) жоқ. Мәтін JSON-ы да тек
 `/files/swr-text/<сан>.json`.
 
+## Файлдарға кіру (тек аккаунтқа кіргендерге)
+
+Кітапхананың лицензиялы файлдары (`/files/swr/*` — PDF, `/files/swr-text/*` — мәтін режимінің JSON-ы мен суреттері)
+**тек аккаунтқа кірген студентке** беріледі (аудит M9). Файлдарды edge Caddy статикалық түрде береді, бірақ әр сұраныстың
+алдында API-дан сұрайды (`forward_auth`):
+
+- `GET /api/auth/files` (`backend/internal/auth/files.go`): жарамды сессия (`sh_session` cookie **не** Mini App-тың
+  `Authorization: Bearer`) → **204**; сессия жоқ / мерзімі өткен / шығарылған / аккаунт өшірілген → **401**; әкімші шектеген
+  аккаунт (`user_blocks`) → **403** `account_restricted`. Келісім (`consent_at`) талап етілмейді. Сессия тек оқылады
+  (сырғымалы жаңарту жоқ: Caddy 2xx жауаптың тақырыптарын браузерге бермейді). pdf.js әр 256 КБ бөлікке бір сұрайды, сондықтан
+  өткен токен (SHA-256-сы ғана) процесс жадында **30 с** есте сақталады (`filesOKFor`, ең көбі 4096 жазба); шығу
+  (`POST /api/auth/logout`) бұл есті бірден тазалайды, ал бұғаттау / өшіру ең көбі 30 с-та күшіне енеді.
+- 204 болса Caddy файлды өзі береді (Range / 206 өзгеріссіз), басқа жауапты (401/403 JSON) браузерге сол күйі қайтарады.
+
+**Продтағы Caddy** (репода жоқ, иесі қолмен қояды; бұрынғы `handle_path /files/*` блогының орнына):
+
+```caddy
+# SIVA: the licensed library, signed-in accounts only (docs/READER.md «Файлдарға кіру»)
+handle_path /files/* {
+	route {
+		# every request first asks the API; Cookie, Authorization and Range are copied to it as they are
+		forward_auth studenthub-api:8110 {
+			uri /api/auth/files
+			header_up X-Forwarded-Uri {http.request.orig_uri}
+		}
+		# reached only after a 204: a refused request gets the API's 401/403 JSON without these
+		header X-Robots-Tag "noindex, nofollow"
+		header Cache-Control "private, no-cache"
+		header Content-Disposition attachment
+		root * /srv/studenthub-files
+		file_server
+	}
+}
+```
+
+- `route` ішінде директивалар жазылған ретпен орындалады: тақырыптар мен `file_server` тек `forward_auth` өткеннен кейін.
+- `forward_auth` бастапқы сұраныстың **барлық** тақырыбын (Cookie, Authorization, Range) API-ға көшіреді; `uri` сұраныс
+  жолын ғана ауыстырады. `handle_path` префиксті кесетіндіктен, `X-Forwarded-Uri`-ге түпнұсқа URI (`orig_uri`) беріледі
+  (API оны қазір қолданбайды, лог/болашақ үшін).
+- `Cache-Control: private, no-cache`: ортақ кэш сақтамайды, браузер әр жолы тексереді (қайта тексеру де `forward_auth`-тан
+  өтеді, шыққан адамға кэштен ашылмайды; өзгермеген файлға 304).
+- API контейнерінің аты мен порты: `docker/docker-compose.yml` (`studenthub-api`, `8110`), Caddy онымен edge желісінде.
+- Тексеру: `curl -sI https://<сайт>/files/swr/<атауы>.pdf` → `401`; браузерден кіріп, DevTools → кітап ашқанда `206`
+  (`Content-Range`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-cache`); `robots.txt`-те `Disallow: /files/`.
+- Ретпен қою: алдымен API (`/api/auth/files` бар нұсқа), сосын Caddy. Frontend ескі API-мен де жұмыс істейді.
+
+**Frontend** (`frontend/src/features/reader/files.ts`, `FileLink.tsx`):
+
+- Cookie сессиясы кез келген same-origin сұраныспен (сілтеме, pdf.js, `<img>`) өзі барады. Mini App-тың Bearer токені
+  жадта ғана, браузер оны өзі қоспайды, сондықтан: pdf.js-ке `httpHeaders`, мәтін JSON-ы `fetch` + тақырып, сурет
+  `fetch` → blob URL (`TextView.tsx` `Figure`). Қол қойылған уақытша сілтеме (signed URL) қолданылмайды.
+- «Жүктеу»: cookie болса алдымен `GET /api/auth/files` (401 → кіру, 403 → «шектелген»), сосын браузердің кәдімгі жүктеуі
+  (жадқа жиналмайды; тексеру басқаша құласа — офлайн, ескі API — бәрібір жүктейді, сервер шешеді). Bearer болса файл
+  тақырыппен `fetch` → blob → сақтау.
+- Кірмеген қонақ: тізім бұрынғыдай көрінеді, үстінде кіру карточкасы; «Оқу» / «Жүктеу» кіру парағын ашады, файл сұралмайды.
+  `/read/<id>` тікелей ашылса — «Кітапты оқу үшін кіріңіз» беті (`#rdNeedSignIn`). Кітап ашқанда `/files` 401 берсе
+  (сессия бітті) — «Қайта кіріңіз» беті, 403 — «Файл жабық»; бұзық оқу құралы көрсетілмейді.
+- Service worker `/files/*`-ты кэштемейді (тек HTML беттер мен `/_next/static`, `public/sw.js`), сондықтан офлайнда кітап
+  бұрынғыдай ашылмайды — бұл өзгерген жоқ.
+- Dev / e2e-да Caddy жоқ: `/files/*`-ты Next бермейді (404), e2e Playwright mock-пен береді, mock продтағыдай cookie
+  немесе Bearer болмаса 401 қайтарады (`e2e/reader.spec.ts` `serveBook`). `robots.txt`: `Disallow: /files/` (`app/robots.ts`).
+
 ## Мәтін режимі қашан көрінеді
 
 Ауыстырғыш («Мәтін режимі», `#rdMode`) екі шарт бірге орындалғанда ғана шығады: (1) кітап `reflow-index.ts`-те `ok`;
@@ -154,6 +216,8 @@ python3 tools/reflow-books.py --out ~/my-new_project/backend/telegram-media-text
 
 ТЕКСЕРІЛМЕГЕН (UNVERIFIED):
 - Продтағы Caddy `/files/swr-text/` static маршруты және `Accept-Ranges` (локалда тек Playwright mock).
+- Продтағы Caddy `forward_auth` блогы («Файлдарға кіру»): Range-тің `forward_auth` арқылы өтуі, 401-дің браузерге жетуі,
+  Telegram мобиль клиентінде blob арқылы жүктеу (Mini App) — нақты серверде / телефонда тексерілмеген.
 - Нақты телефондағы стилус / pinch, iOS Safari-де IndexedDB-нің жеке терезедегі әрекеті.
 - 100+ МБ скан кітаптың range-жүктеу жылдамдығы (тек кіші PDF-пен тексерілді).
 - Сканерленген беттердегі суреттер: әдейі тек жазуы қалады (XObject шекарасы жоқ); векторлық диаграммалар (image емес,

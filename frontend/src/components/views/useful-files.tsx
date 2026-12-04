@@ -1,17 +1,21 @@
 'use client';
 /* «Файлдар кітапханасы»: the files attached to the posts of the owner's Telegram channel (lib/data/files-swr), grouped by exam
    or topic. «Жүктеу» downloads from our server when the file is hosted (path set), «Telegram-да ашу» opens the post (fallback),
-   «Оқу» opens a hosted PDF in the in-app reader (/read/<id>, FEATURE_READER). «Менің кітаптарым»: the books opened last, with
-   the page reached (this device + the account). */
+   «Оқу» opens a hosted PDF in the in-app reader (/read/<id>, FEATURE_READER). The hosted files are licensed and served to
+   signed-in accounts only (features/reader/files.ts): a visitor sees the whole list, and «Жүктеу» / «Оқу» open the
+   sign-in sheet. «Менің кітаптарым»: the books opened last, with the page reached (this device + the account). */
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Icon, SectionHead, ViewLink } from '@/components/ui';
 import { FILES, FILE_GROUPS, fileUrl, telegramUrl, type FileGroup, type FileItem } from '@/lib/data/files-swr';
 import { matches } from '@/lib/search';
-import { useDeviceSession, type DeviceSession } from '@/lib/account';
+import { askSignIn, useAccount, useDeviceSession, type DeviceSession } from '@/lib/account';
+import { SignInCard } from '@/components/views/common';
+import { SignInSheet } from '@/components/views/account';
 import { useConfig } from '@/lib/config';
 import { bookById, bookIdOf } from '@/features/reader/books';
+import { FileLink } from '@/features/reader/FileLink';
 import { readerData, type Recent } from '@/features/reader/sync';
 
 /** «Кітаптан сұра» own uploads (FEATURE_NOTEBOOK): its own chunk, loaded only on the «Менің кітаптарым» tab */
@@ -23,8 +27,18 @@ const PAGE = 40;
 /** a card with at least one PDF the in-app reader opens */
 const readable = (f: FileItem) => f.files.some(e => !!bookIdOf(e));
 
+/** a visitor's «Оқу» / «Жүктеу», or a session that ran out: the sign-in sheet (the «sign in again» layer when the device
+    still thinks it is signed in) */
+function useFilesSignIn() {
+  const { openSheet } = useApp();
+  const acc = useAccount();
+  return () => { if (acc.user) askSignIn(); else openSheet(<SignInSheet />); };
+}
+
 function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
   const { tt, L } = useApp();
+  const acc = useAccount();
+  const signIn = useFilesSignIn();
   const [all, setAll] = useState(false);
   const names = all ? f.files : f.files.slice(0, SHOWN);
   return (
@@ -41,8 +55,10 @@ function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
           {names.map(e => (
             <li key={e.name}>
               {e.name}
-              {reader && bookIdOf(e) ? <> · <ViewLink to={'read:' + bookIdOf(e)} className="read-link">{tt('Оқу', 'Читать')}</ViewLink></> : null}
-              {fileUrl(e) ? <> · <a href={fileUrl(e)} download>{tt('Жүктеу', 'Скачать')}{e.size ? ` (${e.size})` : ''}</a></> : null}
+              {reader && bookIdOf(e) ? <> · {acc.user
+                ? <ViewLink to={'read:' + bookIdOf(e)} className="read-link">{tt('Оқу', 'Читать')}</ViewLink>
+                : <a className="read-link" href={'/read/' + bookIdOf(e)} onClick={ev => { ev.preventDefault(); signIn(); }}>{tt('Оқу', 'Читать')}</a>}</> : null}
+              {fileUrl(e) ? <> · <FileLink url={fileUrl(e)!} onSignIn={signIn}>{tt('Жүктеу', 'Скачать')}{e.size ? ` (${e.size})` : ''}</FileLink></> : null}
             </li>
           ))}
         </ul>
@@ -103,6 +119,7 @@ function RecentBooks({ tab, session }: { tab: boolean; session: DeviceSession })
 
 export function FilesLibrary() {
   const { tt, L } = useApp();
+  const acc = useAccount();
   const reader = useConfig().features.reader !== false;
   const [group, setGroup] = useState<FileGroup | 'all'>('all');
   const [q, setQ] = useState('');
@@ -115,6 +132,7 @@ export function FilesLibrary() {
   return (
     <>
       {reader ? <MyBooks /> : null}
+      {acc.loaded && !acc.user ? <SignInCard text={tt('Файлдарды жүктеу және оқу үшін аккаунтқа кіріңіз. Тізімді кірмей-ақ қарай аласыз.', 'Чтобы скачивать и читать файлы, войдите в аккаунт. Список можно смотреть и без входа.')} /> : null}
       <p className="small muted">{tt('Арна жазбаларына тіркелген файлдар: IELTS, SAT, NUET және басқа дайындық материалдары. Көбін тікелей осы сайттан жүктеуге болады, қалғаны Telegram-дағы постан ашылады.', 'Файлы, прикреплённые к постам канала: материалы для IELTS, SAT, NUET и другой подготовки. Многие можно скачать прямо с сайта, остальные открываются в посте в Telegram.')}</p>
       <div className="search-bar" role="search">
         <div className="search"><Icon n="search" s={18} />

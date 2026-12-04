@@ -56,7 +56,7 @@ test('robots.txt points at the sitemap and blocks the API and staff areas, not t
   assert.equal(r.sitemap, `${SITE_URL}/sitemap.xml`);
   const rule = (Array.isArray(r.rules) ? r.rules[0] : r.rules) as { allow: string; disallow: string[] };
   assert.equal(rule.allow, '/');
-  for (const d of ['/api/', '/admin', '/employer']) assert.ok(rule.disallow.includes(d), d);
+  for (const d of ['/api/', '/files/', '/admin', '/employer']) assert.ok(rule.disallow.includes(d), d);
   assert.ok(!rule.disallow.includes('/'));
   assert.ok(!rule.disallow.includes('/welcome'));
 });

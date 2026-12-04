@@ -3,7 +3,9 @@
    pages as cards with pdf.js (range-loaded, virtualized); text mode («Мәтін режимі») shows the converted text in the
    app's typography when the book has a good conversion. Marks (highlights, ink, sticky notes, bookmarks) live on the
    device and sync to the account (sync.ts); «Карточка жаса» turns a highlight into a flashcard; «PDF-ке түсіру»
-   draws the marks into a copy of the file (export.ts). Loaded only on this route: nothing here is in the shared bundle. */
+   draws the marks into a copy of the file (export.ts). Loaded only on this route: nothing here is in the shared bundle.
+   The library files are for signed-in accounts only (files.ts): signed out, or when /files answers 401 / 403, the
+   reader shows a sign-in (or «restricted») screen instead of a broken page. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, copyText } from '@/components/app';
 import { useDeviceSession, type DeviceSession } from '@/lib/account';
@@ -12,6 +14,8 @@ import { useConfig } from '@/lib/config';
 import { useDialog } from '@/lib/use-dialog';
 import { findQuote, itemRects } from './anchor';
 import { bookById, textUrl } from './books';
+import { FileLink } from './FileLink';
+import { accessOf, fileHeaders, pdfAccess } from './files';
 import { burnIn, exportName } from './export';
 import { clampZoom, currentPage, fitScale, pinchZoom, visiblePages, type NRect } from './geometry';
 import { RIcon, type ReaderIcon } from './icons';
@@ -69,14 +73,17 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
   // ---------- document ----------
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [err, setErr] = useState('');
+  /** the server refused the file: no session (or it ran out) / a restricted account */
+  const [denied, setDenied] = useState<'signin' | 'restricted' | null>(null);
+  const signedIn = session.uid > 0;
   const [loaded, setLoaded] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [sizes, setSizes] = useState<Record<number, [number, number]>>({});
   const [base, setBase] = useState<[number, number]>([595, 842]);
   useEffect(() => {
-    if (!book) return;
+    if (!book || !signedIn) return;
     let live_ = true, opened: PDFDocumentProxy | null = null;
-    openPdf(book.url, l => { if (live_) setLoaded(l); }).then(async d => {
+    openPdf(book.url, fileHeaders(), l => { if (live_) setLoaded(l); }).then(async d => {
       if (!live_) { void d.destroy(); return; }
       opened = d;
       const p1 = await d.getPage(1);
@@ -84,9 +91,14 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
       if (!live_) return;
       setBase([vp.width, vp.height]);
       setDoc(d);
-    }, e => { if (live_) setErr(String((e as { name?: string })?.name || e)); });
+    }, e => {
+      if (!live_) return;
+      const a = pdfAccess(e);
+      if (a === 'signin' || a === 'restricted') setDenied(a);
+      else setErr(String((e as { name?: string })?.name || e));
+    });
     return () => { live_ = false; void opened?.destroy(); };
-  }, [book, attempt]);
+  }, [book, attempt, signedIn]);
   const pages = doc?.numPages ?? 0;
 
   const [modeWanted, setMode] = useState<'page' | 'text'>('page');
@@ -296,9 +308,9 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
   // ---------- text mode ----------
   // fetched up front (it is small and static): the toggle appears only once the file is known to exist
   useEffect(() => {
-    if (REFLOW[id] !== 'ok' || textDoc || textMissing) return;
+    if (REFLOW[id] !== 'ok' || textDoc || textMissing || !signedIn) return;
     let on = true;
-    fetch(textUrl(id), { credentials: 'omit' })
+    fetch(textUrl(id), { credentials: 'same-origin', headers: fileHeaders() })
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: ReflowDoc) => {
         if (!on) return;
@@ -307,7 +319,7 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
       })
       .catch(() => { if (on) setTextMissing(true); });
     return () => { on = false; };
-  }, [id, textDoc, textMissing]);
+  }, [id, textDoc, textMissing, signedIn]);
   const switchMode = (m: 'page' | 'text') => {
     if (m === mode) return;
     setSel(null); setPanel(null);
@@ -389,7 +401,11 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
     if (!book || exporting) return;
     setExporting(true);
     try {
-      const bytes = await (await fetch(book.url)).arrayBuffer();
+      const r = await fetch(book.url, { credentials: 'same-origin', headers: fileHeaders() });
+      const access = accessOf(r.status);
+      if (access === 'signin' || access === 'restricted') { setDenied(access); return; }
+      if (access !== 'ok') throw new Error(String(r.status));
+      const bytes = await r.arrayBuffer();
       const out = await burnIn(bytes, shown, async m => {
         if (!doc) return [];
         const d = m.data as HighlightData;
@@ -452,7 +468,14 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
   );
   if (cfg.features.reader === false) return shell(<><h2>{tt('Оқу құралы өшірулі', 'Читалка выключена')}</h2><p>{tt('Файлды кітапханадан жүктеп алыңыз.', 'Скачайте файл из библиотеки.')}</p></>);
   if (!book) return shell(<><h2>{tt('Кітап табылмады', 'Книга не найдена')}</h2><p>{tt('Бұл файлды сайтта ашу мүмкін емес. Кітапханадан басқасын таңдаңыз.', 'Этот файл нельзя открыть на сайте. Выберите другой в библиотеке.')}</p><button className="btn" type="button" onClick={() => go('useful')}>{tt('Кітапханаға', 'В библиотеку')}</button></>);
-  if (err && mode === 'page') return shell(<><h2>{tt('Кітап ашылмады', 'Книга не открылась')}</h2><p>{tt('Интернетті тексеріп, қайталап көріңіз. Файлды жүктеп алуға да болады.', 'Проверьте интернет и попробуйте ещё раз. Файл можно и скачать.')}</p><div className="rd-row"><button className="btn" type="button" onClick={() => { setErr(''); setDoc(null); setAttempt(a => a + 1); }}>{tt('Қайталау', 'Повторить')}</button><a className="btn ghost" href={book.url} download>{tt('Жүктеу', 'Скачать')}</a></div></>);
+  if (!signedIn || denied === 'signin') return shell(<>
+    <h2 id="rdNeedSignIn">{signedIn ? tt('Қайта кіріңіз', 'Войдите снова') : tt('Кітапты оқу үшін кіріңіз', 'Войдите, чтобы читать книгу')}</h2>
+    <p>{signedIn ? tt('Кіру мерзімі бітті. Кітапты ашу үшін аккаунтқа қайта кіріңіз: белгілеріңіз осы құрылғыда сақталған.', 'Сессия истекла. Чтобы открыть книгу, войдите снова: ваши пометки сохранены на этом устройстве.')
+      : tt('Кітапхана файлдары тек аккаунтқа кірген студенттерге ашық. Кіру тегін: Google, Telegram немесе email арқылы.', 'Файлы библиотеки доступны только после входа в аккаунт. Вход бесплатный: через Google, Telegram или email.')}</p>
+    <div className="rd-row"><button className="btn" type="button" id="rdSignInGo" onClick={() => go('profile')}>{tt('Кіру', 'Войти')}</button><button className="btn ghost" type="button" onClick={() => go('useful')}>{tt('Кітапханаға', 'В библиотеку')}</button></div>
+  </>);
+  if (denied === 'restricted') return shell(<><h2>{tt('Файл жабық', 'Файл недоступен')}</h2><p>{tt('Аккаунтыңыз әкімші шешімімен шектелген: кітапхана файлдары уақытша жабық. Сұрақ болса, қолдауға жазыңыз.', 'Ваш аккаунт ограничен администратором: файлы библиотеки временно недоступны. По вопросам напишите в поддержку.')}</p><button className="btn ghost" type="button" onClick={() => go('useful')}>{tt('Кітапханаға', 'В библиотеку')}</button></>);
+  if (err && mode === 'page') return shell(<><h2>{tt('Кітап ашылмады', 'Книга не открылась')}</h2><p>{tt('Интернетті тексеріп, қайталап көріңіз. Файлды жүктеп алуға да болады.', 'Проверьте интернет и попробуйте ещё раз. Файл можно и скачать.')}</p><div className="rd-row"><button className="btn" type="button" onClick={() => { setErr(''); setDoc(null); setAttempt(a => a + 1); }}>{tt('Қайталау', 'Повторить')}</button><FileLink className="btn ghost" url={book.url} onSignIn={() => setDenied('signin')}>{tt('Жүктеу', 'Скачать')}</FileLink></div></>);
 
   const pageLabel = tt(`${pageNow} / ${pages || '…'}`, `${pageNow} / ${pages || '…'}`);
   const syncText = !signed ? tt('Осы құрылғыда', 'На этом устройстве')
@@ -646,7 +669,7 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
               <button className="btn" type="button" id="rdExport" onClick={() => void exportPdf()} disabled={exporting}>
                 <RIcon n="download" s={18} /> {exporting ? tt('Дайындалып жатыр…', 'Готовим…') : tt('Белгілерімен PDF жүктеу', 'Скачать PDF с пометками')}
               </button>
-              <a className="btn ghost" href={book.url} download>{tt('Түпнұсқа файлды жүктеу', 'Скачать исходный файл')}{book.size ? ` (${book.size})` : ''}</a>
+              <FileLink className="btn ghost" url={book.url} onSignIn={() => setDenied('signin')}>{tt('Түпнұсқа файлды жүктеу', 'Скачать исходный файл')}{book.size ? ` (${book.size})` : ''}</FileLink>
               <p className="small muted">{signed ? tt('Белгілер аккаунтыңызда сақталады; желі жоқта құрылғыда күтіп, кейін жіберіледі.', 'Пометки сохраняются в аккаунте; без сети ждут на устройстве и отправляются позже.')
                 : tt('Белгілер осы құрылғыда сақталады.', 'Пометки хранятся на этом устройстве.')}</p>
             </div>

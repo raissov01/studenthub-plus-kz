@@ -32,6 +32,8 @@ export const test = base.extend<{ lang: E2ELang }>({
         if (path === '/api/config') json = config;
         else if (path === '/api/content') json = content;
         else if (path === '/api/me') json = { user: null, needsConsent: false };
+        // the edge Caddy's session check for /files/* (docs/READER.md), asked before a signed-in cookie download
+        else if (path === '/api/auth/files') { await route.fulfill({ status: 204 }); return; }
         else if (path === '/api/chat') {
           const body = route.request().postDataJSON();
           expect(body.messages.at(-1)?.role).toBe('user');

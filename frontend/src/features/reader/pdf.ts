@@ -26,10 +26,12 @@ export function loadPdfJs(): Promise<PdfJs> {
 
 export const RANGE_CHUNK = 256 * 1024;
 
-export async function openPdf(url: string, onProgress?: (loaded: number, total: number) => void): Promise<PDFDocumentProxy> {
+/** `headers`: the Mini App's Bearer token for /files (files.ts fileHeaders); a cookie session goes by itself (same
+    origin). A refused file (401 / 403) rejects with pdf.js's UnexpectedResponseException carrying `status`. */
+export async function openPdf(url: string, headers: Record<string, string> = {}, onProgress?: (loaded: number, total: number) => void): Promise<PDFDocumentProxy> {
   const pdfjs = await loadPdfJs();
   const task = pdfjs.getDocument({
-    url, disableAutoFetch: true, disableStream: true, rangeChunkSize: RANGE_CHUNK, isEvalSupported: false,
+    url, httpHeaders: headers, disableAutoFetch: true, disableStream: true, rangeChunkSize: RANGE_CHUNK, isEvalSupported: false,
     withCredentials: false, enableXfa: false,
   });
   if (onProgress) task.onProgress = (p: { loaded: number; total: number }) => onProgress(p.loaded, p.total);

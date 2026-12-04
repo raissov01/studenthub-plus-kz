@@ -32,6 +32,7 @@
 | `/api/admin/users?q=` | GET | admin | — |
 | `/api/admin/role` | POST `{userId\|telegramId, role, reason}` | admin | IP + қолданушы 30/мин |
 | `/api/config` | GET | кез келген | — |
+| `/api/auth/files` | GET | кірген (cookie не Bearer; шектелген аккаунт → 403) — edge Caddy `forward_auth`, `/files/*` үшін ([READER.md](READER.md) «Файлдарға кіру») | — |
 
 Барлық күй өзгертетін сұраныс (POST/PATCH/DELETE) `Origin` (болмаса `Referer`) хосты
 `ALLOWED_HOSTS` тізімінде болуын талап етеді — бұл `SameSite=Lax` cookie-ге қосымша CSRF қорғаныс.

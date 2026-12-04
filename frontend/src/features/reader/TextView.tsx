@@ -3,9 +3,10 @@
    conversion (tools/reflow-books.py → /files/swr-text/<id>.json). Continuous scroll, the reader's font size, line
    height and paper colour. Highlights are anchored to (block id, character offsets) and also carry the quote, so a
    highlight made on the PDF page shows here and one made here shows on the page. */
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { locateInBlocks, quoteOf } from './anchor';
 import { figureUrl } from './books';
+import { bearerSession, fileHeaders } from './files';
 import type { HighlightData, Mark, TextAnchor } from './types';
 
 export interface RBlock { id: string; t: string; page: number; text?: string; rows?: string[][]; head?: number; src?: string; w?: number; h?: number; alt?: string; marker?: string }
@@ -13,6 +14,32 @@ export interface ReflowDoc { v: number; fileId: string; pages: number; lang?: st
 export interface TextSelected { page: number; anchor: TextAnchor; quote: string; prefix: string; suffix: string; x: number; y: number }
 
 const TEXTUAL = new Set(['p', 'li', 'h1', 'h2', 'h3', 'caption', 'code']);
+
+/** A figure of the book. /files is for signed-in accounts only (files.ts): a cookie session goes with a plain <img>,
+    the Mini App's Bearer token does not, so then the picture is fetched with it into a blob URL. A picture that fails to
+    load is hidden, leaving the caption. */
+function Figure({ url, w, h, alt }: { url: string; w?: number; h?: number; alt: string }) {
+  const bearer = bearerSession();
+  const [blob, setBlob] = useState<{ url: string; src: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!bearer) return;
+    let on = true, made = '';
+    fetch(url, { credentials: 'same-origin', headers: fileHeaders() })
+      .then(r => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then(b => { if (on) { made = URL.createObjectURL(b); setBlob({ url, src: made }); } })
+      .catch(() => { if (on) setFailed(true); });
+    return () => { on = false; if (made) URL.revokeObjectURL(made); };
+  }, [url, bearer]);
+  const src = bearer ? (blob?.url === url ? blob.src : '') : url;
+  if (failed || !src) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a figure from the book's conversion, served as a static file
+    <img src={src} width={w} height={h} alt={alt} loading="lazy" decoding="async"
+      style={w && h ? { aspectRatio: `${w} / ${h}` } : undefined}
+      onError={() => setFailed(true)} />
+  );
+}
 
 interface Props {
   doc: ReflowDoc;
@@ -199,10 +226,7 @@ function TextViewImpl(p: Props) {
         if (!b.src) { if (b.alt) out.push(<p key={b.id} className="rd-cap" {...attrs}>{b.alt}</p>); break; }
         out.push(
           <figure key={b.id} className="rd-fig" {...attrs}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a figure from the book's conversion, served as a static file */}
-            <img src={figureUrl(b.src)} width={b.w} height={b.h} alt={b.alt ?? ''} loading="lazy" decoding="async"
-              style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}
-              onError={e => { e.currentTarget.hidden = true; }} />
+            <Figure url={figureUrl(b.src)} w={b.w} h={b.h} alt={b.alt ?? ''} />
             {b.alt ? <figcaption>{b.alt}</figcaption> : null}
           </figure>,
         );

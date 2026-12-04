@@ -6475,4 +6475,13 @@ export const EN: Record<string, string> = {
   "Жүктелуде": "Loading",
   "Негізгі мәзір": "Main menu",
   "Мазмұнның көбі орысша не қазақша, түпнұсқасы ағылшынша болса, сол көрсетіледі.": "Most content is in Russian or Kazakh; an English original is shown when the item has one.",
+  "Аккаунтыңыз шектелген: кітапхана файлдары уақытша жабық.": "Your account is restricted: library files are unavailable for now.",
+  "Аккаунтыңыз әкімші шешімімен шектелген: кітапхана файлдары уақытша жабық. Сұрақ болса, қолдауға жазыңыз.": "An administrator has restricted your account: library files are unavailable for now. If you have questions, contact support.",
+  "Кіру мерзімі бітті. Кітапты ашу үшін аккаунтқа қайта кіріңіз: белгілеріңіз осы құрылғыда сақталған.": "Your session has expired. Sign in again to open the book: your marks are saved on this device.",
+  "Кітапты оқу үшін кіріңіз": "Sign in to read the book",
+  "Кітапхана файлдары тек аккаунтқа кірген студенттерге ашық. Кіру тегін: Google, Telegram немесе email арқылы.": "Library files are available only after you sign in. Signing in is free: with Google, Telegram or email.",
+  "Файл жабық": "File unavailable",
+  "Файлдарды жүктеу және оқу үшін аккаунтқа кіріңіз. Тізімді кірмей-ақ қарай аласыз.": "Sign in to download and read the files. You can browse the list without signing in.",
+  "Файлды жүктеу мүмкін болмады. Қайталап көріңіз.": "Could not download the file. Please try again.",
+  "Қайта кіріңіз": "Sign in again",
 };

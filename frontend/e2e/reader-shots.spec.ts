@@ -24,6 +24,10 @@ for (const [id, pageNo] of SAMPLES) {
       const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace('/files/swr-text/', ''));
       await route.fulfill({ body: await readFile(join(TEXT, rel)), contentType: rel.endsWith('.json') ? 'application/json' : 'image/webp' });
     });
+    // the library files are for signed-in accounts (docs/READER.md «Файлдарға кіру»)
+    await page.route('**/api/me', route => route.fulfill({ json: { user: { id: 717, name: 'Тест', role: 'student', lang: 'kk', consentAt: '2026-01-01', isAdult: true }, needsConsent: false, inboxUnread: 0 } }));
+    await page.route('**/api/applications/my', route => route.fulfill({ json: { applications: [] } }));
+    await page.route('**/api/reader/**', route => route.fulfill({ json: { items: [], progress: null, max: 3000 } }));
     await page.addInitScript(() => localStorage.setItem('studenthub.v1', JSON.stringify({ v: 1, lang: 'kk', onboarded: true, theme: 'light', profile: { name: 'Тест', course: '2', spec: 'econ', gpa: null, phone: '', skills: [] } })));
     await page.goto(`/read/${id}`);
     await expect(page.locator('.rd-page[data-page="1"] canvas')).toBeVisible({ timeout: 30_000 });

@@ -13,6 +13,7 @@ test('robots.txt allows the site, blocks the API and points at the sitemap', asy
   const t = await r.text();
   expect(t).toMatch(/User-Agent: \*/i);
   expect(t).toMatch(/Disallow: \/api\//);
+  expect(t).toMatch(/Disallow: \/files\//); // the licensed library: signed-in only (docs/READER.md)
   expect(t).toMatch(/Sitemap: https?:\/\/[^\s]+\/sitemap\.xml/);
   expect(t).not.toMatch(/Disallow: \/\s*$/m);
 });
