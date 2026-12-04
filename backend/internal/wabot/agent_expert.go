@@ -12,6 +12,12 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 )
 
+const (
+	expertMaxTokens   = 4000
+	expertCallTimeout = 75 * time.Second
+	expertTotalBudget = 150 * time.Second
+)
+
 const expertToolName = "think_harder"
 
 // The description never names a vendor or a model: the agent's prompt keeps the stack secret.
@@ -19,7 +25,7 @@ const expertToolDesc = "Hand this whole turn to a stronger, slower model. Call i
 
 // expertDailyCaps: LLM_EXPERT_DAILY (all chats) and LLM_EXPERT_DAILY_CHAT (one chat). 0 switches the feature off.
 func expertDailyCaps() (global, perChat int) {
-	return config.Int("LLM_EXPERT_DAILY", 40), config.Int("LLM_EXPERT_DAILY_CHAT", 8)
+	return config.Int("LLM_EXPERT_DAILY", 15), config.Int("LLM_EXPERT_DAILY_CHAT", 5)
 }
 
 // expertGuard counts the granted hand-overs of the current Almaty day.
@@ -85,5 +91,10 @@ func (e *v2Turn) expertOffer() *chat.AgentExpert {
 		Tool:   tool(expertToolName, expertToolDesc, map[string]any{"reason": pStr("A few words, for the server log only.")}),
 		Allow:  func() bool { return expertBudget.Take(key) },
 		Effort: chat.ExpertEffort(),
+		// a typical hand-over costs a few cents, the worst case about ten times that; the reply is clipped to
+		// MaxAgentReply runes anyway, so a bigger token bound only buys wasted spend
+		MaxTokens:    expertMaxTokens,
+		ModelTimeout: expertCallTimeout,
+		ModelBudget:  expertTotalBudget,
 	}
 }

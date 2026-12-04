@@ -61,7 +61,7 @@ func TestExpertGuardZeroSwitchesOff(t *testing.T) {
 }
 
 func TestExpertGuardDefaults(t *testing.T) {
-	if g, c := expertDailyCaps(); g != 40 || c != 8 {
+	if g, c := expertDailyCaps(); g != 15 || c != 5 {
 		t.Fatalf("%d %d", g, c)
 	}
 }
@@ -131,6 +131,9 @@ func TestExpertOfferOnlyWhenReadyLiveAndWithinCaps(t *testing.T) {
 	x := e.expertOffer()
 	if x == nil || x.Tool.Name != "think_harder" || x.Effort != "medium" || x.Allow == nil {
 		t.Fatalf("%+v", x)
+	}
+	if x.MaxTokens != 4000 || x.ModelTimeout != 75*time.Second || x.ModelBudget != 150*time.Second {
+		t.Fatalf("expert bounds: %d %s %s", x.MaxTokens, x.ModelTimeout, x.ModelBudget)
 	}
 	for _, bad := range []string{"anthropic", "claude", "sonnet", "haiku", "openai", "gpt"} {
 		if strings.Contains(strings.ToLower(x.Tool.Description), bad) {

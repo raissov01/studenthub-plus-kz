@@ -800,11 +800,13 @@ func logAgentTurn(tag, mode string, res chat.AgentLoopResult, err error, replyLe
 	case res.Final:
 		status = "tool"
 	}
-	// expert: no = not asked, denied = asked but not granted or failed (the chat model answered), used = the expert answered
+	// expert: no = not asked, denied = asked but the cap said no, failed = granted but the expert phase failed, used = the expert answered
 	expert := "no"
 	switch {
 	case res.Escalated:
 		expert = "used"
+	case res.ExpertFailed:
+		expert = "failed"
 	case res.ExpertAsked:
 		expert = "denied"
 	}
