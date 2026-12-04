@@ -95,14 +95,22 @@ func TestMixPage(t *testing.T) {
 	if len(page) != 4 || page[0].ID != "c0" || page[1].ID != "o0" || page[3].ID != "o2" || lastO.ID != "o2" || lastC.ID != "c0" || !more {
 		t.Fatalf("page %v", page)
 	}
-	// limit < 4: no lifehack while other posts remain
+	// limit < 4: still one lifehack per page (max(limit/capShare, 1)), never more while other posts remain
 	page, _, c, _ = mix(mk("o", 5), mk("c", 1), 2)
-	if lastC, _ = c.frontier(); len(page) != 2 || page[0].ID != "o0" || page[1].ID != "c0" || lastC == nil {
+	if lastC, _ = c.frontier(); len(page) != 2 || page[0].ID != "c0" || page[1].ID != "o0" || lastC == nil {
 		t.Fatalf("small page %v", page)
 	}
-	page, _, _, _ = mix(mk("o", 5, 6), mk("c", 1), 2)
-	if page[0].ID != "o0" || page[1].ID != "o1" {
+	page, _, _, _ = mix(mk("o", 5, 6), mk("c", 1, 2), 2)
+	if page[0].ID != "c0" || page[1].ID != "o0" {
 		t.Fatalf("small page with others %v", page)
+	}
+	page, _, _, _ = mix(mk("o", 5, 6), mk("c", 1, 2), 3)
+	if len(page) != 3 || page[0].ID != "c0" || page[1].ID != "o0" || page[2].ID != "o1" {
+		t.Fatalf("page of 3 %v", page)
+	}
+	page, _, _, _ = mix(mk("o", 5), mk("c", 1, 2), 1)
+	if len(page) != 1 || page[0].ID != "c0" {
+		t.Fatalf("page of 1 %v", page)
 	}
 	// other posts used up: lifehacks fill the page
 	page, o, _, more = mix(nil, mk("c", 1, 2, 3, 4, 5), 4)

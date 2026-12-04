@@ -380,6 +380,8 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into social_feedback(user_id,kind,post_id) select $1,'not_interested',id from social_posts where user_id=$2`, uid, other)
 		exec(`insert into social_user_topic_aff(user_id,topic_id,score) select $1,id,1 from social_topics where slug='grants'`, uid)
 		exec(`insert into social_user_author_aff(user_id,target,score) values ($1,'u:'||$2::bigint,1)`, uid, other)
+		// another student's learned taste for the deleted author goes too; for anyone else it stays
+		exec(`insert into social_user_author_aff(user_id,target,score) values ($2,'u:'||$1::bigint,1),($2,'ch:1',1)`, uid, other)
 		exec(`insert into social_feed_sessions(id,user_id,algo,ids,sources,reasons,propensity) values (gen_random_uuid(),$1,'rec_v1','{}','{}','{}','{}')`, uid)
 		return nil
 	})
@@ -487,6 +489,12 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 	if launchCount(t, `select count(*) from social_polls p join social_posts s on s.id=p.post_id join social_poll_options o on o.post_id=p.post_id
 		where s.user_id=$1 and p.total=0 and o.votes=0`, other) != 1 {
 		t.Error("poll counters did not follow the deleted student's vote")
+	}
+	if launchCount(t, `select count(*) from social_user_author_aff where target='u:'||$1::bigint`, uid) != 0 {
+		t.Error("another student's affinity to the deleted author survived")
+	}
+	if launchCount(t, `select count(*) from social_user_author_aff where user_id=$1 and target='ch:1'`, other) != 1 {
+		t.Error("another student's other affinity was removed")
 	}
 	if launchCount(t, `select count(*) from reminders where user_id=$1`, other) != 1 {
 		t.Fatal("another user's data removed")

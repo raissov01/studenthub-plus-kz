@@ -96,3 +96,38 @@ func TestSocialRepliesOnUntilSwitchedOff(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The social feed's reply category is offered per student: only while the feed is on, and while a preview list is
+// set only to the students on it (the settings API leaves the key out for everyone else).
+func TestShownForFollowsThePreviewList(t *testing.T) {
+	has := func(list []Category) bool {
+		for _, c := range list {
+			if c == CatSocial {
+				return true
+			}
+		}
+		return false
+	}
+	t.Setenv("FEATURE_SOCIAL_FEED", "false")
+	t.Setenv("SOCIAL_FEED_PREVIEW_USERS", "")
+	if has(ShownFor(5)) {
+		t.Fatal("feed off: social shown")
+	}
+	t.Setenv("FEATURE_SOCIAL_FEED", "true")
+	if !has(ShownFor(5)) || !has(ShownFor(6)) {
+		t.Fatal("open feed: social hidden")
+	}
+	t.Setenv("SOCIAL_FEED_PREVIEW_USERS", " 5 , 7")
+	if !has(ShownFor(5)) || has(ShownFor(6)) {
+		t.Fatalf("preview: in=%v out=%v", has(ShownFor(5)), has(ShownFor(6)))
+	}
+	if _, ok := Defaults().JSON(6).Categories[CatSocial]; ok {
+		t.Fatal("prefs API shows social outside the preview")
+	}
+	if _, ok := Defaults().JSON(5).Categories[CatSocial]; !ok {
+		t.Fatal("prefs API hides social from a preview user")
+	}
+	if len(ShownFor(6)) != len(Categories)-1 {
+		t.Fatalf("only social is hidden: %v", ShownFor(6))
+	}
+}

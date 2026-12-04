@@ -166,11 +166,12 @@ func TestConcurrentSendAndFlushShareAtomicBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(sent(tg)) != 3 || len(inboxTexts(t, uid)) != 24 {
+	// three from the shared budget, and the two social replies (i = 10, 21) from their own SocialDailyCap
+	if len(sent(tg)) != 5 || len(inboxTexts(t, uid)) != 24 {
 		t.Fatalf("sent=%d inbox=%d", len(sent(tg)), len(inboxTexts(t, uid)))
 	}
 	flush(t, now)
-	if len(sent(tg)) != 3 {
+	if len(sent(tg)) != 5 {
 		t.Fatal("same-day flush exceeded cap")
 	}
 }

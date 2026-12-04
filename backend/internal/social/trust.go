@@ -114,17 +114,19 @@ func reportWeight(t Trust) int {
 }
 
 // trustSQL: a merged duplicate (dup_of) is never counted as activity: only channel posts are merged today, and the
-// guard keeps one opportunity from counting twice should student posts ever be merged.
+// guard keeps one opportunity from counting twice should student posts ever be merged. Reactions received are two
+// counts that each start from the student's own rows (social_posts_user / social_comments_user) and read the
+// reactions through social_reactions_post / social_reactions_comment: never a scan of every reaction.
 const trustSQL = `
 select extract(epoch from now() - u.created_at)::float8,
        u.university_verified_at is not null,
        (select count(*) from social_comments where user_id = u.id and status = 'published'),
        (select count(*) from social_posts where user_id = u.id and kind = 'student' and status = 'published' and dup_of is null),
        (select count(*) from social_posts where user_id = u.id and kind = 'student'),
-       (select count(*) from social_reactions r
-          left join social_posts p on p.id = r.post_id
-          left join social_comments c on c.id = r.comment_id
-         where r.user_id <> u.id and coalesce(p.user_id, c.user_id) = u.id and (r.kind = 'like' or (r.kind = 'vote' and r.value = 1))),
+       (select count(*) from social_posts p join social_reactions r on r.post_id = p.id
+         where p.user_id = u.id and r.user_id <> u.id and (r.kind = 'like' or (r.kind = 'vote' and r.value = 1)))
+       + (select count(*) from social_comments c join social_reactions r on r.comment_id = c.id
+         where c.user_id = u.id and r.user_id <> u.id and (r.kind = 'like' or (r.kind = 'vote' and r.value = 1))),
        (select extract(epoch from now() - max(t)) from (
           select max(removed_at) t from social_posts where user_id = u.id
           union all select max(removed_at) from social_comments where user_id = u.id) x)::float8

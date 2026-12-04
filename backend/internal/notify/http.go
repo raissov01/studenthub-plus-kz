@@ -59,10 +59,11 @@ type QuietJSON struct {
 	Timezone string `json:"timezone"`
 }
 
-// JSON renders p for the API.
-func (p Prefs) JSON() PrefsJSON {
+// JSON renders p for the API: the categories the student is offered (ShownFor; CatSocial only while the feed is on for
+// them).
+func (p Prefs) JSON(userID int64) PrefsJSON {
 	cats := map[Category]bool{}
-	for _, c := range Categories {
+	for _, c := range ShownFor(userID) {
 		cats[c] = p.Allows(c)
 	}
 	return PrefsJSON{
@@ -89,7 +90,7 @@ func getPrefs(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "get prefs", err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"prefs": p.JSON()})
+	httpx.JSON(w, http.StatusOK, map[string]any{"prefs": p.JSON(u.ID)})
 }
 
 // prefsPatch: every field optional; only the given ones change.
@@ -179,7 +180,7 @@ func putPrefs(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			log.Printf("notify: reschedule %d: %v", u.ID, err)
 		}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"prefs": p.JSON()})
+	httpx.JSON(w, http.StatusOK, map[string]any{"prefs": p.JSON(u.ID)})
 }
 
 // Reschedule makes the student's held-back messages due at now, so the next outbox run

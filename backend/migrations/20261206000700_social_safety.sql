@@ -124,7 +124,8 @@ begin
 end $$;
 
 -- a post's comment counter moves by the published comment in or out; its distinct commenters (other than the author)
--- are counted again under the post's row lock (an index range of one post's comments)
+-- are counted again under the post's row lock (FOR NO KEY UPDATE: the counters are not a key, so a reaction or a
+-- report inserted with a foreign key to the post is not blocked by it; an index range of one post's comments)
 create or replace function social_comments_count() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -139,7 +140,7 @@ begin
   if tg_op <> 'DELETE' and new.status = 'published' then
     d := d + 1;
   end if;
-  select user_id into owner from social_posts where id = p for update;
+  select user_id into owner from social_posts where id = p for no key update;
   if not found then
     return null; -- the post itself is being deleted
   end if;

@@ -6,6 +6,7 @@ package features
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,33 @@ func Enabled(name string) bool {
 		}
 	}
 	return false
+}
+
+// SocialPreviewUsers is SOCIAL_FEED_PREVIEW_USERS, the accounts the social feed is limited to while it is previewed:
+// nil when the feed is open to everyone. internal/social hides its routes from everyone else; internal/notify hides
+// the feed's notification category from them.
+func SocialPreviewUsers() map[int64]bool {
+	raw := strings.TrimSpace(config.Str("SOCIAL_FEED_PREVIEW_USERS", ""))
+	if raw == "" {
+		return nil
+	}
+	out := map[int64]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		if id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil && id > 0 {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// SocialFeedFor reports whether the social feed is on for the account: FEATURE_SOCIAL_FEED and, while a preview list
+// is set, the account is on it.
+func SocialFeedFor(userID int64) bool {
+	if !Enabled("social_feed") {
+		return false
+	}
+	list := SocialPreviewUsers()
+	return list == nil || list[userID]
 }
 
 // All returns the state of every switch.

@@ -59,8 +59,19 @@ func Rollup(ctx context.Context, tx pgx.Tx, now time.Time) (RollupReport, error)
 	if err := tx.QueryRow(ctx, `select rolled_at from social_rec_state for update`).Scan(&since); err != nil {
 		return rep, err
 	}
-	// rows written by a transaction still open carry an earlier now(): stop a little short of the present
+	// rows written by a transaction still open carry an earlier now(): stop a little short of the present, and
+	// before the start of the oldest writing transaction still open in this database (a long one would otherwise
+	// commit rows behind the mark, and the next pass would never see them). pg_stat_activity shows the sessions of
+	// the app's own role; one it cannot see leaves the 2 s margin.
 	until := now.Add(-2 * time.Second)
+	var oldest *time.Time
+	if err := tx.QueryRow(ctx, `select min(xact_start) from pg_stat_activity
+		where datname = current_database() and backend_xid is not null and pid <> pg_backend_pid()`).Scan(&oldest); err != nil {
+		return rep, err
+	}
+	if oldest != nil && !oldest.After(until) {
+		until = oldest.Add(-time.Microsecond) // its rows carry now() = its start: strictly after the mark
+	}
 	if !until.After(since) {
 		return rep, nil
 	}

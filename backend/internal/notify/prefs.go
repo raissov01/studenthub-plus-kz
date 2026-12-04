@@ -28,7 +28,7 @@ const (
 	CatGroups     Category = "groups"     // study group: class changes and starosta announcements (internal/groups)
 	CatGrades     Category = "grades"     // «Жаңа баға»: a new mark in the Platonus gradebook (internal/platonus/live)
 	// CatSocial: «Студент ағыны: жауаптар», a reply to the student's comment or a comment on their post in the social
-	// feed (internal/social). On by default (switched off in the settings); shown only while FEATURE_SOCIAL_FEED is on.
+	// feed (internal/social). On by default (switched off in the settings); shown only while the feed is on for the student (ShownFor).
 	CatSocial Category = "social"
 	// CatCafe: café pre-order updates (internal/cafe). Transactional and never switchable: only Order sends it,
 	// for an order the student placed (accepted, ready) or to the café's own staff (a new order).
@@ -47,11 +47,12 @@ var Categories = []Category{CatDeadlines, CatDigest, CatEvents, CatMentors, CatM
 // optIn categories are off until the student asks for them (Defaults).
 func (c Category) optIn() bool { return c == CatDigest }
 
-// Shown lists the categories a settings screen offers: CatSocial only while the social feed is on.
-func Shown() []Category {
+// ShownFor lists the categories a settings screen offers the student: CatSocial only while the social feed is on for
+// them (FEATURE_SOCIAL_FEED and, while SOCIAL_FEED_PREVIEW_USERS is set, the student is on that list).
+func ShownFor(userID int64) []Category {
 	out := make([]Category, 0, len(Categories))
 	for _, c := range Categories {
-		if c == CatSocial && !features.Enabled("social_feed") {
+		if c == CatSocial && !features.SocialFeedFor(userID) {
 			continue
 		}
 		out = append(out, c)
@@ -85,6 +86,8 @@ const (
 	DefaultQuietEnd   = 8 * 60
 	DefaultDailyCap   = 3
 	MaxDailyCap       = 3
+	// SocialDailyCap: the social feed's replies (CatSocial) a day, a budget of their own beside DailyCap
+	SocialDailyCap = 3
 )
 
 // Defaults: everything on except the «new opportunities» digest (it is a mass mailing the student has to ask for:
@@ -221,13 +224,24 @@ func EnableCategory(ctx context.Context, q Querier, userID int64, c Category) er
 	return SavePrefs(ctx, q, userID, p)
 }
 
-// sentToday counts direct deliveries and reservations on the Almaty day.
-func sentToday(ctx context.Context, q Querier, userID int64, t time.Time) (int, error) {
+// sentToday counts direct deliveries and reservations on the Almaty day in one budget: the social feed's replies
+// (CatSocial, their own SocialDailyCap) or everything else (the student's DailyCap).
+func sentToday(ctx context.Context, q Querier, userID int64, t time.Time, social bool) (int, error) {
 	start := dayStart(t)
 	var n int
-	err := q.QueryRow(ctx, `select count(*) from notify_sends where user_id = $1 and kind = 'direct' and sent_at >= $2 and sent_at < $3`,
-		userID, start, start.AddDate(0, 0, 1)).Scan(&n)
+	err := q.QueryRow(ctx, `select count(*) from notify_sends where user_id = $1 and kind = 'direct' and sent_at >= $2 and sent_at < $3
+		and (category = 'social') = $4`,
+		userID, start, start.AddDate(0, 0, 1), social).Scan(&n)
 	return n, err
+}
+
+// capOf is the daily budget category c draws from: replies in the social feed have their own SocialDailyCap, so a
+// busy thread cannot crowd deadline reminders out of the student's DailyCap (and the other way round).
+func (p Prefs) capOf(c Category) int {
+	if c == CatSocial {
+		return SocialDailyCap
+	}
+	return min(p.DailyCap, MaxDailyCap)
 }
 
 // RecordSend is retained for imports of historical direct sends. Dispatch reserves sends itself.

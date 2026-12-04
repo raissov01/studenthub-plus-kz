@@ -17,6 +17,7 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/features"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/notify"
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/safego"
 )
 
 // Reply notifications (docs/SOCIAL.md → «Жауап хабарламалары»): when a comment is published (at once, or later by a
@@ -34,8 +35,9 @@ var (
 		_, err := notify.Send(ctx, userID, notify.CatSocial, text, opts)
 		return err
 	}
-	// NotifyAsync runs the notification after the response (tests make it synchronous).
-	NotifyAsync = func(fn func()) { go fn() }
+	// NotifyAsync runs the notification after the response, behind safego (a panic is logged, never kills the
+	// process); tests make it synchronous.
+	NotifyAsync = func(fn func()) { safego.Go("social: notify", fn) }
 	// notifyNow is the clock of the throttle window (tests move it).
 	notifyNow = time.Now
 )

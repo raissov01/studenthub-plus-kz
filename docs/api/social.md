@@ -17,7 +17,8 @@ Seed topics (slug): `grants` (гранттар, стипендия, мобиль
 ## Feed
 `GET /api/social/feed?topic=<slug|all|following>&sort=<hot|new|top>&period=<day|week|month|all>&cursor=<opaque>&limit=20`
 → `{ "posts": [Post], "next_cursor": string|null, "reaction_variant": "votes"|"likes" }`
-- `topic=all` (default) = common feed; `following` = followed topics (falls back to all if none).
+- `topic=all` (default) = common feed; `following` = followed topics (falls back to all if none). When the follows
+  drop to none (or come back) between two pages, the next `following` page starts from the top instead of `400`.
 - hot = Reddit-like: score = (up - down + likes + 2*comments) decayed by age (gravity 1.6, hours+2). Channel posts with a deadline within 14 days get a small boost. Poll votes add 0.5 each, at most 20 of them (+10), also inside the scaled rank.
   In the common feed the rank is scaled by the activity of the author and the topic, and a page holds at most 2 posts of one author per 10 (Deviation 25).
 - Posts of authors the viewer muted and merged duplicates are never listed (Deviations 26, 27).
@@ -155,6 +156,7 @@ section lists what the contract left open and the few places where the closest s
     JPEG (max side 1280 px, metadata dropped). `url` is `/api/social/images/<name>.jpg`, public once its post is
     published (`Cache-Control: public, max-age=300`). Image reads have their own rate budget, separate from the
     JSON reads. An image belongs to one post; uploads never attached are removed after a day. 20 uploads per hour.
+    A TL0 account is refused at upload time (`403 trust_locked` / `trust_demoted`), before anything is stored.
 14. **Reports.** One report per student and item (repeats are accepted and ignored), `note` ≤ 500 characters,
     20 reports a day. Reporting your own item is `400 own_item`. After a moderator's decision the earlier reports no
     longer count towards the next auto-hide. Which reports count and the nine reasons: Deviation 30.
@@ -188,7 +190,7 @@ section lists what the contract left open and the few places where the closest s
 21. **Table names** carry the `social_` prefix: `social_topics`, `social_topic_follows`, `social_channels`,
     `social_posts`, `social_comments`, `social_reactions`, `social_reports`, `social_images`.
 22. **Common feed balance.** In the common feed (`topic=all`, and `topic=following` without follows) the `lifehacks`
-    topic is held to at most a quarter of each page (`limit / 4`, rounded down) while posts of other topics remain;
+    topic is held to at most a quarter of each page (`max(limit / 4, 1)`: one on a page of 1–7) while posts of other topics remain;
     the held-back lifehacks come on later pages, and once the other topics are used up they fill the pages. The
     cursor of the common feed carries two positions (other topics, lifehacks), so paging still shows every post once;
     it is `400` on a topic listing and the other way round. `topic=lifehacks` is not capped. See also 24.
@@ -260,8 +262,11 @@ section lists what the contract left open and the few places where the closest s
     the auto-hide only when the reporter's account is at least 7 days old (`moderation.CountedReporter`, the rule
     of the shared report queue); a counted report weighs 1, or 2 for a TL2 member. A student item is hidden
     (`pending`, `hold_reason: "reports"`) once the counted weight reaches `SOCIAL_REPORTS_HIDE` (3), or after one counted
-    report of an urgent reason (`bullying`, `personal_data`, `self_harm`). Uncounted reports are stored and shown in
-    the queue. A channel post (`kind=channel`) is never hidden by reports: it stays published and enters the queue
+    report of an urgent reason (`bullying`, `personal_data`, `self_harm`) whose reporter is trusted with an instant
+    hide: trust level 1 or more and not a reporter whose last 3 decided reports were all rejected (stored as
+    `social_reports.instant`; a decision sets `outcome`: `upheld` for a removal, `rejected` for a publish or a reversed
+    appeal). Any other urgent report counts as an ordinary weighted report, and the still-published item enters the
+    queue first with `urgent: true, flagged: true`. Uncounted reports are stored and shown in the queue. A channel post (`kind=channel`) is never hidden by reports: it stays published and enters the queue
     with `flagged: true` until a moderator decides. Reports on an item that is already pending are stored too (so the
     queue shows an urgent reason). The reporter gets a receipt in notifications (category `moderation`: «Шағымыңыз
     қабылданды», then the outcome once a moderator decides); the reporter's name is never shown to the author.
@@ -314,8 +319,10 @@ route below and `topic=foryou` answer 404 and the client hides the tab. Algorith
   `opp_deadline`, `cohort_fac`, `cohort_course`, `uni_trend`, `popular`, `explore_new`, `explore_topic`. The texts are the
   sentence after «Неге көрсетілді:» / «Почему показано:». `why` is absent when no true reason exists (the post is
   simply recent) and on posts shown again after the fresh ones ran out.
-- The cursor is `session + offset`: pages of one session never repeat or shift. It is `400` in any other listing, and
-  a hot/new/top cursor is `400` here. A cursor whose session expired (1 hour) starts a new ranking from its first page.
+- The cursor is `session + offset`: pages of one session never repeat or shift. It is `400` in any other listing; a
+  hot cursor here starts the ranking from the top (it still pages the hot feed for a student with personalization
+  off); any other cursor is `400`. Posts carry `poll` and `also_in` as in the common feed; an author the student
+  mutes in the middle of a session is left out of the session's later pages. A cursor whose session expired (1 hour) starts a new ranking from its first page.
   The viewer's own posts are never recommended, nor posts of a muted channel or student (Deviation 26), merged
   duplicates (`dup_of`, Deviation 27) or posts that are not published (a TL0 post held for a moderator included). A post removed after the ranking drops out of its page, so a page may
   be shorter than `limit`.
@@ -325,10 +332,13 @@ route below and `topic=foryou` answer 404 and the client hides the tab. Algorith
 `POST /api/social/impressions` (login) body `{ "session_id": uuid, "surface"?: "post", "items": [ { "post_id": uuid,
 "dwell_ms": int, "opened": bool } ] }` → `204`. 1…50 items; `dwell_ms` is the time the post was visible since the
 previous batch (the server adds it up, at most 60 000 per post and session). `session_id` is the feed session of the
-«Сен үшін» answer, or any client-made uuid for another list; `surface: "post"` marks the post page. Position, source,
-reason and propensity are taken from the session on the server — extra fields are ignored; a post that is not in the
-named session is skipped. Own posts and unpublished posts are not logged. Nothing is stored for a student with
-personalization off (still `204`). Budget: `SOCIAL_IMPRESSIONS_PER_MIN` (30) per student, on top of the write guard.
+«Сен үшін» answer, or any client-made uuid for another list; another student's feed session is `400`. `surface:
+"post"` marks the post page. Position, source, reason and propensity are taken from the session on the server — extra
+fields are ignored; a post that is not in the named session is skipped. Own posts and unpublished posts are not
+logged. Nothing is stored for a student with personalization off (still `204`). Guard: allowed Origin, signed in, not
+blocked, then its own budget `SOCIAL_IMPRESSIONS_PER_MIN` (20 batches a minute per student) — not counted against
+`RATE_WRITE_PER_MIN`, neither per account nor per IP. At most `SOCIAL_IMPRESSIONS_PER_DAY` (5000) rows a student in
+24 hours, then `429 daily_limit`.
 
 `POST /api/social/posts/{id}/hide`, `DELETE /api/social/posts/{id}/hide` (login) → `{ "hidden": bool }` — «Қызық емес»
 and its undo. The post leaves the student's «Сен үшін»; `404` for a post that is not published. It is not a mute: the

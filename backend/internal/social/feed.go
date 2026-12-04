@@ -567,6 +567,7 @@ func diverse(page []Post, p Post) bool {
 func mixPage(sort string, streams []*stream, limit int) (page []Post, more bool) {
 	page = []Post{}
 	capped := 0
+	capMax := max(limit/capShare, 1) // a short page (limit 1–3) still takes one capped post
 	for _, s := range streams {
 		s.taken = map[string]bool{}
 	}
@@ -583,7 +584,7 @@ func mixPage(sort string, streams []*stream, limit int) (page []Post, more bool)
 		var from *stream
 		for strict := true; best == nil; strict = false {
 			for _, s := range streams {
-				if s.capped && capped >= limit/capShare && others(s) {
+				if s.capped && capped >= capMax && others(s) {
 					continue
 				}
 				head, full := true, s.ahead() >= maxAhead
@@ -736,9 +737,15 @@ func feed(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			}
 			where = append(where, "p.topic_id = "+arg(id))
 		}
-		// a cursor belongs to the kind of listing it came from
+		// a cursor belongs to the kind of listing it came from. «following» changes kind when the student's follows
+		// drop to none (or come back) between two pages: that listing starts again from the top
 		if cur != nil && cur.Mix != common {
-			return refuse("bad_request", http.StatusBadRequest)
+			if topic != "following" {
+				return refuse("bad_request", http.StatusBadRequest)
+			}
+			cur = nil
+			now = time.Now().Truncate(time.Microsecond)
+			args[1], args[2] = now, almatyDate(now)
 		}
 		if sort == "top" && interval != "" {
 			where = append(where, "p.created_at >= "+arg(now)+"::timestamptz - "+arg(interval)+"::interval")

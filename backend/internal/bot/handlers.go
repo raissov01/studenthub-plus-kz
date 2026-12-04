@@ -580,7 +580,7 @@ func (s *session) settingsView(p notify.Prefs) (string, [][]Button) {
 	L := s.L()
 	start, end := notify.Clock(p.QuietStart), notify.Clock(p.QuietEnd)
 	var kb [][]Button
-	for _, c := range notify.Shown() {
+	for _, c := range notify.ShownFor(s.user.ID) {
 		mark := "✓ "
 		if !p.Allows(c) {
 			mark = "✗ "
@@ -616,7 +616,7 @@ func (s *session) toggleSetting(ctx context.Context, key string) error {
 	}
 	if key == "quiet" {
 		p.QuietEnabled = !p.QuietEnabled
-	} else if c := notify.Category(key); slices.Contains(notify.Categories, c) {
+	} else if c := notify.Category(key); slices.Contains(notify.ShownFor(s.user.ID), c) {
 		p.On[c] = !p.Allows(c)
 	} else {
 		return errUnknownSetting

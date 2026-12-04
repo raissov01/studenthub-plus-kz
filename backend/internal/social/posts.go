@@ -270,6 +270,15 @@ func uploadImage(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		fail(w, r, "consent_required", http.StatusForbidden)
 		return
 	}
+	// a TL0 account may not attach images: refused before the upload is read or stored (and before the hourly budget)
+	trust, err := trustOf(r.Context(), u)
+	if respond(w, r, "trust", err) {
+		return
+	}
+	if !limitsOf(trust).Images {
+		fail(w, r, lockedCode(trust), http.StatusForbidden)
+		return
+	}
 	if ok, _ := ratelimit.Allow(r.Context(), "soc:img:u:"+strconv.FormatInt(u.ID, 10), config.Int("SOCIAL_IMAGES_PER_HOUR", 20), time.Hour); !ok {
 		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
 		return
@@ -422,7 +431,11 @@ func registerAccountHooks() {
 				or c.id in (select root from below where user_id is distinct from $1))`, userID, Deleted); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `delete from social_comments c where c.user_id = $1 and c.status <> 'removed'`, userID)
+		if _, err := tx.Exec(ctx, `delete from social_comments c where c.user_id = $1 and c.status <> 'removed'`, userID); err != nil {
+			return err
+		}
+		// what «Сен үшін» learned about other students' taste for this author (their own rows go with the account)
+		_, err = tx.Exec(ctx, `delete from social_user_author_aff where target = 'u:' || $1::bigint`, userID)
 		return err
 	})
 	for section, q := range map[string]string{
@@ -431,8 +444,10 @@ func registerAccountHooks() {
 		"socialReactions":    "select * from social_reactions where user_id = app_user_id() order by id",
 		"socialTopicFollows": "select * from social_topic_follows where user_id = app_user_id() order by created_at",
 		"socialReports":      "select * from social_reports where reporter_id = app_user_id() order by id",
-		"socialImages":       "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
-		"socialNotifyLast":   "select post_id, sent_at from social_notify_last where user_id = app_user_id() order by sent_at",
+		// the student's appeals; who decided one (another account's id) is not the student's data
+		"socialAppeals":    "select id, post_id, comment_id, note, status, decided_at, created_at from social_appeals where user_id = app_user_id() order by id",
+		"socialImages":     "select id, post_id, name, w, h, bytes, created_at from social_images where user_id = app_user_id() order by created_at",
+		"socialNotifyLast": "select post_id, sent_at from social_notify_last where user_id = app_user_id() order by sent_at",
 		// another student's account id is not the exporter's data: only whether a mute is of a student
 		"socialMutes":     "select id, channel_id, muted_user_id is not null as muted_student, created_at from social_mutes where user_id = app_user_id() order by created_at",
 		"socialPollVotes": "select * from social_poll_votes where user_id = app_user_id() order by created_at",

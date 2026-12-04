@@ -74,6 +74,9 @@ func TestEveryMutationHasWriteGuard(t *testing.T) {
 	// per-IP one (a class behind one NAT); internal/exam TestRunnerWriteGuard covers origin, block and budget
 	exceptions := map[string]bool{"POST /api/telegram": true, "POST /api/cafe/kaspi/webhook": true,
 		"POST /api/exam/runs/{runId}/start": true,
+		// the feed's impressions log (social.beacon): the same Origin guard and its own per-user budget instead of the
+		// shared one, so a campus NAT does not spend reactions on it; internal/social TestImpressionsBudgetCapAndSession
+		"POST /api/social/impressions": true,
 		// the WhatsApp transport: no browser, a shared secret (internal/wabot TestInternalSecretGuard)
 		"POST /api/internal/wa/message": true, "POST /api/internal/wa/outbox": true, "POST /api/internal/wa/gone": true, "POST /api/internal/wa/outbox/ack": true, "POST /api/exam/attempts/{id}/sync": true, "POST /api/exam/runs/{runId}/submit": true}
 	seen := map[string]bool{}

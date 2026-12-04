@@ -14,6 +14,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -23,7 +24,6 @@ import (
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
-	"github.com/raissov01/studenthub-plus-kz/backend/internal/ratelimit"
 )
 
 // TopicForYou is the topic value of the personalized tab.
@@ -360,7 +360,12 @@ func loadSession(ctx context.Context, tx pgx.Tx, userID int64, id string, now ti
 func forYouPage(ctx context.Context, userID int64, rawCursor string, limit int) (posts []Post, next *string, sid string, handled bool, err error) {
 	cur, ok := decodeRecCursor(rawCursor)
 	if !ok {
-		return nil, nil, "", true, refuse("bad_request", http.StatusBadRequest)
+		// a cursor of the common feed (the tab was switched, or personalization came on between pages): start the
+		// ranking from the top. Anything else is a tampered cursor.
+		if _, isHot := decodeCursor(rawCursor, "hot"); !isHot {
+			return nil, nil, "", true, refuse("bad_request", http.StatusBadRequest)
+		}
+		cur = nil
 	}
 	now := time.Now().Truncate(time.Microsecond)
 	w := Weights()
@@ -400,9 +405,10 @@ func forYouPage(ctx context.Context, userID int64, rawCursor string, limit int) 
 			return nil
 		}
 		ids := sess.IDs[off:end]
-		// hydrate: only what is still published (a post removed since the ranking just drops out of its page)
+		// hydrate: only what is still published (a post removed since the ranking just drops out of its page), and not
+		// by an author the student muted since the ranking was made (mutedClause: $1 is the student)
 		args := []any{userID, now, almatyDate(now), ids}
-		rows, err := tx.Query(ctx, `select `+postColumns+postFrom+` where p.id = any($4::uuid[]) and p.status = 'published'`, args...)
+		rows, err := tx.Query(ctx, `select `+postColumns+postFrom+` where p.id = any($4::uuid[]) and p.status = 'published' and `+mutedClause, args...)
 		if err != nil {
 			return err
 		}
@@ -439,7 +445,14 @@ func forYouPage(ctx context.Context, userID int64, rawCursor string, limit int) 
 			c := encodeRecCursor(sess.ID, end)
 			next = &c
 		}
-		return attachImages(ctx, tx, posts)
+		// the same attachments as the common feed: images, the channels a merged duplicate also ran in, the poll
+		if err := attachImages(ctx, tx, posts); err != nil {
+			return err
+		}
+		if err := attachAlso(ctx, tx, posts); err != nil {
+			return err
+		}
+		return attachPolls(ctx, tx, posts, userID)
 	})
 	return posts, next, sid, handled, err
 }
@@ -485,29 +498,46 @@ func logImpressions(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		items[it.PostID] = item{min(cur.dwell+int(min(it.DwellMS, maxDwellMS)), maxDwellMS), cur.opened || it.Opened}
 	}
 	ctx := r.Context()
-	if ok, retry := ratelimit.Allow(ctx, "soc:imp:u:"+strconv.FormatInt(u.ID, 10), config.Int("SOCIAL_IMPRESSIONS_PER_MIN", 30), time.Minute); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
-		return
-	}
 	now := time.Now()
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		if on, err := personalized(ctx, tx, u.ID); err != nil || !on {
 			return err
 		}
-		// the session, when it is this student's: where each post stood and why
+		// the session: a server ranking must be this student's own (another student's session id is refused); an
+		// id the server does not know is the client's id for a list it did not rank (the common feed, a topic, the
+		// post page)
 		pos := map[string]int{}
+		var owner int64
 		var ids, sources, reasons []string
 		var prop []float32
-		err := tx.QueryRow(ctx, `select ids::text[], sources, reasons, propensity from social_feed_sessions where id = $1::uuid and user_id = $2`,
-			in.SessionID, u.ID).Scan(&ids, &sources, &reasons, &prop)
+		err := tx.QueryRow(ctx, `select user_id, ids::text[], sources, reasons, propensity from social_feed_sessions where id = $1::uuid`,
+			in.SessionID).Scan(&owner, &ids, &sources, &reasons, &prop)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if err == nil && owner != u.ID {
+			return refuse("bad_request", http.StatusBadRequest)
+		}
+		// at most SOCIAL_IMPRESSIONS_PER_DAY (5000) rows a day per student: past it a batch is refused
+		var today int
+		if err := tx.QueryRow(ctx, `select count(*) from social_impressions where user_id = $1 and seen_at > $2::timestamptz - interval '1 day'`,
+			u.ID, now).Scan(&today); err != nil {
+			return err
+		}
+		if today >= config.Int("SOCIAL_IMPRESSIONS_PER_DAY", 5000) {
+			return refuse("daily_limit", http.StatusTooManyRequests)
 		}
 		for i, id := range ids {
 			pos[id] = i
 		}
-		for id, it := range items {
+		// in id order: two batches of one student touching the same rows lock them in the same order (no deadlock)
+		order := make([]string, 0, len(items))
+		for id := range items {
+			order = append(order, id)
+		}
+		slices.Sort(order)
+		for _, id := range order {
+			it := items[id]
 			surface := "feed"
 			var position *int16
 			var source, reason *string

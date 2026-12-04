@@ -181,6 +181,10 @@ func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			if err != nil {
 				return err
 			}
+			// the reports that led to the removal were wrong after all (instantReporter counts them as rejected)
+			if _, err := tx.Exec(ctx, `update social_reports set outcome = 'rejected' where `+tables[target][1]+` = $1::uuid and outcome = 'upheld'`, id); err != nil {
+				return err
+			}
 			rcs = append(rcs, d.receipts()...)
 			if target == "comment" {
 				pubComment = id

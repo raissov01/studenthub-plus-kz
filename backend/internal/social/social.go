@@ -110,7 +110,7 @@ func Routes(mux httpx.Router) {
 	h("POST /api/social/mutes", write(mute))
 	h("DELETE /api/social/mutes", write(unmute))
 	// «Сен үшін» (FEATURE_SOCIAL_REC; rec*.go): each answers 404 while that switch is off
-	h("POST /api/social/impressions", write(logImpressions))
+	h("POST /api/social/impressions", beacon(logImpressions))
 	h("POST /api/social/posts/{id}/hide", write(hidePost(true)))
 	h("DELETE /api/social/posts/{id}/hide", write(hidePost(false)))
 	h("GET /api/social/settings", read(signedIn(getRecSettings)))
@@ -127,19 +127,7 @@ func Routes(mux httpx.Router) {
 // ---------- guards ----------
 
 // previewUsers is SOCIAL_FEED_PREVIEW_USERS: nil when the feed is open to everyone.
-func previewUsers() map[int64]bool {
-	raw := strings.TrimSpace(config.Str("SOCIAL_FEED_PREVIEW_USERS", ""))
-	if raw == "" {
-		return nil
-	}
-	out := map[int64]bool{}
-	for _, part := range strings.Split(raw, ",") {
-		if id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil && id > 0 {
-			out[id] = true
-		}
-	}
-	return out
-}
+func previewUsers() map[int64]bool { return features.SocialPreviewUsers() }
 
 // allowed reports whether the caller may see the feed at all (the preview list, when one is set).
 func allowed(u *auth.User) bool {
@@ -201,6 +189,38 @@ func write(fn auth.Handler) http.HandlerFunc {
 			}
 		}
 		inner(w, r)
+	}
+}
+
+// beacon guards the impressions log, a background write the feed sends every few seconds: the preview list (404
+// outside it, like write), an allowed Origin (CSRF), signed in, not blocked, then its own per-account budget
+// SOCIAL_IMPRESSIONS_PER_MIN (20 batches a minute). It is not counted against RATE_WRITE_PER_MIN, neither per account
+// nor per IP: students behind one campus NAT address must not spend each other's reactions and comments on it.
+func beacon(fn auth.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if previewUsers() != nil {
+			var u *auth.User
+			if r, u = auth.Touch(w, r); !allowed(u) {
+				notFound(w, r)
+				return
+			}
+		}
+		if !auth.OriginAllowed(r) {
+			httpx.Error(w, r, http.StatusForbidden, "bad_origin", auth.MsgOrigin)
+			return
+		}
+		auth.Need(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
+			if u.Blocked {
+				httpx.Error(w, r, http.StatusForbidden, "account_restricted", auth.MsgBlocked)
+				return
+			}
+			if ok, retry := ratelimit.Allow(r.Context(), "soc:imp:u:"+strconv.FormatInt(u.ID, 10), config.Int("SOCIAL_IMPRESSIONS_PER_MIN", 20), time.Minute); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+				httpx.Error(w, r, http.StatusTooManyRequests, "rate_limited", httpx.MsgSlow)
+				return
+			}
+			fn(w, r, u)
+		})(w, r)
 	}
 }
 

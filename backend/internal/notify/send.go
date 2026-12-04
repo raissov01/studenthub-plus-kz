@@ -391,12 +391,37 @@ func (d *Dispatcher) dispatch(ctx context.Context, userID int64, kind string, on
 					deferUntil = nextDay(now, prefs)
 				}
 			} else if kind == "direct" {
-				n, err := sentToday(ctx, tx, userID, now)
+				// two budgets: the social feed's replies and everything else. A message whose budget is spent waits
+				// for tomorrow; the other budget's messages still go out today.
+				shared, err := sentToday(ctx, tx, userID, now, false)
 				if err != nil {
 					return err
 				}
-				if n >= min(prefs.DailyCap, MaxDailyCap) {
-					deferUntil = nextDay(now, prefs)
+				social, err := sentToday(ctx, tx, userID, now, true)
+				if err != nil {
+					return err
+				}
+				var keep []queued
+				var hold []int64
+				for _, q := range eligible {
+					n := shared
+					if q.category == CatSocial {
+						n = social
+					}
+					if n >= prefs.capOf(q.category) {
+						hold = append(hold, q.id)
+					} else {
+						keep = append(keep, q)
+					}
+				}
+				if len(hold) > 0 {
+					if _, err := tx.Exec(ctx, `update notify_outbox set not_before=$2 where id=any($1)`, hold, nextDay(now, prefs)); err != nil {
+						return err
+					}
+					res.Deferred += len(hold)
+				}
+				if eligible = keep; len(eligible) == 0 {
+					return nil
 				}
 			}
 		}
@@ -534,9 +559,9 @@ func (d *Dispatcher) Flush(ctx context.Context, now time.Time) (*FlushResult, er
 	res.Dropped += int(tag.RowsAffected())
 	for _, uid := range users {
 		for _, kind := range []string{"direct", "digest"} {
-			// At most three direct calls and one digest can reserve a slot. One extra pass
-			// moves the remaining items to tomorrow (or records a known rejection retry).
-			for i := 0; i <= MaxDailyCap; i++ {
+			// At most three direct calls of each budget (shared, social) and one digest can reserve a
+			// slot. One extra pass moves the remaining items to tomorrow (or records a known rejection retry).
+			for i := 0; i <= MaxDailyCap+SocialDailyCap; i++ {
 				part, sent, err := d.dispatch(ctx, uid, kind, 0, now)
 				res.add(part)
 				if err != nil {

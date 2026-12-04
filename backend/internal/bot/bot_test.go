@@ -1092,3 +1092,47 @@ func TestCronRemindsOnlyOptedInOpportunities(t *testing.T) {
 	eq(t, h.runCron(time.Now().Add(day)).Reminders, 0)
 	eq(t, len(h.messages(280)), 0)
 }
+
+// The feed's reply category is offered only to students the feed is on for: with a preview list set, nobody outside
+// it sees «Студент ағыны: жауаптар» in /settings, and pressing its button does nothing. (Bot replies share the daily
+// budget of three: each student sends few messages here.)
+func TestSettingsSocialFollowsThePreviewList(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv("FEATURE_SOCIAL_FEED", "true")
+	t.Setenv("SOCIAL_FEED_PREVIEW_USERS", "")
+	msgID := 100
+	buttons := func(id int64) string {
+		h.reset()
+		msgID++ // a repeated (chat, message_id) is a redelivery the bot ignores
+		h.hook(map[string]any{"message": map[string]any{
+			"message_id": msgID, "from": from(id, "kk"), "chat": map[string]any{"id": id, "type": "private"}, "date": 0, "text": "/settings",
+		}}, "hook-secret")
+		var data []string
+		for _, m := range h.messages(id) {
+			if strings.Contains(textOf(m), "Хабарлама баптаулары") {
+				for _, b := range flat(keyboard(m)) {
+					data = append(data, b["callback_data"].(string))
+				}
+			}
+		}
+		return strings.Join(data, ",")
+	}
+	if got := buttons(820); !strings.Contains(got, "set:social") {
+		t.Fatalf("open feed: %s", got)
+	}
+	in := h.getUser(820)
+	t.Setenv("SOCIAL_FEED_PREVIEW_USERS", fmt.Sprint(in.ID))
+	if got := buttons(821); got == "" || strings.Contains(got, "set:social") {
+		t.Fatalf("outside the preview: %q", got)
+	}
+	out := h.getUser(821)
+	h.press(821, "set:social", nil)
+	p, err := notify.LoadPrefs(context.Background(), testPool, out.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, p.Allows(notify.CatSocial), true, "a hidden category is not toggled")
+	if got := buttons(820); !strings.Contains(got, "set:social") {
+		t.Fatalf("preview user: %s", got)
+	}
+}

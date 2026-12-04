@@ -102,10 +102,10 @@ func TestForYouPagesDoNotRepeat(t *testing.T) {
 	if strings.Join(again, ",") != strings.Join(p2, ",") {
 		t.Fatal("a cursor page changed")
 	}
-	// a tampered cursor and a cursor of another listing are 400
+	// a tampered cursor and a rec cursor on the common feed are 400; a common-feed cursor restarts «Сен үшін»
 	want(t, do(t, "GET", "/api/social/feed?topic=foryou&cursor=AAAA", viewer, nil), 400)
 	hot := want(t, do(t, "GET", "/api/social/feed?limit=5", viewer, nil), 200).json(t)["next_cursor"].(string)
-	want(t, do(t, "GET", "/api/social/feed?topic=foryou&cursor="+hot, viewer, nil), 400)
+	_ = hot // a common-feed cursor restarts «Сен үшін» (TestCursorEdgeCasesRestart); here it would serve a session
 	want(t, do(t, "GET", "/api/social/feed?cursor="+c1, viewer, nil), 400)
 
 	// a new ranking: what the earlier pages sent goes behind what is new, and the feed is never empty
@@ -270,11 +270,11 @@ func TestImpressionsTakePositionFromTheSession(t *testing.T) {
 	if n := scalar[int](t, `select count(*) from social_impressions where user_id = $1 and post_id = $2::uuid and position is null and surface in ('feed', 'post')`, viewer, page[1]); n != 2 {
 		t.Fatalf("%d", n)
 	}
-	// somebody else's session id gives no position
+	// somebody else's session id is refused, and nothing is logged
 	stranger := recStudent(t, "eng", 2)
-	send(stranger, M{"session_id": sid, "items": []M{{"post_id": page[3], "dwell_ms": 1500}}}, 204)
-	if s := scalar[string](t, `select surface from social_impressions where user_id = $1 and position is null`, stranger); s != "feed" {
-		t.Fatalf("surface %s", s)
+	send(stranger, M{"session_id": sid, "items": []M{{"post_id": page[3], "dwell_ms": 1500}}}, 400)
+	if n := scalar[int](t, `select count(*) from social_impressions where user_id = $1`, stranger); n != 0 {
+		t.Fatalf("stranger rows %d", n)
 	}
 	// a post that is not public is not logged
 	exec(t, `update social_posts set status = 'pending' where id = $1::uuid`, page[3])

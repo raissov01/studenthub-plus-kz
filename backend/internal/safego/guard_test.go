@@ -11,9 +11,9 @@ import (
 )
 
 // TestNoBareGoStatements keeps every background goroutine of the server behind Go (a panic in a bare one kills the
-// API process). internal/social is changed on other branches and is not covered yet.
+// API process).
 func TestNoBareGoStatements(t *testing.T) {
-	skip := map[string]bool{"safego": true, "social": true, "testdb": true}
+	skip := map[string]bool{"safego": true, "testdb": true}
 	fset := token.NewFileSet()
 	var bare []string
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {

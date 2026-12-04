@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -375,6 +377,7 @@ func do(t *testing.T, method, path string, uid int64, body any, header ...string
 
 func TestPrefsAPI(t *testing.T) {
 	testdb.Need(t)
+	t.Setenv("FEATURE_SOCIAL_FEED", "true") // the social category is listed only while the feed is on (ShownFor)
 	uid, _ := newUser(t)
 	if w := do(t, "GET", "/api/me/notifications", 0, nil); w.Code != 401 {
 		t.Fatalf("anonymous: %d", w.Code)
@@ -635,5 +638,49 @@ func TestCafeOrderWithoutBotIsInboxOnly(t *testing.T) {
 	}
 	if count(t, `select count(*) from notifications where user_id=$1 and category='cafe'`, uid) != 1 {
 		t.Fatal("no inbox row")
+	}
+}
+
+// Replies in the social feed have their own daily budget (SocialDailyCap): a busy thread cannot spend the student's
+// DailyCap, so a deadline reminder still goes out, and deadlines do not spend the replies' budget either. Quiet hours
+// apply to both.
+func TestSocialHasItsOwnBudget(t *testing.T) {
+	testdb.Need(t)
+	uid, tg := newUser(t)
+	noon := at(12, 0)
+	for i := 0; i < SocialDailyCap; i++ {
+		if r := send(t, uid, CatSocial, fmt.Sprintf("reply %d", i), noon.Add(time.Duration(i)*time.Minute)); r != Sent {
+			t.Fatalf("reply %d: %s", i, r)
+		}
+	}
+	if r := send(t, uid, CatSocial, "reply over", noon.Add(10*time.Minute)); r != Queued {
+		t.Fatalf("reply past its budget: %s", r)
+	}
+	if ok, err := DeliverableNow(ctx(), mustPool(t), uid, CatSocial, noon.Add(11*time.Minute)); ok || err != nil {
+		t.Fatalf("social deliverable past its budget: %v %v", ok, err)
+	}
+	if ok, err := DeliverableNow(ctx(), mustPool(t), uid, CatDeadlines, noon.Add(11*time.Minute)); !ok || err != nil {
+		t.Fatalf("deadlines held by the replies: %v %v", ok, err)
+	}
+	for i := 0; i < DefaultDailyCap; i++ {
+		if r := send(t, uid, CatDeadlines, fmt.Sprintf("deadline %d", i), noon.Add(time.Duration(20+i)*time.Minute)); r != Sent {
+			t.Fatalf("deadline %d after three replies: %s", i, r)
+		}
+	}
+	if r := send(t, uid, CatDeadlines, "deadline over", noon.Add(30*time.Minute)); r != Queued {
+		t.Fatalf("deadline past its budget: %s", r)
+	}
+	if n := len(sent(tg)); n != SocialDailyCap+DefaultDailyCap {
+		t.Fatalf("sent today: %d", n)
+	}
+	// the next morning both held messages go out in one run
+	flush(t, at(9, 0).AddDate(0, 0, 1))
+	s := sent(tg)
+	if len(s) != SocialDailyCap+DefaultDailyCap+2 || !slices.Contains(s, "reply over") || !slices.Contains(s, "deadline over") {
+		t.Fatalf("next day: %v", s)
+	}
+	// quiet hours hold a reply like any other message
+	if r := send(t, uid, CatSocial, "night reply", at(23, 30).AddDate(0, 0, 1)); r != Queued {
+		t.Fatalf("reply in quiet hours: %s", r)
 	}
 }
