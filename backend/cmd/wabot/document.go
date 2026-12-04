@@ -35,8 +35,13 @@ func (t boundedMediaTransport) RoundTrip(r *http.Request) (*http.Response, error
 	response.Body = mediaBody{io.LimitReader(response.Body, limit+1), response.Body}
 	return response, nil
 }
+
+// mediaClientTimeout bounds one media request. Uploads set it: a 2.8 MB document from the outbox twice did not reach
+// WhatsApp from the production server in 20 s. Downloads keep their own shorter context deadlines.
+const mediaClientTimeout = 2 * time.Minute
+
 func boundedMediaClient() *http.Client {
-	return &http.Client{Transport: boundedMediaTransport{http.DefaultTransport}, Timeout: 20 * time.Second}
+	return &http.Client{Transport: boundedMediaTransport{http.DefaultTransport}, Timeout: mediaClientTimeout}
 }
 func (w *WA) enrichDocument(in Incoming) Incoming {
 	doc := in.documentMessage
