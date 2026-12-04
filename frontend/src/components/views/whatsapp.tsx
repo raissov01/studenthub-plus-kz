@@ -124,7 +124,7 @@ function WhatsAppSettings_() {
           </>
         ) : (
           <>
-            <p className="small muted">{tt('SIVA ботымен WhatsApp-та сөйлесіңіз: кесте, дедлайндар, бағалар.', 'Общайтесь с ботом SIVA в WhatsApp: расписание, дедлайны, оценки.')}</p>
+            <p className="small muted">{tt('SIVA ботымен WhatsApp-та сөйлесіңіз: кесте, мерзімдер, бағалар.', 'Общайтесь с ботом SIVA в WhatsApp: расписание, дедлайны, оценки.')}</p>
             <button type="button" className="btn" id="waStart" disabled={busy} onClick={issue}>{tt('WhatsApp қосу', 'Подключить WhatsApp')}</button>
           </>
         )}

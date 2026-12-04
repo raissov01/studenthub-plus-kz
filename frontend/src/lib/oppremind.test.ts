@@ -8,7 +8,7 @@ test("only an opportunity the student switched on shows up in the calendar; savi
   // nothing chosen: the catalogue is not the calendar
   assert.equal(catalogueVisible("opp:a", {}, false), false);
   assert.equal(catalogueVisible("opp:a", undefined, false), false);
-  // «Дедлайнды еске сал» on
+  // «Мерзімді еске сал» on
   assert.equal(catalogueVisible("opp:a", { a: true }, false), true);
   // switched off again (false or removed)
   assert.equal(catalogueVisible("opp:a", { a: false }, false), false);

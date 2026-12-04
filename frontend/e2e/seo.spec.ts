@@ -51,8 +51,19 @@ test('the landing carries valid JSON-LD: Organization, WebSite, WebApplication, 
   expect(org.alternateName).toEqual(expect.arrayContaining(['Сива', 'Siva']));
 });
 
-// Open: an unknown path is answered after the shell has streamed (HTTP 200) and Next does not put the not-found page's robots
-// into that head, so it is not noindex yet. Only the known private screens are checked here.
+// an unknown path is a real HTTP 404 (src/proxy.ts) and the not-found page says noindex
+test('an unknown path answers 404 with noindex and its own title', async ({ request }) => {
+  for (const p of ['/no-such-page-xyz', '/grants/nope', '/a/b/c']) {
+    const r = await request.get(p);
+    expect(r.status(), p).toBe(404);
+    const html = await r.text();
+    expect(html, p).toMatch(/<meta name="robots" content="[^"]*noindex/i);
+    expect(html, p).toContain('Бет табылмады');
+  }
+  // the real pages are untouched
+  for (const p of ['/', '/grants', '/welcome', '/quiz']) expect((await request.get(p)).status(), p).not.toBe(404);
+});
+
 test('private and share pages are noindex; public pages are not', async ({ request }) => {
   const noindex = async (path: string) => /<meta name="robots" content="[^"]*noindex/i.test(await (await request.get(path)).text());
   for (const p of ['/profile', '/calendar', '/admin', '/employer', '/wa-link']) expect(await noindex(p), p).toBe(true);

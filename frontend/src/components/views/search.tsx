@@ -12,7 +12,7 @@ import { searchModules } from '@/lib/nav';
 import { useApp } from '@/components/app';
 import { Chip, Empty, Heart, Icon, Row } from '@/components/ui';
 import { PinButton } from '@/components/views/calendar';
-import { useFeature } from '@/components/views/common';
+import { ContentLangNote, useFeature } from '@/components/views/common';
 import { SearchRow } from '@/components/views/home';
 import { MarketGrid, MarketSearchResults } from '@/components/views/market';
 import { JobRow, OppCard, SuggestLink } from '@/components/views/opps';
@@ -632,6 +632,7 @@ function SectionBody({ section }: { section: SectionId }) {
   return (
     <Filtered cat={fcat}>
       {panel => <>
+        <ContentLangNote />
         <SearchBox cat={fcat} panel={panel} scope={tt(...(tabs.find(x => x.id === tab)?.label ?? SECTIONS[section].label))} top={many ? <SubTabs section={section} tabs={tabs} cur={tab} onPick={pick} /> : null} />
         <div id="sList" className="section" {...(many ? { role: 'tabpanel', 'aria-labelledby': `st-${section}-${tab}` } : {})}>{results}<SectionLinks section={section} /></div>
       </>}

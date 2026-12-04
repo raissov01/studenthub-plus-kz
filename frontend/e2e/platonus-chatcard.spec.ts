@@ -93,5 +93,5 @@ test('«Анықтама» screen: the certificate list and form on their own pa
   await page.goto('/certificates');
   await expect(page.locator('#pltCerts')).toBeVisible();
   await expect(page.locator('.plt-cert')).toHaveCount(1);
-  await expect(page.locator('#certStart')).toHaveText(new RegExp(t('Справка алу', 'Получить справку')));
+  await expect(page.locator('#certStart')).toHaveText(new RegExp(t('Анықтама алу', 'Получить справку')));
 });

@@ -283,7 +283,7 @@ export function CertificatesScreen() {
   return <CertificatesBody />;
 }
 
-/** the catalog and the form: picking an online service opens the form for it (the region certificate keeps «Справка алу») */
+/** the catalog and the form: picking an online service opens the form for it (the region certificate keeps «Анықтама алу») */
 function CertificatesBody() {
   const [pick, setPick] = useState<{ s: PltService | null; n: number } | null>(null);
   return (

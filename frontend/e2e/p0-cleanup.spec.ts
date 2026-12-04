@@ -116,7 +116,7 @@ test('digital student card: «Расталмаған» until verified, no valid-
 test('home tiles: no word broken in two at phone widths; a deadline row is a 44px target with its name', async ({ page, lang }) => {
   await withContent(page, { opportunities: [{ ...opportunity, deadline: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }] });
   await onboard(page, lang);
-  // the deadline shows on home once the student asks for a reminder («Дедлайнды еске сал»)
+  // the deadline shows on home once the student asks for a reminder («Мерзімді еске сал»)
   await remindOpps(page, opportunity.id);
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 844 });

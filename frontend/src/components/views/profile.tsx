@@ -26,7 +26,7 @@ import { DeadlineSheet } from '@/components/views/calendar';
 import { track } from '@/features/analytics/track';
 import { useTelegram } from '@/lib/telegram';
 import { initialOf } from '@/lib/format';
-import { AccountSection } from '@/components/views/account';
+import { AccountSection, SignInSheet } from '@/components/views/account';
 import { NotifySection } from '@/components/views/notify';
 import { RoadmapProgress } from '@/components/views/roadmap';
 import { ProfileCommunity } from '@/components/views/entries';
@@ -254,14 +254,15 @@ function LangSeg() {
 }
 
 export function Onboarding() {
-  const { tt, closeSheet } = useApp();
+  const { tt, closeSheet, openSheet } = useApp();
+
   // shown once: opening it counts as seen, so closing or putting it off never brings it back on another page
   useEffect(() => { if (!getState().onboarded) update(s => { s.onboarded = true; }); }, []);
   return (
     <>
       <LangSeg />
       <h1>{tt('Қош келдіңіз!', 'Добро пожаловать!')}</h1>
-      <p className="small muted">{tt('Факультет пен курсты көрсетсеңіз, жұмыс, тағылымдама, курстар мен жеңілдіктерді соған қарай іріктейміз. Бәрі міндетті емес, кейін профильден өзгертуге болады.', 'Укажите факультет и курс — подберём работу, стажировки, курсы и скидки под вас. Всё необязательно, потом можно изменить в профиле.')}</p>
+      <p className="small muted">{tt('Институт пен курсты көрсетсеңіз, жұмыс, тағылымдама, курстар мен жеңілдіктерді соған қарай іріктейміз. Бәрі міндетті емес, кейін профильден өзгертуге болады. Аккаунтпен кірсеңіз, топ бойынша ресми сабақ кестесі де шығады.', 'Укажите институт и курс — подберём работу, стажировки, курсы и скидки под вас. Всё необязательно, потом можно изменить в профиле. Если войдёте в аккаунт, появится и официальное расписание вашей группы.')}</p>
       <form className="form" id="obForm" onSubmit={e => {
         e.preventDefault(); readProfileForm(e.currentTarget); update(s => { s.onboarded = true; }); closeSheet();
         // category keys only: never the name, GPA or phone
@@ -272,6 +273,9 @@ export function Onboarding() {
         <button className="btn" type="submit">{tt('Бастау', 'Начать')}</button>
         <button className="link-btn ob-later" type="button" onClick={closeSheet}>{tt('Кейінірек', 'Позже')}</button>
       </form>
+      {/* an account carries the official timetable and the profile to another device: say so where the profile is first asked */}
+      <p className="small muted ob-login">{tt('Аккаунтыңыз бар ма?', 'Уже есть аккаунт?')}{' '}
+        <button className="link-btn" type="button" onClick={() => openSheet(<SignInSheet />)}>{tt('Кіру', 'Войти')}</button></p>
     </>
   );
 }
@@ -296,7 +300,7 @@ export function Profile() {
           studyLabel(p, lang),
           p.course ? tt(`${p.course}-курс`, `${p.course} курс`) : '',
           p.gpa == null ? '' : `GPA ${p.gpa.toFixed(2)}`,
-        ].filter(Boolean).join(' · ') || <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Факультет пен курсты көрсету', 'Указать факультет и курс')}</button>}</p>
+        ].filter(Boolean).join(' · ') || <button className="link-btn" type="button" onClick={() => go('edit')}>{tt('Институт пен курсты көрсету', 'Указать институт и курс')}</button>}</p>
         {S.photo ? <button className="link-btn" type="button" onClick={() => { update(s => { delete s.photo; }); toast(tt('Сурет өшірілді', 'Фото удалено')); }}>{tt('Суретті өшіру', 'Удалить фото')}</button> : null}
       </section>
       <button className="card fill" type="button" onClick={() => go('edit')}>

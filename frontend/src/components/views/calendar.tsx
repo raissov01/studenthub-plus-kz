@@ -79,7 +79,7 @@ function ownItem(d: OwnDeadline, I: I18n): CalItem {
   const ev = d.color > 0;
   return {
     key: 'own:' + d.id, kind: 'own', date: d.date, time: d.time, title: d.title,
-    sub: ev ? d.place || d.note : d.note || I.tt('Менің дедлайным', 'Мой дедлайн'),
+    sub: ev ? d.place || d.note : d.note || I.tt('Менің мерзімім', 'Мой дедлайн'),
     saved: true, own: d, prio: ev ? undefined : d.prio, done: d.done,
     ...(ev ? { color: d.color, end: d.end || undefined, place: d.place } : {}),
   };
@@ -114,7 +114,7 @@ export function calItems(S: AppState, I: I18n, C: Content, groups: Mine | null =
     out.push(p ? { ...it, saved: true, pin: p, prio: p.prio, done: p.done } : { ...it, done: 0 });
   };
   // the catalogue is not the student's calendar: an opportunity, a vacancy or an event shows only when the student asked
-  // for it («Дедлайнды еске сал» / «Күнтізбеге қосу»); their own tasks, classes and exams are added below regardless
+  // for it («Мерзімді еске сал» / «Күнтізбеге қосу»); their own tasks, classes and exams are added below regardless
   const wanted = (key: string) => catalogueVisible(key, S.remind, pins.has(key));
   for (const o of C.opportunities) {
     if (!o.deadline || !isYmd(o.deadline.slice(0, 10)) || !wanted('opp:' + o.id)) continue;
@@ -404,7 +404,7 @@ function ItemSheet({ it }: { it: CalItem }) {
     <>
       <span className={`eyebrow cal-eyebrow cal-k-${it.kind}`} style={itemStyle(it)}>
         {ev ? <i className="cal-sw-dot" aria-hidden="true" /> : <Icon n={KIND_STYLE[it.kind].icon} s={14} />}
-        {' '}{ev ? `${itemKindLabel(it, I)} · ${evColorName(it.color!, I.lang)}` : it.kind === 'own' ? tt('Менің дедлайным', 'Мой дедлайн') : kindLabel(it.kind, I)}
+        {' '}{ev ? `${itemKindLabel(it, I)} · ${evColorName(it.color!, I.lang)}` : it.kind === 'own' ? tt('Менің мерзімім', 'Мой дедлайн') : kindLabel(it.kind, I)}
       </span>
       <h2>{it.title}</h2>
       <p className="muted">{it.date ? <>{dayLabel(it.date, I, true)}{range ? `, ${range}` : ''} · {relLabel(it.date, I)}</> : tt('Мерзімі жоқ', 'Без срока')}</p>
@@ -440,9 +440,9 @@ function useDeleteOwn() {
   return (d: OwnDeadline) => openSheet(
     <ConfirmSheet msg={d.color
       ? tt(`«${d.title}» іс-шарасын жою керек пе?`, `Удалить событие «${d.title}»?`)
-      : tt(`«${d.title}» дедлайнын жою керек пе?`, `Удалить дедлайн «${d.title}»?`)} yes={() => {
+      : tt(`«${d.title}» мерзімін жою керек пе?`, `Удалить дедлайн «${d.title}»?`)} yes={() => {
       update(s => { s.deadlines = (s.deadlines ?? []).filter(x => x.id !== d.id); });
-      toast(d.color ? tt('Іс-шара жойылды', 'Событие удалено') : tt('Дедлайн жойылды', 'Дедлайн удалён'));
+      toast(d.color ? tt('Іс-шара жойылды', 'Событие удалено') : tt('Мерзім жойылды', 'Дедлайн удалён'));
     }} />,
   );
 }
@@ -1022,9 +1022,9 @@ function TasksView() {
 }
 
 /** shown where the student's own deadlines would be, when there are none */
-const DEADLINE_HINT = (tt: (kk: string, ru: string) => string) => tt('Мүмкіндікте «Дедлайнды еске сал» бассаң, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.');
+const DEADLINE_HINT = (tt: (kk: string, ru: string) => string) => tt('Мүмкіндікте «Мерзімді еске сал» бассаңыз, осында шығады.', 'Нажмите «Напомнить о дедлайне» у возможности, и срок появится здесь.');
 
-/** home: «Жақын дедлайндар», each with a checkbox to check it off, and a link to the calendar; `items`: the list to show
+/** home: «Жақын мерзімдер», each with a checkbox to check it off, and a link to the calendar; `items`: the list to show
     instead of the next three (the «Бүгін» block, lib/today.ts); empty: how an opportunity gets here */
 export function UpcomingDeadlines({ items, bare }: { items?: CalItem[]; bare?: boolean } = {}) {
   const { S, I, tt, go, content } = useApp();
@@ -1038,7 +1038,7 @@ export function UpcomingDeadlines({ items, bare }: { items?: CalItem[]; bare?: b
     // nothing the student asked for: say how an opportunity gets here instead of filling the strip with the catalogue
     return (
       <section className="section" id="homeDeadlines">
-        <SectionHead title={tt('Жақын дедлайндар', 'Ближайшие дедлайны')}
+        <SectionHead title={tt('Жақын мерзімдер', 'Ближайшие дедлайны')}
           more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
         <p className="small muted" id="homeDeadlinesHint">{DEADLINE_HINT(tt)}</p>
       </section>
@@ -1065,7 +1065,7 @@ export function UpcomingDeadlines({ items, bare }: { items?: CalItem[]; bare?: b
   }
   return (
     <section className="section" id="homeDeadlines">
-      <SectionHead title={tt('Жақын дедлайндар', 'Ближайшие дедлайны')}
+      <SectionHead title={tt('Жақын мерзімдер', 'Ближайшие дедлайны')}
         more={<button className="link-btn" type="button" onClick={() => go('calendar')}>{tt('Күнтізбе', 'Календарь')}</button>} />
       <div className="group">
         {list.map(it => (

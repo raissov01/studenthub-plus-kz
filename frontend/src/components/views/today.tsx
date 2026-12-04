@@ -104,7 +104,7 @@ export function HomeActions() {
   const acts: [string, IconName, string, () => void][] = [
     ['ai', 'spark', tt('ЖИ-ден сұра', 'Спроси ИИ'), () => go('ai')],
     ['gpa', 'calc', tt('GPA симулятор', 'Симулятор GPA'), () => go('gpa')],
-    ['certificates', 'doc', tt('Справка алу', 'Получить справку'), () => go('certificates')],
+    ['certificates', 'doc', tt('Анықтама алу', 'Получить справку'), () => go('certificates')],
     // Platonus: its tab of «Бағалар» (signed out: sign in first; without the server's Platonus link: the grades page)
     ['platonus', 'chart', 'Platonus', () => (pl === 'off' ? go('grades') : !hasAccount(acc) ? openSheet(<SignInSheet />)
       : pl === 'none' ? openSheet(<PlatonusConnectSheet />) : go('grades?t=platonus'))],
@@ -192,7 +192,7 @@ export function TodayBlock() {
         ))}
         {items.length ? <UpcomingDeadlines items={items} bare /> : null}
         {marks.map(s => <TodayRow key={'mk' + s.name} cls="today-mark" icon="chart" title={s.name} sub={tt(`Жаңа баға: ${s.mark}`, `Новая оценка: ${s.mark}`)} onClick={seeMarks} />)}
-        {empty ? <TodayRow id="todayEmpty" icon="timetable" title={tt('Бүгінгі сабақтар белгісіз', 'Пары на сегодня неизвестны')} sub={tt('Кестені қос, Platonus-ты қос немесе дедлайнды еске сал', 'Добавь расписание, подключи Platonus или включи напоминание о дедлайне')} onClick={() => go('timetable')} /> : null}
+        {empty ? <TodayRow id="todayEmpty" icon="timetable" title={tt('Бүгінгі сабақтар белгісіз', 'Пары на сегодня неизвестны')} sub={tt('Кестені қосыңыз, Platonus-ты қосыңыз немесе мерзімді еске салдырыңыз', 'Добавьте расписание, подключите Platonus или включите напоминание о дедлайне')} onClick={() => go('timetable')} /> : null}
       </div>
       {official ? <p className="tiny muted today-source" id="todaySource"><OfficialSource o={official} /></p> : null}
     </section>

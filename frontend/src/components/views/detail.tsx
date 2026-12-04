@@ -63,13 +63,15 @@ const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^w
 function TrustBlock({ item, kind, id, report }: { item: Provenance; kind: string; id: string; report?: ReactNode }) {
   const { tt, fDateY, lang } = useApp();
   const c = item.contact || {};
+  // a feed item is collected from an aggregator or a post: its link is «Дереккөз», only a record we checked is «Ресми дереккөз»
+  const auto = isFeed(item as Provenance & Pick<Opportunity, 'source' | 'feed'>);
   const url = window.location.origin + pathOf(`${kind}:${id}`);
   return (
     <section className="section trust">
       <h2>{tt('Дереккөз және тексеру', 'Источник и проверка')}</h2>
       <div className="card">
         <dl className="kv">
-          <dt>{tt('Ресми дереккөз', 'Официальный источник')}</dt>
+          <dt>{auto ? tt('Дереккөз', 'Источник') : tt('Ресми дереккөз', 'Официальный источник')}</dt>
           <dd>{!item.source_url
             ? <span className="muted">{tt('Көрсетілмеген', 'Не указан')}</span>
             : <a href={item.source_url} target="_blank" rel="noopener">{hostOf(item.source_url)}</a>}</dd>
@@ -267,32 +269,34 @@ export function OppBody({ o, wide }: { o: Opportunity; wide?: boolean }) {
     update(s => { if (on) s.remind[o.id] = true; else delete s.remind[o.id]; });
     if (on) track('deadline_saved', { id: o.id, source: 'remind' });
     else if (acc.user) void sendOppReminderOff(acc.user.id, o.id);
-    toast(on ? tt('Дедлайн алдында еске саламыз', 'Напомним перед дедлайном') : tt('Еске салу өшірілді', 'Напоминание выключено'));
+    toast(on ? tt('Мерзімі алдында еске саламыз', 'Напомним перед дедлайном') : tt('Еске салу өшірілді', 'Напоминание выключено'));
   };
-  const cta = (
+  const saveBtn = (
+    <button className={`btn ${saved ? 'secondary' : ''} block`} type="button" id="oppSave" aria-pressed={saved} onClick={() => {
+      update(s => { if (s.saved[o.id]) delete s.saved[o.id]; else s.saved[o.id] = Date.now(); });
+      toast(!saved ? tt('Сақталды', 'Сохранено') : tt('Сақталғаннан алынды', 'Убрано из сохранённых'));
+    }}>
+      {saved ? <><Icon n="check" s={18} /> {tt('Сақталған', 'Сохранено')}</> : <><Icon n="bookmark" s={18} /> {tt('Сақтау', 'Сохранить')}</>}
+    </button>
+  );
+  const remindBtns = (
     <>
-      <div className="sticky-cta">
-        {/* two separate choices: «Сақтау» only bookmarks the page; «Дедлайнды еске сал» is what puts the deadline in the
-            calendar and sends a reminder (lib/oppremind.ts) */}
-        <button className={`btn ${saved ? 'secondary' : ''} block`} type="button" id="oppSave" aria-pressed={saved} onClick={() => {
-          update(s => { if (s.saved[o.id]) delete s.saved[o.id]; else s.saved[o.id] = Date.now(); });
-          toast(!saved ? tt('Сақталды', 'Сохранено') : tt('Сақталғаннан алынды', 'Убрано из сохранённых'));
-        }}>
-          {saved ? <><Icon n="check" s={18} /> {tt('Сақталған', 'Сохранено')}</> : <><Icon n="bookmark" s={18} /> {tt('Сақтау', 'Сохранить')}</>}
+      {canRemind || reminded ? (
+        <button className={`btn ${reminded ? 'secondary' : 'ghost'} block`} type="button" id="oppRemind" aria-pressed={reminded} onClick={toggleRemind}>
+          <Icon n="bell" s={18} /> {reminded ? tt('Мерзімі еске салынады', 'Напомним о дедлайне') : tt('Мерзімді еске сал', 'Напомнить о дедлайне')}
         </button>
-        {canRemind || reminded ? (
-          <button className={`btn ${reminded ? 'secondary' : 'ghost'} block`} type="button" id="oppRemind" aria-pressed={reminded} onClick={toggleRemind}>
-            <Icon n="bell" s={18} /> {reminded ? tt('Дедлайн еске салынады', 'Напомним о дедлайне') : tt('Дедлайнды еске сал', 'Напомнить о дедлайне')}
-          </button>
-        ) : null}
-        {reminded && remind ? (
-          <a className="btn ghost block" href={remind} target="_blank" rel="noopener" onClick={e => { if (tg.app) { e.preventDefault(); openTelegramLink(remind); } }}>
-            <Icon n="send" s={18} /> {tt('Telegram-да еске салу', 'Напомнить в Telegram')}
-          </a>
-        ) : null}
-      </div>
+      ) : null}
+      {reminded && remind ? (
+        <a className="btn ghost block" href={remind} target="_blank" rel="noopener" onClick={e => { if (tg.app) { e.preventDefault(); openTelegramLink(remind); } }}>
+          <Icon n="send" s={18} /> {tt('Telegram-да еске салу', 'Напомнить в Telegram')}
+        </a>
+      ) : null}
     </>
   );
+  /* two separate choices: «Сақтау» only bookmarks the page; «Мерзімді еске сал» is what puts the deadline in the calendar and
+     sends a reminder (lib/oppremind.ts). On a phone only «Сақтау» sticks to the bottom (the strip over the text stays one
+     button tall); the reminder sits in the page after the dates. The laptop rail keeps both together. */
+  const cta = <div className="sticky-cta">{saveBtn}{remindBtns}</div>;
   if (wide) {
     const deadline = (
       <div className="card rail-deadline">
@@ -304,5 +308,6 @@ export function OppBody({ o, wide }: { o: Opportunity; wide?: boolean }) {
     );
     return <DetailGrid main={<>{head}{desc}{rest}</>} rail={<>{deadline}{cta}{cal}{check}<Related o={o} /></>} />;
   }
-  return <>{head}{cal}{desc}{check}{rest}{cta}</>;
+  const remindBlock = canRemind || reminded ? <div className="detail-remind">{remindBtns}</div> : null;
+  return <>{head}{cal}{remindBlock}{desc}{check}{rest}<div className="sticky-cta">{saveBtn}</div></>;
 }

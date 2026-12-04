@@ -22,7 +22,7 @@ import { InstallHint } from '@/components/InstallHint';
 import { unreadCount } from '@/lib/domain';
 import { IC, type IconName } from '@/lib/icons';
 import { CHECKIN_KEY } from '@/lib/events';
-import { ROOTS, viewOfLegacyHash, viewOfPath } from '@/lib/routes';
+import { isKnownPath, parseView, ROOTS, viewOfLegacyHash, viewOfPath } from '@/lib/routes';
 import { moduleOfView, moduleTab, tabOfView, TABS } from '@/lib/nav';
 import { noteRecent } from '@/components/pins';
 import { useGuestXp } from '@/components/views/guestxp';
@@ -41,12 +41,13 @@ function SectionTabTitle({ v, base, onTitle }: { v: string; base: string; onTitl
 
 export function Shell({ children }: { children: ReactNode }) {
   const app = useApp();
-  const { S, ui, I, tt, go, back, sheet, toastMsg, closeSheet, content, openSheet, setActiveTab, fromOf, setUi } = app;
+  const { S, ui, I, L, tt, go, back, sheet, toastMsg, closeSheet, content, openSheet, setActiveTab, fromOf, setUi } = app;
   const hydrated = useHydrated();
   const tg = useTelegram();
   const pathname = usePathname();
   const routed = viewOfPath(pathname);
-  const v = routed ?? 'home';
+  // an unknown path shows the 404 screen: the header and the tab title say so instead of «Бүгін»
+  const v = routed ?? (isKnownPath(pathname) ? 'home' : 'notfound');
   const meta = screenMeta(v, { I, S, ui });
   const name = meta.name;
   // a section opened on a sub-tab (/internships?t=grants) is titled by the tab; set by <SectionTabTitle> below
@@ -101,14 +102,17 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [S.lang, S.theme, tg.app]);
   useEffect(() => {
     // the prerendered <title> is Kazakh and Next may put it back after hydration (streamed metadata): keep ours
-    const base = name === 'home' ? 'SIVA' : `${title} — SIVA`;
+    // a vacancy or an opportunity names the tab (history, bookmarks, sharing), the header keeps the generic «Мүмкіндік»
+    const [n, id] = parseView(v);
+    const item = n === 'opp' ? content.opportunities.find(x => x.id === id) : n === 'job' ? content.jobs.find(x => x.id === id) : undefined;
+    const base = name === 'home' ? 'SIVA' : `${item ? L(item.title) : title} — SIVA`;
     // a screen may own the tab title for a while (the focus timer shows the time left): data-title-override on <html>
     const apply = () => { const want = document.documentElement.dataset.titleOverride || base; if (document.title !== want) document.title = want; };
     apply();
     const watch = new MutationObserver(apply);
     watch.observe(document.head, { subtree: true, childList: true, characterData: true });
     return () => watch.disconnect();
-  }, [name, title]);
+  }, [name, title, v, content, L]);
 
   // the header title is the page's <h1>, unless the screen has its own (a job, an event, a club…): one h1 per page
   const [pageH1, setPageH1] = useState(false);
@@ -217,7 +221,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 </Title>
                 {field ? (
                   <button type="button" className="top-search" id="topSearch" onClick={() => { setUi({ sqFocus: true }); go('search'); }}>
-                    <Icon n="search" s={18} /><span>{tt('Не іздейсің?', 'Что ищешь?')}</span>
+                    <Icon n="search" s={18} /><span>{tt('Не іздеп жатырсыз?', 'Что ищете?')}</span>
                   </button>
                 ) : null}
               </>
@@ -247,7 +251,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
       <main id="main" tabIndex={-1} data-screen={name} className={/^\/quiz\/[^/]+\/host$/.test(pathname) ? 'quiz-host-main' : undefined}>{hydrated ? <><InstallHint /><NetBanner /><SessionBar onSignIn={() => setRelogin(<SignInSheet />)} />{children}</> : null}</main>
       {hydrated ? <Boot root={root} /> : null}
-      <nav className="tabbar" aria-label="SIVA">
+      <nav className="tabbar" aria-label={tt('Негізгі мәзір', 'Главное меню')}>
         <div className="tabbar-in">
           {tabs.map(([k, i, l]) => (
             <button key={k} className={k === 'ai' ? 'tab tab-ai' : 'tab'} type="button" id={`tab-${k}`} aria-current={k === tabRoot ? (k === name ? 'page' : 'true') : undefined} onClick={() => go(k)}>

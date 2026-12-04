@@ -18,6 +18,8 @@ const META: Record<string, Meta> = {
   quiz: { title: (_, x) => t('Квиздер', 'Квизы')(x), tab: 'home' },
   sim: { title: (_, x) => t('Емтихан симуляторлары', 'Симуляторы экзаменов')(x), tab: 'learn' },
   home: { title: () => 'SIVA' },
+  // an unknown path (Shell: lib/routes.ts isKnownPath)
+  notfound: { title: (_, x) => t('Бет табылмады', 'Страница не найдена')(x) },
   // the tabs and the category pages (lib/nav.ts)
   opportunities: { title: (_, x) => t('Мүмкіндіктер', 'Возможности')(x) },
   foryou: { title: (_, x) => t('Саған сай', 'Подобрано для тебя')(x) },

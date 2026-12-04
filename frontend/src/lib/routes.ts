@@ -86,6 +86,18 @@ export function pathOf(v: string): string {
   return '/' + (SEGMENT[n] || n) + (prm ? '/' + encodeURIComponent(prm) : '');
 }
 
+/** the first segments of the routes that have their own app/ folder or frame and are answered by their own page (some are
+    not screens of viewOfPath: the landing, public portfolios, the exam runner, /wa-link ...) */
+const OWN_ROUTES = ['welcome', 'p', 'wa-link', 'seo-verify', 'sim', 'quiz', 'admin', 'employer', 'market', 'certificate', 'organize', 'job', 'event',
+  'opportunity', 'match', 'plan', 'deck', 'read', 'doc', 'journey', 'prep', 'docguide'];
+
+/** false for a path no page answers (it ends in the 404 screen); the proxy gives those a real HTTP 404 and the frame titles them */
+export function isKnownPath(pathname: string): boolean {
+  if (viewOfPath(pathname) !== null) return true;
+  const first = pathname.split('/').filter(Boolean)[0];
+  return !!first && OWN_ROUTES.includes(first);
+}
+
 /** URL path -> view id, or null when the path is not a screen */
 export function viewOfPath(pathname: string): string | null {
   const clean = pathname.replace(/\/+$/, '') || '/';

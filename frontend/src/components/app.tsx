@@ -73,7 +73,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useHomeworkSync();
   const signedIn = !!acc.user, isAdult = acc.user?.isAdult;
   const content = useMemo(() => ({ ...feed, opportunities: openOpps(feed.opportunities), jobs: jobsForViewer(feed.jobs, signedIn, isAdult) }), [feed, signedIn, isAdult]);
-  // «Дедлайнды еске сал»: the server keeps a copy of the opportunities the student asked to be reminded about
+  // «Мерзімді еске сал»: the server keeps a copy of the opportunities the student asked to be reminded about
   useOppReminderSync(useAppState().remind, content.opportunities);
   // «Сабаққа 15 минут қалды»: the server also needs the timetable kept on this device (lib/lessonremind.ts)
   useLessonTimetableSync(useAppState().timetable);

@@ -274,7 +274,7 @@ test('year view: 12 months with marked days, a month opens in the month view; th
 test('tab bar: four tabs; «Күнтізбе» lives in «Оқу»; notifications open from the header bell on every tab, the profile from the avatar', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   await onboard(page, lang);
-  const tabs = page.getByRole('navigation', { name: 'SIVA' });
+  const tabs = page.getByRole('navigation', { name: t('Негізгі мәзір', 'Главное меню') });
   await expect(tabs.getByRole('button')).toHaveText([t('Бүгін', 'Сегодня'), t('Оқу', 'Учёба'), t('ЖИ', 'ИИ'), t('Барлығы', 'Все')]);
   await expect(tabs.getByRole('button', { name: t('Хабарлар', 'Уведомления') })).toHaveCount(0);
   const bell = page.locator('#mine-btn');
@@ -495,13 +495,13 @@ test('«Сабақтар» layer: off in the month grid by default, on in the we
   await fits(page);
 });
 
-test('calendar and home show an opportunity only after «Дедлайнды еске сал»; saving alone does not', async ({ page, lang }) => {
+test('calendar and home show an opportunity only after «Мерзімді еске сал»; saving alone does not', async ({ page, lang }) => {
   const t = (kk: string, ru: string) => label(lang, kk, ru);
   const oppTitle = t('Зерттеу тағылымдамасы', 'Исследовательская стажировка');
   await onboard(page, lang);
   const card = page.locator('#homeToday');
   // nothing chosen yet: «Бүгін» has one compact row saying how something gets here, and lists none
-  await expect(card.locator('#todayEmpty')).toContainText(t('дедлайнды еске сал', 'напоминание о дедлайне'));
+  await expect(card.locator('#todayEmpty')).toContainText(t('мерзімді еске сал', 'напоминание о дедлайне'));
   await expect(card.getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
 
   // save only: still not in the calendar or on home, and no reminder switch is on
@@ -513,7 +513,7 @@ test('calendar and home show an opportunity only after «Дедлайнды ес
   await page.goto('/');
   await expect(page.locator('#homeToday').getByRole('button', { name: new RegExp(oppTitle) })).toHaveCount(0);
 
-  // «Дедлайнды еске сал»: now it is on home and survives a reload
+  // «Мерзімді еске сал»: now it is on home and survives a reload
   await page.goto('/opportunity/e2e-intern');
   await page.locator('#oppRemind').click();
   await expect(page.locator('#oppRemind')).toHaveAttribute('aria-pressed', 'true');

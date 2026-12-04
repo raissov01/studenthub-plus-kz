@@ -1,4 +1,4 @@
-/* «Студенттік жол» (/journey, /journey/<key>), the home «Сенің кезеңің» block (FEATURE_JOURNEY), «Шетелде магистратура»
+/* «Студенттік жол» (/journey, /journey/<key>), the home «Сіздің кезеңіңіз» block (FEATURE_JOURNEY), «Шетелде магистратура»
    (/masters) and «Шетелде тағылымдама» (/grad-internships): kk and ru at 390 px, and the laptop width (1440 px).
    Screenshots go to E2E_SHOTS (when set). The checks read the data files, so they hold when the data is replaced. */
 import type { Page } from '@playwright/test';
@@ -53,7 +53,7 @@ test('home block for the 2nd year -> guide page: facts, a ticked step shared wit
   await expect(page.locator('#title')).toHaveText(t('Менің жолым', 'Мой путь'));
   const y2 = page.locator('#jr-y2 .jr-head');
   await expect(y2).toHaveAttribute('aria-expanded', 'true');
-  await expect(y2).toContainText(t('Сен осындасың', 'Вы здесь'));
+  await expect(y2).toContainText(t('Сіз осындасыз', 'Вы здесь'));
   await expect(page.locator('#jr-y2 .row', { hasText: g.title[lang] })).toContainText(`1/${g.steps.length}`);
   const y1 = page.locator('#jr-y1 .jr-head');
   await expect(y1).toHaveAttribute('aria-expanded', 'false');

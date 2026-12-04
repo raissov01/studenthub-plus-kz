@@ -97,7 +97,7 @@ export async function onboard(page: Page, lang: Lang, course = '2') {
 export async function deviceState(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('studenthub.v1') || '{}'));
 }
-/** «Дедлайнды еске сал» switched on for these opportunities on this device (the calendar and the home strips show only those) */
+/** «Мерзімді еске сал» switched on for these opportunities on this device (the calendar and the home strips show only those) */
 export async function remindOpps(page: Page, ...ids: string[]) {
   await page.evaluate(list => {
     const s = JSON.parse(localStorage.getItem('studenthub.v1') || '{}');

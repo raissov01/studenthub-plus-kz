@@ -334,7 +334,13 @@ a.row { text-decoration: none; }
 .b-sun { background: var(--surface-2); color: var(--text); }
 .b-bad { background: var(--danger-soft); color: var(--danger); }
 .b-line { border: 1px solid var(--line); color: var(--muted); }
-.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+/* a long source name is cut with an ellipsis inside its badge instead of pushing the card past a 360px screen */
+.feed-badge { max-width: 100%; min-width: 0; }
+.feed-badge > svg { flex: none; }
+.feed-badge .fb-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* the reminder buttons of an opportunity on a phone (only «Сақтау» sticks to the bottom) */
+.detail-remind { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
 
 /* cards */
 .card { background: var(--surface); border-radius: var(--r); border: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -1042,7 +1048,7 @@ body::before { height: calc(env(safe-area-inset-top, 0px) + var(--tg-top)); }
 .sr > .row { flex: 1; min-width: 0; border-top: 0; }
 .sr-heart { justify-content: center; padding-left: 0; }
 .fav-card { position: relative; min-width: 0; display: flex; }
-.fav-card > .card { flex: 1; }
+.fav-card > .card { flex: 1; min-width: 0; }
 .fav-card > .heart { position: absolute; top: 6px; right: 6px; }
 .fav-card > .card > .badges:first-child { padding-right: 34px; }
 .my-ev { gap: 0; }

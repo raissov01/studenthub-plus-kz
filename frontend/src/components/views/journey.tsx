@@ -1,7 +1,7 @@
 'use client';
 /* «Студенттік жол / Студенческий путь» (/journey): the stages 1–4 курс and «after graduation», each with its guides;
    the student's stage (from the profile's course) is open and marked, the others fold. The guide page (/journey/<key>)
-   is views/journey-guide.tsx, loaded on its own. StageBlock is the compact «Сенің кезеңің» card on the home screen
+   is views/journey-guide.tsx, loaded on its own. StageBlock is the compact «Сіздің кезеңіңіз» card on the home screen
    (FEATURE_JOURNEY). Only the light guide data (data/guide-core.ts) is used here; rules in features/journey/logic.ts. */
 import { useMemo, useState } from 'react';
 import { useApp } from '@/components/app';
@@ -59,7 +59,7 @@ function StageSection({ stage, current, open, onToggle }: { stage: Stage; curren
       <button className="jr-head" type="button" aria-expanded={open} aria-controls={open ? id + '-body' : undefined} onClick={onToggle}>
         <span className="jr-dot" aria-hidden="true"></span>
         <span className="row-main">
-          <span className="jr-title" id={id + '-h'}>{L(intro.title)}{current ? <span className="badge b-sky">{tt('Сен осындасың', 'Вы здесь')}</span> : null}</span>
+          <span className="jr-title" id={id + '-h'}>{L(intro.title)}{current ? <span className="badge b-sky">{tt('Сіз осындасыз', 'Вы здесь')}</span> : null}</span>
           <span className="row-sub num">{tt(`${pr.done}/${pr.total} орындалды`, `Выполнено: ${pr.done}/${pr.total}`)}</span>
         </span>
         <span className="chev"><Icon n="chev" s={18} className={open ? 'jr-chev-open' : ''} /></span>
@@ -90,11 +90,11 @@ export function Journey() {
   const toggle = (s: Stage) => setOpen(o => (o.includes(s) ? o.filter(x => x !== s) : [...o, s]));
   return (
     <div className="journey" id="journey">
-      <p className="small">{tt('Университетте не істеуге болатынын ерте біл: Work and Travel, ұтқырлық, тағылымдама, ғылым, сертификаттар. Әр кезеңде — нақты қадамдар.',
+      <p className="small">{tt('Университетте не істеуге болатынын ерте біліңіз: Work and Travel, ұтқырлық, тағылымдама, ғылым, сертификаттар. Әр кезеңде — нақты қадамдар.',
         'Узнайте заранее, что можно успеть в университете: Work and Travel, мобильность, стажировки, наука, сертификаты. На каждом этапе — конкретные шаги.')}</p>
       {known ? null : (
         <div className="group" id="jrCourseHint">
-          <Row icon="user" title={tt('Курсыңды көрсет', 'Укажите свой курс')} sub={tt('Сонда өз кезеңің ашылып тұрады.', 'Тогда ваш этап будет открыт сразу.')} onClick={() => go('edit')} />
+          <Row icon="user" title={tt('Курсыңызды көрсетіңіз', 'Укажите свой курс')} sub={tt('Сонда өз кезеңіңіз ашылып тұрады.', 'Тогда ваш этап будет открыт сразу.')} onClick={() => go('edit')} />
         </div>
       )}
       <div className="jr-line">
@@ -112,7 +112,7 @@ export function Journey() {
   );
 }
 
-/** home: «Сенің кезеңің» — the next 2–3 guides of the stage and the nearest deadline among their live items */
+/** home: «Сіздің кезеңіңіз» — the next 2–3 guides of the stage and the nearest deadline among their live items */
 export function StageBlock() {
   const on = useFeature('journey');
   return on ? <StageBlock_ /> : null;
@@ -127,21 +127,21 @@ function StageBlock_() {
   const near = nearestDeadline(items, guidesOf(stage).filter(g => guideProgress(S.roadmap, g).state !== 'done'));
   const pr = stageProgress(S.roadmap, stage);
   if (!GUIDES.length) return null;
-  // the course is not set: the stage is a guess, so say so instead of «Твой этап: 1 курс»
+  // the course is not set: the stage is a guess, so say so instead of «Ваш этап: 1 курс»
   if (!known) {
     return (
       <section className="section" id="homeStage" aria-labelledby="homeStageH">
-        <SectionHead title={<span id="homeStageH">{tt('Сенің кезеңің', 'Твой этап')}</span>}
+        <SectionHead title={<span id="homeStageH">{tt('Сіздің кезеңіңіз', 'Ваш этап')}</span>}
           more={<button className="link-btn" type="button" onClick={() => go('journey')}>{tt('Студенттік жол', 'Студенческий путь')}</button>} />
         <div className="group">
-          <Row icon="user" title={tt('Курсың белгісіз', 'Курс не указан')} sub={tt('Курсты көрсет — сонда өз кезеңің мен қадамдарың шығады', 'Укажи курс — тогда появятся твой этап и шаги')} go="edit" />
+          <Row icon="user" title={tt('Курсыңыз белгісіз', 'Курс не указан')} sub={tt('Курсты көрсетіңіз — сонда өз кезеңіңіз бен қадамдарыңыз шығады', 'Укажите курс — тогда появятся ваш этап и шаги')} go="edit" />
         </div>
       </section>
     );
   }
   return (
     <section className="section" id="homeStage" aria-labelledby="homeStageH">
-      <SectionHead title={<span id="homeStageH">{tt('Сенің кезеңің', 'Твой этап')}: {L(STAGE_INTRO[stage].title)}</span>}
+      <SectionHead title={<span id="homeStageH">{tt('Сіздің кезеңіңіз', 'Ваш этап')}: {L(STAGE_INTRO[stage].title)}</span>}
         more={<button className="link-btn" type="button" onClick={() => go('journey')}>{tt('Студенттік жол', 'Студенческий путь')}</button>} />
       <div className="group">
         {next.map(g => <GuideRow key={g.key} g={g} />)}

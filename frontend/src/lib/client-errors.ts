@@ -35,28 +35,40 @@ export function safeBrowser(ua: string): string {
 // Module lifetime = page lifetime; route changes/remounts never reset the budget.
 let sent = 0, stopped = false, pending = false;
 const seen = new Set<string>();
+/** Sends one fixed diagnostic to /api/client-errors (production only; at most 5 per page, no repeats). Exported so the
+ * error boundaries can report a render error themselves: with a custom error.tsx/global-error.tsx React no longer lets it reach window. */
+export function reportClientError(value: unknown, rejection = false): void {
+  if (process.env.NODE_ENV !== 'production' || typeof window === 'undefined') return;
+  if (stopped || pending || sent >= 5) return;
+  const payload = {
+    message: safeMessage(value, rejection),
+    screen: safeScreen(window.location.hash.startsWith('#/') ? window.location.hash : window.location.pathname),
+    browser: safeBrowser(navigator.userAgent),
+  };
+  const key = JSON.stringify(payload);
+  if (seen.has(key)) return;
+  seen.add(key); sent++; pending = true;
+  // No cookies or bearer token: ingestion is anonymous. No retries, recursive reporting,
+  // persistence, analytics IDs or console logging, including on a failed request/429.
+  void fetch('/api/client-errors', {
+    method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'content-type': 'application/json' },
+    body: key, cache: 'no-store', signal: AbortSignal.timeout(5000),
+  }).then(r => { if (!r.ok) stopped = true; }, () => { stopped = true; })
+    .finally(() => { pending = false; });
+}
+/** A caught render error as reporter input: only its class name (never the message, stack or other properties). */
+export function renderErrorText(error: unknown): string {
+  return error instanceof Error && /^[A-Za-z]{1,40}$/.test(error.name) ? `${error.name}: ` : '';
+}
+/** A lazily loaded chunk could not be fetched (a newer deploy replaced it, or the network dropped): only a page reload helps. */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === 'ChunkLoadError' || /Loading (?:CSS )?chunk|Failed to fetch dynamically imported module|Importing a module script failed/.test(String(error.message));
+}
 export function startClientErrorReporter(): () => void {
   if (process.env.NODE_ENV !== 'production' || typeof window === 'undefined') return () => {};
-  const report = (value: unknown, rejection = false) => {
-    if (stopped || pending || sent >= 5) return;
-    const payload = {
-      message: safeMessage(value, rejection),
-      screen: safeScreen(window.location.hash.startsWith('#/') ? window.location.hash : window.location.pathname),
-      browser: safeBrowser(navigator.userAgent),
-    };
-    const key = JSON.stringify(payload);
-    if (seen.has(key)) return;
-    seen.add(key); sent++; pending = true;
-    // No cookies or bearer token: ingestion is anonymous. No retries, recursive reporting,
-    // persistence, analytics IDs or console logging, including on a failed request/429.
-    void fetch('/api/client-errors', {
-      method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'content-type': 'application/json' },
-      body: key, cache: 'no-store', signal: AbortSignal.timeout(5000),
-    }).then(r => { if (!r.ok) stopped = true; }, () => { stopped = true; })
-      .finally(() => { pending = false; });
-  };
-  const error = (e: ErrorEvent) => report(e.message);
-  const rejection = (e: PromiseRejectionEvent) => report(e.reason, true);
+  const error = (e: ErrorEvent) => reportClientError(e.message);
+  const rejection = (e: PromiseRejectionEvent) => reportClientError(e.reason, true);
   window.addEventListener('error', error);
   window.addEventListener('unhandledrejection', rejection);
   return () => { window.removeEventListener('error', error); window.removeEventListener('unhandledrejection', rejection); };
