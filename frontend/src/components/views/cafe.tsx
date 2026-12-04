@@ -471,12 +471,14 @@ function OrderView({ id }: { id: number }) {
       ) : null}
       {needsPay ? (
         <div className="card cafe-paycard">
-          <h2>{tt('Kaspi арқылы төлеу', 'Оплата через Kaspi')}</h2>
+          <h2>{o.paymentUnverified ? tt('Төлем тексерілуде', 'Оплата проверяется') : tt('Kaspi арқылы төлеу', 'Оплата через Kaspi')}</h2>
+          {o.paymentUnverified ? <div role="status" id="payUnverified"><p className="small">{tt('Төлеміңіз тексеріліп жатыр. Kaspi-мен байланыс уақытша үзілді, сондықтан төлем күйін әзір көре алмай тұрмыз. Төлеген болсаңыз, Kaspi түбіртегін сақтап қойыңыз: байланыс қалпына келгенде тапсырыс өзі расталады. Қайта төлемеңіз.', 'Оплата проверяется. Связь с Kaspi временно прервалась, поэтому мы пока не видим статус платежа. Если вы оплатили, сохраните чек Kaspi: когда связь восстановится, заказ подтвердится сам. Не платите повторно.')}</p>
+            <p className="small muted">{tt('Әлі төлемеген болсаңыз, кассада төлеуді таңдай аласыз.', 'Если вы ещё не платили, можно выбрать оплату на кассе.')}</p></div> : null}
           {o.paymentStatus === 'failed' ? <p className="small urgent">{tt('Төлем өтпеді не уақыты бітті. Қайта көріңіз.', 'Оплата не прошла или истекла. Попробуйте снова.')}</p> : null}
           {o.pay ? <KaspiPay pay={o.pay} /> : <p className="small muted">{busy ? tt('Kaspi сілтемесі жасалып жатыр…', 'Создаём ссылку Kaspi…') : ''}</p>}
           <ErrorLine err={perr} />
           <div className="btn-row">
-            {!o.pay || o.paymentStatus === 'failed' ? <button className="btn" type="button" disabled={busy} onClick={() => void pay()}>{tt('Kaspi QR алу', 'Получить Kaspi QR')}</button> : null}
+            {!o.paymentUnverified && (!o.pay || o.paymentStatus === 'failed') ? <button className="btn" type="button" disabled={busy} onClick={() => void pay()}>{tt('Kaspi QR алу', 'Получить Kaspi QR')}</button> : null}
             <button className="btn ghost" type="button" disabled={busy} onClick={() => void pay('pickup')}>{tt('Кассада төлеймін', 'Оплачу на кассе')}</button>
           </div>
           <p className="tiny muted">{tt('Төлем кофехананың Kaspi шотына тікелей түседі. Бұл бет өзі жаңарады.', 'Оплата идёт прямо на Kaspi-счёт кофейни. Страница обновится сама.')}</p>
@@ -627,9 +629,10 @@ function StaffBoard() {
                       {o.items.map((l, i) => <li key={i}><b className="num">{l.qty}×</b> {nameOf(l, lang)}{l.options.length ? <span className="muted"> · {l.options.map(x => nameOf(x, lang)).join(', ')}</span> : null}</li>)}
                     </ul>
                     {o.note ? <p className="small cafe-note">{o.note}</p> : null}
-                    <span className={`badge ${o.paymentMethod === 'kaspi' ? 'b-ok' : 'b-line'}`}>{paymentLabel(o, tt)} · {money(o.total)}</span>
+                    <span className={`badge ${o.paymentMethod === 'kaspi' && !o.paymentUnverified ? 'b-ok' : 'b-line'}`}>{paymentLabel(o, tt)} · {money(o.total)}</span>
+                    {o.paymentUnverified ? <p className="small cafe-note" role="note">{tt('Төлем расталмаған: Kaspi-мен байланыс қалпына келгенде тексеріледі. Студент түбіртек көрсетсе, Kaspi Pay-ден қараңыз.', 'Оплата не подтверждена: проверим, когда восстановится связь с Kaspi. Если студент покажет чек, посмотрите в Kaspi Pay.')}</p> : null}
                     <div className="btn-row cafe-ticket-btns">
-                      {o.status === 'new' ? <><button className="btn" type="button" onClick={() => void act(o, 'accept')}>{tt('Қабылдау', 'Принять')}</button>
+                      {o.status === 'new' ? <>{o.paymentUnverified ? null : <button className="btn" type="button" onClick={() => void act(o, 'accept')}>{tt('Қабылдау', 'Принять')}</button>}
                         <button className="btn ghost" type="button" onClick={() => decline(o)}>{tt('Бас тарту', 'Отклонить')}</button></> : null}
                       {o.status === 'accepted' ? <button className="btn" type="button" onClick={() => void act(o, 'ready')}>{tt('Дайын', 'Готово')}</button> : null}
                       {o.status === 'ready' ? <><button className="btn" type="button" onClick={() => void act(o, 'picked-up')}>{tt('Берілді', 'Выдан')}</button>

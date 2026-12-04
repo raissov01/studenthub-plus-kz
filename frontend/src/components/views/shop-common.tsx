@@ -1,12 +1,13 @@
 'use client';
 /* Pieces the campus shops share (the café, cafe*.tsx, and the print shop, print*.tsx; backend/internal/shopkit): the
-   Kaspi payment block for a student, the counter's sound, and the admin's Kaspi cashier login and staff panels. */
+   Kaspi payment block for a student, the counter's sound, the admin's Kaspi cashier login and staff panels, and the
+   admin's list of Kaspi payments that need a person. */
 import { useState, useSyncExternalStore } from 'react';
 import { useApp } from '@/components/app';
-import { Qr } from '@/components/ui';
-import { ErrorLine, errText, hhmm } from '@/components/views/common';
+import { Qr, Seg } from '@/components/ui';
+import { ErrorLine, Loading, ReasonSheet, errText, hhmm, useLoad } from '@/components/views/common';
 import { api } from '@/lib/account';
-import { preferLink } from '@/lib/cafe';
+import { money, preferLink } from '@/lib/cafe';
 import { useTelegram, type TgApp } from '@/lib/telegram';
 
 export interface PayInfo { url: string; qr: string; expiresAt: string | null }
@@ -145,5 +146,67 @@ export function AuditTrail({ events }: { events?: { id: number; actorId: number 
           {Object.keys(e.detail || {}).length ? <code className="tiny">{JSON.stringify(e.detail)}</code> : null}</li>
       ))}
     </ol>
+  );
+}
+
+/* ---------- admin: Kaspi payments that need a person (kaspi_payments, docs/cafe.md «Төлем журналы») ---------- */
+
+/** a ledger row as GET /api/admin/kaspi/payments returns it */
+export interface LedgerRow {
+  id: number; shopKind: 'cafe' | 'print'; shopId: number; shopNameKk: string; shopNameRu: string; orderId: number;
+  orderStatus: string | null; orderPayment: string | null; userId: number | null; userName: string; operationId: string; amount: number;
+  summary: { items?: { qty: number; nameKk: string; nameRu: string }[]; lines?: { nameKk: string; nameRu: string; qty?: number }[]; pickupCode?: string; note?: string };
+  status: string; statusRaw: string | null; statusSource: string; outcome: string | null; lastCheckedAt: string | null; paidAt: string | null;
+  createdAt: string; resolvedAt: string | null; resolvedBy: number | null; resolveNote: string | null;
+}
+
+type TT = (kk: string, ru: string) => string;
+
+/** why the row is in the list, in words */
+export function ledgerLabel(p: Pick<LedgerRow, 'status' | 'outcome'>, tt: TT): string {
+  if (p.outcome === 'paid_no_order') return tt('Төленген, тапсырыс жоқ', 'Оплачено, заказа нет');
+  if (p.outcome === 'amount_mismatch') return tt('Төленген, сома сәйкес емес', 'Оплачено, сумма не совпадает');
+  return tt('Төлем расталмаған', 'Оплата не подтверждена');
+}
+
+/** The admin's list for one shop kind. Manual only: «Шешілді» stores who dealt with it and a note; it moves no
+    money and changes no order (there is no refund here). */
+export function KaspiLedger({ kind }: { kind: 'cafe' | 'print' }) {
+  const { tt, lang, openSheet, closeSheet, toast } = useApp();
+  const [tab, setTab] = useState('open');
+  const q = useLoad<{ payments: LedgerRow[]; open: number }>(`/api/admin/kaspi/payments?kind=${kind}${tab === 'done' ? '&resolved=1' : ''}`);
+  const resolve = (p: LedgerRow) => openSheet(
+    <ReasonSheet title={tt('Шешілді деп белгілеу', 'Отметить решённым')} label={tt('Не істелді (мысалы: кассирмен тексерілді, тапсырыс берілді)', 'Что сделано (например: проверено с кассиром, заказ выдан)')}
+      action={tt('Шешілді', 'Решено')} onSubmit={async note => {
+        await api(`/api/admin/kaspi/payments/${p.id}/resolve`, { method: 'POST', body: { note }, lang });
+        closeSheet(); toast(tt('Белгіленді', 'Отмечено')); q.reload();
+      }}
+      extra={<p className="small muted">{tt('Бұл тек белгі: ақша қайтарылмайды, тапсырыс өзгермейді.', 'Это только отметка: деньги не возвращаются, заказ не меняется.')}</p>} />,
+  );
+  const name = (x: { nameKk: string; nameRu: string }) => (lang !== 'kk' ? x.nameRu : x.nameKk);
+  return (
+    <section className="section" id="kaspiLedger">
+      <p className="small muted">{tt('Kaspi күйін оқи алмаған төлемдер және тапсырысқа түспеген ақша. Байланыс қалпына келгенде жүйе өзі қайта тексереді; қалғанын қолмен шешесіз. Бұл жерден ақша қайтарылмайды.',
+        'Платежи, статус которых не удалось прочитать в Kaspi, и деньги, не попавшие в заказ. Когда связь восстановится, система перепроверит сама; остальное решается вручную. Возврата денег здесь нет.')}</p>
+      <Seg items={[['open', tt('Назар керек', 'Требуют внимания')], ['done', tt('Шешілген', 'Решённые')]]} cur={tab} onPick={setTab} />
+      <ErrorLine err={q.err} />
+      {!q.data ? (q.err ? null : <Loading />) : !q.data.payments.length ? <p className="small muted">{tt('Жазба жоқ', 'Записей нет')}</p> : (
+        <div className="group">
+          {q.data.payments.map(p => (
+            <article className="card" key={p.id} data-ledger={p.id}>
+              <p><b className="num">{money(p.amount)}</b> · {name({ nameKk: p.shopNameKk, nameRu: p.shopNameRu }) || `#${p.shopId}`} <span className="badge b-line">{ledgerLabel(p, tt)}</span></p>
+              <p className="small">{tt('Студент', 'Студент')}: {p.userName || '—'} · {tt('тапсырыс', 'заказ')} <span className="num">#{p.orderId}</span>{p.summary.pickupCode ? <> · №<span className="num">{p.summary.pickupCode}</span></> : null} · {p.orderStatus
+                ? `${p.orderStatus} / ${p.orderPayment}` : tt('тапсырыс жазбасы жоқ', 'записи заказа нет')}</p>
+              <p className="small muted">{(p.summary.items ?? []).map(l => `${l.qty} × ${name(l)}`).concat((p.summary.lines ?? []).map(l => name(l))).join(', ') || '—'}</p>
+              <p className="tiny muted num">{tt('QR ашылды', 'QR открыт')}: {p.createdAt.slice(0, 10)} {hhmm(p.createdAt)} · {tt('операция', 'операция')} {p.operationId} · Kaspi: {p.status}{p.statusRaw ? ` (${p.statusRaw})` : ''}
+                {p.lastCheckedAt ? ` · ${tt('соңғы тексеру', 'последняя проверка')} ${p.lastCheckedAt.slice(0, 10)} ${hhmm(p.lastCheckedAt)}` : ''}</p>
+              {p.resolvedAt
+                ? <p className="small">{tt('Шешілді', 'Решено')} <span className="num">{p.resolvedAt.slice(0, 10)} {hhmm(p.resolvedAt)}</span>{p.resolvedBy ? <span className="num"> · #{p.resolvedBy}</span> : null}: {p.resolveNote}</p>
+                : <div className="btn-row"><button className="btn ghost" type="button" onClick={() => resolve(p)}>{tt('Шешілді деп белгілеу', 'Отметить решённым')}</button></div>}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

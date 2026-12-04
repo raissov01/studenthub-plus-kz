@@ -50,6 +50,8 @@ export interface Job {
   priceState: PriceState; proposedTotal: number | null; adjustReason: string | null; pickupAt: string | null; pickupCode: string; note: string;
   status: JobStatus; paymentMethod: PaymentMethod; paymentStatus: PaymentStatus; refundManual: boolean;
   pay: { url: string; qr: string; expiresAt: string | null } | null; cancelReason: string | null; queuedAt: string; createdAt: string;
+  /** the payment timeout passed but Kaspi could not be asked: neither paid nor failed (docs/print.md) */
+  paymentUnverified?: boolean;
   printingAt: string | null; readyAt: string | null; closedAt: string | null; filesDeleted: boolean; files: Upload[]; ahead?: number; pickupToken?: string; etaMin?: number;
   customer?: string; userId?: number;
   events?: { id: number; actorId: number | null; actorKind: string; kind: string; detail: Record<string, unknown>; createdAt: string }[];
@@ -167,8 +169,9 @@ export function priceStateLabel(s: PriceState, tt: TT): string {
     proposed: tt('Жаңа бағаны растаңыз', 'Подтвердите новую цену') } as Record<PriceState, string>)[s];
 }
 
-export function paymentLabel(j: Pick<Job, 'paymentMethod' | 'paymentStatus' | 'refundManual'>, tt: TT): string {
+export function paymentLabel(j: Pick<Job, 'paymentMethod' | 'paymentStatus' | 'refundManual' | 'paymentUnverified'>, tt: TT): string {
   if (j.refundManual) return tt('Ақшаны полиграфия қайтарады', 'Деньги вернёт полиграфия');
+  if (j.paymentUnverified) return tt('Kaspi: төлем тексерілуде', 'Kaspi: оплата проверяется');
   if (j.paymentMethod === 'pickup') return j.paymentStatus === 'paid' ? tt('Кассада төленді', 'Оплачено на кассе') : tt('Кассада төлейсіз', 'Оплата на кассе');
   return ({
     unpaid: tt('Kaspi: төленбеген', 'Kaspi: не оплачен'), pending: tt('Kaspi: төлем күтілуде', 'Kaspi: ждём оплату'),
@@ -193,6 +196,7 @@ export const workable = (j: Pick<Job, 'priceState' | 'paymentMethod' | 'paymentS
 export function blocker(j: Job, tt: TT): string {
   if (j.priceState === 'review') return tt('Бетті тексеріп, бағаны растаңыз', 'Проверьте страницы и подтвердите цену');
   if (j.priceState === 'proposed') return tt('Студент жаңа бағаны растауын күтуде', 'Ждём, пока студент примет новую цену');
+  if (j.paymentUnverified) return tt('Төлем расталмаған: Kaspi-мен байланыс қалпына келгенде тексеріледі. Студент түбіртек көрсетсе, Kaspi Pay-ден қараңыз.', 'Оплата не подтверждена: проверим, когда восстановится связь с Kaspi. Если студент покажет чек, посмотрите в Kaspi Pay.');
   if (j.paymentMethod === 'kaspi' && j.paymentStatus !== 'paid') return tt('Kaspi төлемі күтілуде', 'Ждём оплату Kaspi');
   return '';
 }
