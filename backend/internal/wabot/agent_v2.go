@@ -1198,7 +1198,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	if hasImage {
 		dupText += "\x00photo:" + in.ID
 	}
-	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+dupText)
+	// The same words are a repeat only in the same chat and as an answer to the same message: the same question in another
+	// group, or the same group code given again after another question of the bot, is a new request.
+	dupKey := "wa:dup:" + s.HashHex("dup", in.Sender+"\x00"+g+"\x00"+in.QuotedText+"\x00"+dupText)
 	// The duplicate mark is set when the question is taken and cleared again whenever nothing was said (a failure or a
 	// deliberate silence), so a retried message is always processed.
 	// A voice request is never a duplicate (the old path did not filter it either): it is retried freely.

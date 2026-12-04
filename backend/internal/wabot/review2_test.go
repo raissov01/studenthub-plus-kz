@@ -152,3 +152,28 @@ func TestExamMemoHasAHardCap(t *testing.T) {
 		t.Fatal("the oldest entry survived over the cap")
 	}
 }
+
+// the duplicate filter is per chat and per answered message: the same question in another group is answered, the same
+// words as a reply to another message of the bot are answered; a plain repeat in the same chat still gets the notice
+func TestV2GroupDuplicateIsPerChatAndPerQuotedMessage(t *testing.T) {
+	s := v2env(t, true)
+	noCooldown(t)
+	useLiveMemory(t)
+	g1, g2, who := nextChat(true), nextChat(true), nextChat(false)
+	useModel(t, sayStep("бірінші"), sayStep("екінші"), sayStep("үшінші"))
+	q := "Сива, фотосинтез деген не"
+	if out := Handle(context.Background(), s, groupIn(g1, who, q)); len(out) != 1 || out[0].Text != "бірінші" {
+		t.Fatalf("first: %+v", out)
+	}
+	if out := Handle(context.Background(), s, groupIn(g2, who, q)); len(out) != 1 || out[0].Text != "екінші" {
+		t.Fatalf("the same question in another group: %+v", out)
+	}
+	if out := Handle(context.Background(), s, groupIn(g1, who, q)); len(out) != 1 || out[0].Text != msgDuplicate("kk") {
+		t.Fatalf("a plain repeat in the same chat: %+v", out)
+	}
+	in := groupIn(g1, who, q)
+	in.QuotedText = "боттың басқа сұрағы"
+	if out := Handle(context.Background(), s, in); len(out) != 1 || out[0].Text != "үшінші" {
+		t.Fatalf("the same words as a reply to another message: %+v", out)
+	}
+}
