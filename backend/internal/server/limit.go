@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raissov01/studenthub-plus-kz/backend/internal/auth"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/config"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/httpx"
 )
@@ -18,14 +19,17 @@ var MsgBusy = httpx.Msg{KK: "Сервер қазір тым бос емес. Б�
 // ~150M, 4 database connections) otherwise had every request build its answer at the same time: memory went to
 // ~130 MiB and every answer slowed down together (scripts/load, docs/PWA.md → «Жүктеме»). n <= 0 turns it off.
 // The live-quiz WebSocket (GET /api/quiz/live/ws with Upgrade: websocket) holds its connection for minutes and never
-// takes a slot; neither does /api/health. An Upgrade header on any other route changes nothing.
+// takes a slot; neither does /api/health, nor the edge Caddy's forward_auth check for /files/* (isFilesCheck): pdf.js
+// reads a book in 256 KB range chunks and every chunk asks it once, so a few readers would otherwise fill the slots
+// (and queue the rest of the API behind them) with a check that is a cache hit or one session lookup.
+// An Upgrade header on any other route changes nothing.
 func limit(next http.Handler, n int, wait time.Duration) http.Handler {
 	if n <= 0 {
 		return next
 	}
 	slots := make(chan struct{}, n)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/health" || liveSocket(r) {
+		if r.URL.Path == "/api/health" || isFilesCheck(r) || liveSocket(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -54,6 +58,11 @@ func limit(next http.Handler, n int, wait time.Duration) http.Handler {
 // to the method and the exact path too: `Upgrade: websocket` on a POST must not lift the slot cap or the body deadline.
 func liveSocket(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.URL.Path == "/api/quiz/live/ws" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
+// isFilesCheck: the bodyless GET/HEAD the edge Caddy sends to auth.FilesPath before serving a /files/* request.
+func isFilesCheck(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == auth.FilesPath
 }
 
 func limitFromEnv(next http.Handler) http.Handler {

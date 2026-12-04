@@ -73,11 +73,19 @@ func TestFilesCheckCookieBearerBlockedDeleted(t *testing.T) {
 		t.Fatal("fixture: the account should not have consented yet")
 	}
 
-	// a restricted account gets 403, also after it passed once (once the remembered pass runs out)
-	exec(t, "insert into user_blocks (user_id, reason) values ($1, 'файлдарды таратты')", id)
+	// a restricted account gets 403, also after it passed once: the remembered pass still serves it until it runs
+	// out (filesOKFor), then the next check looks the account up and refuses it
 	filesOK.reset()
+	if rw := filesAsk(t, "GET", withCookie(c)); rw.Code != http.StatusNoContent {
+		t.Fatalf("before the block: status %d", rw.Code)
+	}
+	exec(t, "insert into user_blocks (user_id, reason) values ($1, 'файлдарды таратты')", id)
+	if rw := filesAsk(t, "GET", withCookie(c)); rw.Code != http.StatusNoContent {
+		t.Fatalf("blocked, pass still remembered: status %d", rw.Code)
+	}
+	filesOK.expireAll()
 	if rw := filesAsk(t, "GET", withCookie(c)); rw.Code != http.StatusForbidden {
-		t.Fatalf("blocked: status %d %s", rw.Code, rw.Body)
+		t.Fatalf("blocked (pass expired): status %d %s", rw.Code, rw.Body)
 	}
 	exec(t, "delete from user_blocks where user_id = $1", id)
 
@@ -118,9 +126,36 @@ func TestFilesOKCacheIsBounded(t *testing.T) {
 	c := &okCache{m: map[[32]byte]time.Time{}}
 	now := time.Now()
 	for i := range filesOKMax + 10 {
-		c.add(string(rune(i))+"tok", now)
+		c.add(string(rune(i))+"tok", c.generation(), now)
 	}
 	if len(c.m) > filesOKMax {
 		t.Fatalf("cache grew to %d", len(c.m))
+	}
+}
+
+// expireAll makes every remembered pass run out, as if filesOKFor had passed (tests only).
+func (c *okCache) expireAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.m {
+		c.m[k] = time.Time{}
+	}
+}
+
+// review 2026-12-04: a check that began before a logout's reset must not remember its token after the reset
+// (the token may be the one just revoked).
+func TestFilesOKAddAfterResetIsDropped(t *testing.T) {
+	c := &okCache{m: map[[32]byte]time.Time{}}
+	now := time.Now()
+	gen := c.generation()  // the check starts and looks the session up ...
+	c.reset()              // ... a logout lands meanwhile ...
+	c.add("tok", gen, now) // ... and the check's pass is dropped
+	if c.has("tok", now) {
+		t.Fatal("a pass from before the reset was remembered")
+	}
+	// a check that starts after the reset is remembered as usual
+	c.add("tok", c.generation(), now)
+	if !c.has("tok", now) {
+		t.Fatal("a pass after the reset was not remembered")
 	}
 }

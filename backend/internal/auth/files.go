@@ -29,6 +29,9 @@ var MsgFilesBlocked = httpx.Msg{
 func filesCheck(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	tok, _ := tokenFrom(r)
+	// captured before the lookup: a logout that resets filesOK while this check runs makes the add below a no-op,
+	// so a token revoked mid-check is not remembered as passed (filesOK.add)
+	gen := filesOK.generation()
 	if tok != "" && filesOK.has(tok, time.Now()) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -42,7 +45,7 @@ func filesCheck(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusForbidden, "account_restricted", MsgFilesBlocked)
 		return
 	}
-	filesOK.add(tok, time.Now())
+	filesOK.add(tok, gen, time.Now())
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -55,9 +58,18 @@ const filesOKMax = 4096
 // filesOK remembers which session tokens (by SHA-256, never the token itself) passed filesCheck, and until when.
 var filesOK = &okCache{m: map[[32]byte]time.Time{}}
 
+// okCache: gen counts the resets (logout). A check reads the generation before it looks the session up and add writes
+// only if no reset happened since, so a check racing a logout cannot put the just-revoked token back.
 type okCache struct {
-	mu sync.Mutex
-	m  map[[32]byte]time.Time
+	mu  sync.Mutex
+	m   map[[32]byte]time.Time
+	gen uint64
+}
+
+func (c *okCache) generation() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gen
 }
 
 func (c *okCache) has(tok string, now time.Time) bool {
@@ -72,10 +84,13 @@ func (c *okCache) has(tok string, now time.Time) bool {
 	return ok
 }
 
-func (c *okCache) add(tok string, now time.Time) {
+func (c *okCache) add(tok string, gen uint64, now time.Time) {
 	k := sha256.Sum256([]byte(tok))
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if gen != c.gen {
+		return // a reset (logout) happened after this check began: do not remember a pass that may be revoked
+	}
 	if len(c.m) >= filesOKMax {
 		clear(c.m)
 	}
@@ -86,4 +101,5 @@ func (c *okCache) reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.m)
+	c.gen++
 }

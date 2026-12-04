@@ -211,3 +211,38 @@ func TestBodyDeadlineDoesNotCutLongHandlers(t *testing.T) {
 		}
 	}
 }
+
+// review 2026-12-04: the forward_auth check for /files/* runs once per pdf.js range chunk; it must not take (or wait
+// for) a slot, while any other method on that path, and every other route, still does.
+func TestLimitSkipsFilesCheck(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{})
+	h := limit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			close(started)
+			<-release
+		}
+		w.WriteHeader(204)
+	}), 1, 50*time.Millisecond)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/slow", nil))
+	}()
+	<-started
+	defer func() { close(release); <-done }()
+	for _, m := range []string{"GET", "HEAD"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(m, "/api/auth/files", nil))
+		if w.Code != 204 {
+			t.Fatalf("%s files check waited for a slot: %d", m, w.Code)
+		}
+	}
+	for _, c := range []struct{ method, path string }{{"POST", "/api/auth/files"}, {"GET", "/api/auth/files/x"}, {"GET", "/api/auth/me"}} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(c.method, c.path, nil))
+		if w.Code != 503 {
+			t.Fatalf("%s %s skipped the cap: %d", c.method, c.path, w.Code)
+		}
+	}
+}
