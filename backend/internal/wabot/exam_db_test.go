@@ -27,8 +27,8 @@ func seedExams(t *testing.T, code, lang string, rows ...examEntry) {
 			return err
 		}
 		for _, e := range rows {
-			if _, err := tx.Exec(ctx, `insert into katu_exam_entries (source_id, code, base_code, acad_year, term, exam_date, subject, slot, room, teacher, format, lang)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, sid, code, strings.SplitN(code, " ", 2)[0], e.Year, e.Term, e.Date, e.Subject, e.Slot, e.Room, e.Teacher, e.Format, lang); err != nil {
+			if _, err := tx.Exec(ctx, `insert into katu_exam_entries (source_id, code, base_code, acad_year, term, exam_date, subject, slot, room, teacher, format, lang, raw, show_raw)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, sid, code, strings.SplitN(code, " ", 2)[0], e.Year, e.Term, e.Date, e.Subject, e.Slot, e.Room, e.Teacher, e.Format, lang, e.Raw, e.ShowRaw); err != nil {
 				return err
 			}
 		}
@@ -97,6 +97,7 @@ func TestLoadGroupExamsLatestPeriodAndSuffix(t *testing.T) {
 	old := examEntry{Date: examDate("2026-05-25"), Subject: "Ескі емтихан", Year: 2025, Term: 2}
 	seedExams(t, "06-057-25-12", "kk", append([]examEntry{old}, winterExams...)...)
 	seedExams(t, "06-057-25-12 а", "ru", examEntry{Date: examDate("2026-12-15"), Subject: "Химия", Year: 2026, Term: 1})
+	fixClock(t, "2026-12-10")
 	es, err := loadGroupExams(ctx, "06-057-25-12")
 	if err != nil || len(es) != 4 {
 		t.Fatalf("%d %v", len(es), err)

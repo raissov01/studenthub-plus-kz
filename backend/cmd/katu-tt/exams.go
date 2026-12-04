@@ -30,9 +30,15 @@ func importExams(args []string) int {
 	asJSON := fs.Bool("json", false, "print the parse result (every group's exams) as JSON")
 	institute := fs.String("institute", "", "the institute's name, kept with the source")
 	date := fs.String("date", "", "the import date (YYYY-MM-DD, default today): the academic year of dates written without one")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: katu-tt import-exams [-dry-run] [-json] [-institute name] file-or-dir ...")
+		fmt.Fprintln(os.Stderr, "Each workbook or archive is one source, keyed by its file name and -institute (without it: name + content hash).")
+		fmt.Fprintln(os.Stderr, "The newest import of a group wins: a later changed archive on the university page replaces a hand import of the same groups.")
+		fs.PrintDefaults()
+	}
 	_ = fs.Parse(args)
 	if fs.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "usage: katu-tt import-exams [-dry-run] [-json] [-institute name] file-or-dir ...")
+		fs.Usage()
 		return 2
 	}
 	now := time.Now()
@@ -94,7 +100,8 @@ func importExams(args []string) int {
 			r.Error = "no exam schedules found"
 		case !*dry:
 			sum := sha256.Sum256(data)
-			ap, err := katutt.ApplyExams(ctx, katutt.ExamSourceFile, name, *institute, hex.EncodeToString(sum[:]), r.Parse)
+			sha := hex.EncodeToString(sum[:])
+			ap, err := katutt.ApplyExams(ctx, katutt.ExamSourceFile, examSourceRef(name, *institute, sha), *institute, sha, r.Parse)
 			if err != nil {
 				r.Error = "save: " + err.Error()
 			} else {
@@ -117,6 +124,16 @@ func importExams(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// examSourceRef is a hand-imported source's key: the file name and the institute, so that a corrected file of the
+// same name replaces its predecessor; without an institute the content's hash takes its place (the same file again
+// replaces itself, another file of the same name is another source).
+func examSourceRef(name, institute, sha string) string {
+	if institute = strings.TrimSpace(institute); institute != "" {
+		return name + " (" + institute + ")"
+	}
+	return name + " #" + sha[:min(12, len(sha))]
 }
 
 func examFile(p string) bool {
@@ -148,6 +165,9 @@ func printExamResults(results []examFileResult, dry bool) {
 		for _, n := range r.Parse.Notes {
 			fmt.Printf("  · %s\n", n)
 		}
+		for _, n := range r.Parse.Partial {
+			fmt.Printf("  ! partly unreadable (only the groups read are replaced): %s\n", n)
+		}
 		g, e := len(r.Parse.Groups), r.Parse.Entries()
 		tg += g
 		te += e
@@ -156,6 +176,12 @@ func printExamResults(results []examFileResult, dry bool) {
 			fmt.Printf("  FAILED: %s\n", r.Error)
 		case r.Written != nil:
 			fmt.Printf("  written: groups %d, entries %d (replaced %d rows of other sources), source #%d\n", r.Written.Groups, r.Written.Entries, r.Written.Replaced, r.Written.SourceID)
+			if r.Written.Kept > 0 {
+				fmt.Printf("  kept %d old rows of the groups that could not be read\n", r.Written.Kept)
+			}
+			if r.Written.Superseded > 0 {
+				fmt.Printf("  unchanged file: %d groups stay with the newer source that replaced them\n", r.Written.Superseded)
+			}
 		default:
 			fmt.Printf("  parsed: groups %d, entries %d (dry run, nothing written)\n", g, e)
 		}

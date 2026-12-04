@@ -1365,15 +1365,19 @@ var (
 	reThanks  = regexp.MustCompile(`(?i)(рахмет|рақмет|спасибо|благодар|thanks|thank you)`)
 )
 
+// reAckOnly: the whole message is thanks / «ок» words, punctuation and emoji; any other word (a code, «кестені жібер»,
+// «а бағалар») is a request.
+var reAckOnly = regexp.MustCompile(`(?i)^[\s\p{P}\p{S}\p{M}]*(?:(?:көп|үлкен|зор|большое|огромное|thank\s+you|thanks|thx|рахмет|рақмет|рахметсін|спасибо|спс|благодарю|ок|окей|ok|okay|жарайды|жақсы|хорошо|ладно|понял|поняла|понятно|ясно|түсіндім|түсінікті|good|great|cool|супер|класс)(?:[\s\p{P}\p{S}\p{M}]+|$))+$`)
+
 // privateAck: the private message only acknowledges («рахмет», «ок», «жарайды», an emoji, a bare yes/no): no answer is
-// owed to it.
+// owed to it. Anchored on the whole message, like GroupChatter: «рахмет 06-057-25-02» or «спасибо скинь расписание»
+// is not an acknowledgement.
 func privateAck(q string) bool {
 	if strings.Contains(q, "?") {
 		return false
 	}
 	t := strings.ToLower(Normalize(q))
-	return GroupChatter(q) || reThanks.MatchString(t) && len(strings.Fields(t)) <= 4 ||
-		anyOf(q, "жарайды", "жарайды рахмет", "хорошо", "понял", "поняла", "түсіндім", "good", "great", "cool", "супер", "класс")
+	return GroupChatter(q) || reAckOnly.MatchString(t)
 }
 
 // asksOwnData: the sender ASKS for their own personal data. A possessive marker is required, so «жоқ», «2», «спасибо за

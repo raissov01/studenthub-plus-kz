@@ -3,7 +3,7 @@ package katutt
 // Writing the exam schedules (migrations/20261208000200_katu_exams.sql). One source (an archive URL of the university
 // page, or a file imported by hand) is written in one transaction: its old rows go, and so do the rows of the same
 // groups and academic periods from every other source, then its rows are inserted. Re-importing a source is therefore
-// idempotent, and the most recently imported schedule of a group wins.
+// idempotent, and the most recently imported schedule of a group wins (ApplyExams: a partial source, an unchanged one).
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,7 +30,10 @@ type ExamApplyStats struct {
 	SourceID int64 `json:"source_id"`
 	Groups   int   `json:"groups"`
 	Entries  int   `json:"entries"`
-	Replaced int   `json:"replaced"` // rows of other sources that this one replaced
+	Replaced int   `json:"replaced"`       // rows of other sources that this one replaced
+	Kept     int   `json:"kept,omitempty"` // a partial source: its old rows of the groups it could not read
+	// an unchanged source read again: the groups (and periods) a source imported after it has taken over stay there
+	Superseded int `json:"superseded,omitempty"`
 }
 
 // ExamPeriod is the academic period of an exam date: the academic year's first calendar year and the term (the winter
@@ -43,7 +47,9 @@ func ExamPeriod(d time.Time) (year, term int) {
 }
 
 // ApplyExams writes one parsed source. A source with no groups is refused (a parser that read nothing must not wipe
-// the previous schedule).
+// the previous schedule). A partial source (res.Partial) replaces only the groups it read: its old rows of the other
+// groups stay. A source read again with unchanged bytes (sha) does not take back the groups a source imported after
+// it has replaced; changed bytes do: the newer file wins, a hand-imported one included.
 func ApplyExams(ctx context.Context, kind, ref, institute, sha string, res ExamParseResult) (ExamApplyStats, error) {
 	var st ExamApplyStats
 	if len(res.Groups) == 0 {
@@ -56,13 +62,27 @@ func ApplyExams(ctx context.Context, kind, ref, institute, sha string, res ExamP
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('katu_exam_import'))`); err != nil {
 			return err
 		}
+		var prevSHA string
+		if err := tx.QueryRow(ctx, `select sha256 from katu_exam_sources where kind = $1 and ref = $2`, kind, clip(ref, 600)).Scan(&prevSHA); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		unchanged := prevSHA == sha
 		if err := tx.QueryRow(ctx, `insert into katu_exam_sources (kind, ref, institute, sha256, stats) values ($1, $2, $3, $4, $5::jsonb)
 			on conflict (kind, ref) do update set institute = excluded.institute, sha256 = excluded.sha256, stats = excluded.stats, imported_at = now()
 			returning id`, kind, clip(ref, 600), clip(institute, 160), sha, string(stats)).Scan(&st.SourceID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `delete from katu_exam_entries where source_id = $1`, st.SourceID); err != nil {
+		var read []string
+		for _, g := range res.Groups {
+			read = append(read, g.Code)
+		}
+		if _, err := tx.Exec(ctx, `delete from katu_exam_entries where source_id = $1 and ($2 or code = any($3))`, st.SourceID, len(res.Partial) == 0, read); err != nil {
 			return err
+		}
+		if len(res.Partial) > 0 {
+			if err := tx.QueryRow(ctx, `select count(*) from katu_exam_entries where source_id = $1`, st.SourceID).Scan(&st.Kept); err != nil {
+				return err
+			}
 		}
 		// the groups and periods this source brings replace what other sources said about them
 		type gp struct {
@@ -82,15 +102,46 @@ func ApplyExams(ctx context.Context, kind, ref, institute, sha string, res ExamP
 				}
 			}
 		}
-		tag, err := tx.Exec(ctx, `delete from katu_exam_entries e using unnest($1::text[], $2::int[], $3::int[]) as p(code, y, t)
-			where e.code = p.code and e.acad_year = p.y and e.term = p.t`, codes, years, terms)
-		if err != nil {
-			return err
+		held := map[gp]bool{}
+		if unchanged {
+			// the same bytes read again (a forced run): what a later source took over stays with it
+			rows, err := tx.Query(ctx, `select distinct e.code, e.acad_year, e.term from katu_exam_entries e
+				join unnest($1::text[], $2::int[], $3::int[]) as p(code, y, t) on e.code = p.code and e.acad_year = p.y and e.term = p.t
+				where e.source_id <> $4`, codes, years, terms, st.SourceID)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var k gp
+				if err := rows.Scan(&k.code, &k.year, &k.term); err != nil {
+					rows.Close()
+					return err
+				}
+				held[k] = true
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			st.Superseded = len(held)
+		} else {
+			tag, err := tx.Exec(ctx, `delete from katu_exam_entries e using unnest($1::text[], $2::int[], $3::int[]) as p(code, y, t)
+				where e.code = p.code and e.acad_year = p.y and e.term = p.t`, codes, years, terms)
+			if err != nil {
+				return err
+			}
+			st.Replaced = int(tag.RowsAffected())
 		}
-		st.Replaced = int(tag.RowsAffected())
 		var rows [][]any
 		for _, g := range res.Groups {
-			if len(g.Exams) == 0 {
+			wrote := false
+			for _, e := range g.Exams {
+				if y, t := ExamPeriod(e.Date); held[gp{g.Code, y, t}] {
+					continue
+				}
+				wrote = true
+			}
+			if !wrote {
 				continue
 			}
 			st.Groups++
@@ -100,17 +151,20 @@ func ApplyExams(ctx context.Context, kind, ref, institute, sha string, res ExamP
 			}
 			for _, e := range g.Exams {
 				y, t := ExamPeriod(e.Date)
+				if held[gp{g.Code, y, t}] {
+					continue
+				}
 				var lf, lt any
 				if e.LessonFrom > 0 {
 					lf, lt = e.LessonFrom, e.LessonTo
 				}
 				rows = append(rows, []any{st.SourceID, g.Code, BaseCode(g.Code), y, t, e.Date, clip(e.Subject, maxSubject),
 					lf, lt, clip(e.Slot, 40), clip(e.Room, maxExamRoom), clip(e.Teacher, maxExamTeacher), clip(e.Format, maxExamFormat),
-					clip(e.Raw, maxExamRaw), g.Lang, clip(g.Programme, maxProgramme), course, clip(g.File, 300), clip(g.Sheet, 120)})
+					clip(e.Raw, maxExamRaw), e.ShowRaw, g.Lang, clip(g.Programme, maxProgramme), course, clip(g.File, 300), clip(g.Sheet, 120)})
 			}
 		}
 		n, err := tx.CopyFrom(ctx, pgx.Identifier{"katu_exam_entries"}, []string{"source_id", "code", "base_code", "acad_year", "term",
-			"exam_date", "subject", "lesson_from", "lesson_to", "slot", "room", "teacher", "format", "raw", "lang", "programme", "course",
+			"exam_date", "subject", "lesson_from", "lesson_to", "slot", "room", "teacher", "format", "raw", "show_raw", "lang", "programme", "course",
 			"source_file", "source_sheet"}, pgx.CopyFromRows(rows))
 		st.Entries = int(n)
 		return err
@@ -141,7 +195,14 @@ func examStats(res ExamParseResult) map[string]any {
 		reasons = reasons[:50]
 	}
 	return map[string]any{"files": len(res.Files), "sheets": sheets, "sheets_skipped": skipped, "groups": len(res.Groups),
-		"entries": res.Entries(), "skipped": reasons, "notes": len(res.Notes)}
+		"entries": res.Entries(), "skipped": reasons, "notes": len(res.Notes), "partial": clipList(res.Partial, 50)}
+}
+
+func clipList(s []string, n int) []string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 // importExamLink downloads (when its link, date or bytes changed), parses and writes one exam archive of the page.
@@ -181,6 +242,13 @@ func (im *Importer) importExamLink(ctx context.Context, l Link, prev source, for
 	}
 	st.ExamGroups += ap.Groups
 	st.ExamEntries += ap.Entries
+	if len(res.Partial) > 0 {
+		// written, but not ok: the admin sees why, the groups that were not read keep their rows, and with no hash
+		// recorded the next run reads the archive again
+		why := fmt.Sprintf("partial: %d groups imported, %d old rows kept; %s", ap.Groups, ap.Kept, strings.Join(res.Partial, "; "))
+		im.setSource(ctx, l.URL, "failed", nil, why, stats)
+		return errors.New(clip(why, 300))
+	}
 	im.setSource(ctx, l.URL, "ok", &sha, "", stats)
 	return nil
 }

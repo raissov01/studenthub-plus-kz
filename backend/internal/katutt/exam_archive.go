@@ -3,6 +3,7 @@ package katutt
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,9 @@ type ExamParseResult struct {
 	Files   []ExamFileReport `json:"files"`
 	Skipped []string         `json:"skipped,omitempty"` // archive entries that are not workbooks
 	Notes   []string         `json:"notes,omitempty"`
+	// Partial: why some of the source could not be read (an unreadable workbook, a sheet with group codes and dates
+	// but no exams, a broken archive). Writing a partial source replaces only the groups it did read.
+	Partial []string `json:"partial,omitempty"`
 }
 
 // Entries counts the exams of all groups.
@@ -84,8 +88,14 @@ func ParseExamArchive(data []byte, now time.Time) (ExamParseResult, error) {
 	}
 	res := ParseExamFiles(files, now)
 	res.Skipped = skipped
+	for _, s := range skipped {
+		if strings.HasSuffix(s, ")") { // a workbook that is too large or unreadable; other entries (a .pdf) are no schedule
+			res.Partial = append(res.Partial, "archive: "+s)
+		}
+	}
 	if err != nil {
 		res.Notes = append(res.Notes, err.Error())
+		res.Partial = append(res.Partial, "archive: "+err.Error())
 	}
 	return res, nil
 }
@@ -99,9 +109,23 @@ func ParseExamFiles(files []File, now time.Time) ExamParseResult {
 		gs, rep := ParseExamWorkbook(f, now)
 		res.Files = append(res.Files, rep)
 		all = append(all, gs...)
+		if rep.Error != "" {
+			res.Partial = append(res.Partial, f.Name+": "+rep.Error)
+		}
+		for _, sr := range rep.SheetReports {
+			if brokenSheet(sr.Skipped) {
+				res.Partial = append(res.Partial, f.Name+" / "+sr.Sheet+": "+sr.Skipped)
+			}
+		}
 	}
 	res.Groups, res.Notes = mergeExamGroups(all)
 	return res
+}
+
+// brokenSheet: a sheet skipped although it has group codes and dates (its groups' exams were lost), unlike an
+// empty sheet or one that is no exam schedule.
+func brokenSheet(reason string) bool {
+	return strings.HasPrefix(reason, "dates ") || strings.HasPrefix(reason, "no exams found")
 }
 
 func mergeExamGroups(all []ExamGroup) ([]ExamGroup, []string) {

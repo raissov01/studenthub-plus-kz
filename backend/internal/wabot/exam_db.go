@@ -2,7 +2,7 @@ package wabot
 
 // The exam schedule from the database (katu_exam_entries, imported by internal/katutt from the university page and
 // from files sent by institutes). When the group has entries the answer is built here, without a model call: the
-// group's latest session (academic year + term), upcoming exams first, then the ones already past; when every exam
+// group's current session (academic year + term; pickExamPeriod), upcoming exams first, then the ones already past; when every exam
 // is past, the reply says the session is over. A group without entries falls back to the web search (examLookup).
 
 import (
@@ -28,6 +28,44 @@ type examEntry struct {
 	Date                                 time.Time
 	Subject, Slot, Room, Teacher, Format string
 	Year, Term                           int
+	Raw                                  string // the cell
+	ShowRaw                              bool   // the cell could not be split into its exams: shown whole
+}
+
+// examPeriodOf is the academic period of a day (katutt.ExamPeriod): the academic year's first calendar year, and term
+// 2 for March…July.
+func examPeriodOf(d time.Time) (year, term int) {
+	year = d.Year()
+	if d.Month() < time.August {
+		year--
+	}
+	if d.Month() >= time.March && d.Month() <= time.July {
+		return year, 2
+	}
+	return year, 1
+}
+
+// pickExamPeriod: today's period when the group has rows in it, else the latest one before today, else the earliest
+// one after it. A stray row with a wrong year (a later period) never hides the session.
+func pickExamPeriod(es []examEntry, today time.Time) (year, term int) {
+	cy, ct := examPeriodOf(today)
+	cur := cy*10 + ct
+	best, bestFuture := -1, -1
+	for _, e := range es {
+		p := e.Year*10 + e.Term
+		switch {
+		case p == cur:
+			return e.Year, e.Term
+		case p < cur && p > best:
+			best = p
+		case p > cur && (bestFuture < 0 || p < bestFuture):
+			bestFuture = p
+		}
+	}
+	if best < 0 {
+		best = bestFuture
+	}
+	return best / 10, best % 10
 }
 
 // examSuffixLang: the language a typed suffix asks for («06-057-25-02 ру»).
@@ -44,30 +82,31 @@ func examSuffixLang(s string) string {
 }
 
 // loadGroupExams reads the exams of a group code («06-057-25-02», optionally with a subgroup letter or a language
-// suffix) of its latest academic period.
+// suffix) of one academic period (pickExamPeriod).
 func loadGroupExams(ctx context.Context, code string) ([]examEntry, error) {
 	base, suffix, _ := strings.Cut(strings.TrimSpace(code), " ")
 	var all []examEntry
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select code, lang, exam_date, subject, slot, room, teacher, format, acad_year, term
+		rows, err := tx.Query(ctx, `select code, lang, exam_date, subject, slot, room, teacher, format, acad_year, term, raw, show_raw
 			from katu_exam_entries where base_code = $1
-			order by acad_year desc, term desc, exam_date, lesson_from nulls last, code limit 400`, base)
+			order by acad_year desc, term desc, exam_date, lesson_from nulls last, code limit 1000`, base)
 		if err != nil {
 			return err
 		}
 		all, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (examEntry, error) {
 			var e examEntry
-			return e, r.Scan(&e.Code, &e.Lang, &e.Date, &e.Subject, &e.Slot, &e.Room, &e.Teacher, &e.Format, &e.Year, &e.Term)
+			return e, r.Scan(&e.Code, &e.Lang, &e.Date, &e.Subject, &e.Slot, &e.Room, &e.Teacher, &e.Format, &e.Year, &e.Term, &e.Raw, &e.ShowRaw)
 		})
 		return err
 	})
 	if err != nil || len(all) == 0 {
 		return nil, err
 	}
-	// the latest period only (the rows come newest first)
+	// one period only
+	py, pt := pickExamPeriod(all, examToday())
 	var out []examEntry
 	for _, e := range all {
-		if e.Year == all[0].Year && e.Term == all[0].Term {
+		if e.Year == py && e.Term == pt {
 			out = append(out, e)
 		}
 	}
@@ -129,6 +168,9 @@ func examLine(lang string, e examEntry, withCode bool) string {
 	head := fmt.Sprintf("*%s, %s* — %s", e.Date.Format("02.01"), weekdays[li(lang)][e.Date.Weekday()], e.Subject)
 	if withCode {
 		head += " (" + e.Code + ")"
+	}
+	if e.ShowRaw && e.Raw != "" {
+		return head + "\n" + clipRunes(e.Raw, 400)
 	}
 	var parts []string
 	if s := examSlotText(lang, e.Slot); s != "" {

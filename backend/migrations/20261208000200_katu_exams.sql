@@ -4,9 +4,11 @@
 -- link's status as before); files that are not on the site (sent by an institute) are imported by hand with
 -- `katu-tt import-exams <path>`. Both write here.
 --
--- One source = one archive URL or one hand-imported file name. Importing a source again replaces its rows; a source
--- that brings a group for an academic period (year + term) replaces that group's rows of the period from any other
--- source: the most recently imported schedule of a group wins.
+-- One source = one archive URL or one hand-imported file (its name and institute). Importing a source again replaces
+-- its rows; a source that brings a group for an academic period (year + term) replaces that group's rows of the
+-- period from any other source: the most recently imported schedule of a group wins. Two exceptions (ApplyExams): a
+-- source with an unreadable part replaces only the groups it read, and a source re-read with unchanged bytes leaves
+-- the groups a later source took over. One group may have several exams of one subject on one day (two subgroups).
 --
 -- Access model: exam dates are public university data, like the official class timetable: every app_user may read
 -- the entries; only the server (the connection owner) writes. Sources are the admin's: no grant to app_user.
@@ -16,7 +18,7 @@
 create table katu_exam_sources (
   id           bigint generated always as identity primary key,
   kind         text not null check (kind in ('site', 'file')),
-  ref          text not null check (length(ref) between 1 and 600),  -- the archive URL, or the file's base name
+  ref          text not null check (length(ref) between 1 and 600),  -- the archive URL, or «file name (institute)»
   institute    text not null default '' check (length(institute) <= 160),
   sha256       text not null,
   imported_at  timestamptz not null default now(),
@@ -42,6 +44,8 @@ create table katu_exam_entries (
   teacher       text not null default '' check (length(teacher) <= 160),
   format        text not null default '' check (length(format) <= 160),
   raw           text not null default '' check (length(raw) <= 600),       -- the cell, whitespace collapsed
+  -- the cell has more lesson times than could be told apart: subject only, the reader is shown raw
+  show_raw      boolean not null default false,
   lang          text not null default '' check (lang in ('', 'kk', 'ru', 'en')),
   programme     text not null default '' check (length(programme) <= 160),
   course        smallint check (course between 1 and 6),

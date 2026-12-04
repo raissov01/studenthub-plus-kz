@@ -141,13 +141,10 @@ func (im *Importer) Run(ctx context.Context, trigger string, by *int64, force bo
 	if err := im.recordLinks(ctx, links); err != nil {
 		problems = append(problems, Problem{Reason: "save links: " + err.Error()})
 	}
+	var exams []Link
 	for _, l := range links {
 		if l.Kind == "exams" {
-			st.ExamArchives++
-			if err := im.importExamLink(ctx, l, prev[l.URL], force, &st); err != nil {
-				st.ExamFailed++
-				log.Printf("katutt: exams %s: %v", l.URL, err)
-			}
+			exams = append(exams, l) // after the class timetables: they come first within the run's time budget
 			continue
 		}
 		if l.Kind != "lessons" {
@@ -161,6 +158,13 @@ func (im *Importer) Run(ctx context.Context, trigger string, by *int64, force bo
 		if err != nil {
 			st.Failed++
 			problems = append(problems, Problem{Institute: l.Institute, Reason: err.Error()})
+		}
+	}
+	for _, l := range exams {
+		st.ExamArchives++
+		if err := im.importExamLink(ctx, l, prev[l.URL], force, &st); err != nil {
+			st.ExamFailed++
+			log.Printf("katutt: exams %s: %v", l.URL, err)
 		}
 	}
 	if st.Institutes == 0 {

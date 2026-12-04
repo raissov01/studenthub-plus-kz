@@ -9,7 +9,9 @@
 //
 // import-exams writes exam schedule workbooks that are not on the university page (sent by an institute) into
 // DATABASE_URL; every file (.xls, .xlsx, or a .zip of them) is one source, a directory is read file by file. With
-// -dry-run nothing is written. Per file it prints sheets read / skipped (with the reason), groups and entries:
+// -dry-run nothing is written. Per file it prints sheets read / skipped (with the reason), groups and entries. A
+// source is keyed by its file name and -institute; the newest import of a group wins, so a later changed archive on
+// the university page replaces a hand import of the same groups:
 //
 //	DATABASE_URL=postgres://… go run ./cmd/katu-tt import-exams [-dry-run] [-json] [-institute name] file-or-dir ...
 package main

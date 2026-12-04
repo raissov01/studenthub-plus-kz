@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -163,5 +164,119 @@ func TestDailyRunImportsExamArchive(t *testing.T) {
 	}
 	if err := db.QueryRow(ctx, `select status from katu_tt_sources where kind = 'exams'`).Scan(&status); err != nil || status != "failed" {
 		t.Fatalf("status %s %v", status, err)
+	}
+}
+
+func zipMany(t *testing.T, files ...File) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range files {
+		w, _ := zw.Create(f.Name)
+		_, _ = w.Write(f.Data)
+	}
+	_ = zw.Close()
+	return b.Bytes()
+}
+
+func examSourceStats(t *testing.T, kind, ref string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := db.QueryRow(ctx, `select stats from katu_exam_sources where kind = $1 and ref = $2`, kind, ref).Scan(&m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// a source of which a workbook could not be read replaces the groups it did read and keeps the others' rows
+func TestApplyExamsPartialSourceKeepsUnreadGroups(t *testing.T) {
+	testdb.Need(t)
+	resetExams(t)
+	xls, err := os.ReadFile("testdata/exams.xls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the first import: two workbooks, the second one with a group of its own
+	full := ParseExamFiles([]File{{Name: "a.xls", Data: xls}}, fixNow)
+	full.Groups = append(full.Groups, ExamGroup{Code: "07-111-25-01", Lang: "kk", File: "b.xls", Exams: []Exam{
+		{Date: examDay("2026-12-16"), Subject: "Ботаника", LessonFrom: 1, LessonTo: 2, Slot: "1,2"}}})
+	const url = "https://kazatu.edu.kz/exams.zip"
+	if _, err := ApplyExams(ctx, ExamSourceSite, url, "", "sha1", full); err != nil || examCount(t) != 15 {
+		t.Fatalf("%v %d", err, examCount(t))
+	}
+	// the second: the first workbook again, the second one broken
+	part := ParseExamFiles([]File{{Name: "a.xls", Data: xls}, {Name: "b.xls", Data: []byte("not a workbook")}}, fixNow)
+	if len(part.Partial) != 1 || !strings.Contains(part.Partial[0], "b.xls") {
+		t.Fatalf("partial %q", part.Partial)
+	}
+	st, err := ApplyExams(ctx, ExamSourceSite, url, "", "sha2", part)
+	if err != nil || st.Entries != 14 || st.Kept != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if got := examRows(t, "07-111-25-01"); len(got) != 1 {
+		t.Fatalf("the unread workbook's group lost its rows: %q", got)
+	}
+	if examCount(t) != 15 {
+		t.Fatalf("rows %d", examCount(t))
+	}
+	if p, _ := examSourceStats(t, ExamSourceSite, url)["partial"].([]any); len(p) != 1 {
+		t.Fatalf("stats %v", examSourceStats(t, ExamSourceSite, url))
+	}
+	// a complete source again: the group that is gone from it goes
+	if _, err := ApplyExams(ctx, ExamSourceSite, url, "", "sha3", ParseExamFiles([]File{{Name: "a.xls", Data: xls}}, fixNow)); err != nil || examCount(t) != 14 {
+		t.Fatalf("%v %d", err, examCount(t))
+	}
+	// the daily run: an archive with an unreadable workbook is recorded as not ok, and says why
+	t.Cleanup(func() {
+		_ = db.Tx(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, `delete from katu_tt_sources`); return err })
+	})
+	resetExams(t)
+	s := newSite(t)
+	s.set([]byte("not a zip"), "11.11.2026")
+	s.mu.Lock()
+	s.exams = zipMany(t, File{Name: "a.xls", Data: xls}, File{Name: "b.xlsx", Data: []byte("PK broken")})
+	s.mu.Unlock()
+	rst, err := s.importer().Run(ctx, "cli", nil, true)
+	if err != nil || rst.ExamFailed != 1 || rst.ExamEntries != 14 {
+		t.Fatalf("%+v %v", rst, err)
+	}
+	var status, why string
+	if err := db.QueryRow(ctx, `select status, coalesce(error, '') from katu_tt_sources where kind = 'exams'`).Scan(&status, &why); err != nil ||
+		status == "ok" || !strings.Contains(why, "b.xlsx") {
+		t.Fatalf("source %s %q %v", status, why, err)
+	}
+}
+
+// re-reading an unchanged source (the same bytes) does not take groups back from a source imported after it; a changed
+// one does
+func TestApplyExamsUnchangedSourceKeepsNewerSources(t *testing.T) {
+	testdb.Need(t)
+	resetExams(t)
+	res := loadExamFixture(t, "exams.xls")
+	const url = "https://kazatu.edu.kz/exams.zip"
+	if _, err := ApplyExams(ctx, ExamSourceSite, url, "", "sha1", res); err != nil {
+		t.Fatal(err)
+	}
+	manual := ExamParseResult{Groups: []ExamGroup{{Code: "06-057-25-01", Lang: "kk", Exams: []Exam{
+		{Date: examDay("2026-12-15"), Subject: "Философия", LessonFrom: 3, LessonTo: 4, Slot: "3,4"}}}}}
+	if _, err := ApplyExams(ctx, ExamSourceFile, "manual.xlsx", "", "m1", manual); err != nil || examCount(t) != 12 {
+		t.Fatalf("%v %d", err, examCount(t))
+	}
+	st, err := ApplyExams(ctx, ExamSourceSite, url, "", "sha1", res) // a forced re-read, same bytes
+	if err != nil || st.Replaced != 0 || st.Entries != 11 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if got := examRows(t, "06-057-25-01"); len(got) != 1 || !strings.HasSuffix(got[0], "file:manual.xlsx") {
+		t.Fatalf("the newer manual import lost: %q", got)
+	}
+	if examCount(t) != 12 {
+		t.Fatalf("rows %d", examCount(t))
+	}
+	// the site's file changed: it is the newer schedule now
+	if st, err := ApplyExams(ctx, ExamSourceSite, url, "", "sha2", res); err != nil || st.Replaced != 1 || examCount(t) != 14 {
+		t.Fatalf("%+v %v %d", st, err, examCount(t))
+	}
+	if got := examRows(t, "06-057-25-01"); len(got) != 3 {
+		t.Fatalf("%q", got)
 	}
 }

@@ -40,6 +40,9 @@ type Exam struct {
 	Teacher    string    `json:"teacher,omitempty"`
 	Format     string    `json:"format,omitempty"` // «Тест», «Platonus тест», «ауызша билет», «портфолио»
 	Raw        string    `json:"raw"`              // the cell, whitespace collapsed
+	// ShowRaw: the cell holds more than one lesson time that could not be told apart («1,2-сабақ 2408, 5,6-сабақ
+	// 2409»): the entry keeps the subject only, and the whole cell (Raw) is what a reader is shown
+	ShowRaw bool `json:"show_raw,omitempty"`
 }
 
 // ExamGroup is one group's exams from one sheet.
@@ -81,7 +84,9 @@ var (
 	// «Емтихан», «Экзамен», «Мемлекеттік Емтихан»; «Емтихан кестесі» / «экзаменов» are titles (checked in examMarker)
 	reExamWord = regexp.MustCompile(`(?i)(?:мемлекеттік\s+|государственный\s+)?(?:емтихан|экзамен|ekzamen|examination|exam)[\p{L}]*`)
 	// «1,2-сабақ», «1-2 сабақ», «4-5-6 сабақ», «1 сабақ», «9,10-занятия», «1,2 пара»
-	reSlot          = regexp.MustCompile(`(?i)(\d{1,2}(?:\s*[,.\-–]+\s*\d{1,2}|\s+\d{1,2})*)\s*[,\-–]*\s*(?:са+ба+[қк]|занят[\p{L}]*|зант[\p{L}]*|zanyat[\p{L}]*|пара|пары|lessons?|class(?:es)?)`)
+	// (the character before the numbers is matched too, so that «2408, 5,6-сабақ» is lessons 5,6, not «08, 5,6»;
+	// slotMatches gives the positions without it)
+	reSlot          = regexp.MustCompile(`(?i)(^|[^\d])(\d{1,2}(?:\s*[,.\-–]+\s*\d{1,2}|\s+\d{1,2})*)\s*[,\-–]*\s*(?:са+ба+[қк]|занят[\p{L}]*|зант[\p{L}]*|zanyat[\p{L}]*|пара|пары|lessons?|class(?:es)?)`)
 	reExamWordPlain = regexp.MustCompile(`(?i)(?:^|\s)(?:емтихан|экзамен|ekzamen)(?:\s|$)`)
 	reLonePunct     = regexp.MustCompile(`(?:^|\s)[,./;:]+(?:\s|$)`)
 	reNum           = regexp.MustCompile(`\d{1,2}`)
@@ -101,6 +106,15 @@ var (
 
 // examMarker is where the «Емтихан» / «Экзамен» word of an exam cell starts and ends; ok = false for a title.
 func examMarker(s string) (int, int, bool) {
+	if ms := examMarkers(s); len(ms) > 0 {
+		return ms[0][0], ms[0][1], true
+	}
+	return 0, 0, false
+}
+
+// examMarkers are all the «Емтихан» / «Экзамен» words of a cell, titles left out.
+func examMarkers(s string) [][2]int {
+	var out [][2]int
 	for _, m := range reExamWord.FindAllStringIndex(s, -1) {
 		w := fold(s[m[0]:m[1]])
 		if strings.HasSuffix(w, "экзаменов") || strings.HasPrefix(fold(strings.TrimSpace(s[m[1]:min(len(s), m[1]+12)])), "schedule") {
@@ -110,9 +124,9 @@ func examMarker(s string) (int, int, bool) {
 		if strings.HasPrefix(strings.TrimSpace(next), "кесте") {
 			continue // «Емтихан кестесі»
 		}
-		return m[0], m[1], true
+		out = append(out, [2]int{m[0], m[1]})
 	}
-	return 0, 0, false
+	return out
 }
 
 // examDayCell reads a day cell: «Дүйсенбі 14.12.2026», «Пятница 18.12.2026», «Сейсенбі 15.12.2», «14.12.26». wd is
@@ -179,16 +193,18 @@ func resolveExamDate(wd, d, m, y, acadStart int) (t time.Time, corrected bool, o
 		guess++
 	}
 	cands := []int{guess}
-	if y > 0 {
-		// a typo («25.12.23») or last year's copy: the written year, its neighbours, then the academic year's
+	switch {
+	case y > 0 && wd >= 0:
+		// a typo («25.12.23») or last year's copy: the written year, its neighbours, then the academic year's; the
+		// weekday decides
 		cands = []int{y, y + 1, y - 1, guess}
+	case y > 0:
+		cands = []int{y} // no weekday to correct the year by
 	}
-	lo := time.Date(acadStart, time.August, 1, 0, 0, 0, 0, time.UTC)
-	hi := time.Date(acadStart+1, time.July, 31, 0, 0, 0, 0, time.UTC)
 	for i, yy := range cands {
 		c := time.Date(yy, time.Month(m), d, 0, 0, 0, 0, time.UTC)
-		if i > 0 && (c.Before(lo) || c.After(hi)) {
-			continue // a correction lands in the academic year of the import, never elsewhere
+		if !inAcadYear(c, acadStart) {
+			continue // every date lands in the academic year of the import, never elsewhere
 		}
 		if c.Day() != d { // 31.11
 			continue
@@ -199,6 +215,24 @@ func resolveExamDate(wd, d, m, y, acadStart int) (t time.Time, corrected bool, o
 		return c, i > 0, true
 	}
 	return time.Time{}, false, false
+}
+
+// inAcadYear: d is in the academic year that starts in August of acadStart.
+func inAcadYear(d time.Time, acadStart int) bool {
+	return !d.Before(time.Date(acadStart, time.August, 1, 0, 0, 0, 0, time.UTC)) && !d.After(time.Date(acadStart+1, time.July, 31, 0, 0, 0, 0, time.UTC))
+}
+
+// outsideAcadYear: a written year that puts the date outside the import's academic year, whatever its weekday.
+func outsideAcadYear(d, m, y, acadStart int) bool {
+	if y <= 0 {
+		return false
+	}
+	for _, yy := range []int{y, y + 1, y - 1} {
+		if inAcadYear(time.Date(yy, time.Month(m), d, 0, 0, 0, 0, time.UTC), acadStart) {
+			return false
+		}
+	}
+	return true
 }
 
 // ParseExamSheet reads one exam schedule sheet. o.AcadStart is the academic year of the import (dates without a
@@ -237,18 +271,28 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 		rep.Skipped = "no exam dates (no column of «weekday date» cells)"
 		return nil, rep
 	}
-	// group code rows: codes right of the date column
+	// group code rows: codes right of the date column, in a row without a day (a code inside an exam cell, «Физика
+	// Емтихан 3,4-сабақ (06-057-25-03 тобымен бірге)», is not a header); a cell counts when the codes are what it is
+	// about: no exam word or lesson number in it
 	type codeRow struct {
 		row  int
 		cols map[int][]codeHit
 	}
 	var codeRows []codeRow
 	for r, row := range rows {
+		if _, _, _, _, ok := examDayCell(cell(rows, r, dateCol)); ok {
+			continue
+		}
 		cr := codeRow{row: r, cols: map[int][]codeHit{}}
 		for c := dateCol + 1; c < len(row); c++ {
-			if hs := codesIn(row[c], c); len(hs) > 0 {
-				cr.cols[c] = hs
+			hs := codesIn(row[c], c)
+			if len(hs) == 0 {
+				continue
 			}
+			if _, _, exam := examMarker(row[c]); exam || findSlot(row[c], 0, false) != nil {
+				continue
+			}
+			cr.cols[c] = hs
 		}
 		if len(cr.cols) > 0 {
 			codeRows = append(codeRows, cr)
@@ -274,7 +318,7 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 	}
 	groups := map[string]*groupAcc{}
 	var order []string
-	badDates, corrected, notExam, noSubject, dayRows := 0, 0, 0, 0, 0
+	badDates, outYear, corrected, notExam, noSubject, dayRows := 0, 0, 0, 0, 0, 0
 	var notExamSample string
 	for ti, cr := range codeRows {
 		end := len(rows)
@@ -303,7 +347,11 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 				tableHasDays = true
 				t, corr, ok := resolveExamDate(wd, d, m, y, acad)
 				if !ok {
-					badDates++
+					if outsideAcadYear(d, m, y, acad) || wd < 0 && y > 0 {
+						outYear++
+					} else {
+						badDates++
+					}
 					day = nil
 					continue
 				}
@@ -339,7 +387,7 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 				if strings.TrimSpace(v) == "" {
 					continue
 				}
-				e, ok, why := parseExamCell(v)
+				es, ok, why := parseExamCells(v)
 				if !ok {
 					if why == "no subject" {
 						noSubject++
@@ -351,32 +399,34 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 					}
 					continue
 				}
-				e.Date = *day
 				ru := strings.Contains(fold(v), "экзамен")
-				for _, h := range hs {
-					acc := groups[h.code]
-					if acc == nil {
-						acc = &groupAcc{g: ExamGroup{Code: h.code, Lang: h.lang, Programme: programmeOf(c), Course: course,
-							File: o.File, Sheet: rep.Sheet, Odd: odd[h.code]}, seen: map[string]bool{}}
-						if odd[h.code] {
-							rep.Notes = append(rep.Notes, fmt.Sprintf("group %s: its admission year differs from the other groups of the sheet (a typo?)", h.code))
+				for _, e := range es {
+					e.Date = *day
+					for _, h := range hs {
+						acc := groups[h.code]
+						if acc == nil {
+							acc = &groupAcc{g: ExamGroup{Code: h.code, Lang: h.lang, Programme: programmeOf(c), Course: course,
+								File: o.File, Sheet: rep.Sheet, Odd: odd[h.code]}, seen: map[string]bool{}}
+							if odd[h.code] {
+								rep.Notes = append(rep.Notes, fmt.Sprintf("group %s: its admission year differs from the other groups of the sheet (a typo?)", h.code))
+							}
+							if acc.g.Course == 0 {
+								acc.g.Course = courseFromCode(h.code, acad)
+							}
+							groups[h.code] = acc
+							order = append(order, h.code)
 						}
-						if acc.g.Course == 0 {
-							acc.g.Course = courseFromCode(h.code, acad)
+						k := examKey(e)
+						if acc.seen[k] {
+							continue // a vertically merged cell, or a code spanning two columns
 						}
-						groups[h.code] = acc
-						order = append(order, h.code)
-					}
-					k := examKey(e)
-					if acc.seen[k] {
-						continue // a vertically merged cell, or a code spanning two columns
-					}
-					acc.seen[k] = true
-					acc.g.Exams = append(acc.g.Exams, e)
-					if ru {
-						acc.ru++
-					} else {
-						acc.kk++
+						acc.seen[k] = true
+						acc.g.Exams = append(acc.g.Exams, e)
+						if ru {
+							acc.ru++
+						} else {
+							acc.kk++
+						}
 					}
 				}
 			}
@@ -391,7 +441,12 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 			}
 		}
 	}
-	if dayRows > 0 && badDates == dayRows {
+	acadName := fmt.Sprintf("%d-%d", acad, acad+1)
+	if dayRows > 0 && outYear == dayRows {
+		rep.Skipped = fmt.Sprintf("dates are outside the academic year %s (%d day rows)", acadName, dayRows)
+		return nil, rep
+	}
+	if dayRows > 0 && badDates+outYear == dayRows {
 		rep.Skipped = fmt.Sprintf("dates could not be recognised (%d day rows, none matches its weekday)", dayRows)
 		return nil, rep
 	}
@@ -405,6 +460,9 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 	}
 	if badDates > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("%d day rows skipped: the date does not fall on its weekday", badDates))
+	}
+	if outYear > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%d day rows skipped: the date is outside the academic year %s", outYear, acadName))
 	}
 	if corrected > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("%d day rows: the year was corrected to match the weekday", corrected))
@@ -481,10 +539,281 @@ func sortExams(es []Exam) {
 	})
 }
 
-// parseExamCell reads one exam cell. ok = false with why: "not an exam" (no «Емтихан/Экзамен» word and no lesson
-// number), "no subject".
+// parseExamCell reads one exam cell as one exam (the first one of a cell with several).
 func parseExamCell(v string) (Exam, bool, string) {
-	text := strings.Join(strings.Fields(v), " ")
+	es, ok, why := parseExamCells(v)
+	if len(es) == 0 {
+		return Exam{}, ok, why
+	}
+	return es[0], ok, why
+}
+
+// parseExamCells reads one exam cell. ok = false with why: "not an exam" (no «Емтихан/Экзамен» word and no lesson
+// number), "no subject".
+//
+// A cell may hold several exams: two subgroups at two times («Иностранный язык Экзамен 3,4-занятие … 2610 Экзамен
+// 1,2-занятие … 2608 устный билет»), or two subjects on one day, each on its own line. Every further marker word
+// that follows a lesson number and brings its own lesson number (or its own subject line) starts another exam; a
+// second exam without a subject line has the first one's subject. Parts with the same subject and lesson are one exam
+// (the rooms and teachers of its subgroups together); a format written once at the end is every part's. A cell with
+// more lesson numbers than it can be split into is one entry with ShowRaw set.
+func parseExamCells(v string) ([]Exam, bool, string) {
+	text, breaks := collapseCell(v)
+	raw := clip(text, maxExamRaw)
+	whole := func() ([]Exam, bool, string) {
+		e, ok, why := parseExamText(text)
+		e.Raw = raw
+		if ok && slotsAfter(text, firstMarker(text)) > 1 {
+			if es := splitBySlots(text, e.Subject); es != nil {
+				for i := range es {
+					es[i].Raw = raw
+				}
+				return mergeCellExams(es), true, ""
+			}
+			e = Exam{Subject: e.Subject, Raw: raw, ShowRaw: true}
+		}
+		return []Exam{e}, ok, why
+	}
+	marks := examMarkers(text)
+	if len(marks) < 2 {
+		return whole()
+	}
+	type part struct {
+		start, marker int
+		own           bool // its own subject line
+	}
+	parts := []part{{start: 0, marker: marks[0][0], own: true}}
+	for i := 1; i < len(marks); i++ {
+		p := marks[i][0]
+		cur := parts[len(parts)-1]
+		sl := findSlot(text[:p], cur.marker, true)
+		if sl == nil {
+			continue // «Емтихан Экзамен 4,5,6 занятие»: the lesson is still to come
+		}
+		next := len(text)
+		if i+1 < len(marks) {
+			next = marks[i+1][0]
+		}
+		subj := subjectLineBefore(text, breaks, sl[1], p)
+		if subj < 0 && findSlot(text[:next], p, true) == nil {
+			continue // «… (проектно - творческий экзамен)»: no exam of its own
+		}
+		if subj >= 0 {
+			parts = append(parts, part{start: subj, marker: p, own: true})
+		} else {
+			parts = append(parts, part{start: p, marker: p})
+		}
+	}
+	if len(parts) == 1 {
+		return whole()
+	}
+	var out []Exam
+	for i, pt := range parts {
+		end := len(text)
+		if i+1 < len(parts) {
+			end = parts[i+1].start
+		}
+		seg := strings.TrimSpace(text[pt.start:end])
+		if !pt.own {
+			seg = out[0].Subject + " " + seg
+		}
+		if slotsAfter(seg, firstMarker(seg)) > 1 {
+			return whole()
+		}
+		e, ok, _ := parseExamText(seg)
+		if !ok {
+			return whole()
+		}
+		e.Raw = raw
+		out = append(out, e)
+	}
+	return mergeCellExams(out), true, ""
+}
+
+// splitBySlots splits a cell with one marker word and several lesson numbers, each followed by its own teacher or
+// room («Шет тілі Емтихан 2-3 сабақ оқытушы Сапаров А.Б., 4-5сабақ Жұматов Е.М. 8146 ауд жазбаша билет»). nil when a
+// part has neither (the teachers listed together after the lessons: «6-7 сабақ,2-3 сабақ оқытушы А., Б.»).
+func splitBySlots(text, subject string) []Exam {
+	ms, me, ok := examMarker(text)
+	if !ok {
+		return nil
+	}
+	var slots [][]int
+	for _, m := range slotMatches(text) {
+		if m[0] >= ms {
+			slots = append(slots, m)
+		}
+	}
+	if len(slots) < 2 {
+		return nil
+	}
+	_, _, shared := splitDetails(text[me:slots[0][0]]) // «Емтихан ауызша билет (…) 5,6 сабақ …»: every part's format
+	var out []Exam
+	for i, m := range slots {
+		end := len(text)
+		if i+1 < len(slots) {
+			end = slots[i+1][0]
+		}
+		e, ok, _ := parseExamText(subject + " Емтихан " + strings.Trim(text[m[0]:end], " ,;"))
+		if !ok || e.Slot == "" || e.Room == "" && e.Teacher == "" {
+			return nil
+		}
+		if e.Format == "" {
+			e.Format = shared
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// mergeCellExams: a format written once (at the end) is the format of every part of the subject without one; the same
+// subject and lesson twice is one exam with all its rooms and teachers.
+func mergeCellExams(out []Exam) []Exam {
+	for i := range out {
+		if out[i].Format != "" {
+			continue
+		}
+		for j := len(out) - 1; j >= 0; j-- {
+			if out[j].Format != "" && strings.EqualFold(out[j].Subject, out[i].Subject) {
+				out[i].Format = out[j].Format
+				break
+			}
+		}
+	}
+	var merged []Exam
+	for _, e := range out {
+		dup := -1
+		for k, m := range merged {
+			if strings.EqualFold(m.Subject, e.Subject) && m.Slot == e.Slot {
+				dup = k
+				break
+			}
+		}
+		if dup < 0 {
+			merged = append(merged, e)
+			continue
+		}
+		m := &merged[dup]
+		m.Room = clip(joinUnique(m.Room, e.Room), maxExamRoom)
+		m.Teacher = clip(joinUnique(m.Teacher, e.Teacher), maxExamTeacher)
+		if m.Format == "" {
+			m.Format = e.Format
+		}
+	}
+	return merged
+}
+
+// joinUnique joins two «a, b» lists, each item once.
+func joinUnique(a, b string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range []string{a, b} {
+		for _, x := range strings.Split(s, ", ") {
+			if x = strings.TrimSpace(x); x != "" && !seen[x] {
+				seen[x] = true
+				out = append(out, x)
+			}
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// collapseCell collapses the whitespace of a cell; breaks are the offsets (in the result) of the spaces that stand
+// for a line break or a run of three or more spaces (wrapped text padded with spaces in the sheets).
+func collapseCell(v string) (string, map[int]bool) {
+	var b strings.Builder
+	breaks := map[int]bool{}
+	run, nl := 0, false
+	for _, r := range v {
+		if unicode.IsSpace(r) {
+			run++
+			nl = nl || r == '\n' || r == '\r' || r == '\t'
+			continue
+		}
+		if run > 0 && b.Len() > 0 {
+			if nl || run >= 3 {
+				breaks[b.Len()] = true
+			}
+			b.WriteByte(' ')
+		}
+		run, nl = 0, false
+		b.WriteRune(r)
+	}
+	return b.String(), breaks
+}
+
+func firstMarker(s string) int {
+	if ms, _, ok := examMarker(s); ok {
+		return ms
+	}
+	return 0
+}
+
+// slotsAfter counts the lesson numbers («1,2-сабақ») at or after offset from.
+func slotsAfter(text string, from int) int {
+	n := 0
+	for _, m := range slotMatches(text) {
+		if m[0] >= from {
+			n++
+		}
+	}
+	return n
+}
+
+// slotMatches are the lesson numbers of a text: [start, end, numbers start, numbers end] each, without one whose
+// word is the start of a longer one.
+func slotMatches(text string) [][]int {
+	var out [][]int
+	for _, m := range reSlot.FindAllStringSubmatchIndex(text, -1) {
+		if next, _ := utf8.DecodeRuneInString(text[m[1]:]); unicode.IsLetter(next) {
+			continue
+		}
+		out = append(out, []int{m[4], m[1], m[4], m[5]})
+	}
+	return out
+}
+
+// reFormatWord: words of an exam's format, never of a subject line
+var reFormatWord = regexp.MustCompile(`(?i)билет|тест|жазбаша|ауызша|устн|письмен|портфолио|platonus|практикалық|есеп\s+шығ|кейс|эссе|защит|қорға|online|онлайн|оффлайн|офлайн`)
+
+// subjectLineBefore: the start of the line just before the marker at p (after offset from) when that line is a
+// subject («Патологиялық физиология»): letters, no lesson number, room, name, title or format word. -1 otherwise.
+func subjectLineBefore(text string, breaks map[int]bool, from, p int) int {
+	end := p
+	for b := p - 1; b > from; b-- {
+		if !breaks[b] {
+			continue
+		}
+		line := strings.TrimSpace(text[b+1 : end])
+		if line == "" {
+			end = b
+			continue
+		}
+		if isSubjectLine(line) {
+			return b + 1
+		}
+		return -1
+	}
+	return -1
+}
+
+func isSubjectLine(s string) bool {
+	if utf8.RuneCountInString(s) > maxSubject || letterCount(s) < 3 || strings.HasPrefix(s, "(") {
+		return false
+	}
+	if _, _, ok := examMarker(s); ok {
+		return false
+	}
+	if reSlot.MatchString(s) || reRoom.MatchString(s) || reTitles.MatchString(s) || reFormatWord.MatchString(s) || reAbbrev.MatchString(s) {
+		return false
+	}
+	names := 0
+	replaceNames(s, func(string) { names++ })
+	return names == 0
+}
+
+// parseExamText reads the collapsed text of one exam.
+func parseExamText(text string) (Exam, bool, string) {
 	var e Exam
 	e.Raw = clip(text, maxExamRaw)
 	ms, me, hasMarker := examMarker(text)
@@ -540,11 +869,8 @@ func parseExamCell(v string) (Exam, bool, string) {
 // findSlot is the lesson number of a cell («1,2-сабақ»): the first one after the marker (a number before it belongs
 // to the subject, «Математика 1»), whose word is not the start of a longer one. nil when there is none.
 func findSlot(text string, marker int, hasMarker bool) []int {
-	for _, m := range reSlot.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range slotMatches(text) {
 		if hasMarker && m[0] < marker {
-			continue
-		}
-		if next, _ := utf8.DecodeRuneInString(text[m[1]:]); unicode.IsLetter(next) {
 			continue
 		}
 		return m
@@ -599,7 +925,7 @@ func splitDetails(rest string) (room, teacher, format string) {
 	}
 	left = reTitles.ReplaceAllString(left, " ")
 	// a second «Емтихан 5,6-сабақ» in one cell (two teachers, two times): the raw cell keeps it
-	left = reSlot.ReplaceAllString(left, " ")
+	left = reSlot.ReplaceAllString(left, "${1} ")
 	left = reExamWordPlain.ReplaceAllString(left, " ")
 	left = reAbbrev.ReplaceAllString(left, " ")
 	left = reAud.ReplaceAllString(left, " ")

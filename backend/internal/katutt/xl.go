@@ -121,7 +121,7 @@ func rowText(col grate.Collection) []string {
 				txt[i] = v.Format("15:04")
 			case string:
 				// text in a cell with a number or date format: grate formats it as an error message («MUST BE
-				// time.Time OR numeric TO FORMAT CORRECTLY») or as «0»; Excel shows the text itself
+				// time.Time OR numeric TO FORMAT CORRECTLY»); Excel shows the text itself
 				if v != "" {
 					txt[i] = v
 				}

@@ -138,36 +138,52 @@ hour (one kept); the humanities archive cannot be downloaded (DNS). 27 groups (I
 
 Code: `backend/internal/katutt/exam_*.go`, migration `20261208000200_katu_exams.sql`, the bot's reply
 `backend/internal/wabot/exam_db.go`. Tables: `katu_exam_sources` (one row per source: an archive URL of the page, or
-the base name of a file imported by hand) and `katu_exam_entries` (group code normalised like `katu_tt_groups.code`,
+a file imported by hand: «name (institute)», or «name #hash» without `-institute`) and `katu_exam_entries` (group code normalised like `katu_tt_groups.code`,
 base code, academic year + term, date, subject, lesson numbers as written, room, teacher, format, the raw cell, file /
-sheet). Entries are readable by every `app_user` (public data); sources are server-only.
+sheet, `show_raw`). Entries are readable by every `app_user` (public data); sources are server-only.
 
 - **Daily run**: every «Расписание экзаменов» link is downloaded when its link, date or bytes changed (like a lesson
   archive), parsed and written; the link's state stays in `katu_tt_sources` (ok / unchanged / skipped / failed with the
   reason and stats). An unreachable link (`portal.kazatu.kz`) is a failed source and `exam_failed` in the run's stats,
-  never a run problem, so the lesson import's status does not change because of it.
+  never a run problem, so the lesson import's status does not change because of it. Exam links are processed after
+  the lesson links (the run's time budget goes to the class timetables first). An archive with an unreadable part
+  (a broken workbook, a sheet with codes and dates but no exams, a damaged ZIP) is written for the groups it did read,
+  keeps the old rows of the others, and is recorded as `failed` with «partial: …» (no hash, so the next run reads it
+  again); the stats keep the `partial` reasons.
 - **Hand import** (files an institute sends, not on the page): `katu-tt import-exams [-dry-run] [-json] [-institute
-  name] file-or-dir ...`; each `.xls` / `.xlsx` / `.zip` is one source. It prints per file: sheets read / skipped with
-  the reason, groups, entries.
+  name] file-or-dir ...`; each `.xls` / `.xlsx` / `.zip` is one source, keyed by its name and `-institute` (a corrected
+  file of the same name and institute replaces its predecessor; without `-institute` the key is the name + a content
+  hash, so the identical file replaces itself and another file of that name is another source). It prints per file:
+  sheets read / skipped with the reason, groups, entries, unreadable parts.
 - **Replacement rule**: importing a source again replaces its rows; a source that brings a group for an academic
   period replaces that group's rows of the period from every other source. The most recently imported schedule wins
-  (an official archive re-published later wins over an earlier hand import, and vice versa). An empty parse never
-  wipes anything.
+  (a changed official archive published later replaces an earlier hand import of the same groups, and vice versa). An
+  empty parse never wipes anything; a partial source replaces only the groups it read; a source re-read with the same
+  bytes (a forced run) does not take back groups that a later source replaced.
 - **Layout** (all 2026-12 files): a header block, a row of group codes (`06-057-25-01 қазақ тобы`), one row per day
   (`Дүйсенбі 14.12.2026`) with the exam cell per group: subject, «Емтихан» / «Экзамен» / «Ekzamen», the lessons
   («1,2-сабақ», «9,10-занятие»), teacher, room, format. Exam cells merged across groups belong to each of them; a day
   can continue in the next row. Dates are checked against the weekday next to them: copied sheets keep last year's
   dates («Дүйсенбі 14.12.2025» is a Sunday) or a typo year («23.12.23»), so the year whose weekday matches within the
-  import's academic year is taken; a date that matches none is skipped and reported. A sheet without group codes or
+  import's academic year is taken; a date that matches none, or a written year outside the academic year with no
+  weekday to correct it by, is skipped and reported. A group code inside an exam cell («(06-057-25-03 тобымен
+  бірге)») is not a header: code rows have no day cell and no exam word or lesson number in their code cells.
+- **Several exams in one cell**: two subgroups at two times («Иностранный язык Экзамен 3,4-занятие … 2610 Экзамен
+  1,2-занятие … 2608 устный билет»), or two subjects on their own lines, become one entry each with its own lessons,
+  rooms and teachers (a format written once is shared; the same lesson twice is one entry with all rooms and
+  teachers). One marker with several lessons is split when every lesson has its own teacher or room; otherwise the
+  entry keeps the subject only, `show_raw` is set and the bot shows the whole cell (3 of 3730 entries in the 2026-12
+  files). A sheet without group codes or
   recognisable dates, or without any exam cell, is skipped with the reason. A code with another admission year than
   the rest of its workbook (a typo such as `02-068-25-32` in a first-course sheet) loses to the sheet of its own
   cohort when both name it.
 - **No clock times**: the sheets give lesson numbers only and the repository has no lesson-number → time mapping, so
   the bot shows «1,2-сабақ».
-- **Bot**: `exam_schedule` answers from these tables first (the group's latest period; upcoming exams first, then the
+- **Bot**: `exam_schedule` answers from these tables first (today's academic period, else the latest one before today,
+  so a stray row with a wrong year cannot hide the session; upcoming exams first, then the
   past ones; «сессия аяқталды» when all are past); only a group without entries goes to the web search. No label such
   as «unofficial» or «preliminary» is shown (owner's decision, 2026-12-04).
-- grate formats a text cell that has a date number format as an error message («MUST BE time.Time…») or «0»; the
+- grate formats a text cell that has a date number format as an error message («MUST BE time.Time…»); the
   reader now keeps the cell's text (it affected the curators' day cells; lesson sheets are read the same way).
 
 ## Admin
