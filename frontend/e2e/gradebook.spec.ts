@@ -75,7 +75,7 @@ test('phone: a card per subject with the number that matters, a status in words 
   await expect(card.locator('.gb-why')).toContainText(t('Р2-ден кемінде 19.3', 'на Р2 хватит 19.3')); // only Р1 in: the Р2 for admission
   // the button is named by its content: the name, the number, the status and the sentence
   await expect(card.locator('.gb-head')).not.toHaveAttribute('aria-label', /./);
-  await expect(card.locator('.gb-head')).toHaveAccessibleName(/Вероятность.*80\.7.*(Жақсы|Хорошо).*(кемінде 19\.4|хватит 19\.4)/);
+  await expect(card.locator('.gb-head')).toHaveAccessibleName(/Вероятность.*80\.7.*(Жақсы|Хорошо).*(кемінде 19\.3|хватит 19\.3)/);
   // both ratings in: the admission rating is the number and decides the status (Platonus' 69.8, not Р2 64.5)
   const ph = page.locator('.gb-card[data-subject="Философия"]');
   await expect(ph.locator('[data-result="admission"]')).toContainText('69.8');
