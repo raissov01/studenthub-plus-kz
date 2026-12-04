@@ -64,6 +64,13 @@ type RunStats struct {
 	Stale      int   `json:"stale_groups"`
 	Problems   int   `json:"problems"`
 	Notified   int   `json:"notified"`
+	// exam archives («Расписание экзаменов»): their failures (a link to a host that does not resolve) are kept in
+	// katu_tt_sources and here, never in the run's problems, so the lesson import's status does not depend on them
+	ExamArchives   int `json:"exam_archives"`
+	ExamDownloaded int `json:"exam_downloaded"`
+	ExamFailed     int `json:"exam_failed"`
+	ExamGroups     int `json:"exam_groups"`
+	ExamEntries    int `json:"exam_entries"`
 }
 
 // change is one official group whose classes changed: who to tell after the commit.
@@ -134,9 +141,14 @@ func (im *Importer) Run(ctx context.Context, trigger string, by *int64, force bo
 	if err := im.recordLinks(ctx, links); err != nil {
 		problems = append(problems, Problem{Reason: "save links: " + err.Error()})
 	}
+	var exams []Link
 	for _, l := range links {
+		if l.Kind == "exams" {
+			exams = append(exams, l) // after the class timetables: they come first within the run's time budget
+			continue
+		}
 		if l.Kind != "lessons" {
-			im.setSource(ctx, l.URL, "skipped", nil, "", nil) // exam and distance archives: listed in the report, not imported yet
+			im.setSource(ctx, l.URL, "skipped", nil, "", nil) // distance archives: listed in the report, not imported
 			continue
 		}
 		st.Institutes++
@@ -146,6 +158,13 @@ func (im *Importer) Run(ctx context.Context, trigger string, by *int64, force bo
 		if err != nil {
 			st.Failed++
 			problems = append(problems, Problem{Institute: l.Institute, Reason: err.Error()})
+		}
+	}
+	for _, l := range exams {
+		st.ExamArchives++
+		if err := im.importExamLink(ctx, l, prev[l.URL], force, &st); err != nil {
+			st.ExamFailed++
+			log.Printf("katutt: exams %s: %v", l.URL, err)
 		}
 	}
 	if st.Institutes == 0 {
@@ -310,6 +329,8 @@ func (im *Importer) importLink(ctx context.Context, l Link, prev source, force b
 	return changes, append(res.Problems, aps...), nil
 }
 
+// setSource records a link's state. sha nil keeps the stored hash; a pointer to "" clears it (the next run reads the
+// archive again, whatever its bytes).
 func (im *Importer) setSource(ctx context.Context, url, status string, sha *string, errText string, stats map[string]any) {
 	ctx = context.WithoutCancel(ctx)
 	var sj any
@@ -321,7 +342,7 @@ func (im *Importer) setSource(ctx context.Context, url, status string, sha *stri
 		_, err := tx.Exec(ctx, `update katu_tt_sources set status = $2,
 			fetched_at = case when $2 in ('ok', 'unchanged', 'failed') then now() else fetched_at end,
 			changed_at = case when $2 = 'ok' and sha256 is distinct from $3 then now() else changed_at end,
-			sha256 = coalesce($3, sha256), error = nullif($4, ''), stats = coalesce($5::jsonb, stats) where url = $1`,
+			sha256 = case when $3 = '' then null else coalesce($3, sha256) end, error = nullif($4, ''), stats = coalesce($5::jsonb, stats) where url = $1`,
 			url, status, sha, clip(errText, 500), sj)
 		return err
 	})

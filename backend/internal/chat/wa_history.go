@@ -32,6 +32,14 @@ func WithExplainedSpokenReply(ctx context.Context) context.Context {
 	return context.WithValue(WithSpokenReply(ctx), explainedSpokenReplyKey{}, true)
 }
 
+type examAnswerKey struct{}
+
+// WithWhatsAppExamAnswer marks the exam/session schedule lookup: its answer (dates of several exams found by web search)
+// gets a larger token cap and the agent's low thinking effort, so it is not cut off mid-list.
+func WithWhatsAppExamAnswer(ctx context.Context) context.Context {
+	return context.WithValue(ctx, examAnswerKey{}, true)
+}
+
 func WithSpokenReply(ctx context.Context) context.Context {
 	return context.WithValue(ctx, spokenReplyKey{}, true)
 }

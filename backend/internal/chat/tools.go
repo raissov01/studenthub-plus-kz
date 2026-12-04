@@ -70,6 +70,7 @@ type ToolRequest struct {
 	UseTools  bool                       // offer the public tools at all
 	Allow     func(toolName string) bool // per-call gate (rate limits); nil = always allow
 	MaxTokens int
+	Effort    string // llm.Request.Effort; empty = the provider default
 	// History, when set, is the prior conversation (user/assistant turns incl. the latest user message); it replaces
 	// Question. The WhatsApp bot passes a single Question; the web chat passes its History.
 	History []Msg
@@ -127,7 +128,7 @@ func AnswerWithTools(ctx context.Context, r ToolRequest) (string, error) {
 		if round >= maxToolRounds {
 			roundTools = nil
 		}
-		resp, err := r0.CompleteTools(ctx, llm.Request{Messages: messages, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.2)}, roundTools)
+		resp, err := r0.CompleteTools(ctx, llm.Request{Messages: messages, MaxTokens: clampTokens(maxTok), Temperature: llm.Temp(0.2), Effort: r.Effort}, roundTools)
 		if err != nil {
 			return "", err
 		}

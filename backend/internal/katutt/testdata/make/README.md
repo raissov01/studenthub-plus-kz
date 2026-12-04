@@ -10,3 +10,14 @@ real teacher-name token still found in a fixture (it must print `leaks 0`).
     # x/<zip>/ = the unpacked archives (cp866 names decoded), see fixtures.spec.json
     v/bin/python make/anon.py make/fixtures.spec.json
     v/bin/python make/mkxl.py ibdt.json ibdt.xlsx     # the .xlsx reader fixture (merged weekday cells)
+
+The exam schedule fixtures are synthetic (invented names, no real sheet behind them), made in both formats:
+
+    v/bin/pip install openpyxl xlwt
+    v/bin/python make/mkexams.py exams.xlsx
+    v/bin/python make/mkexams.py exams.xls
+
+Typed Excel date day cells (and a sheet with codes and exam cells but no day column):
+
+    v/bin/python make/mkdates.py exam_dates.xlsx
+    v/bin/python make/mkdates.py exam_dates.xls

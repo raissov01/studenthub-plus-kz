@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
@@ -111,8 +112,12 @@ func (r *Router) do(ctx context.Context, req Request) (Response, error) {
 		if i+1 < len(r.Targets) && le.Fallbackable() {
 			next = " fallback=" + r.Targets[i+1].label()
 		}
-		r.logf("llm: role=%s provider=%s model=%s FAIL kind=%s status=%d code=%q latency=%dms%s",
-			r.Role, t.Provider.Name(), t.Model, le.Kind, le.Status, le.Code, lat.Milliseconds(), next)
+		msg := ""
+		if le.Message != "" {
+			msg = fmt.Sprintf(" msg=%q", le.Message) // the provider's reason for a rejected request, never our text
+		}
+		r.logf("llm: role=%s provider=%s model=%s FAIL kind=%s status=%d code=%q latency=%dms%s%s",
+			r.Role, t.Provider.Name(), t.Model, le.Kind, le.Status, le.Code, lat.Milliseconds(), msg, next)
 		last = err
 		if next == "" {
 			return Response{}, err

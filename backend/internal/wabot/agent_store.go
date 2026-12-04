@@ -81,8 +81,12 @@ type agentThread struct {
 	ReadyFails  int           `json:"readyFails,omitempty"`
 	LastID      string        `json:"lastId"`
 	LastReplies []Reply       `json:"lastReplies,omitempty"`
+	Exam        examState     `json:"exam,omitzero"` // the exam schedule's pending code question and known group code
 	UserID      int64         `json:"-"`
-	Revision    string        `json:"-"`
+	// examPending: Exam had a pending code question when this turn began (the marker itself is cleared at once; a turn
+	// that asks again sets it again).
+	examPending bool
+	Revision    string `json:"-"`
 }
 
 // Each row gets a purpose- and identity-specific encryption key. The GCM AAD also
@@ -226,7 +230,7 @@ func (t *agentThread) bound() error {
 	if t.Attachment != nil && (len(t.Attachment.Data) > 4<<20 || len(t.Attachment.FileName) > 1024 || len(t.Attachment.Mime) > 128 || t.Attachment.Error != "") {
 		return errAgentLimit
 	}
-	if len(t.LastID) > 512 || len(t.JobID) > 64 || len(t.Waiting) > 64 || len(t.LastAsked) > 64 {
+	if len(t.LastID) > 512 || len(t.JobID) > 64 || len(t.Waiting) > 64 || len(t.LastAsked) > 64 || len(t.Exam.Code) > 32 || len(t.Exam.Lang) > 8 {
 		return errAgentLimit
 	}
 	t.Source = clipRunes(t.Source, 8000)

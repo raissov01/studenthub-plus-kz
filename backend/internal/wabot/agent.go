@@ -177,6 +177,9 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	}
 	// An open paid-work dialog (works.go) owns the receipt file, the student's own yes/no to the quote and a bare
 	// size number: decided by the server, never by the model. The rate limit is asked before anything is done.
+	// The exam schedule's «which group?» lasts one turn: this turn either continues it (below) or moves on.
+	thread.examPending = thread.Exam.pending(time.Now())
+	thread.Exam.AskedAt = 0
 	permit := func() bool {
 		allowed, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute)
 		return allowed
@@ -197,7 +200,7 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	if in.Document == nil && !in.Forwarded && in.Sender == in.Chat {
 		jobCommand = agentJobCommand(q)
 	}
-	shortcut := in.Document == nil && (pref != "" || jobCommand != "" || exactAgentCommand(q) || word(q) == "5" || certOpen && agentCertChoice(sess, q, true))
+	shortcut := in.Document == nil && (pref != "" || jobCommand != "" || q == "" || exactAgentCommand(q) || word(q) == "5" || certOpen && agentCertChoice(sess, q, true))
 	if shortcut {
 		if ok, _ := allow(ctx, "wa:pm:"+key, 30, time.Minute); !ok && pref != "disable" {
 			if agentV2On() && noticeOnce(ctx, "wa:floodnote:"+key, time.Minute) {
@@ -259,6 +262,17 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	if len(plan.Actions) == 0 && in.Document == nil && !in.Forwarded && agentGradeSelection(q, sess) {
 		plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "grades", Request: q, Lang: lang}}}
 	}
+	if len(plan.Actions) == 0 && thread.examPending && in.Document == nil && !in.Forwarded && !certAnswer {
+		if code, ok := examCodeAnswer(q); ok {
+			// The group code answers the bot's own «which group?» of the exam schedule: the exam lookup continues here,
+			// never the ordinary class timetable and never a model's guess.
+			l := lang
+			if thread.Exam.Lang != "" {
+				l = thread.Exam.Lang
+			}
+			plan = chat.WAAgentPlan{Lang: l, Actions: []chat.WAAction{{Kind: "exam_schedule", Request: code, Lang: l}}}
+		}
+	}
 	if len(plan.Actions) == 0 && in.Document == nil {
 		spoken, mode := voiceShortcutText(q)
 		command := word(q)
@@ -267,6 +281,16 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 			voiceShortcut = true
 		case mode == 1:
 			plan.Actions = []chat.WAAction{{Kind: "voice", Request: spoken, Lang: lang}}
+		case q == "" && sess != nil && (sess.Flow == "grades" || certOpen):
+			// a bare «Сива» during an open dialog: no numbered menu (the next «1» belongs to the dialog), only its question
+			simple = text(openDialogLine(lang, sess))
+		case q == "":
+			// a bare «Сива» (the name only): the greeting, like the menu words; the model is never given an empty turn
+			if u != nil {
+				simple = text(menu(lang))
+			} else {
+				simple = text(publicHello(lang))
+			}
 		case command == "5":
 			plan = chat.WAAgentPlan{Lang: lang, Actions: []chat.WAAction{{Kind: "quiz", Lang: lang, Source: "topic"}}}
 		case exactAgentCommand(q):
@@ -347,6 +371,8 @@ func handleAgentPrivateTurn(ctx context.Context, s Settings, in Incoming, uid in
 	}
 	preference := len(plan.Actions) == 1 && plan.Actions[0].Kind == "training_consent"
 	keepsSession := sess != nil && len(plan.Actions) == 1 && (sess.Flow == "grades" && plan.Actions[0].Kind == "grades" || sess.Flow == "cert" && plan.Actions[0].Kind == "certificate")
+	// a bare «Сива» (the greeting) moves nowhere: an open journal or certificate dialog stays open
+	keepsSession = keepsSession || q == "" && len(plan.Actions) == 0
 	if sess != nil && (sess.Flow == "grades" || certOpen) && !preference && !keepsSession {
 		if err := saveSession(ctx, s, in.Chat, uid, nil); err != nil {
 			return text(agentUnavailable(lang)), true
@@ -531,6 +557,23 @@ func agentGradeSelection(q string, sess *Session) bool {
 	return false
 }
 
+// openDialogLine repeats where an open dialog stands: the subject list of the journal, or that the certificate dialog
+// waits for an answer to its last question (*жоқ* cancels it, as in stepCert).
+func openDialogLine(lang string, sess *Session) string {
+	if sess.Flow == "grades" && len(sess.GradeChoices) > 0 {
+		var b strings.Builder
+		b.WriteString(tr(lang, "Пәнді таңдаңыз (нөмірін жазыңыз):", "Выберите предмет (напишите номер):", "Pick a subject (send its number):"))
+		for i, name := range sess.GradeChoices {
+			fmt.Fprintf(&b, "\n%d. %s", i+1, name)
+		}
+		return b.String()
+	}
+	if sess.Flow == "grades" {
+		return tr(lang, "Бағалар ашық тұр: пәнді немесе кезеңді жазыңыз.", "Оценки открыты: напишите предмет или период.", "Your grades are open: name a subject or a period.")
+	}
+	return tr(lang, "Справка рәсімдеу ашық тұр: соңғы сұраққа жауап беріңіз немесе тоқтату үшін *жоқ* деп жазыңыз.", "Оформление справки открыто: ответьте на последний вопрос или напишите *нет*, чтобы отменить.", "The certificate request is open: answer its last question, or send *no* to cancel.")
+}
+
 func agentCertChoice(sess *Session, q string, textOnly bool) bool {
 	if !textOnly {
 		return false
@@ -705,17 +748,13 @@ func executeAgentAction(ctx context.Context, s Settings, in Incoming, u *auth.Us
 			return r, "A certificate request was prepared; explicit confirmation is still required."
 		}
 	case "exam_schedule":
-		q := a.Request
-		if !publicExamSchedule(q) {
-			q = "сессия кестесі " + q
+		code := examGroupCode(a.Request)
+		if code == "" {
+			code = examKnownCode(t.Exam, "", u)
 		}
-		scope := s.HashHex("agent-exam-schedule", key+strconv.FormatInt(t.UserID, 10))
-		r, _ := publicExamScheduleReply(ctx, s, scope, s.HashHex("sender", in.Sender), q, lang, true)
-		privateConversations.forget(scope)
-		if len(r) > 0 && r[0].Text != "" {
-			return r, r[0].Text
-		}
-		return r, "Public exam schedule lookup/clarification was requested; no account required."
+		r, summary, outcome := examLookup(ctx, s, s.HashHex("agent-exam-schedule", key+strconv.FormatInt(t.UserID, 10)), s.HashHex("sender", in.Sender), code, lang)
+		t.Exam.after(code, outcome, lang, time.Now())
+		return r, summary
 	case "exam_calc":
 		r, _ := examCalcReply(ctx, s.HashHex("agent-exam-calc", key+strconv.FormatInt(t.UserID, 10)), a.Request, lang)
 		return r, "An exam what-if calculation was requested; no personal records fetched."

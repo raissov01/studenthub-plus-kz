@@ -38,6 +38,9 @@ const (
 	RoleVision  Role = "vision"
 	// RoleSummary is the cheap, short job of folding a conversation (LLM_SUMMARY).
 	RoleSummary Role = "summary"
+	// RoleExpert is the strong, expensive model a turn is handed to (LLM_EXPERT). Unlike every other role it has no
+	// default and inherits nothing (docs/LLM_LAYER.md).
+	RoleExpert Role = "expert"
 )
 
 // Message is one turn. Parts (text and images) replace Text for multimodal user turns; ToolCalls belong to an
@@ -145,13 +148,17 @@ type Provider interface {
 }
 
 // Error is a failed provider call. Kind is network, timeout, status or parse; Code is the provider's error
-// type/code (never its message, which may echo the prompt).
+// type/code. The provider's message is kept only in Message, only for 400/404/422, and never in Error().
 type Error struct {
 	Provider string
 	Model    string
 	Kind     string
 	Status   int
 	Code     string
+	// Message is the provider's own error.message for a 400, 404 or 422 answer (clipped, one line), for the router's FAIL
+	// log only: it explains a rejected request. Other statuses (401, 403, 429, …) can echo part of a key or an org id
+	// and leave it empty. Error() never includes it.
+	Message string
 	// RetryAfter is the provider's Retry-After hint on a throttled call (0 = none).
 	RetryAfter time.Duration
 	Err        error

@@ -22,6 +22,7 @@ import (
 	"log"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -170,6 +171,11 @@ type v2Turn struct {
 	dry        bool
 	memReq     *ContextRequest // the memory scope of this turn (private)
 	asked      string          // LastAsked after this turn: the paid-work quote, when it was shown
+	exam       *examState      // the chat's exam schedule state (private: the thread's; group: this sender's)
+	knownCode  string          // the group code the server knows for this chat (examKnownCode; group: only the bound code)
+	curText    string          // group: the user's current message as the model gets it (with a replied-to text)
+	clarified  bool            // a tool's reply was only a clarifying question (which group, which of several)
+	examFailed bool            // the exam lookup for a code failed (timeout, AI limit): the request stays retryable
 
 	replies   []Reply
 	summaries []string
@@ -319,14 +325,15 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 			return e.runAction(c, chat.WAAction{Kind: "cancel"}, false)
 		})
 	}
-	add(tool("group_schedule", "Show the OFFICIAL class timetable of a university group by its code (like 06-057-25-02) for today or tomorrow. Public data: no account is needed, so use it when the user gives a group code and wants a timetable, including in a chat without a linked account. It is not the exam schedule and not the user's personal timetable.",
+	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02) for today or tomorrow. Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
 		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", "today", "tomorrow")}, "code"), e.runGroupSchedule)
-	add(tool("exam_schedule", "Find the PUBLIC exam/session schedule of a university group (no account needed). Not the personal class timetable.",
-		map[string]any{"request": pStr("The question with the group code if the user gave one.")}, "request"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
-		var a struct{ Request string }
-		_ = json.Unmarshal(raw, &a)
-		return e.runAction(c, chat.WAAction{Kind: "exam_schedule", Request: strings.TrimSpace(a.Request)}, false)
-	})
+	examDesc, examCode := "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code, also one given earlier in the conversation. Not the class timetable.", "The group code like 06-057-25-02 if known from this conversation, else empty."
+	if e.group {
+		// a mixed group: a code somebody gave earlier is not this sender's group
+		examDesc, examCode = "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code only if it is in the current message; without one the server asks which group. Not the class timetable.", "The group code like 06-057-25-02 from the current message, else empty."
+	}
+	add(tool("exam_schedule", examDesc,
+		map[string]any{"request": pStr("The user's request."), "code": pStr(examCode)}, "request"), e.runExamSchedule)
 	add(tool("exam_calc", "Calculate an exam what-if: admission rating, the score needed on the exam for a target grade, from numbers the user gives. No personal records are read.",
 		map[string]any{"request": pStr("The user's calculation request with their numbers.")}, "request"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
 		var a struct{ Request string }
@@ -543,6 +550,7 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 			codes = append(codes, g.Code)
 		}
 		out = tr(e.lang, "Бірнешеуі бар, нақтылаңыз: ", "Их несколько, уточните: ", "There are several, pick one: ") + strings.Join(codes, ", ")
+		e.clarified = true
 	default:
 		tomorrow := a.Day == "tomorrow"
 		day := Now().In(almaty)
@@ -560,11 +568,82 @@ func (e *v2Turn) runGroupSchedule(ctx context.Context, raw json.RawMessage) (cha
 		default:
 			out = GroupDigest(e.lang, exact[0].Code, day, tomorrow, classes, false)
 		}
+		if derr == nil {
+			// the code resolved to exactly one official group: exam_schedule may use it later in this chat
+			known := examGroupCode(exact[0].Code)
+			if known == "" {
+				known = code
+			}
+			e.exam.after(known, examAnswered, e.lang, time.Now())
+		}
 	}
 	e.executed++
 	e.replies = append(e.replies, Reply{Text: out, Quote: e.group})
 	e.summaries = append(e.summaries, "A group timetable was shown.")
 	return chat.AgentToolResult{Output: "The timetable was sent to the chat.", Final: true}, nil
+}
+
+// runExamSchedule is the exam_schedule tool. The group code comes from the tool's code argument, the request text or what
+// the server already knows for this chat; only without any of them the bot asks which group.
+func (e *v2Turn) runExamSchedule(ctx context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
+	var a struct{ Request, Code string }
+	_ = json.Unmarshal(raw, &a)
+	e.kinds = append(e.kinds, "exam_schedule")
+	if e.dry {
+		return chat.AgentToolResult{Output: "(dry-run) executed", Final: true}, nil
+	}
+	if utf8.RuneCountInString(a.Request) > 2000 || utf8.RuneCountInString(a.Code) > 64 {
+		return chat.AgentToolResult{Output: "invalid arguments: ask the user one short clarifying question"}, nil
+	}
+	if err := e.reserveOnce(ctx); err != nil {
+		return chat.AgentToolResult{}, err
+	}
+	code := e.examArgCode(a.Code)
+	if code == "" {
+		code = e.examArgCode(a.Request)
+	}
+	if code == "" {
+		code = e.knownCode
+	}
+	return e.examReply(ctx, code), nil
+}
+
+// examArgCode is the group code in a model-written argument. In a group it counts only when the user's current message
+// (with a replied-to text) has the same code or it is the group's bound code: a code from the history belongs to
+// whoever gave it, not to this request.
+func (e *v2Turn) examArgCode(arg string) string {
+	code := examGroupCode(arg)
+	if code == "" || !e.group {
+		return code
+	}
+	base := func(c string) string { return strings.SplitN(c, " ", 2)[0] }
+	if cur := examGroupCode(e.curText); cur != "" && base(cur) == base(code) || e.knownCode != "" && base(e.knownCode) == base(code) {
+		return code
+	}
+	return ""
+}
+
+// examReply runs the exam lookup for code ("" = ask which group) and records it in the chat's exam state.
+func (e *v2Turn) examReply(ctx context.Context, code string) chat.AgentToolResult {
+	uid := int64(0)
+	if e.thread != nil {
+		uid = e.thread.UserID
+	}
+	scope := e.s.HashHex("agent-exam-schedule", e.s.HashHex("chat", e.in.Chat)+strconv.FormatInt(uid, 10))
+	out, summary, outcome := examLookup(ctx, e.s, scope, e.senderKey, code, e.lang)
+	e.exam.after(code, outcome, e.lang, time.Now())
+	e.examFailed = e.examFailed || code != "" && outcome == examNone
+	e.executed++
+	if len(out) == 0 {
+		return chat.AgentToolResult{Output: summary} // the reason, so the model does not invent a question
+	}
+	e.replies = append(e.replies, out...)
+	e.summaries = append(e.summaries, summary)
+	if outcome == examAsked {
+		e.clarified = true
+		return chat.AgentToolResult{Output: "The question for the group code was sent to the chat.", Final: true}
+	}
+	return chat.AgentToolResult{Output: "The exam schedule answer was sent to the chat.", Final: true}
 }
 
 func (e *v2Turn) runGroupTimetable(ctx context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
@@ -659,6 +738,7 @@ func userWithMaterial(q, material string, photo bool) string {
 
 func (e *v2Turn) run(ctx context.Context, mode, user string, actx AgentContext, state []string, tone chat.Tone) (chat.AgentLoopResult, error) {
 	return chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
+		Expert:       e.expertOffer(),
 		System:       chat.WAAgentSystem(e.lang, mode),
 		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: e.langState(state), Tone: tone}),
 		History:      agentHistory(actx.Recent),
@@ -799,7 +879,17 @@ func logAgentTurn(tag, mode string, res chat.AgentLoopResult, err error, replyLe
 	case res.Final:
 		status = "tool"
 	}
-	log.Printf("wabot: agent-v2 %s mode=%s status=%s rounds=%d tools=[%s] reply_len=%d latency=%dms model=%s tokens=%d/%d", tag, mode, status, res.Rounds, strings.Join(calls, " "), replyLen, res.Latency.Milliseconds(), res.Model, res.Usage.PromptTokens, res.Usage.CompletionTokens)
+	// expert: no = not asked, denied = asked but the cap said no, failed = granted but the expert phase failed, used = the expert answered
+	expert := "no"
+	switch {
+	case res.Escalated:
+		expert = "used"
+	case res.ExpertFailed:
+		expert = "failed"
+	case res.ExpertAsked:
+		expert = "denied"
+	}
+	log.Printf("wabot: agent-v2 %s mode=%s status=%s rounds=%d tools=[%s] reply_len=%d latency=%dms model=%s tokens=%d/%d expert=%s expert_tokens=%d/%d", tag, mode, status, res.Rounds, strings.Join(calls, " "), replyLen, res.Latency.Milliseconds(), res.Model, res.Usage.PromptTokens, res.Usage.CompletionTokens, expert, res.ExpertUsage.PromptTokens, res.ExpertUsage.CompletionTokens)
 }
 
 // ---------- private chat ----------
@@ -853,7 +943,12 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		}
 		return nil, true
 	}
-	e := &v2Turn{s: s, in: in, q: q, lang: lang, u: u, thread: thread, consentUID: consentUID, senderKey: s.HashHex("sender", in.Sender), memReq: req}
+	e := &v2Turn{s: s, in: in, q: q, lang: lang, u: u, thread: thread, consentUID: consentUID, senderKey: s.HashHex("sender", in.Sender), memReq: req, exam: &thread.Exam}
+	if e.personalOK() {
+		e.knownCode = examKnownCode(thread.Exam, "", u)
+	} else {
+		e.knownCode = examKnownCode(thread.Exam, "", nil)
+	}
 	mode := chat.WAUnlinked
 	switch {
 	case !privateOn():
@@ -870,6 +965,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		state = append(state, "The account is NOT linked: personal tools are unavailable; account_link_help explains linking. Quizzes and general help work without an account.")
 	}
 	state = append(state, worksStateLines(ctx, s, in)...)
+	state = append(state, examStateLines(thread.examPending, e.knownCode, false)...)
 	if t := thread.Task; t.Kind == "quiz" {
 		state = append(state, fmt.Sprintf("Open quiz task: topic=%q total=%d parts=%d per_part=%d lang=%s source=%s waiting_for=%q. A new request on another subject replaces it.", clipRunes(t.Topic, 80), t.Total, t.Parts, t.PerPart, t.Lang, t.Source, thread.Waiting))
 	}
@@ -890,11 +986,25 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	if thread.Source != "" && (in.Document != nil || refersToMaterial(q)) {
 		material = thread.Source // the photo read in this turn (or earlier) or the pasted material
 	}
-	res, err := e.run(ctx, mode, userWithQuote(userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), in.QuotedText), actx, state, chat.Tone{})
+	user := userWithQuote(userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), in.QuotedText)
+	if strings.TrimSpace(user) == "" && in.Document != nil {
+		// a file without a caption (its content is stored, see the state line): the model still needs a user turn
+		user = "(The user sent a file without any text.)"
+	}
+	res, err := e.run(ctx, mode, user, actx, state, chat.Tone{})
 	logAgentTurn("private", mode, res, err, e.replyLen(res))
 	if err != nil {
 		if !errors.Is(err, chat.ErrOff) {
 			log.Printf("wabot: agent-v2 private: %v", err)
+		}
+		return text(agentUnavailable(lang)), true
+	}
+	if res.Silent {
+		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
+		// never stored. Only a clear acknowledgement («рахмет», «ок», an emoji) is met with silence; any other message
+		// (a request, a question, a group code) gets the same «could not answer» as a failure.
+		if privateAck(q) {
+			return nil, true
 		}
 		return text(agentUnavailable(lang)), true
 	}
@@ -905,7 +1015,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		replies = e.replies
 		answer = e.historyAnswer(lang)
 	default:
-		out, fail := e.answerWithRetry(ctx, mode, userWithQuote(userWithMaterial(q, material, in.Document != nil || thread.Attachment != nil), in.QuotedText), actx, state, chat.Tone{}, res, false)
+		out, fail := e.answerWithRetry(ctx, mode, user, actx, state, chat.Tone{}, res, false)
 		if fail != nil {
 			return fail, true
 		}
@@ -1147,6 +1257,53 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 	}
 	e := &v2Turn{s: s, in: in, q: q, lang: lang, group: true, thread: &agentThread{}, senderKey: snd}
+	// The sender's exam schedule state: a pending «which group?» lasts one turn (continued below or dropped); written
+	// back whatever this turn ends with. A code that worked is never kept in a group (a mixed group: the next request
+	// may be for another group), so the only default is the group's own bound timetable code.
+	examKey := g + ":" + snd
+	exam := groupExamStates.load(examKey)
+	exam.Code, exam.CodeAt = "", 0
+	examPending, askedAt := exam.pending(time.Now()), exam.AskedAt
+	exam.AskedAt = 0
+	// A failed lookup (timeout, AI limit) leaves the request as it was: retryable and, if it was pending, still pending.
+	examRetryable := func() {
+		resetLimit(ctx, dupKey)
+		if examPending && exam.AskedAt == 0 {
+			exam.AskedAt = askedAt
+		}
+	}
+	e.exam = &exam
+	defer func() {
+		exam.Code, exam.CodeAt = "", 0
+		groupExamStates.store(examKey, exam)
+	}()
+	gt, _ := loadGT(ctx, g)
+	gtCode := ""
+	if gt != nil && gt.status == "active" {
+		gtCode = gt.code
+	}
+	e.knownCode = examGroupCode(gtCode)
+	if examPending && !hasImage {
+		if code, ok := examCodeAnswer(q); ok {
+			// The group code answers the bot's own «which group?» of the exam schedule: the exam lookup continues here,
+			// never the ordinary class timetable and never a model's guess.
+			if exam.Lang != "" {
+				e.lang = exam.Lang
+			}
+			e.examReply(ctx, code)
+			logAgentTurn("group-exam", chat.WAGroup, chat.AgentLoopResult{Final: true}, nil, replyLen(e.replies))
+			if e.examFailed {
+				examRetryable()
+			}
+			if len(e.replies) > 0 {
+				for i := range e.replies {
+					e.replies[i].Quote = true
+				}
+				groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(e.lang))
+				return e.replies
+			}
+		}
+	}
 	if calculated, ok := chat.QuickArithmetic(q); ok && !explicitVoice(q) {
 		if out, fail := vetAnswer(ctx, lang, chat.WAGroup, chat.Tone{}, calculated, true); fail == nil {
 			groupRemember(ctx, s, req, in, addressed, q, out)
@@ -1161,14 +1318,16 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	if keyword {
 		state = append(state, "Nobody called the bot by name: this is a keyword match. Answer only if you are clearly useful, otherwise call no_reply.")
 	}
-	if row, err := loadGT(ctx, g); err == nil && row != nil && row.status == "pending" {
-		state = append(state, "A group timetable for code "+row.code+" waits for an admin's confirmation: the admin's bare yes/no is group_timetable confirm/decline.")
+	if gt != nil && gt.status == "pending" {
+		state = append(state, "A group timetable for code "+gt.code+" waits for an admin's confirmation: the admin's bare yes/no is group_timetable confirm/decline.")
 	}
 	if in.SenderAdmin {
 		state = append(state, "The sender is a group admin.")
 	}
 	state = append(state, worksStateLines(ctx, s, in)...)
-	res, err := e.run(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone)
+	state = append(state, examStateLines(examPending, e.knownCode, true)...)
+	e.curText = userWithQuote(userWithMaterial(q, image, true), in.QuotedText)
+	res, err := e.run(ctx, chat.WAGroup, e.curText, actx, state, tone)
 	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
 	switch {
 	case err != nil:
@@ -1204,13 +1363,23 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		for i := range e.replies {
 			e.replies[i].Quote = true
 		}
-		// A timetable command is repeatable (a second «status» must not meet «I just answered that»); the expensive
-		// tools (voice, exam schedule) stay protected by the duplicate filter.
+		// A timetable command is repeatable (a second «status» must not meet «I just answered that»), and so is a request
+		// whose reply was only a clarifying question; the expensive tools (voice, exam schedule) stay protected by the
+		// duplicate filter.
 		for _, k := range e.kinds {
 			if k == "group_timetable" {
 				resetLimit(ctx, dupKey)
 			}
 		}
+		if e.clarified {
+			resetLimit(ctx, dupKey)
+		}
+		if e.examFailed {
+			examRetryable()
+		}
+		// A tool's turn is remembered like a text answer, so the next turn sees what the bot asked or showed (groups have
+		// no personal tools; the answer is the shortened reply itself).
+		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
 		return e.replies
 	}
 	out, fail := e.answerWithRetry(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone, res, true)
@@ -1233,6 +1402,21 @@ var (
 	reAsk     = regexp.MustCompile(`(?i)(\?|қандай|қанша|қалай|көрсет|көрші|айтшы|бер(ші|ш)?$|покажи|какие|какая|какой|скажи|сколько|show|what|tell)`)
 	reThanks  = regexp.MustCompile(`(?i)(рахмет|рақмет|спасибо|благодар|thanks|thank you)`)
 )
+
+// reAckOnly: the whole message is thanks / «ок» words, punctuation and emoji; any other word (a code, «кестені жібер»,
+// «а бағалар») is a request.
+var reAckOnly = regexp.MustCompile(`(?i)^[\s\p{P}\p{S}\p{M}]*(?:(?:көп|үлкен|зор|большое|огромное|thank\s+you|thanks|thx|рахмет|рақмет|рахметсін|спасибо|спс|благодарю|ок|окей|ok|okay|жарайды|жақсы|хорошо|ладно|понял|поняла|понятно|ясно|түсіндім|түсінікті|good|great|cool|супер|класс)(?:[\s\p{P}\p{S}\p{M}]+|$))+$`)
+
+// privateAck: the private message only acknowledges («рахмет», «ок», «жарайды», an emoji, a bare yes/no): no answer is
+// owed to it. Anchored on the whole message, like GroupChatter: «рахмет 06-057-25-02» or «спасибо скинь расписание»
+// is not an acknowledgement.
+func privateAck(q string) bool {
+	if strings.Contains(q, "?") {
+		return false
+	}
+	t := strings.ToLower(Normalize(q))
+	return GroupChatter(q) || reAckOnly.MatchString(t)
+}
 
 // asksOwnData: the sender ASKS for their own personal data. A possessive marker is required, so «жоқ», «2», «спасибо за
 // справку», «бағалар қашан шығады» or «айфонның бағасы қанша» never match; thanks and chatter are excluded first.
@@ -1355,13 +1539,24 @@ func certOrgAnswer(q string) bool {
 
 // agentHistory is the conversation window the model sees: the last 16 messages within about 9000 characters, each of the
 // bot's own long answers cut to 600 so that the window reaches further back without costing more tokens.
+// An assistant turn that is only the silence marker («no_reply» written as text, stored before that was caught) is
+// dropped: shown again, it teaches the model to repeat it. Two user turns in a row are fine (the adapters merge them).
 func agentHistory(recent []chat.Msg) []chat.Msg {
-	clipped := make([]chat.Msg, len(recent))
-	for i, m := range recent {
-		clipped[i] = m
+	clipped := make([]chat.Msg, 0, len(recent))
+	for _, m := range recent {
 		if c, ok := m.Content.(string); ok && m.Role == "assistant" {
-			clipped[i].Content = clipRunes(c, 600)
+			if chat.IsSilenceMarker(c) {
+				continue
+			}
+			if rest, ok := chat.StripSilenceLead(c); ok {
+				if rest == "" {
+					continue
+				}
+				c = rest
+			}
+			m.Content = clipRunes(c, 600)
 		}
+		clipped = append(clipped, m)
 	}
 	return trimHistory(clipped, 16, 9000)
 }
