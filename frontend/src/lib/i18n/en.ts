@@ -3631,6 +3631,11 @@ export const EN: Record<string, string> = {
   "Бұл пайдаланушыны жасыру": "Hide this user",
   "Жасырылған арна не пайдаланушы жоқ. Оны жазбаның ⋯ мәзірінен жасауға болады.": "No hidden channels or users. You can hide one from a post's ⋯ menu.",
   "Жасырылғандар": "Hidden",
+  // «Студент ағыны», the Threads/Reddit-style layout: the tabs' group, the composer entry, the «Сен үшін» note, the empty «Жазылғандар»
+  "Лента": "Feed",
+  "Ойыңызбен бөлісіңіз…": "Share something…",
+  "Сізге ұсынылғандар": "Picked for you",
+  "Тақырыпты ашып, «Жазылу» батырмасын басыңыз.": "Open a topic and tap \"Follow\".",
   "Жасырылған пайдаланушы": "Hidden user",
   "Пайдаланушы": "User",
   "Пайдаланушы жасырылды": "User hidden",

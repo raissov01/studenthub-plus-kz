@@ -322,7 +322,7 @@ test('social «Сен үшін» answering 404 (personalization switched off mea
   await page.route(u => u.pathname === '/api/social/feed' && u.searchParams.get('topic') === 'foryou', route => route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'not found' } } }));
   await onboard(page, lang);
   await page.goto('/feed');
-  await expect(page.getByRole('group', { name: t('Тақырыптар', 'Темы') }).getByRole('button', { name: t('Ортақ', 'Общая') })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: t('Лента', 'Лента') }).getByRole('button', { name: t('Ортақ', 'Общая') })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' })).toBeVisible();
   await expect(page.getByRole('heading', { name: t('Мұндай бет жоқ.', 'Такой страницы нет.') })).toHaveCount(0);
 });
@@ -509,7 +509,8 @@ test('social «Сен үшін»: the first tab with a reason line and no sort b
   await openFromHub(page, 'campus-life', t('Студент ағыны', 'Студенческая лента'));
 
   // a signed-in student starts in the personalized tab; the server orders it, so there is nothing to sort
-  const chips = page.getByRole('group', { name: t('Тақырыптар', 'Темы') });
+  // the tabs «Сен үшін / Ортақ / Жазылғандар» are their own group above the topic chips
+  const chips = page.getByRole('group', { name: t('Лента', 'Лента') });
   await expect(chips.getByRole('button', { name: t('Сен үшін', 'Для вас') })).toHaveAttribute('aria-pressed', 'true');
   const card = page.locator('article.sf-card').filter({ hasText: 'DAAD магистратура гранты' });
   await expect(card).toBeVisible();

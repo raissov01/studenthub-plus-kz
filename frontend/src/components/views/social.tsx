@@ -95,14 +95,34 @@ function Ago({ iso }: { iso: string }) {
 /** the author of a comment that was deleted but kept for its replies */
 const isGone = (a: SocialAuthor) => a.name === '[deleted]';
 
-/** the picture when it is ours, otherwise the first letter of the name (students never have one, Deviation 5) */
+/** one of five solid avatar colours, the same for a name every time */
+const avaTone = (name: string) => Array.from(name).reduce((h, ch) => (h * 31 + ch.codePointAt(0)!) >>> 0, 7) % 5;
+
+/** The picture when it is ours, otherwise a solid tile with the first letter of the name (students never have a
+    picture, Deviation 5). A channel's tile is a rounded square, a student's a circle, so the two read apart at a glance. */
 function Avatar({ a, small }: { a: SocialAuthor; small?: boolean }) {
   const src = isGone(a) ? null : ownMedia(a.avatar_url, origin());
   const letter = isGone(a) ? '?' : (a.name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? '?');
+  const cls = `sf-ava${small ? ' sm' : ''}${a.type === 'channel' ? ' ch' : ''}`;
   return src
     // eslint-disable-next-line @next/next/no-img-element -- an API file (images: unoptimized)
-    ? <img className={`sf-ava${small ? ' sm' : ''}`} src={src} alt="" width={small ? 28 : 36} height={small ? 28 : 36} />
-    : <span className={`sf-ava${small ? ' sm' : ''}${a.type === 'channel' ? ' ch' : ''}`} aria-hidden="true">{letter}</span>;
+    ? <img className={cls} src={src} alt="" width={small ? 32 : 40} height={small ? 32 : 40} />
+    : <span className={`${cls} ${isGone(a) ? 'gone' : `t${avaTone(a.name)}`}`} aria-hidden="true">{letter}</span>;
+}
+
+/** the grey rows shown while a list loads: the shape of the feed, without motion */
+function Skeleton({ rows = 3, small }: { rows?: number; small?: boolean }) {
+  const { tt } = useApp();
+  return (
+    <div className={`sf-skel${small ? ' sm' : ''}`} role="status" aria-label={tt('Жүктеліп жатыр…', 'Загрузка…')}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="sf-skel-row" aria-hidden="true">
+          <span className="sf-skel-ava" />
+          <span className="sf-skel-lines"><i /><i /><i /></span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function AuthorName({ a }: { a: SocialAuthor }) {
@@ -159,7 +179,7 @@ function Deadline({ ymd }: { ymd: string | null }) {
   if (d === null || !ymd) return null;
   const date = I.fDate(new Date(ymd + 'T00:00:00'));
   return (
-    <span className={`badge sf-deadline${d <= 3 ? ' soon' : ''}`}>
+    <span className={`sf-deadline${d <= 3 ? ' soon' : ''}`}>
       <Icon n="clock" s={12} /> {d === 0 ? tt(`Мерзімі бүгін, ${date}`, `Срок сегодня, ${date}`) : tt(`Мерзімі ${date}, ${d} күн қалды`, `Срок ${date}, осталось ${d} дн.`)}
     </span>
   );
@@ -637,7 +657,7 @@ function AlsoIn({ post }: { post: SocialPost }) {
   return (
     <div className="sf-also">
       <button type="button" className="link-btn sf-also-btn" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(o => !o)}>
-        {tt(`Тағы ${links.length} арнада`, `Ещё в каналах: ${links.length}`)}
+        <Icon n="layers" s={14} /> {tt(`Тағы ${links.length} арнада`, `Ещё в каналах: ${links.length}`)}
       </button>
       {open ? (
         <ul id={listId} className="sf-also-list tiny">
@@ -674,6 +694,9 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
     try { await socialApi.remove(post.id, lang); toast(tt('Жазба өшірілді', 'Запись удалена')); onDeleted(); } catch (e) { toast(errText(e)); }
   };
   const headId = `sfp-${post.id}`;
+  const topicTag = (where: string) => (onTopic
+    ? <button type="button" className={`sf-topic ${where}`} onClick={() => onTopic(post.topic.slug)}>{topicTitle(post.topic)}</button>
+    : <span className={`sf-topic ${where}`}>{topicTitle(post.topic)}</span>);
   const linkHref = post.link ? safeHref(post.link.url) : null;
   const sourceHref = post.kind === 'channel' ? safeHref(post.source_url) : null;
   // a pending or hidden post takes no reactions (the server refuses them); the write kill switch shows the counts only
@@ -683,61 +706,68 @@ function PostCard({ post, variant, patch, onTopic, detail, onDeleted, onMuted, o
     <article ref={watch} className={`sf-card${detail ? ' detail' : ''}`} aria-labelledby={titleText ? headId : undefined} aria-label={titleText ? undefined : post.author.name}
       // «opened» for the impression log: the post page, «толығырақ» or the post's link
       onClickCapture={onOpen ? e => { if ((e.target as HTMLElement).closest?.('.sf-title a, .sf-time, .sf-more, .sf-open, .sf-linkcard')) onOpen(); } : undefined}>
-      <header className="sf-head">
-        <Avatar a={post.author} />
-        <div className="sf-meta">
-          <AuthorName a={post.author} />
-          <span className="sf-sub tiny muted">
-            {onTopic
-              ? <button type="button" className="sf-topic" onClick={() => onTopic(post.topic.slug)}>{topicTitle(post.topic)}</button>
-              : <span className="sf-topic">{topicTitle(post.topic)}</span>}
-            <span aria-hidden="true">·</span>
-            {detail ? <Ago iso={post.created_at} /> : <ViewLink to={'feed:' + post.id} className="sf-time"><Ago iso={post.created_at} /></ViewLink>}
+      {/* the feed: the avatar in its own column, the post beside it (Threads); the post page: the avatar in the header row */}
+      {detail ? null : <div className="sf-side"><Avatar a={post.author} /></div>}
+      <div className="sf-main">
+        {why ? <p className="tiny muted sf-why"><Icon n="spark" s={12} /> {tt(`Неге көрсетілді: ${why}`, `Почему показано: ${why}`)}</p> : null}
+        <header className="sf-head">
+          {detail ? <Avatar a={post.author} /> : null}
+          <span className="sf-meta">
+            <AuthorName a={post.author} />
+            {/* «name › topic» on one line from 640px; a phone moves the topic under the title (topicTag below) */}
+            <span className="sf-chev sf-wide" aria-hidden="true"><Icon n="chev" s={12} /></span>
+            {topicTag('sf-wide')}
+            <span className="sf-dot" aria-hidden="true">·</span>
+            {detail ? <span className="sf-time"><Ago iso={post.created_at} /></span> : <ViewLink to={'feed:' + post.id} className="sf-time"><Ago iso={post.created_at} /></ViewLink>}
           </span>
-        </div>
-        <button type="button" className="sf-act sf-dots" aria-label={tt('Тағы әрекеттер', 'Ещё действия')} aria-haspopup="dialog"
-          onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} mute={mute} onHide={onHide} />)}><Icon n="more" s={18} /></button>
-      </header>
-      {post.status !== 'published' || post.deadline ? (
-        <div className="badges">
-          {post.status === 'pending' ? <span className="badge b-sun">{tt('Модерацияда', 'На модерации')}</span> : null}
-          {post.status === 'removed' ? <span className="badge b-bad">{tt('Жасырылған', 'Скрыто')}</span> : null}
-          <Deadline ymd={post.deadline} />
-        </div>
-      ) : null}
-      {post.moderation && post.my.is_author ? (
-        <ModerationNote m={post.moderation} target="post" id={post.id} removed={post.status === 'removed'}
-          onAppealed={() => patch(p => (p.moderation ? { ...p, moderation: appealed(p.moderation) } : p))} />
-      ) : null}
-      {titleText ? (detail
-        ? <h1 id={headId} className="sf-title">{titleText}</h1>
-        : <h2 id={headId} className="sf-title"><ViewLink to={'feed:' + post.id}>{titleText}</ViewLink></h2>) : null}
-      <Body text={post.body} clamp={!detail} />
-      <Images post={post} />
-      <PollBlock post={post} patch={patch} variant={variant} />
-      {post.link && linkHref ? (
-        <a className="sf-linkcard" href={linkHref} target="_blank" rel={UGC_REL}>
-          <span className="sf-linkcard-main"><span className="tiny muted">{post.link.domain || shortUrl(linkHref)}</span><b>{post.link.title || shortUrl(linkHref)}</b></span>
-          <Icon n="ext" s={16} />
-        </a>
-      ) : null}
-      {sourceHref ? (
-        <p className="tiny muted sf-source">{tt('Дереккөз', 'Источник')}: <a href={sourceHref} target="_blank" rel={UGC_REL}>{shortUrl(sourceHref)}</a></p>
-      ) : null}
-      <AlsoIn post={post} />
-      {why ? <p className="tiny muted sf-why">{tt(`Неге көрсетілді: ${why}`, `Почему показано: ${why}`)}</p> : null}
-      <div className="sf-actions">
-        {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} readOnly={!writable} /> : null}
-        <button type="button" className="sf-act sf-open" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
-          onClick={() => { if (detail) document.getElementById('sfCommentBox')?.focus(); else open(); }}>
-          <Icon n="chat" s={18} /> <span className="num">{post.counts.comments}</span>
-        </button>
-        <span className="sf-gap" />
-        {live ? (
-          <button type="button" className="sf-act sf-save" aria-pressed={post.my.saved} aria-label={post.my.saved ? tt('Сақталғаннан алу', 'Убрать из сохранённых') : tt('Сақтау', 'Сохранить')}
-            onClick={() => react({ type: 'save', saved: !post.my.saved })}><Icon n="bookmark" s={18} /></button>
+          <button type="button" className="sf-act sf-dots" aria-label={tt('Тағы әрекеттер', 'Ещё действия')} aria-haspopup="dialog"
+            onClick={() => openSheet(<ItemMenu target="post" id={post.id} mine={post.my.is_author} onDelete={del} mute={mute} onHide={onHide} />)}><Icon n="more" s={18} /></button>
+        </header>
+        {titleText ? (detail
+          ? <h1 id={headId} className="sf-title">{titleText}</h1>
+          : <h2 id={headId} className="sf-title"><ViewLink to={'feed:' + post.id}>{titleText}</ViewLink></h2>) : null}
+        {/* the topic as a flair (phones), the moderation state and the deadline as plain small labels */}
+        {(
+          <div className="sf-flags">
+            {topicTag('sf-narrow')}
+            {post.status === 'pending' ? <span className="badge b-sun">{tt('Модерацияда', 'На модерации')}</span> : null}
+            {post.status === 'removed' ? <span className="badge b-bad">{tt('Жасырылған', 'Скрыто')}</span> : null}
+            <Deadline ymd={post.deadline} />
+          </div>
+        )}
+        {post.moderation && post.my.is_author ? (
+          <ModerationNote m={post.moderation} target="post" id={post.id} removed={post.status === 'removed'}
+            onAppealed={() => patch(p => (p.moderation ? { ...p, moderation: appealed(p.moderation) } : p))} />
         ) : null}
-        <button type="button" className="sf-act" aria-label={tt('Бөлісу', 'Поделиться')} onClick={() => share(post.id, titleText || post.author.name, tt, toast)}><Icon n="share" s={18} /></button>
+        <Body text={post.body} clamp={!detail} />
+        <Images post={post} />
+        <PollBlock post={post} patch={patch} variant={variant} />
+        {post.link && linkHref ? (
+          <a className="sf-linkcard" href={linkHref} target="_blank" rel={UGC_REL}>
+            <span className="sf-linkcard-ico" aria-hidden="true"><Icon n="link" s={16} /></span>
+            <span className="sf-linkcard-main"><span className="tiny muted">{post.link.domain || shortUrl(linkHref)}</span><b>{post.link.title || shortUrl(linkHref)}</b></span>
+            <Icon n="ext" s={16} />
+          </a>
+        ) : null}
+        {sourceHref || alsoInLinks(post).length ? (
+          <div className="sf-origin">
+            {sourceHref ? <p className="tiny muted sf-source">{tt('Дереккөз', 'Источник')}: <a href={sourceHref} target="_blank" rel={UGC_REL}>{shortUrl(sourceHref)}</a></p> : null}
+            <AlsoIn post={post} />
+          </div>
+        ) : null}
+        <div className="sf-actions">
+          {variant && live ? <Reactions variant={variant} counts={post.counts} my={post.my} onReact={react} readOnly={!writable} /> : null}
+          <button type="button" className="sf-act sf-open" aria-label={tt(`Пікірлер, ${post.counts.comments}`, `Комментарии, ${post.counts.comments}`)}
+            onClick={() => { if (detail) document.getElementById('sfCommentBox')?.focus(); else open(); }}>
+            <Icon n="chat" s={18} /> <span className="num">{post.counts.comments}</span>
+          </button>
+          <button type="button" className="sf-act" aria-label={tt('Бөлісу', 'Поделиться')} onClick={() => share(post.id, titleText || post.author.name, tt, toast)}><Icon n="share" s={18} /></button>
+          <span className="sf-gap" />
+          {live ? (
+            <button type="button" className="sf-act sf-save" aria-pressed={post.my.saved} aria-label={post.my.saved ? tt('Сақталғаннан алу', 'Убрать из сохранённых') : tt('Сақтау', 'Сохранить')}
+              onClick={() => react({ type: 'save', saved: !post.my.saved })}><Icon n="bookmark" s={18} /></button>
+          ) : null}
+        </div>
       </div>
     </article>
   );
@@ -752,6 +782,7 @@ interface ListState { key: string; posts: SocialPost[]; next: string | null; err
 
 function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) {
   const { tt, lang, openSheet, toast } = useApp();
+  const acc = useAccount();
   // SOCIAL_WRITE_ENABLED=false (the kill switch): reading only, no composer
   const writable = useConfigState().config.socialWrite;
   const need = useNeedAccount();
@@ -880,34 +911,55 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
 
   if (cur?.off) return <NotFound />;
   const mutesBtn = uid > 0 ? (
-    <button type="button" className="btn ghost sf-mutes-btn" aria-haspopup="dialog" onClick={openMutes}><Icon n="hide" s={16} /> {tt('Жасырылғандар', 'Скрытые')}</button>
+    <button type="button" className="sf-act sf-mutes-btn" aria-haspopup="dialog" aria-label={tt('Жасырылғандар', 'Скрытые')} title={tt('Жасырылғандар', 'Скрытые')} onClick={openMutes}><Icon n="hide" s={18} /></button>
   ) : null;
+  const meName = acc.user?.name?.trim() || '';
   return (
     <>
-      {writable
-        ? <button className="btn block sf-compose" type="button" onClick={compose}><Icon n="edit" s={18} /> {tt('Пост жазу', 'Написать пост')}</button>
-        : <p className="note sf-paused" role="status">{tt('Ағынға жазу уақытша тоқтатылды. Оқуға болады — сәлден соң қайта келіңіз.', 'Публикация в ленте временно приостановлена. Читать можно — загляните чуть позже.')}</p>}
-      <div className="chips sf-chips" role="group" aria-label={tt('Тақырыптар', 'Темы')}>
-        {rec ? <button className="chip" type="button" aria-pressed={forYou} onClick={() => pickTopic('foryou')}>{tt('Сен үшін', 'Для вас')}</button> : null}
-        <button className="chip" type="button" aria-pressed={topic === 'all'} onClick={() => pickTopic('all')}>{tt('Ортақ', 'Общая')}</button>
-        <button className="chip" type="button" aria-pressed={topic === 'following'} onClick={() => pickTopic('following')}>{tt('Жазылғандар', 'Подписки')}</button>
-        {topics.map(t => <button key={t.slug} className="chip" type="button" aria-pressed={topic === t.slug} onClick={() => pickTopic(t.slug)}>{topicTitle(t)}</button>)}
+      {/* the feed's own header: «Сен үшін / Ортақ / Жазылғандар» tabs stay at the top while the list scrolls (Threads) */}
+      <div className="sf-bar">
+        <div className="sf-tabs" role="group" aria-label={tt('Лента', 'Лента')}>
+          {rec ? <button className="sf-tab" type="button" aria-pressed={forYou} onClick={() => pickTopic('foryou')}>{tt('Сен үшін', 'Для вас')}</button> : null}
+          <button className="sf-tab" type="button" aria-pressed={topic === 'all'} onClick={() => pickTopic('all')}>{tt('Ортақ', 'Общая')}</button>
+          <button className="sf-tab" type="button" aria-pressed={topic === 'following'} onClick={() => pickTopic('following')}>{tt('Жазылғандар', 'Подписки')}</button>
+        </div>
       </div>
+      <div className="sf-chips" role="group" aria-label={tt('Тақырыптар', 'Темы')}>
+        {topics.map(t => <button key={t.slug} className="sf-chip" type="button" aria-pressed={topic === t.slug} onClick={() => pickTopic(t.slug)}><span>{topicTitle(t)}</span></button>)}
+      </div>
+      {writable ? (
+        // «what's new?»: the composer's entry as a row of the feed, with the student's own avatar
+        <button className="sf-entry" type="button" aria-label={tt('Пост жазу', 'Написать пост')} onClick={compose}>
+          {meName
+            ? <Avatar a={{ type: 'user', name: meName, handle: null, avatar_url: null, verified: false }} />
+            : <span className="sf-ava anon" aria-hidden="true"><Icon n="user" s={20} /></span>}
+          <span className="sf-entry-ph" aria-hidden="true">{tt('Ойыңызбен бөлісіңіз…', 'Поделитесь мыслью…')}</span>
+          <span className="sf-entry-btn" aria-hidden="true">{tt('Пост жазу', 'Написать пост')}</span>
+        </button>
+      ) : <p className="note sf-paused" role="status">{tt('Ағынға жазу уақытша тоқтатылды. Оқуға болады — сәлден соң қайта келіңіз.', 'Публикация в ленте временно приостановлена. Читать можно — загляните чуть позже.')}</p>}
+      {cTopic ? (
+        <div className="sf-topicbar" role="group" aria-label={topicTitle(cTopic)}>
+          <span className={`sf-ava ch t${avaTone(cTopic.slug)}`} aria-hidden="true">{topicTitle(cTopic).match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? '#'}</span>
+          <span className="sf-topicbar-main"><b>{topicTitle(cTopic)}</b><span className="tiny muted">{tt(`${cTopic.post_count} жазба`, `Записей: ${cTopic.post_count}`)}</span></span>
+          <button type="button" className={`btn ${cTopic.followed ? 'ghost' : ''} sf-follow`} aria-pressed={cTopic.followed} onClick={() => void follow(cTopic)}>
+            {cTopic.followed ? <><Icon n="check" s={16} /> {tt('Жазылдыңыз', 'Вы подписаны')}</> : <><Icon n="plus" s={16} /> {tt('Жазылу', 'Подписаться')}</>}
+          </button>
+        </div>
+      ) : null}
       {forYou ? (
         // the server orders this tab: no sort controls (the hidden-authors list is still at hand). With personalization
         // switched off it is the plain feed, and says so
         <>
-          {mutesBtn ? <div className="sf-sortbar sf-foryoubar">{mutesBtn}</div> : null}
+          {mutesBtn ? <div className="sf-tools sf-foryoubar"><span className="tiny muted sf-tools-note">{tt('Сізге ұсынылғандар', 'Рекомендовано вам')}</span>{mutesBtn}</div> : null}
           {cur && !cur.err && !cur.personalized ? (
             <p className="note sf-recoff">{tt('Жекелендірілген ұсыныстар өшірулі, сондықтан мұнда жалпы лента көрсетіледі.', 'Персональные рекомендации выключены, поэтому здесь показана общая лента.')}{' '}
               <ViewLink to="settings?s=privacy">{tt('Баптауларда қосу', 'Включить в настройках')}</ViewLink></p>
           ) : null}
         </>
       ) : (
-        <div className="sf-sortbar">
-          <Seg filter label={tt('Сұрыптау', 'Сортировка')} cur={sort} onPick={k => setSort(k as FeedSort)}
+        <div className="sf-tools">
+          <Seg filter className="sf-sort" label={tt('Сұрыптау', 'Сортировка')} cur={sort} onPick={k => setSort(k as FeedSort)}
             items={[['hot', tt('Ыстық', 'Горячее')], ['new', tt('Жаңа', 'Новое')], ['top', tt('Үздік', 'Лучшее')]]} />
-          {mutesBtn}
           {sort === 'top' ? (
             <select className="input sf-period" aria-label={tt('Кезең', 'Период')} value={period} onChange={e => setPeriod(e.target.value as FeedPeriod)}>
               <option value="day">{tt('Тәулік', 'Сутки')}</option>
@@ -916,17 +968,11 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
               <option value="all">{tt('Барлық уақыт', 'Всё время')}</option>
             </select>
           ) : null}
+          <span className="sf-gap" />
+          {mutesBtn}
         </div>
       )}
-      {cTopic ? (
-        <div className="sf-topicbar" role="group" aria-label={topicTitle(cTopic)}>
-          <span className="sf-topicbar-main"><b>{topicTitle(cTopic)}</b><span className="tiny muted">{tt(`${cTopic.post_count} жазба`, `Записей: ${cTopic.post_count}`)}</span></span>
-          <button type="button" className={`btn ${cTopic.followed ? 'ghost' : 'secondary'} sf-follow`} aria-pressed={cTopic.followed} onClick={() => void follow(cTopic)}>
-            {cTopic.followed ? <><Icon n="check" s={16} /> {tt('Жазылдыңыз', 'Вы подписаны')}</> : <><Icon n="plus" s={16} /> {tt('Жазылу', 'Подписаться')}</>}
-          </button>
-        </div>
-      ) : null}
-      {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={() => setRev(x => x + 1)} /> : posts.length ? (
+      {!cur ? <Skeleton /> : cur.err ? <ErrorState kind="" err={cur.err} retry={() => setRev(x => x + 1)} /> : posts.length ? (
         <div className="sf-list" aria-label={tt('Жазбалар', 'Записи')}>
           {posts.map(p => cur.personalized && hidden.has(p.id) ? (
             <div key={p.id} className="sf-hidden" role="status">
@@ -941,15 +987,18 @@ function Feed({ topics: initial, uid }: { topics: SocialTopic[]; uid: number }) 
           ))}
         </div>
       ) : (
-        <div className="empty"><Icon n="chat" s={28} /><span>{topic === 'following' ? tt('Жазылған тақырыптарда әзірге жазба жоқ.', 'В ваших подписках пока нет записей.') : tt('Әзірге жазба жоқ. Бірінші болып жазыңыз.', 'Пока нет записей. Напишите первым.')}</span>
+        <div className="empty sf-empty"><span className="sf-empty-ico" aria-hidden="true"><Icon n="chat" s={24} /></span>
+          <b>{topic === 'following' ? tt('Жазылған тақырыптарда әзірге жазба жоқ.', 'В ваших подписках пока нет записей.') : tt('Әзірге жазба жоқ. Бірінші болып жазыңыз.', 'Пока нет записей. Напишите первым.')}</b>
+          {topic === 'following' ? <span className="small muted">{tt('Тақырыпты ашып, «Жазылу» батырмасын басыңыз.', 'Откройте тему и нажмите «Подписаться».')}</span> : null}
           {writable ? <button className="btn secondary" type="button" onClick={compose}>{tt('Пост жазу', 'Написать пост')}</button> : null}</div>
       )}
       {cur?.next ? (
         <>
           <div ref={sentinel} className="sf-sentinel" aria-hidden="true" />
-          <button className="btn ghost block" type="button" disabled={busy} onClick={() => { setPaused(false); void loadMore(); }}>{busy ? tt('Жүктеліп жатыр…', 'Загрузка…') : tt('Тағы көрсету', 'Показать ещё')}</button>
+          <button className="btn ghost block sf-more-btn" type="button" disabled={busy} onClick={() => { setPaused(false); void loadMore(); }}>{busy ? tt('Жүктеліп жатыр…', 'Загрузка…') : tt('Тағы көрсету', 'Показать ещё')}</button>
         </>
       ) : null}
+      {writable ? <button className="sf-fab" type="button" aria-label={tt('Пост жазу', 'Написать пост')} onClick={compose}><Icon n="edit" s={22} /></button> : null}
     </>
   );
 }
@@ -1230,7 +1279,7 @@ function PostPage({ id }: { id: string }) {
   const patch = useCallback<Patch<SocialPost>>(f => setPost(p => (p ? f(p) : p)), []);
   if (state?.off) return <NotFound />;
   if (state?.err && !post) return <ErrorState kind="" err={state.err} retry={() => setRev(x => x + 1)} />;
-  if (!post) return <Loading />;
+  if (!post) return <Skeleton rows={1} />;
   return (
     <>
       <PostCard post={post} variant={variant} patch={patch} detail onDeleted={() => go('feed', { replace: true })} />
@@ -1292,11 +1341,11 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
     <section className="sf-comments" aria-labelledby="sfComH">
       <div className="sf-com-head">
         <h2 id="sfComH">{tt(`Пікірлер (${post.counts.comments})`, `Комментарии (${post.counts.comments})`)}</h2>
-        <Seg filter label={tt('Пікірлерді сұрыптау', 'Сортировка комментариев')} cur={sort} onPick={k => setSort(k as CommentSort)}
+        <Seg filter className="sf-sort" label={tt('Пікірлерді сұрыптау', 'Сортировка комментариев')} cur={sort} onPick={k => setSort(k as CommentSort)}
           items={[['top', tt('Үздік', 'Лучшие')], ['new', tt('Жаңа', 'Новые')]]} />
       </div>
       {post.status === 'published' && writable ? <CommentBox postId={post.id} parentId={null} onDone={added} root /> : null}
-      {!cur ? <Loading /> : cur.err ? <ErrorState kind="" err={cur.err} retry={reload} /> : tree.length ? (
+      {!cur ? <Skeleton small /> : cur.err ? <ErrorState kind="" err={cur.err} retry={reload} /> : tree.length ? (
         <div className="sf-thread">{tree.map(n => <CommentItem key={n.c.id} n={n} post={post} variant={variant} patch={patchComment} onAdded={added} onRemoved={removed} onMuteChange={reload} hl={hl} />)}</div>
       ) : <p className="small muted">{tt('Әзірге пікір жоқ. Бірінші болып жазыңыз.', 'Пока нет комментариев. Напишите первым.')}</p>}
     </section>
@@ -1305,6 +1354,8 @@ function Comments({ post, variant, onCount }: { post: SocialPost; variant: React
 
 function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: string; parentId: string | null; onDone: (c: SocialComment) => void; root?: boolean; onCancel?: () => void }) {
   const { tt, lang } = useApp();
+  const acc = useAccount();
+  const meName = acc.user?.name?.trim() || '';
   const need = useNeedAccount();
   const fail = useSocialFail();
   const [body, setBody] = useState('');
@@ -1313,7 +1364,7 @@ function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: stri
   const n = Array.from(body.trim()).length;
   const id = root ? 'sfCommentBox' : `sfReply-${parentId}`;
   return (
-    <form className="sf-cbox" onSubmit={async e => {
+    <form className={`sf-cbox${root ? ' root' : ''}`} onSubmit={async e => {
       e.preventDefault();
       if (busy || n < 1 || n > SOCIAL_LIMITS.comment) return;
       if (!need()) return;
@@ -1321,8 +1372,11 @@ function CommentBox({ postId, parentId, onDone, root, onCancel }: { postId: stri
       try { const r = await socialApi.comment(postId, body.trim(), parentId, lang); setBody(''); onDone(r.comment); onCancel?.(); }
       catch (e2) { setErr(fail(e2, 'comment')); } finally { setBusy(false); }
     }}>
+      {root ? (meName
+        ? <Avatar a={{ type: 'user', name: meName, handle: null, avatar_url: null, verified: false }} small />
+        : <span className="sf-ava sm anon" aria-hidden="true"><Icon n="user" s={16} /></span>) : null}
       <label className="visually-hidden" htmlFor={id}>{root ? tt('Пікір жазу', 'Написать комментарий') : tt('Жауап жазу', 'Написать ответ')}</label>
-      <textarea className="input" id={id} rows={root ? 2 : 2} maxLength={SOCIAL_LIMITS.comment} value={body} autoFocus={!root}
+      <textarea className="input" id={id} rows={2} maxLength={SOCIAL_LIMITS.comment} value={body} autoFocus={!root}
         placeholder={root ? tt('Пікір жазу…', 'Написать комментарий…') : tt('Жауап жазу…', 'Написать ответ…')} onChange={e => setBody(e.target.value)} />
       <ErrorLine err={err} />
       <div className="sf-cbox-row">
@@ -1379,20 +1433,24 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved, onMuteChange
   };
   const closeReply = () => { setReplying(false); requestAnimationFrame(() => replyBtn.current?.focus()); };
   const mute = { label: tt('Бұл пайдаланушыны жасыру', 'Скрыть пользователя'), run: () => void muteAuthor({ comment_id: c.id }, false, onMuteChange, onMuteChange) };
+  // the replies hang off a guide line under the avatar (Threads' thread line, Reddit's tree); the round button on the
+  // line folds them away and then reads «N жауапты көрсету»
   const children = n.children.length ? (
     <>
       <button type="button" className="link-btn sf-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        {open ? tt(`Жауаптарды жасыру (${replies})`, `Скрыть ответы (${replies})`) : tt(`${replies} жауапты көрсету`, `Показать ответы (${replies})`)}
+        <span className="sf-toggle-ico" aria-hidden="true">{open ? '−' : '+'}</span>
+        <span className="sf-toggle-t">{open ? tt(`Жауаптарды жасыру (${replies})`, `Скрыть ответы (${replies})`) : tt(`${replies} жауапты көрсету`, `Показать ответы (${replies})`)}</span>
       </button>
       {open ? <div className="sf-children" role="group" aria-label={tt('Жауаптар', 'Ответы')}>{n.children.map(k => <CommentItem key={k.c.id} n={k} post={post} variant={variant} patch={patch} onAdded={onAdded} onRemoved={onRemoved} onMuteChange={onMuteChange} hl={hl} />)}</div> : null}
     </>
   ) : null;
+  const cls = `sf-comment d${n.depth}${n.children.length ? (open ? ' kids' : ' kids shut') : ''}`;
   // a comment opened from a notification link is shown even when its author is muted
   if (c.muted && !shown && hl !== c.id) {
     return (
-      <div className={`sf-comment d${n.depth}`}>
+      <div className={cls}>
         <div className="sf-muted">
-          <span className="sf-ava sm" aria-hidden="true"><Icon n="hide" s={14} /></span>
+          <span className="sf-ava sm gone" aria-hidden="true"><Icon n="hide" s={14} /></span>
           <span className="small muted">{tt('Жасырылған пайдаланушы', 'Скрытый пользователь')}</span>
           <button type="button" className="link-btn sf-muted-show" aria-expanded={false} onClick={() => setShown(true)}>{tt('Көрсету', 'Показать')}</button>
         </div>
@@ -1401,36 +1459,38 @@ function CommentItem({ n, post, variant, patch, onAdded, onRemoved, onMuteChange
     );
   }
   return (
-    <div className={`sf-comment d${n.depth}`}>
-      <article id={commentDomId(c.id)} tabIndex={-1} className={hl === c.id ? 'sf-hl' : undefined} aria-label={tt(`${c.author.name} пікірі`, `Комментарий: ${c.author.name}`)}>
-        <header className="sf-chead">
-          <Avatar a={c.author} small />
-          <AuthorName a={c.author} />
-          <span className="tiny muted"><Ago iso={c.created_at} /></span>
-          {c.status === 'pending' ? <span className="badge b-sun">{tt('Модерацияда', 'На модерации')}</span> : null}
-          {c.status === 'removed' && !deleted ? <span className="badge b-bad">{tt('Өшірілген', 'Удалён')}</span> : null}
-        </header>
-        {c.moderation && c.my.is_author ? (
-          <ModerationNote m={c.moderation} target="comment" id={c.id} removed={c.status === 'removed'}
-            onAppealed={() => patch(c.id, x => (x.moderation ? { ...x, moderation: appealed(x.moderation) } : x))} />
-        ) : null}
-        {deleted ? <p className="small muted sf-cbody">{tt('Пікір өшірілді', 'Комментарий удалён')}</p> : <p className="sf-cbody"><Linked text={c.body} /></p>}
-        {!deleted ? (
-          <div className="sf-actions sm">
-            {variant ? <Reactions small variant={variant} counts={c.counts} my={c.my} onReact={a => void react(a)} readOnly={!writable} /> : null}
-            {post.status === 'published' && c.status === 'published' && writable ? (
-              <button ref={replyBtn} type="button" className="sf-act" aria-expanded={replying} aria-label={tt('Жауап беру', 'Ответить')} onClick={() => { if (need()) setReplying(r => !r); }}>
-                <Icon n="reply" s={16} /> <span className="sf-act-t">{tt('Жауап', 'Ответ')}</span>
-              </button>
-            ) : null}
-            <button type="button" className="sf-act sf-dots" aria-label={tt('Пікір әрекеттері', 'Действия с комментарием')} aria-haspopup="dialog"
-              onClick={() => openSheet(<ItemMenu target="comment" id={c.id} mine={c.my.is_author} onDelete={del} mute={c.muted ? undefined : mute} />)}><Icon n="more" s={16} /></button>
-          </div>
-        ) : null}
-        {replying ? <CommentBox postId={post.id} parentId={c.id} onDone={onAdded} onCancel={closeReply} /> : null}
+    <div className={cls}>
+      <article id={commentDomId(c.id)} tabIndex={-1} className={`sf-c${hl === c.id ? ' sf-hl' : ''}`} aria-label={tt(`${c.author.name} пікірі`, `Комментарий: ${c.author.name}`)}>
+        <Avatar a={c.author} small />
+        <div className="sf-cmain">
+          <header className="sf-chead">
+            <AuthorName a={c.author} />
+            <span className="sf-dot" aria-hidden="true">·</span>
+            <span className="sf-time"><Ago iso={c.created_at} /></span>
+            {c.status === 'pending' ? <span className="badge b-sun">{tt('Модерацияда', 'На модерации')}</span> : null}
+            {c.status === 'removed' && !deleted ? <span className="badge b-bad">{tt('Өшірілген', 'Удалён')}</span> : null}
+          </header>
+          {c.moderation && c.my.is_author ? (
+            <ModerationNote m={c.moderation} target="comment" id={c.id} removed={c.status === 'removed'}
+              onAppealed={() => patch(c.id, x => (x.moderation ? { ...x, moderation: appealed(x.moderation) } : x))} />
+          ) : null}
+          {deleted ? <p className="small muted sf-cbody">{tt('Пікір өшірілді', 'Комментарий удалён')}</p> : <p className="sf-cbody"><Linked text={c.body} /></p>}
+          {!deleted ? (
+            <div className="sf-actions sm">
+              {variant ? <Reactions small variant={variant} counts={c.counts} my={c.my} onReact={a => void react(a)} readOnly={!writable} /> : null}
+              {post.status === 'published' && c.status === 'published' && writable ? (
+                <button ref={replyBtn} type="button" className="sf-act" aria-expanded={replying} aria-label={tt('Жауап беру', 'Ответить')} onClick={() => { if (need()) setReplying(r => !r); }}>
+                  <Icon n="reply" s={16} /> <span className="sf-act-t">{tt('Жауап', 'Ответ')}</span>
+                </button>
+              ) : null}
+              <button type="button" className="sf-act sf-dots" aria-label={tt('Пікір әрекеттері', 'Действия с комментарием')} aria-haspopup="dialog"
+                onClick={() => openSheet(<ItemMenu target="comment" id={c.id} mine={c.my.is_author} onDelete={del} mute={c.muted ? undefined : mute} />)}><Icon n="more" s={16} /></button>
+            </div>
+          ) : null}
+          {replying ? <CommentBox postId={post.id} parentId={c.id} onDone={onAdded} onCancel={closeReply} /> : null}
+        </div>
       </article>
       {children}
     </div>
   );
 }
-
