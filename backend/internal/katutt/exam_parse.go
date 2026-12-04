@@ -217,22 +217,60 @@ func resolveExamDate(wd, d, m, y, acadStart int) (t time.Time, corrected bool, o
 	return time.Time{}, false, false
 }
 
+// Skip reasons of a sheet that had a schedule in it (brokenSheet: the source is partial).
+const (
+	reasonBadDates     = "dates could not be recognised"
+	reasonNoExams      = "no exams found under the group codes"
+	reasonCodesNoDates = "no exam dates recognised in a sheet with group codes and exam cells"
+)
+
+// codesWithExams: the sheet has group codes and at least two exam cells (a schedule whose day column was not read).
+func codesWithExams(rows [][]string) bool {
+	codes, exams := false, 0
+	for _, row := range rows {
+		for c, v := range row {
+			if _, _, ok := examMarker(v); ok && findSlot(v, 0, false) != nil {
+				exams++
+			} else if !codes && len(codesIn(v, c)) > 0 {
+				codes = true
+			}
+		}
+	}
+	return codes && exams >= 2
+}
+
 // inAcadYear: d is in the academic year that starts in August of acadStart.
 func inAcadYear(d time.Time, acadStart int) bool {
 	return !d.Before(time.Date(acadStart, time.August, 1, 0, 0, 0, 0, time.UTC)) && !d.After(time.Date(acadStart+1, time.July, 31, 0, 0, 0, 0, time.UTC))
 }
 
-// outsideAcadYear: a written year that puts the date outside the import's academic year, whatever its weekday.
-func outsideAcadYear(d, m, y, acadStart int) bool {
+// outsideAcadYear: the date as written is a real date of another academic year (its weekday matches, or none is
+// written): a stale sheet, not a typo.
+func outsideAcadYear(wd, d, m, y, acadStart int) bool {
 	if y <= 0 {
 		return false
 	}
-	for _, yy := range []int{y, y + 1, y - 1} {
-		if inAcadYear(time.Date(yy, time.Month(m), d, 0, 0, 0, 0, time.UTC), acadStart) {
-			return false
-		}
+	c := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)
+	if c.Day() != d || inAcadYear(c, acadStart) {
+		return false
 	}
-	return true
+	return wd < 0 || mondayFirst(c) == wd
+}
+
+// codeRow is a row of group codes: the codes per column.
+type codeRow struct {
+	row  int
+	cols map[int][]codeHit
+}
+
+// order is the row's code columns, left to right.
+func (cr codeRow) order() []int {
+	cs := make([]int, 0, len(cr.cols))
+	for c := range cr.cols {
+		cs = append(cs, c)
+	}
+	sort.Ints(cs)
+	return cs
 }
 
 // ParseExamSheet reads one exam schedule sheet. o.AcadStart is the academic year of the import (dates without a
@@ -269,15 +307,14 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 	}
 	if best < 2 {
 		rep.Skipped = "no exam dates (no column of «weekday date» cells)"
+		if codesWithExams(rows) {
+			rep.Skipped = reasonCodesNoDates + " (no column of «weekday date» cells)"
+		}
 		return nil, rep
 	}
 	// group code rows: codes right of the date column, in a row without a day (a code inside an exam cell, «Физика
 	// Емтихан 3,4-сабақ (06-057-25-03 тобымен бірге)», is not a header); a cell counts when the codes are what it is
 	// about: no exam word or lesson number in it
-	type codeRow struct {
-		row  int
-		cols map[int][]codeHit
-	}
 	var codeRows []codeRow
 	for r, row := range rows {
 		if _, _, _, _, ok := examDayCell(cell(rows, r, dateCol)); ok {
@@ -347,7 +384,7 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 				tableHasDays = true
 				t, corr, ok := resolveExamDate(wd, d, m, y, acad)
 				if !ok {
-					if outsideAcadYear(d, m, y, acad) || wd < 0 && y > 0 {
+					if outsideAcadYear(wd, d, m, y, acad) {
 						outYear++
 					} else {
 						badDates++
@@ -382,7 +419,8 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 			if day == nil {
 				continue
 			}
-			for c, hs := range cr.cols {
+			for _, c := range cr.order() { // left to right: the first column of a group decides its programme
+				hs := cr.cols[c]
 				v := cell(rows, r, c)
 				if strings.TrimSpace(v) == "" {
 					continue
@@ -447,11 +485,11 @@ func ParseExamSheet(sh Sheet, o ParseOptions) ([]ExamGroup, ExamSheetReport) {
 		return nil, rep
 	}
 	if dayRows > 0 && badDates+outYear == dayRows {
-		rep.Skipped = fmt.Sprintf("dates could not be recognised (%d day rows, none matches its weekday)", dayRows)
+		rep.Skipped = fmt.Sprintf(reasonBadDates+" (%d day rows, none matches its weekday)", dayRows)
 		return nil, rep
 	}
 	if len(groups) == 0 {
-		reason := "no exams found under the group codes"
+		reason := reasonNoExams
 		if notExam > 0 {
 			reason += fmt.Sprintf(" (%d cells without «Емтихан/Экзамен» or a lesson number, e.g. «%s»)", notExam, notExamSample)
 		}

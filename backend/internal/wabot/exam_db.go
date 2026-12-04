@@ -9,8 +9,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/raissov01/studenthub-plus-kz/backend/internal/db"
@@ -144,8 +146,12 @@ func examFromDB(ctx context.Context, code, lang string) ([]Reply, string, bool) 
 	if len(es) == 0 {
 		return nil, "", false
 	}
-	msg := formatGroupExams(lang, code, es, examToday())
-	return text(msg), msg, true
+	msgs := formatGroupExams(lang, code, es, examToday())
+	replies := make([]Reply, len(msgs))
+	for i, m := range msgs {
+		replies[i] = Reply{Text: m}
+	}
+	return replies, strings.Join(msgs, "\n\n"), true
 }
 
 func examSessionName(lang string, year, term int) string {
@@ -164,13 +170,10 @@ func examSlotText(lang, slot string) string {
 }
 
 // examLine: «*14.12, дүйсенбі* — Философия» and the details line (lesson · room · teacher · format).
-func examLine(lang string, e examEntry, withCode bool) string {
+func examLine(lang string, e examEntry) string {
 	head := fmt.Sprintf("*%s, %s* — %s", e.Date.Format("02.01"), weekdays[li(lang)][e.Date.Weekday()], e.Subject)
-	if withCode {
-		head += " (" + e.Code + ")"
-	}
 	if e.ShowRaw && e.Raw != "" {
-		return head + "\n" + clipRunes(e.Raw, 400)
+		return head + "\n" + e.Raw // at most 600 characters (katu_exam_entries.raw): never cut
 	}
 	var parts []string
 	if s := examSlotText(lang, e.Slot); s != "" {
@@ -191,14 +194,32 @@ func examLine(lang string, e examEntry, withCode bool) string {
 	return head + "\n" + strings.Join(parts, " · ")
 }
 
-// formatGroupExams builds the WhatsApp reply: upcoming exams first (by date), then the past ones; a session whose last
-// exam is before today is said to be over.
-func formatGroupExams(lang, code string, es []examEntry, today time.Time) string {
-	codes := map[string]bool{}
+// formatGroupExams builds the WhatsApp replies: one schedule per group code (a base code with subgroups «а», «б» gets
+// one per subgroup), upcoming exams first (by date), then the past ones (a split exam, two lessons of one subject on
+// one day, once); a session whose last exam is before today is said to be over. Nothing is ever cut: a schedule longer
+// than one message (MaxReply) continues in the next one, split between entries.
+func formatGroupExams(lang, code string, es []examEntry, today time.Time) []string {
+	by := map[string][]examEntry{}
+	var codes []string
 	for _, e := range es {
-		codes[e.Code] = true
+		if by[e.Code] == nil {
+			codes = append(codes, e.Code)
+		}
+		by[e.Code] = append(by[e.Code], e)
 	}
-	withCode := len(codes) > 1
+	sort.Strings(codes)
+	var out []string
+	for _, c := range codes {
+		out = append(out, packExamBlocks(examBlocks(lang, c, by[c], today))...)
+	}
+	return out
+}
+
+// examBlock is a piece of a schedule that is never split; sep goes before it when it follows another block in the
+// same message.
+type examBlock struct{ sep, text string }
+
+func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock {
 	var upcoming, past []examEntry
 	for _, e := range es {
 		if e.Date.Before(today) {
@@ -207,32 +228,51 @@ func formatGroupExams(lang, code string, es []examEntry, today time.Time) string
 			upcoming = append(upcoming, e)
 		}
 	}
-	var b strings.Builder
-	title := strings.TrimSpace(strings.SplitN(code, " ", 2)[0])
-	if len(codes) == 1 {
-		title = es[0].Code
-	}
-	fmt.Fprintf(&b, "*%s · %s* (%s)", title, tr(lang, "емтихан кестесі", "расписание экзаменов", "exam schedule"), examSessionName(lang, es[0].Year, es[0].Term))
+	head := fmt.Sprintf("*%s · %s* (%s)", code, tr(lang, "емтихан кестесі", "расписание экзаменов", "exam schedule"), examSessionName(lang, es[0].Year, es[0].Term))
 	if len(upcoming) == 0 {
 		last := past[len(past)-1].Date
-		b.WriteString("\n" + fmt.Sprintf(tr(lang, "Сессия аяқталды: соңғы емтихан %s болды.", "Сессия завершилась: последний экзамен был %s.", "The session is over: the last exam was on %s."), last.Format("02.01.2006")))
+		head += "\n" + fmt.Sprintf(tr(lang, "Сессия аяқталды: соңғы емтихан %s болды.", "Сессия завершилась: последний экзамен был %s.", "The session is over: the last exam was on %s."), last.Format("02.01.2006"))
 	}
+	blocks := []examBlock{{text: head}}
 	for _, e := range upcoming {
-		b.WriteString("\n\n" + examLine(lang, e, withCode))
+		blocks = append(blocks, examBlock{"\n\n", examLine(lang, e)})
 	}
-	if len(past) > 0 {
-		if len(upcoming) > 0 {
-			b.WriteString("\n\n" + tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:"))
-		} else {
-			b.WriteString("\n")
+	seen := map[string]bool{}
+	for _, e := range past {
+		line := fmt.Sprintf("%s — %s", e.Date.Format("02.01"), e.Subject)
+		if seen[line] {
+			continue
 		}
-		for _, e := range past {
-			line := fmt.Sprintf("%s — %s", e.Date.Format("02.01"), e.Subject)
-			if withCode {
-				line += " (" + e.Code + ")"
-			}
-			b.WriteString("\n" + line)
+		seen[line] = true
+		switch {
+		case len(seen) > 1:
+			blocks = append(blocks, examBlock{"\n", line})
+		case len(upcoming) > 0:
+			blocks = append(blocks, examBlock{"\n\n", tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line})
+		default:
+			blocks = append(blocks, examBlock{"\n\n", line})
 		}
 	}
-	return clipRunes(b.String(), MaxReply)
+	return blocks
+}
+
+// packExamBlocks fills messages of at most MaxReply characters with whole blocks, in order.
+func packExamBlocks(blocks []examBlock) []string {
+	var out []string
+	cur := ""
+	for _, b := range blocks {
+		if cur != "" && utf8.RuneCountInString(cur)+utf8.RuneCountInString(b.sep+b.text) > MaxReply {
+			out = append(out, cur)
+			cur = ""
+		}
+		if cur == "" {
+			cur = b.text // one entry is far shorter than a message (a whole cell is at most 600 characters)
+			continue
+		}
+		cur += b.sep + b.text
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
 }

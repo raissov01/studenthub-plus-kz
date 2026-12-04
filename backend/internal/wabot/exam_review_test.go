@@ -50,7 +50,7 @@ func TestLoadGroupExamsPeriodByToday(t *testing.T) {
 func TestFormatGroupExamsShowsAWholeCell(t *testing.T) {
 	cellText := "Химия Емтихан 1,2-сабақ 2408, 5,6-сабақ 2409"
 	es := []examEntry{{Code: "06-057-25-11", Date: examDate("2026-12-17"), Subject: "Химия", Raw: cellText, ShowRaw: true, Year: 2026, Term: 1}}
-	got := formatGroupExams("kk", "06-057-25-11", es, examDate("2026-12-16"))
+	got := strings.Join(formatGroupExams("kk", "06-057-25-11", es, examDate("2026-12-16")), "\n\n")
 	if !strings.Contains(got, "*17.12, бейсенбі* — Химия\n"+cellText) {
 		t.Fatalf("%s", got)
 	}

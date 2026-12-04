@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -113,10 +114,19 @@ func rowText(col grate.Collection) []string {
 			}
 			switch v := raw[i].Value().(type) {
 			case float64:
-				txt[i] = strconv.FormatFloat(v, 'f', -1, 64)
+				if d, ok := excelSerialDate(v, txt[i]); ok {
+					txt[i] = d
+				} else {
+					txt[i] = strconv.FormatFloat(v, 'f', -1, 64)
+				}
 			case int64:
 				txt[i] = strconv.FormatInt(v, 10)
 			case time.Time:
+				if v.Year() >= 1950 {
+					// a date typed as an Excel date (an exam day cell): «14.12.2026», not «00:00»
+					txt[i] = v.Format("02.01.2006")
+					break
+				}
 				// a time typed as an Excel time («8:00»): keep HH:MM
 				txt[i] = v.Format("15:04")
 			case string:
@@ -129,6 +139,18 @@ func rowText(col grate.Collection) []string {
 		}
 	}
 	return txt
+}
+
+// reDateFormat: grate's text of a number cell whose date format it did not apply («DD46370.000MM.YYYY» for an .xls
+// «DD.MM.YYYY» cell): the format's year letters are still in it.
+var reDateFormat = regexp.MustCompile(`(?i)yy`)
+
+// excelSerialDate reads an Excel date serial (days since 1899-12-30) in a cell with a date format grate left unapplied.
+func excelSerialDate(v float64, formatted string) (string, bool) {
+	if v < 18264 || v > 73051 || !reDateFormat.MatchString(formatted) { // 1950…2099
+		return "", false
+	}
+	return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(v)).Format("02.01.2006"), true
 }
 
 func resolveMerged(rows [][]string) []programmeHeading {

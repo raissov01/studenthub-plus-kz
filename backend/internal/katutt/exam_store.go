@@ -243,10 +243,11 @@ func (im *Importer) importExamLink(ctx context.Context, l Link, prev source, for
 	st.ExamGroups += ap.Groups
 	st.ExamEntries += ap.Entries
 	if len(res.Partial) > 0 {
-		// written, but not ok: the admin sees why, the groups that were not read keep their rows, and with no hash
-		// recorded the next run reads the archive again
+		// written, but not ok: the admin sees why, the groups that were not read keep their rows, and with the hash
+		// cleared the next run reads the archive again
 		why := fmt.Sprintf("partial: %d groups imported, %d old rows kept; %s", ap.Groups, ap.Kept, strings.Join(res.Partial, "; "))
-		im.setSource(ctx, l.URL, "failed", nil, why, stats)
+		none := "" // the stored hash goes: the archive that was ok before must not count as unchanged when it returns
+		im.setSource(ctx, l.URL, "failed", &none, why, stats)
 		return errors.New(clip(why, 300))
 	}
 	im.setSource(ctx, l.URL, "ok", &sha, "", stats)

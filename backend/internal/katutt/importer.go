@@ -329,6 +329,8 @@ func (im *Importer) importLink(ctx context.Context, l Link, prev source, force b
 	return changes, append(res.Problems, aps...), nil
 }
 
+// setSource records a link's state. sha nil keeps the stored hash; a pointer to "" clears it (the next run reads the
+// archive again, whatever its bytes).
 func (im *Importer) setSource(ctx context.Context, url, status string, sha *string, errText string, stats map[string]any) {
 	ctx = context.WithoutCancel(ctx)
 	var sj any
@@ -340,7 +342,7 @@ func (im *Importer) setSource(ctx context.Context, url, status string, sha *stri
 		_, err := tx.Exec(ctx, `update katu_tt_sources set status = $2,
 			fetched_at = case when $2 in ('ok', 'unchanged', 'failed') then now() else fetched_at end,
 			changed_at = case when $2 = 'ok' and sha256 is distinct from $3 then now() else changed_at end,
-			sha256 = coalesce($3, sha256), error = nullif($4, ''), stats = coalesce($5::jsonb, stats) where url = $1`,
+			sha256 = case when $3 = '' then null else coalesce($3, sha256) end, error = nullif($4, ''), stats = coalesce($5::jsonb, stats) where url = $1`,
 			url, status, sha, clip(errText, 500), sj)
 		return err
 	})

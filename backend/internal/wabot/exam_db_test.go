@@ -66,7 +66,7 @@ func TestFormatGroupExams(t *testing.T) {
 		es[i] = e
 	}
 	// during the session: the upcoming ones first, the past ones after
-	got := formatGroupExams("kk", "06-057-25-11", es, examDate("2026-12-16"))
+	got := strings.Join(formatGroupExams("kk", "06-057-25-11", es, examDate("2026-12-16")), "\n\n")
 	want := "*06-057-25-11 · емтихан кестесі* (қысқы сессия 2026–2027)\n\n" +
 		"*17.12, бейсенбі* — Философия\n1,2-сабақ · ауд. 2501 · Сапарова С.К. · Тест\n\n" +
 		"*21.12, дүйсенбі* — Python тілінде программалау\n7,8-сабақ · ауд. 2408\n\n" +
@@ -75,18 +75,18 @@ func TestFormatGroupExams(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 	// Russian, before the session
-	got = formatGroupExams("ru", "06-057-25-11", es, examDate("2026-12-04"))
+	got = strings.Join(formatGroupExams("ru", "06-057-25-11", es, examDate("2026-12-04")), "\n\n")
 	if !strings.HasPrefix(got, "*06-057-25-11 · расписание экзаменов* (зимняя сессия 2026–2027)\n\n*14.12, понедельник* — C / C ++ бағдарламалау\n1,2-занятие · ауд. 2408 · Алтынов Ж. · Тест") || strings.Contains(got, "Уже прошли") {
 		t.Fatalf("ru:\n%s", got)
 	}
 	// after the session: said so, the list kept short
-	got = formatGroupExams("en", "06-057-25-11", es, examDate("2026-12-28"))
+	got = strings.Join(formatGroupExams("en", "06-057-25-11", es, examDate("2026-12-28")), "\n\n")
 	if !strings.Contains(got, "The session is over: the last exam was on 21.12.2026.") || !strings.Contains(got, "\n14.12 — C / C ++ бағдарламалау\n17.12 — Философия\n21.12 — Python") {
 		t.Fatalf("en:\n%s", got)
 	}
 	// nothing marks the data as unofficial or preliminary
 	for _, w := range []string{"ресми емес", "алдын ала", "неофициал", "предварит", "unofficial", "preliminary"} {
-		if strings.Contains(strings.ToLower(got+formatGroupExams("kk", "x", es, examDate("2026-12-01"))), w) {
+		if strings.Contains(strings.ToLower(got+strings.Join(formatGroupExams("kk", "x", es, examDate("2026-12-01")), "\n\n")), w) {
 			t.Fatalf("label %q in the reply", w)
 		}
 	}
@@ -116,9 +116,9 @@ func TestLoadGroupExamsLatestPeriodAndSuffix(t *testing.T) {
 	if es, err := loadGroupExams(ctx, "06-057-25-99"); err != nil || len(es) != 0 {
 		t.Fatalf("unknown group: %+v %v", es, err)
 	}
-	// two codes under one base code: every line says whose exam it is
+	// two codes under one base code: one reply per code
 	r, _, ok := examFromDB(ctx, "06-057-25-12", "kk")
-	if !ok || !strings.Contains(r[0].Text, "Химия (06-057-25-12 а)") {
+	if !ok || len(r) != 2 || !strings.HasPrefix(r[0].Text, "*06-057-25-12 · ") || !strings.HasPrefix(r[1].Text, "*06-057-25-12 а · ") || !strings.Contains(r[1].Text, "Химия") {
 		t.Fatalf("%+v", r)
 	}
 }

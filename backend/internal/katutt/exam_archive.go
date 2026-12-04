@@ -82,15 +82,19 @@ func ParseExamWorkbook(f File, now time.Time) ([]ExamGroup, ExamFileReport) {
 
 // ParseExamArchive unpacks and parses an exam archive.
 func ParseExamArchive(data []byte, now time.Time) (ExamParseResult, error) {
-	files, skipped, err := Unzip(data)
+	files, entries, err := UnzipEntries(data)
+	var skipped []string
+	for _, e := range entries {
+		skipped = append(skipped, e.String())
+	}
 	if err != nil && len(files) == 0 {
 		return ExamParseResult{Skipped: skipped}, err
 	}
 	res := ParseExamFiles(files, now)
 	res.Skipped = skipped
-	for _, s := range skipped {
-		if strings.HasSuffix(s, ")") { // a workbook that is too large or unreadable; other entries (a .pdf) are no schedule
-			res.Partial = append(res.Partial, "archive: "+s)
+	for _, e := range entries {
+		if e.Workbook { // a workbook that is too large or unreadable; other entries (a .pdf) are no schedule
+			res.Partial = append(res.Partial, "archive: "+e.String())
 		}
 	}
 	if err != nil {
@@ -122,10 +126,11 @@ func ParseExamFiles(files []File, now time.Time) ExamParseResult {
 	return res
 }
 
-// brokenSheet: a sheet skipped although it has group codes and dates (its groups' exams were lost), unlike an
-// empty sheet or one that is no exam schedule.
+// brokenSheet: a sheet skipped although it has group codes and dates, or group codes and exam cells (its groups'
+// exams were lost), unlike an empty sheet or one that is no exam schedule.
+// A sheet whose dates are all outside the academic year (last year's sheet left in the archive) is stale, not broken.
 func brokenSheet(reason string) bool {
-	return strings.HasPrefix(reason, "dates ") || strings.HasPrefix(reason, "no exams found")
+	return strings.HasPrefix(reason, reasonBadDates) || strings.HasPrefix(reason, reasonNoExams) || strings.HasPrefix(reason, reasonCodesNoDates)
 }
 
 func mergeExamGroups(all []ExamGroup) ([]ExamGroup, []string) {

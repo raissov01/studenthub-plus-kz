@@ -148,8 +148,11 @@ sheet, `show_raw`). Entries are readable by every `app_user` (public data); sour
   never a run problem, so the lesson import's status does not change because of it. Exam links are processed after
   the lesson links (the run's time budget goes to the class timetables first). An archive with an unreadable part
   (a broken workbook, a sheet with codes and dates but no exams, a damaged ZIP) is written for the groups it did read,
-  keeps the old rows of the others, and is recorded as `failed` with «partial: …» (no hash, so the next run reads it
-  again); the stats keep the `partial` reasons.
+  keeps the old rows of the others, and is recorded as `failed` with «partial: …» (the stored hash is cleared, so the
+  next run reads it again whatever its bytes); the stats keep the `partial` reasons. A sheet with group codes and exam
+  cells but no recognisable day column is such an unreadable part; other archive entries (a .pdf, an Excel lock file)
+  and a sheet whose dates all belong to another academic year (last year's sheet left in the archive: skipped, noted)
+  are not.
 - **Hand import** (files an institute sends, not on the page): `katu-tt import-exams [-dry-run] [-json] [-institute
   name] file-or-dir ...`; each `.xls` / `.xlsx` / `.zip` is one source, keyed by its name and `-institute` (a corrected
   file of the same name and institute replaces its predecessor; without `-institute` the key is the name + a content
@@ -179,9 +182,13 @@ sheet, `show_raw`). Entries are readable by every `app_user` (public data); sour
   cohort when both name it.
 - **No clock times**: the sheets give lesson numbers only and the repository has no lesson-number → time mapping, so
   the bot shows «1,2-сабақ».
+- **Day cells typed as Excel dates** are read as «14.12.2026» (grate gave «00:00», or the bare serial number for an
+  .xls «DD.MM.YYYY» cell whose format it does not apply).
 - **Bot**: `exam_schedule` answers from these tables first (today's academic period, else the latest one before today,
-  so a stray row with a wrong year cannot hide the session; upcoming exams first, then the
-  past ones; «сессия аяқталды» when all are past); only a group without entries goes to the web search. No label such
+  so a stray row with a wrong year cannot hide the session; one reply per group code, so a base code with subgroups
+  «а», «б» gets one per subgroup; a schedule longer than one message (1500 characters) continues in the next one,
+  split between entries, never cut; upcoming exams first, then the
+  past ones, a split exam once; «сессия аяқталды» when all are past); only a group without entries goes to the web search. No label such
   as «unofficial» or «preliminary» is shown (owner's decision, 2026-12-04).
 - grate formats a text cell that has a date number format as an error message («MUST BE time.Time…»); the
   reader now keeps the cell's text (it affected the curators' day cells; lesson sheets are read the same way).

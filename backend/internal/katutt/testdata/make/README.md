@@ -16,3 +16,8 @@ The exam schedule fixtures are synthetic (invented names, no real sheet behind t
     v/bin/pip install openpyxl xlwt
     v/bin/python make/mkexams.py exams.xlsx
     v/bin/python make/mkexams.py exams.xls
+
+Typed Excel date day cells (and a sheet with codes and exam cells but no day column):
+
+    v/bin/python make/mkdates.py exam_dates.xlsx
+    v/bin/python make/mkdates.py exam_dates.xls
