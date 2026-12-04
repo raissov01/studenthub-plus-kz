@@ -204,6 +204,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/ambassador/stats` | ambassador (active term); admin (any university) | no | yes | ambassador |
 | GET | `/api/announcements` | anonymous | no | yes | b2b |
 | GET | `/api/applications/my` | signed-in | no | no (no input) | b2b |
+| GET | `/api/auth/files` | signed-in (cookie or Bearer; restricted account 403); edge Caddy forward_auth for /files/*, read-only session check | no | no (no input) | — |
 | GET | `/api/auth/google/callback` | anonymous (signed one-time flow cookie: state, nonce, PKCE verifier) | yes (per-IP) | yes (ID token: JWKS RS256, iss, aud, exp, nonce, email_verified) | google |
 | GET | `/api/auth/google/start` | anonymous (link=1: the signed-in user, bound into the signed flow cookie) | yes (per-IP) | yes (next: same-origin path only) | google |
 | GET | `/api/cafe/orders/mine` | signed-in (own orders, RLS) | no | no (no input) | cafe |

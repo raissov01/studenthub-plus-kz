@@ -128,6 +128,7 @@ var routePolicies = map[string]RoutePolicy{
 	"POST /api/ambassador/renew":                           {"ambassador, admin (active term)", "yes", "yes", "ambassador"},
 	"POST /api/applications/{id}/withdraw":                 {"signed-in", "yes", "yes", "b2b"},
 	"POST /api/auth/logout":                                {"anonymous", "yes", "no (no input)", "—"},
+	"GET /api/auth/files":                                  {"signed-in (cookie or Bearer; restricted account 403); edge Caddy forward_auth for /files/*, read-only session check", "no", "no (no input)", "—"},
 	"POST /api/auth/email/register":                        {"anonymous", "yes (+ per-IP/per-address send throttle)", "yes", "—"},
 	"POST /api/auth/email/verify":                          {"anonymous", "yes (+ per-IP/per-address code throttle, 5 tries per code)", "yes", "—"},
 	"POST /api/auth/email/login":                           {"anonymous", "yes (+ per-IP/per-address login throttle)", "yes", "—"},

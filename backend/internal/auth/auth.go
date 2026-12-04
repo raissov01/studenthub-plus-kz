@@ -379,6 +379,7 @@ func Routes(mux httpx.Router) {
 	mux.HandleFunc("POST /api/auth/telegram/webapp", Write(webappLogin))
 	mux.HandleFunc("POST /api/auth/telegram/widget", Write(widgetLogin))
 	mux.HandleFunc("POST /api/auth/logout", Write(logout))
+	mux.HandleFunc("GET "+FilesPath, filesCheck)
 	emailRoutes(mux)
 	googleRoutes(mux)
 	platonusRoutes(mux)
@@ -682,6 +683,8 @@ func logout(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, r, http.StatusInternalServerError, "internal", httpx.MsgInternal)
 			return
 		}
+		// the library files (/files/*) stop at once here too, not after filesOKFor
+		filesOK.reset()
 	}
 	ClearCookie(w, r)
 	httpx.JSON(w, http.StatusOK, map[string]bool{"ok": true})
