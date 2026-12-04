@@ -431,3 +431,35 @@ func TestEffortIsSentOnlyToModelsThatKnowIt(t *testing.T) {
 		t.Fatalf("xhigh must be passed as it is: %v", b["output_config"])
 	}
 }
+
+// The expert role is an opt-in: no LLM_EXPERT means no target, whatever else is configured.
+func TestExpertRoleHasNoDefaultAndInheritsNothing(t *testing.T) {
+	m := map[string]string{"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "a", "LLM_PRIMARY": "openai:gpt-5.4-mini", "OPENAI_MODEL": "legacy",
+		"LLM_FALLBACK": "anthropic:claude-haiku-5-5", "LLM_PLANNER": "anthropic:claude-haiku-5-5"}
+	env := func(k string) string { return m[k] }
+	if p, f := Specs(env, RoleExpert, ""); p != "" || f != "" {
+		t.Fatalf("unset expert must have no specs: %q %q", p, f)
+	}
+	if New(env, RoleExpert, "", nil).Configured() {
+		t.Fatal("unset LLM_EXPERT must not be configured")
+	}
+	m["LLM_EXPERT_FALLBACK"] = "openai:gpt-5.4-mini"
+	if New(env, RoleExpert, "", nil).Configured() {
+		t.Fatal("a backup without a primary must not configure the role")
+	}
+	delete(m, "LLM_EXPERT_FALLBACK")
+	m["LLM_EXPERT"] = "anthropic:claude-sonnet-5-5"
+	r := New(env, RoleExpert, "", nil)
+	if len(r.Targets) != 1 || r.Targets[0].Provider.Name() != "anthropic" || r.Targets[0].Model != "claude-sonnet-5-5" {
+		t.Fatalf("exactly the expert must be a target: %+v", r.Targets)
+	}
+	m["LLM_EXPERT_FALLBACK"] = "openai:gpt-5.4"
+	r = New(env, RoleExpert, "", nil)
+	if len(r.Targets) != 2 || r.Targets[1].Provider.Name() != "openai" || r.Targets[1].Model != "gpt-5.4" {
+		t.Fatalf("LLM_EXPERT_FALLBACK must add the second target: %+v", r.Targets)
+	}
+	m["LLM_EXPERT_FALLBACK"] = "off"
+	if r = New(env, RoleExpert, "", nil); len(r.Targets) != 1 {
+		t.Fatalf("off disables the backup: %+v", r.Targets)
+	}
+}
