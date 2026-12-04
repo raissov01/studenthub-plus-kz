@@ -22,6 +22,7 @@ message -> deterministic guards -> context -> model (tools) -> executor -> resul
    native tool calling and the fallback rule of `docs/LLM_LAYER.md`) picks tools. At most 4 model calls per turn; the last
    call is made without tools, so the model must answer in words. At most 3 tool calls are executed per model answer; an
    identical call (same name and arguments) in one turn runs once. Every tool call id always gets a result.
+   With `LLM_EXPERT` set the cheap model may also hand the whole turn to a stronger one (see «Expert hand-over»).
 4. **Executors** run the action. A tool that delivers its own answer (`Final`) ends the turn: the server sends the
    executor's reply and does NOT ask the model for more text, so personal data never reaches the model and nothing is
    said twice. Information tools (weather, currency, web search) return text to the model, which then answers.
@@ -99,7 +100,37 @@ operator or hand-over.
 | `WA_AGENT_V2_SHADOW_DAILY` | `300` | shadow turns per day (its own counter; it never touches the real path's limits) |
 | `LLM_PLANNER` | `LLM_PRIMARY` | the model of the agent loop (`docs/LLM_LAYER.md`); it must support tool calling |
 
+| `LLM_EXPERT` | none (off) | `provider:model` of the stronger model, e.g. `anthropic:claude-sonnet-5-5`; unset = no hand-over, nothing else changes |
+| `LLM_EXPERT_FALLBACK` | none | the expert's own backup; never inherits `LLM_FALLBACK` |
+| `LLM_EXPERT_EFFORT` | `medium` | thinking effort of the expert (`low`, `medium`, `high`, `xhigh`, `max`, `off`) |
+| `LLM_EXPERT_DAILY` | `40` | granted hand-overs per Almaty day, all chats together; `0` switches the feature off |
+| `LLM_EXPERT_DAILY_CHAT` | `8` | the same, per chat; `0` switches the feature off |
+
 Roll-back is `WA_AGENT_V2=false`: nothing else changes.
+
+## Expert hand-over
+
+Easy turns stay on the cheap planner model. For a turn that needs real reasoning (a step-by-step solution, a proof,
+checking the student's own solution, a deep explanation, a long structured text) the cheap model calls the tool
+`think_harder` (no required arguments; an optional `reason` for the log), and the WHOLE turn moves to the expert role
+(`LLM_EXPERT`, ~20x the price of the planner).
+
+- The tool is offered to the cheap model only when the expert is configured, the turn is not dry/shadow and the chat still
+  has room today. The output-filter retry (`answerWithRetry`) never gets it. The description names no vendor or model.
+- In the step where it is called, other tool calls of the cheap model are NOT executed: the expert re-runs the turn.
+- The expert starts from the original messages (system prompt, context, history, user text) and gets all normal tools
+  except `think_harder`, the same executors, limits and `Final` / `Silent` rules. It has its own bound of 3 model calls
+  (the last without tools), 60 s per call and 120 s in total.
+- Cost guard (`wabot/agent_expert.go`): counters per Almaty day in memory, `LLM_EXPERT_DAILY` for all chats and
+  `LLM_EXPERT_DAILY_CHAT` for one chat (the chat is keyed by its hash, as in the other logs). A hand-over is counted only
+  when it is granted. A restart resets the counters.
+- When the hand-over is refused (cap reached) or the expert fails (error, timeout, empty text) the cheap model answers
+  itself from where it was, with the tool no longer offered; one hand-over per turn. If the expert had already executed a
+  tool and then failed, the turn ends as it stands (`Final` if a Final tool ran, otherwise an upstream error): the cheap
+  model does not re-run tools.
+- Hard bound: 4 cheap + 3 expert = 7 model calls per turn.
+- Log: `expert=no|denied|used expert_tokens=prompt/completion` on the `agent-v2` line (`denied` = asked, but the cheap
+  model answered), so the spend can be read from `docker logs`. `tokens=` stays the total of the turn.
 
 ## Shadow mode
 

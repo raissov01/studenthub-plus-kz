@@ -32,6 +32,10 @@ Request rules both adapters keep:
 | `OPENAI_API_KEY` | | |
 | `LLM_PLANNER` | model of the WhatsApp planner | `LLM_PRIMARY` |
 | `LLM_VISION` | model for photos | `LLM_PRIMARY` |
+| `LLM_EXPERT` | `provider:model` of the expert role (the stronger model a WhatsApp turn can be handed to) | none: the role is off |
+| `LLM_EXPERT_FALLBACK` | the expert's own backup | none |
+| `LLM_EXPERT_EFFORT` | thinking effort of the expert (`low`..`max`, `off`) | `medium` |
+| `LLM_EXPERT_DAILY`, `LLM_EXPERT_DAILY_CHAT` | caps of granted hand-overs per Almaty day (all chats / one chat), `0` = off | 40 / 8 |
 | `LLM_TIMEOUT_SEC` | wait for the primary before trying the backup | 45 |
 | `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | endpoints | official |
 
@@ -41,6 +45,18 @@ A target without a key is dropped; a fallback equal to the primary is dropped. A
 
 NB: prod has no `OPENAI_MODEL`, so after this change the default model there becomes `gpt-5.4-mini` (was
 `gpt-4.1-mini`). To keep the old model set `LLM_PRIMARY=openai:gpt-4.1-mini`.
+
+## Expert role
+
+`llm.RoleExpert` (`LLM_EXPERT`) is the strong, expensive model for turns that need real reasoning (docs/WA_AGENT_V2.md,
+«Expert hand-over»). Unlike every other role it has **no default and inherits nothing**: without `LLM_EXPERT` the router
+has zero targets (`Configured()` is false), whatever `LLM_PRIMARY`, `OPENAI_MODEL` or `LLM_FALLBACK` say, and it never gets
+the global `LLM_FALLBACK` or the default backup. Its only backup is `LLM_EXPERT_FALLBACK`. Reason: a failing expert hands
+the turn back to the cheap agent model, it never silently runs on some other paid model.
+
+Caveat: models that reject a forced `tool_choice` (Claude Sonnet 5.5, Opus 5.5) cannot serve roles whose calls pass a
+JSON `Schema` (the layer forces a tool for those, see `llm/anthropic.go`); the expert role only uses `tool_choice: auto`,
+so it is fine there.
 
 ## Fallback rule
 
