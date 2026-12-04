@@ -25,28 +25,14 @@ func v2ReplyLanguage(q, threadLang string) string {
 	return ""
 }
 
-// kazakhMarkers are Kazakh words without the special letters (no Russian reading) that settle a mixed-script message.
-var kazakhMarkers = map[string]bool{"пен": true, "бен": true, "неде": true, "айырмасы": true, "деген": true, "емес": true, "үшін": true,
-	"туралы": true, "қалай": true, "калай": true, "қандай": true, "кандай": true, "түсіндір": true,
-	// question particles and chat words typed without the special letters
-	"ба": true, "бе": true, "па": true, "пе": true, "ма": true, "ме": true, "берш": true, "бершы": true, "жаса": true, "аласн": true,
-	"аласың": true, "анау": true, "әлгі": true, "ше": true, "ғой": true, "кайда": true, "бугин": true, "ертен": true}
-
-// russianMarkers are Russian function words with no Kazakh reading: the only evidence that makes a Cyrillic message
-// without Kazakh letters Russian. Without it the thread's (or account's) language decides.
-var russianMarkers = map[string]bool{"что": true, "как": true, "это": true, "мне": true, "мой": true, "моя": true, "мои": true, "для": true, "или": true,
-	"когда": true, "где": true, "какой": true, "какая": true, "какие": true, "можно": true, "нужно": true, "надо": true, "пожалуйста": true, "привет": true,
-	"спасибо": true, "есть": true, "будет": true, "был": true, "была": true, "если": true, "чтобы": true, "потому": true, "почему": true, "сколько": true,
-	"такое": true, "объясни": true, "расскажи": true, "покажи": true, "скажи": true, "помоги": true, "сделай": true, "напиши": true, "дай": true,
-	"расписание": true, "оценки": true, "завтра": true, "сегодня": true, "вчера": true, "меня": true, "тебя": true, "тебе": true, "они": true, "его": true,
-	"её": true, "ещё": true, "уже": true, "очень": true, "тоже": true, "только": true, "короче": true, "ничего": true, "всё": true, "все": true, "этот": true,
-	"эта": true, "эти": true, "свои": true, "свой": true, "могу": true, "можешь": true, "хочу": true, "хочешь": true, "ты": true, "вы": true, "мы": true}
-
-// messageLanguage is the language of a message, or "" when it is not certain. A message that mixes Cyrillic and Latin
-// («Python-да list пен tuple айырмасы неде?») is Kazakh only when its Cyrillic words say so; otherwise the model decides.
+// messageLanguage is the language of a message, or "" when it is not certain (the caller's fallback or the thread's
+// language decides). Kazakh letters or Kazakh words (lang_evidence.go) make it Kazakh, in Cyrillic or Latin letters; a
+// Cyrillic message is Russian only on Russian evidence without Kazakh evidence. A message that mixes Cyrillic and
+// Latin («Python-да list пен tuple айырмасы неде?») is Kazakh only on Kazakh evidence; otherwise the model decides.
 func messageLanguage(q string) string {
-	cyr, lat, marks, russian := 0, 0, 0, 0
-	for _, w := range strings.FieldsFunc(strings.ToLower(q), func(r rune) bool { return !unicode.IsLetter(r) }) {
+	words := langWords(q)
+	cyr, lat, kk, ru := 0, 0, 0, 0
+	for _, w := range words {
 		for _, r := range w {
 			switch {
 			case unicode.Is(unicode.Cyrillic, r):
@@ -55,37 +41,38 @@ func messageLanguage(q string) string {
 				lat++
 			}
 		}
-		if kazakhMarkers[w] || kazakhWord(w) {
-			marks++
+		if kazakhEvidence(w, len(words)) {
+			kk++
 		}
-		if russianMarkers[w] {
-			russian++
+		if russianEvidence(w, len(words)) {
+			ru++
 		}
 	}
 	switch {
-	case cyr == 0 && lat < 3:
-		return ""
+	case strings.ContainsAny(q, kazakhLetters):
+		return "kk"
 	case cyr == 0:
-		return "en"
-	case lat >= 3:
-		if strings.ContainsAny(q, kazakhLetters) || marks > 0 {
+		// Latin only: Kazakh typed in Latin («kesteni jibershi», «salem») when its words carry the message
+		if kk > 0 && (kk >= 2 || kk*3 >= len(words)) {
 			return "kk"
 		}
+		if lat < 3 {
+			return ""
+		}
+		return "en"
+	case lat >= 3:
+		// Latin terms inside a sentence: its Cyrillic words decide when they carry it
+		switch {
+		case kk > 0:
+			return "kk"
+		case ru > 0 && cyr >= lat:
+			return "ru"
+		}
 		return ""
-	case cyr < 3:
-		return ""
-	}
-	// Cyrillic only: Kazakh and English are settled by DetectLang; «ru» is its default for everything unrecognised, so it
-	// counts only with Russian evidence and without Kazakh evidence. Otherwise "" and the thread language decides.
-	lang := DetectLang(q, "")
-	if lang != "ru" {
-		return lang
-	}
-	switch {
-	case russian > 0 && marks == 0:
-		return "ru"
-	case marks > 0 && russian == 0:
+	case kk > 0 && ru == 0:
 		return "kk"
+	case ru > 0 && kk == 0:
+		return "ru"
 	}
 	return ""
 }
@@ -109,6 +96,8 @@ func (e *v2Turn) langState(state []string) []string {
 			return state
 		}
 	}
+	// e.lang is DetectLang(e.q, …) of the turn's entry, and DetectLang returns messageLanguage whenever it is certain:
+	// the line names the same language as the code-built replies, the tools and the stored exam state.
 	line := v2LanguageLine(e.q, e.lang)
 	if line == "" {
 		return state

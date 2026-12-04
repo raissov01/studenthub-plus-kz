@@ -104,13 +104,16 @@ var reMention = regexp.MustCompile(`@\d{5,20}`)
 
 const kazakhLetters = "әғқңөұүһіӘҒҚҢӨҰҮҺІ"
 
-// DetectLang: kk when the text has a Kazakh-only letter, ru for other Cyrillic, en for Latin, else fallback.
+// DetectLang: an explicit request («на русском»), else the message's own language (messageLanguage: Kazakh letters or
+// words, in Cyrillic or Latin; Russian only on Russian evidence; English), else en for a Latin-only or mostly Latin
+// message, else the fallback (kk when it is none of ru/en). A Cyrillic message with no evidence either way (a loanword
+// like «сессия», «ок», a group code) keeps the fallback.
 func DetectLang(text, fallback string) string {
 	if lang := quizExplicitLang(text); lang != "" {
 		return lang
 	}
-	if strings.ContainsAny(text, kazakhLetters) {
-		return "kk"
+	if lang := messageLanguage(text); lang != "" {
+		return lang
 	}
 	cyr, lat := 0, 0
 	for _, r := range text {
@@ -121,32 +124,7 @@ func DetectLang(text, fallback string) string {
 			lat++
 		}
 	}
-	if cyr <= 2 && lat <= 2 && strings.ContainsAny(text, "0123456789") {
-		return DetectLang("", fallback)
-	}
-	switch {
-	case cyr > 0 && cyr >= lat:
-		// Kazakh written without the special letters («берш», «аласын ба», «жасап», «боп тур»): the words that have no
-		// Russian reading decide, whatever the previous language of the chat was.
-		strong := 0
-		words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })
-		for _, w := range words {
-			if kazakhWord(w) {
-				strong++
-			}
-		}
-		if strong > 0 && (fallback == "kk" || strong*3 >= len(words)) {
-			return "kk"
-		}
-		if fallback == "kk" {
-			for _, w := range words {
-				if anyOf(w, "салем", "калай", "калайт", "сурак", "сурактар", "жаса", "жасашы", "берши", "берші", "керек", "кесте", "расписаниясы", "расписаниесі", "маган", "бугин", "ертен", "кос", "косшы", "бага", "багалар", "командалар", "командалары", "ал", "лекциядан", "практикадан", "аптада", "ше") {
-					return "kk"
-				}
-			}
-		}
-		return "ru"
-	case lat > 0:
+	if lat > cyr && !(cyr <= 2 && lat <= 2 && strings.ContainsAny(text, "0123456789")) {
 		return "en"
 	}
 	if fallback == "ru" || fallback == "en" {
@@ -622,7 +600,7 @@ func init() {
 		және жане немесе емес жок жоқ ба болды боласын тұр отыр
 		бугин бүгін ертен ертең кеше уйде үйде сабак сабақ сабактар сурак сұрақ суракты кесте кестеси кестесі
 		рахмет рақмет рахметсін жарайды жарайсын жаксы жақсы кандай жасама түсіндір тусиндир тусинбедим
-		сессияга сессияға дайындалсам дайындалам дайындалу тапсырма тапсырмасы реферат жоба
+		сессияга сессияға дайындалсам дайындалам дайындалу тапсырма тапсырмасы жоба
 		топка топқа койсам қосам косам кос косшы қосшы журмайды жұмыс істей істейсің істейсин
 		сенің сенин менин менің біздің нешеу канша ушін үшін учин деген дегенше дегені дегенім`) {
 		kazakhWords[w] = true
