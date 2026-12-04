@@ -192,6 +192,9 @@ func notifyManagersForOperation(ctx context.Context, cafeID int64, kind string, 
 		case "amount_mismatch":
 			text = pick(s.lang, fmt.Sprintf("<b>Kaspi сомасы сәйкес емес:</b> тапсырыс №%s. Төлемді Kaspi Pay-де тексеріңіз.", code),
 				fmt.Sprintf("<b>Сумма Kaspi не совпадает:</b> заказ №%s. Проверьте платёж в Kaspi Pay.", code))
+		case "unverified_closed":
+			text = pick(s.lang, fmt.Sprintf("<b>Тапсырыс №%s жабылды:</b> Kaspi төлемін тексеру мүмкін болмады. Ақша қайтарылған жоқ. Kaspi Pay тарихынан осы төлемді қараңыз: түскен болса, студентпен шешіңіз және әкімшіге хабарлаңыз.", code),
+				fmt.Sprintf("<b>Заказ №%s закрыт:</b> оплату Kaspi не удалось проверить. Деньги не возвращались. Посмотрите этот платёж в истории Kaspi Pay: если он поступил, решите вопрос со студентом и сообщите администратору.", code))
 		default:
 			return
 		}

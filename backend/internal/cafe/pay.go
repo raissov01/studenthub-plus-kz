@@ -281,14 +281,19 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, r
 	var id, cafeID, total int64
 	var status, pay, code string
 	var cur, reason *string
-	err := tx.QueryRow(ctx, `select id, cafe_id, total, status, payment_status, kaspi_operation_id, cancel_reason, pickup_code from cafe_orders where kaspi_operation_id = $1 for update`, op).
-		Scan(&id, &cafeID, &total, &status, &pay, &cur, &reason, &code)
+	var unverified *time.Time
+	var pickup time.Time
+	const cols = `o.id, o.cafe_id, o.total, o.status, o.payment_status, o.kaspi_operation_id, o.cancel_reason, o.pickup_code, o.pay_unverified_at, o.pickup_at`
+	scan := func(row pgx.Row) error {
+		return row.Scan(&id, &cafeID, &total, &status, &pay, &cur, &reason, &code, &unverified, &pickup)
+	}
+	err := scan(tx.QueryRow(ctx, `select `+cols+` from cafe_orders o where o.kaspi_operation_id = $1 for update`, op))
 	superseded := false
 	if errors.Is(err, pgx.ErrNoRows) {
 		// an earlier QR of the same order (replaced after it expired) can still report
-		err = tx.QueryRow(ctx, `select o.id, o.cafe_id, o.total, o.status, o.payment_status, o.kaspi_operation_id, o.cancel_reason, o.pickup_code from cafe_orders o
+		err = scan(tx.QueryRow(ctx, `select `+cols+` from cafe_orders o
 			where o.id = (select e.order_id from cafe_order_events e where e.kind = 'pay_started' and e.detail->>'operationId' = $1 order by e.id desc limit 1)
-			for update`, op).Scan(&id, &cafeID, &total, &status, &pay, &cur, &reason, &code)
+			for update`, op))
 		superseded = true
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -299,17 +304,33 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, r
 	}
 	eff.orderID, eff.cafeID = id, cafeID
 	detail := map[string]any{"operationId": op, "status": raw}
-	// A payment the re-check found (after a timeout, a broken session) never starts a refund on its own: when
-	// the order cannot take the money, the ledger row goes to the admin list and people decide.
-	late := source == "recheck"
-	unmatched := func(why string) (string, effect, error) {
-		// once per operation: a second re-check of the same payment (they are ordered by the order's row lock)
-		// finds the ledger row already paid
-		if known, err := shopkit.LedgerPaid(ctx, tx, op); err != nil || known {
-			return "already_recorded", eff, err
+	unmatched := func(string) (string, effect, error) { return "", eff, nil }
+	late := false
+	if st == payments.StatePaid {
+		known, err := shopkit.LedgerStatus(ctx, tx, op)
+		if err != nil {
+			return "", eff, err
 		}
-		detail["reason"] = why
-		return "paid_no_order", eff, event(ctx, tx, id, nil, actor, "paid_unmatched", detail)
+		// held: Kaspi could not be read when this payment's time ran out, so nobody knew whether the money had
+		// arrived when the order went on (closed by the student or the counter, moved to pay-at-pickup, closed
+		// after a day). Whoever reports it now (webhook, poller, a status read, the re-check), it is not refunded
+		// automatically.
+		held := (unverified != nil && !superseded) || known == "unverified"
+		// A payment the re-check found (after a timeout, a broken session) or a held one never starts a refund on
+		// its own: when the order cannot take the money, the ledger row goes to the admin list and people decide.
+		late = source == "recheck" || held
+		unmatched = func(why string) (string, effect, error) {
+			// once per operation: a second report of the same payment (they are ordered by the order's row lock)
+			// finds the ledger row already paid
+			if known == "paid" {
+				return "already_recorded", eff, nil
+			}
+			detail["reason"] = why
+			return "paid_no_order", eff, event(ctx, tx, id, nil, actor, "paid_unmatched", detail)
+		}
+		if held && status == "cancelled" {
+			return unmatched("order_cancelled")
+		}
 	}
 	switch st {
 	case payments.StatePaid:
@@ -332,6 +353,10 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, r
 		if late && status == "cancelled" {
 			if reason == nil || *reason != "unpaid" {
 				return unmatched("order_cancelled")
+			}
+			if pickup.Before(Now().Add(-restoreMaxLate)) {
+				// the pickup time is long past: nobody is coming for it, and the counter must not start cooking
+				return unmatched("pickup_passed")
 			}
 			// cancelled by the poller as unpaid while the money was in fact with the café: the order comes back
 			// paid and reaches the counter like any freshly paid one
@@ -367,7 +392,7 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, r
 		}
 		eff.newOrder = status == "new"
 		return "paid", eff, nil
-	case payments.StateFailed, payments.StateExpired:
+	case payments.StateFailed, payments.StateExpired, payments.StateTimedOut:
 		if superseded {
 			return "superseded", eff, nil
 		}
@@ -377,7 +402,12 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, r
 		if _, err := tx.Exec(ctx, `update cafe_orders set payment_status = 'failed', pay_unverified_at = null, updated_at = now() where id = $1`, id); err != nil {
 			return "", eff, err
 		}
-		return string(st), eff, event(ctx, tx, id, nil, actor, "pay_failed", detail)
+		kind := "pay_failed"
+		if st == payments.StateTimedOut {
+			// not Kaspi's answer (the QR ran out by the sidecar's clock): the ledger keeps asking about it
+			kind = "pay_timeout"
+		}
+		return string(st), eff, event(ctx, tx, id, nil, actor, kind, detail)
 	}
 	return "pending", eff, nil
 }
@@ -393,7 +423,7 @@ func Recover(ctx context.Context, cafeID int64) {
 	var list []waiting
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select id, kaspi_operation_id from cafe_orders
-			where cafe_id = $1 and payment_status = 'pending' and kaspi_operation_id is not null order by pay_started_at limit 200`, cafeID)
+			where cafe_id = $1 and `+shopkit.Followed+` order by pay_started_at limit 200`, cafeID)
 		if err != nil {
 			return err
 		}
@@ -498,8 +528,8 @@ func checkPayment(ctx context.Context, orderID, cafeID int64, op, source string)
 
 // Recheck asks Kaspi again about the café operations of the last day that timed out or could not be verified
 // (shopkit.Ledger.Due). A payment found this way marks its order paid (bringing back one the poller cancelled
-// as unpaid) or, when the order cannot take it, lands in the admin list; it never refunds. cafeID 0: every
-// café, each operation at most once in a few minutes. force: the café's session just came back.
+// as unpaid, unless its pickup time is long past) or, when the order cannot take it, lands in the admin list; it
+// never refunds. cafeID 0: every café, each operation after its growing pause. force: the session just came back.
 func Recheck(ctx context.Context, cafeID int64, force bool) int {
 	ops, err := ledger.Due(ctx, cafeID, force)
 	if err != nil {
@@ -675,6 +705,9 @@ func webhook(w http.ResponseWriter, r *http.Request) {
 		PaymentID json.RawMessage `json:"paymentId"`
 		Status    string          `json:"status"`
 		Amount    json.Number     `json:"amount"`
+		// Synthetic: the sidecar worked the status out itself (a QR past its lifetime while Kaspi still said
+		// «waiting»); Kaspi did not report it
+		Synthetic bool `json:"synthetic"`
 	}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
@@ -710,6 +743,10 @@ func webhook(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		st, known := webhookStates[p.Event]
+		if st == payments.StateExpired && p.Synthetic {
+			// the order stops waiting as before, but the ledger records «timed_out» and the re-check asks Kaspi again
+			st = payments.StateTimedOut
+		}
 		switch {
 		case p.Status == "SessionExpired":
 			// polling lost the session: the payment's real result is unknown, the poller asks again later
@@ -812,7 +849,9 @@ type SweepResult struct {
 	TimedOut   int `json:"timedOut"`
 	Unverified int `json:"unverified"` // past the timeout, Kaspi could not be read: kept, not failed
 	Cancelled  int `json:"cancelled"`
-	Rechecked  int `json:"rechecked"`
+	// closed after CAFE_UNVERIFIED_CLOSE_HOURS without an answer from Kaspi: no refund, the admin list keeps the payment
+	UnverifiedClosed int `json:"unverifiedClosed"`
+	Rechecked        int `json:"rechecked"`
 }
 
 // Sweep runs one poller pass.
@@ -827,7 +866,7 @@ func Sweep(ctx context.Context) (SweepResult, error) {
 	var list []pending
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select id, cafe_id, kaspi_operation_id, pay_started_at from cafe_orders
-			where payment_status = 'pending' and kaspi_operation_id is not null
+			where `+shopkit.Followed+`
 			order by (pay_unverified_at is not null), pay_started_at limit 50`)
 		if err != nil {
 			return err
@@ -908,10 +947,64 @@ func Sweep(ctx context.Context) (SweepResult, error) {
 	if err != nil {
 		return res, err
 	}
+	if err := closeUnverified(ctx, now, &res); err != nil {
+		return res, err
+	}
 	res.Rechecked = Recheck(ctx, 0, false)
 	return res, nil
 }
 
+// closeUnverified ends the waiting of orders nobody could ask Kaspi about for CAFE_UNVERIFIED_CLOSE_HOURS (the
+// café's session never came back): the order is closed so that it stops holding the student's active-order place
+// and the slot. Nothing is refunded and the payment is not called failed: the order keeps payment_status
+// 'pending' with pay_unverified_at, its ledger row stays «unverified» (now «unverified_closed») in the admin
+// list, and a payment that turns up later goes to that list too (reconcileTx, «held»). The café's managers are
+// told once per order.
+func closeUnverified(ctx context.Context, now time.Time, res *SweepResult) error {
+	type closed struct{ id, cafe int64 }
+	var list []closed
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		list = list[:0]
+		rows, err := tx.Query(ctx, `update cafe_orders set status = 'cancelled', cancel_reason = 'unverified', closed_at = now(), updated_at = now()
+			where status = 'new' and payment_status = 'pending' and pay_unverified_at < $1 returning id, cafe_id, coalesce(kaspi_operation_id, '')`,
+			now.Add(-time.Duration(unverifiedCloseHours())*time.Hour))
+		if err != nil {
+			return err
+		}
+		type row struct {
+			closed
+			op string
+		}
+		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+			var c row
+			return c, r.Scan(&c.id, &c.cafe, &c.op)
+		})
+		if err != nil {
+			return err
+		}
+		for _, c := range got {
+			if err := event(ctx, tx, c.id, nil, "system", "cancelled", map[string]any{"reason": "unverified", "operationId": c.op}); err != nil {
+				return err
+			}
+			if err := shopkit.LedgerGiveUp(ctx, tx, c.op); err != nil {
+				return err
+			}
+			list = append(list, c.closed)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	res.UnverifiedClosed = len(list)
+	bg := context.WithoutCancel(ctx)
+	for _, c := range list {
+		notifyManagers(bg, c.cafe, "unverified_closed", c.id)
+	}
+	// operations no open order waits on any more (closed by a person, moved to pay-at-pickup) after the same time
+	return ledger.GiveUp(ctx, unverifiedCloseHours())
+}
+
 func (r SweepResult) String() string {
-	return fmt.Sprintf("checked=%d timedOut=%d unverified=%d cancelled=%d rechecked=%d", r.Checked, r.TimedOut, r.Unverified, r.Cancelled, r.Rechecked)
+	return fmt.Sprintf("checked=%d timedOut=%d unverified=%d cancelled=%d unverifiedClosed=%d rechecked=%d", r.Checked, r.TimedOut, r.Unverified, r.Cancelled, r.UnverifiedClosed, r.Rechecked)
 }

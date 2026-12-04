@@ -48,6 +48,9 @@ const (
 	// StateUnknown: the provider answered with a status we cannot read. Not a failure: the order waits as
 	// «payment is being verified» and the operation is asked about again.
 	StateUnknown State = "unknown"
+	// StateTimedOut: the QR's time ran out by our own clock (the sidecar's, the poller's) while Kaspi still said
+	// «waiting». Not Kaspi's answer: the order stops waiting, the operation is asked about again later.
+	StateTimedOut State = "timed_out"
 )
 
 type Status struct {

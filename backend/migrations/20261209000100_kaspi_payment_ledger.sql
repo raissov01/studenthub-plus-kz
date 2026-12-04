@@ -13,12 +13,16 @@
 --   pending    — the QR is open, no final answer yet
 --   unverified — the payment timeout passed but Kaspi could not be read (broken session, sidecar down, a status
 --                we do not know): neither paid nor failed, re-checked when the session works again
---   timed_out  — the payment timeout passed while Kaspi still said «waiting»; re-checked for 24 hours
+--   timed_out  — the payment timeout (or the QR's own lifetime, by the sidecar's clock) passed while Kaspi still
+--                said «waiting»; re-checked for 24 hours with a growing pause
 --   paid       — Kaspi confirmed the payment
 --   failed     — an explicit refusal from Kaspi
 --   expired    — Kaspi says the QR ran out unpaid
--- outcome: what the payment did to the order (paid, restored, paid_no_order, amount_mismatch, …).
--- Money never moves because of this table: there is no refund here, an admin resolves a row by hand.
+-- outcome: what the answer did to the order (paid, restored, paid_no_order, amount_mismatch, paid_after_cancel,
+--   double_payment, …); unverified_closed — nobody could ask Kaspi for 24 hours, the order was closed and a
+--   person has to look. A paid row keeps its status; its outcome still follows what happened to the order later.
+-- Money never moves because of this table: there is no refund here, an admin resolves a row by hand. A resolved
+-- row that later turns out paid is opened again; the earlier note moves to history.
 
 create table kaspi_payments (
   id              bigint generated always as identity primary key,
@@ -36,16 +40,18 @@ create table kaspi_payments (
                     check (status_source in ('created', 'webhook', 'poller', 'status_read', 'recheck', 'backfill')),
   outcome         text check (char_length(outcome) <= 40),
   last_checked_at timestamptz,                                      -- the last time Kaspi was asked or reported
+  recheck_count   integer not null default 0 check (recheck_count >= 0),  -- re-checks so far: the pause grows with it
   paid_at         timestamptz,
   resolved_at     timestamptz,                                      -- an admin dealt with it by hand
   resolved_by     bigint references users(id) on delete set null,
   resolve_note    text check (char_length(resolve_note) <= 500),
+  history         jsonb not null default '[]' check (jsonb_typeof(history) = 'array'),  -- earlier «resolved» marks
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   check ((resolved_at is null) = (resolve_note is null))
 );
 create index kaspi_payments_recheck on kaspi_payments (shop_kind, shop_id, created_at)
-  where status in ('unverified', 'timed_out');
+  where status in ('unverified', 'timed_out') or (status = 'expired' and status_source = 'webhook' and recheck_count < 2);
 create index kaspi_payments_attention on kaspi_payments (created_at desc)
   where resolved_at is null and (status = 'unverified' or outcome in ('paid_no_order', 'amount_mismatch'));
 create index kaspi_payments_user on kaspi_payments (user_id, id);
@@ -57,6 +63,9 @@ begin
 end $$;
 create trigger kaspi_payments_no_delete before delete on kaspi_payments
   for each row execute function kaspi_payments_no_delete();
+-- No «before truncate» trigger: the test suites reset their database with «truncate … users … cascade», which
+-- reaches this table through user_id; a statement trigger here would break them. Nothing in the application
+-- truncates.
 
 alter table kaspi_payments enable row level security;
 -- every write goes through the server; a student reads only their own rows (GET /api/me/export)
@@ -65,7 +74,8 @@ create policy kaspi_payments_own on kaspi_payments for select to app_user using 
 
 -- «Payment is being verified»: the payment timeout passed and Kaspi could not be read. The order stays
 -- payment_status = 'pending' (so the previous API version still understands the row) and is neither timed out
--- nor cancelled as unpaid while this is set.
+-- nor cancelled as unpaid while this is set. An order closed while it is set (by the student, the counter, or
+-- after 24 hours without an answer) keeps it: a payment that turns up later is never refunded automatically.
 alter table cafe_orders add column pay_unverified_at timestamptz;
 alter table print_jobs add column pay_unverified_at timestamptz;
 

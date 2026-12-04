@@ -661,7 +661,7 @@ func TestWebhookMarksPaidExactlyOnce(t *testing.T) {
 			case 0:
 				webhookCall(t, map[string]any{"event": "payment.success", "paymentId": op, "status": "Processed", "amount": float64(o.Total) / 100})
 			case 1:
-				checkPayment(bg(), o.ID, f.cafe, op, "test")
+				checkPayment(bg(), o.ID, f.cafe, op, "status_read")
 			default:
 				do(t, "GET", fmt.Sprintf("/api/cafe/orders/%d", o.ID), student, nil)
 			}

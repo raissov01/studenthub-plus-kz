@@ -506,6 +506,16 @@ func TestAdminLedgerListAndResolve(t *testing.T) {
 	if w := do(t, "POST", "/api/admin/kaspi/payments/999999999/resolve", admin, map[string]any{"note": "тексерілді"}); w.Code != 404 {
 		t.Fatalf("resolve a missing row: %d", w.Code)
 	}
+	// while the payment is still being verified the row is shown but cannot be closed by hand
+	if w := do(t, "POST", resolve, admin, map[string]any{"note": "тексерілді"}); w.Code != 409 || row.Resolvable {
+		t.Fatalf("resolve a payment still being verified: %d %s", w.Code, w.Body)
+	}
+	// a day without an answer: the order is closed, the row is final
+	exec(t, `update cafe_orders set pay_unverified_at = $2 where id = $1`, o.ID, Now().Add(-25*time.Hour))
+	sweep(t)
+	if row := has("/api/admin/kaspi/payments"); row == nil || !row.Resolvable || row.Outcome == nil || *row.Outcome != shopkit.OutcomeGivenUp {
+		t.Fatalf("row after a day: %+v", row)
+	}
 	if w := do(t, "POST", resolve, admin, map[string]any{"note": "Кассирмен сөйлестім: төлем түскен, тапсырыс берілді."}); w.Code != 200 {
 		t.Fatalf("resolve: %d %s", w.Code, w.Body)
 	}
@@ -520,7 +530,7 @@ func TestAdminLedgerListAndResolve(t *testing.T) {
 		t.Fatalf("resolved list: %+v", done)
 	}
 	// resolving is bookkeeping: the order and the money are untouched
-	if st := orderState(t, o.ID); st != "new/pending/true" {
+	if st := orderState(t, o.ID); st != "cancelled/pending/true" {
 		t.Fatalf("resolve changed the order: %s", st)
 	}
 	if _, refunds := fk.count(); refunds != 0 {

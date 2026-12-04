@@ -222,3 +222,54 @@ func TestEmailOnlyUserInAdmin(t *testing.T) {
 		t.Fatalf("summary with email-only user: %d", w.Code)
 	}
 }
+
+// The overview's «Kaspi payments» counters count exactly what the admin list shows as open (shopkit's
+// ledgerAttention): unverified operations and money that reached no order, per shop kind, not the resolved ones.
+func TestDashboardCountsOpenKaspiPayments(t *testing.T) {
+	testdb.Need(t)
+	admin, _ := newUser(t, "admin", "Бас админ")
+	pending := func() (cafe, print int) {
+		t.Helper()
+		w := do(t, "GET", "/api/admin/dashboard", admin, nil)
+		var d struct {
+			Pending struct {
+				CafeKaspi  *int `json:"cafeKaspi"`
+				PrintKaspi *int `json:"printKaspi"`
+			} `json:"pending"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || w.Code != 200 || d.Pending.CafeKaspi == nil || d.Pending.PrintKaspi == nil {
+			t.Fatalf("dashboard: %d %s (%v)", w.Code, w.Body, err)
+		}
+		return *d.Pending.CafeKaspi, *d.Pending.PrintKaspi
+	}
+	cafe0, print0 := pending()
+	n := seq.Add(1)
+	add := func(kind, status, outcome string, resolved bool) {
+		t.Helper()
+		op := "dash" + strconv.FormatInt(n, 10) + "x" + strconv.FormatInt(seq.Add(1), 10)
+		err := db.Tx(ctx(), func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx(), `insert into kaspi_payments (shop_kind, shop_id, order_id, operation_id, amount, status, outcome, resolved_at, resolve_note)
+				values ($1, 1, 1, $2, 50000, $3, nullif($4, ''), case when $5 then now() end, case when $5 then 'тексерілді' end)`, kind, op, status, outcome, resolved)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("cafe", "unverified", "", false)
+	add("cafe", "unverified", "unverified_closed", false)
+	add("cafe", "paid", "paid_no_order", false)
+	add("cafe", "paid", "amount_mismatch", false)
+	add("print", "paid", "paid_no_order", false)
+	// not counted: resolved, paid into an order, refunded automatically, still waiting, failed
+	add("cafe", "paid", "paid_no_order", true)
+	add("cafe", "paid", "paid", false)
+	add("cafe", "paid", "paid_after_cancel", false)
+	add("cafe", "pending", "", false)
+	add("cafe", "timed_out", "", false)
+	add("print", "expired", "expired", false)
+	add("print", "unverified", "unverified_closed", true)
+	if cafe, print := pending(); cafe-cafe0 != 4 || print-print0 != 1 {
+		t.Fatalf("open Kaspi payments: café +%d (want 4), print +%d (want 1)", cafe-cafe0, print-print0)
+	}
+}
