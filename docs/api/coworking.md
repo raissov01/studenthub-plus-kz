@@ -46,16 +46,18 @@
 ### 1. `GET /api/coworking/spaces` — жария
 
 ```json
-{"spaces": [{"id":7,"slug":"lib-2","name_kk":"…","name_ru":"…","name_en":null,"location":"…",
+{"now": "2026-12-10T09:30:00+05:00",
+ "spaces": [{"id":7,"slug":"lib-2","name_kk":"…","name_ru":"…","name_en":null,"location":"…",
   "open_hour":9,"close_hour":20,"seats_total":12,"seats_free_now":9}]}
 ```
 
 Тек белсенді коворкингтер (`name_kk` бойынша). `seats_total` — белсенді орындар; `seats_free_now` — қазір ешбір бронь
-ұстамаған белсенді орындар, коворкинг жабық болса `0`.
+ұстамаған белсенді орындар, коворкинг жабық болса `0`. `now` — сервер сағаты (құрылғы сағатына сенбеу үшін).
 
 ### 2. `GET /api/coworking/spaces/{slug}?date=YYYY-MM-DD` — жария, auth optional
 
-`date` әдепкі — бүгін; рұқсат: бүгін − 7 күн … бүгін + 6 күн, әйтпесе не пішіні қате болса `400 bad_request`.
+`date` міндетті емес: жіберілмесе — **сервердің** бүгінгі Алматы күні, жауаптағы `date` соны көрсетеді (алғашқы ашылуда
+құрылғыдан алынған күнді жібермеңіз); рұқсат: бүгін − 7 күн … бүгін + 6 күн, әйтпесе не пішіні қате болса `400 bad_request`.
 Белгісіз не белсенді емес slug → `404 not_found`.
 
 ```json
@@ -85,14 +87,15 @@
 | `404 seat_not_found` | орын жоқ, не орын / коворкинг белсенді емес |
 | `422 invalid_time` | толық сағат емес, `hours` 1/2 емес, жұмыс уақытынан тыс, бірінші сағаты өтіп кеткен, бүгіннен бұрын не 6 күннен әрі, RFC 3339 емес |
 | `422 invalid_party` | `party_size` < 1 не > `capacity` |
-| `409 daily_limit` | сол Алматы күніне белсенді броньыңыз бар |
+| `409 no_show_limit` | сол Алматы күні келмеген (`no_show`) броньыңыз бар |
+| `409 daily_limit` | сол күні белсенді броньыңыз бар, не сол күнге 3 бронь жасалып қойған (кез келген мәртебе) |
 | `409 seat_taken` | уақыт басқа белсенді броньмен қиылысады |
 
-Тексеру реті: `seat_not_found` → `invalid_time` → `invalid_party` → `daily_limit` → `seat_taken`.
+Тексеру реті: `seat_not_found` → `invalid_time` → `invalid_party` → `no_show_limit` → `daily_limit` → `seat_taken`.
 
 ### 4. `GET /api/coworking/bookings/mine` — кірген
 
-`{"bookings": [<Booking>…]}`: алдымен белсенділер (`starts_at` өсу ретімен; `ends_at` келмеген және `checked_in` не
+`{"now": "<RFC3339>", "bookings": [<Booking>…]}`: алдымен белсенділер (`starts_at` өсу ретімен; `ends_at` келмеген және `checked_in` не
 мерзімі өтпеген `booked`), сосын соңғы 10 өткен/болдырылған/келмеген (`starts_at` кему ретімен).
 
 ### 5. `DELETE /api/coworking/bookings/{id}` — кірген, иесі
@@ -143,14 +146,19 @@
 |---|---|---|
 | `GET /api/admin/coworking/spaces` | | `{"spaces":[AdminSpace]}` — бәрі, белсенді еместер де, орындарымен (`qr_token` бар) |
 | `POST /api/admin/coworking/spaces` | `slug`, `name_kk`, `name_ru`, `open_hour`, `close_hour` міндетті; `name_en`, `location`, `layout_w`, `layout_h`, `active` | `201 {"space":AdminSpace}`; `409 slug_taken` |
-| `PUT /api/admin/coworking/spaces/{id}` | жіберілген өрістер ғана өзгереді; `name_en: ""` тазалайды | `{"space":AdminSpace}`; `404 not_found`, `409 slug_taken` |
-| `DELETE /api/admin/coworking/spaces/{id}` | | `{"ok":true,"soft":bool}` — брондары болса `active=false`, әйтпесе өшеді (орындарымен) |
+| `PUT /api/admin/coworking/spaces/{id}` | жіберілген өрістер ғана өзгереді; `name_en: ""` тазалайды | `{"space":AdminSpace,"cancelled_bookings":n}`; `404 not_found`, `409 slug_taken` |
+| `DELETE /api/admin/coworking/spaces/{id}` | | `{"ok":true,"soft":bool,"cancelled_bookings":n}` — брондары болса `active=false`, әйтпесе өшеді (орындарымен) |
 | `POST /api/admin/coworking/spaces/{id}/seats` | `label`, `capacity`, `x`, `y`, `w`, `h` міндетті; `has_socket`, `active` | `201 {"seat":AdminSeat}`; `404 not_found`, `409 label_taken` |
-| `PUT /api/admin/coworking/seats/{id}` | жіберілген өрістер ғана | `{"seat":AdminSeat}`; `409 label_taken`; `capacity: 1` болашақтағы 2 адамдық бронь бар кезде → `409 seat_has_bookings` |
-| `DELETE /api/admin/coworking/seats/{id}` | | `{"ok":true,"soft":bool}` — брондары болса `active=false` |
+| `PUT /api/admin/coworking/seats/{id}` | жіберілген өрістер ғана | `{"seat":AdminSeat,"cancelled_bookings":n}`; `409 label_taken`; `capacity: 1` болашақтағы 2 адамдық бронь бар кезде → `409 seat_has_bookings` |
+| `DELETE /api/admin/coworking/seats/{id}` | | `{"ok":true,"soft":bool,"cancelled_bookings":n}` — брондары болса `active=false` |
 | `POST /api/admin/coworking/seats/{id}/rotate-qr` | | `{"qr_token":"…","seat":AdminSeat}` — ескі token бірден жарамсыз |
 | `GET /api/admin/coworking/bookings?space_id=&date=` | `space_id` міндетті; `date` әдепкі бүгін (± 1 жыл) | `{"date":"…","bookings":[AdminBooking]}` — сол күннің барлық броньы, кез келген мәртебе |
 | `POST /api/admin/coworking/bookings/{id}/cancel` | | `{"booking":<Booking>}`; `404 not_found`, `409 not_cancellable`; `audit_log` |
+
+`cancelled_bookings` — сол транзакцияда болдырылған аяқталмаған белсенді броньдар саны (жоқ болса `0`): орын не
+коворкинг `active:false` болғанда не soft-өшірілгенде — бәрі; `open_hour`/`close_hour` өзгергенде — жаңа уақытқа
+(өз күнінің `open..close` аралығына) сыймайтындары. Әрқайсысына `audit_log` `coworking_booking_cancel` (`reason`:
+`seat_inactive`, `seat_deleted`, `space_inactive`, `space_deleted`, `hours_changed`). Студентке хабарлама жіберілмейді.
 
 Шектеулер: `slug` `^[a-z0-9][a-z0-9-]{1,47}$`; `name_kk`/`name_ru` 2..120, `name_en` бос не 2..120; `location` ≤ 200;
 `open_hour` 0..23, `close_hour` 1..24, `open_hour < close_hour`; `layout_w`/`layout_h` 100..5000 (әдепкі 1000×600);
