@@ -659,6 +659,7 @@ func userWithMaterial(q, material string, photo bool) string {
 
 func (e *v2Turn) run(ctx context.Context, mode, user string, actx AgentContext, state []string, tone chat.Tone) (chat.AgentLoopResult, error) {
 	return chat.RunAgentLoop(ctx, chat.AgentLoopRequest{
+		Expert:       e.expertOffer(),
 		System:       chat.WAAgentSystem(e.lang, mode),
 		Context:      chat.WAAgentContext(chat.WAAgentContextInput{Now: time.Now(), Question: e.q, Summary: actx.Summary, Facts: actx.Facts, State: e.langState(state), Tone: tone}),
 		History:      agentHistory(actx.Recent),
@@ -799,7 +800,15 @@ func logAgentTurn(tag, mode string, res chat.AgentLoopResult, err error, replyLe
 	case res.Final:
 		status = "tool"
 	}
-	log.Printf("wabot: agent-v2 %s mode=%s status=%s rounds=%d tools=[%s] reply_len=%d latency=%dms model=%s tokens=%d/%d", tag, mode, status, res.Rounds, strings.Join(calls, " "), replyLen, res.Latency.Milliseconds(), res.Model, res.Usage.PromptTokens, res.Usage.CompletionTokens)
+	// expert: no = not asked, denied = asked but not granted or failed (the chat model answered), used = the expert answered
+	expert := "no"
+	switch {
+	case res.Escalated:
+		expert = "used"
+	case res.ExpertAsked:
+		expert = "denied"
+	}
+	log.Printf("wabot: agent-v2 %s mode=%s status=%s rounds=%d tools=[%s] reply_len=%d latency=%dms model=%s tokens=%d/%d expert=%s expert_tokens=%d/%d", tag, mode, status, res.Rounds, strings.Join(calls, " "), replyLen, res.Latency.Milliseconds(), res.Model, res.Usage.PromptTokens, res.Usage.CompletionTokens, expert, res.ExpertUsage.PromptTokens, res.ExpertUsage.CompletionTokens)
 }
 
 // ---------- private chat ----------

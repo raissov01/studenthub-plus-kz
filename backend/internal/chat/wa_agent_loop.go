@@ -356,6 +356,18 @@ func (a *agentRun) handOver(cheap *phaseCfg, original []llm.Message, rounds int)
 	return a.phase(cheap)
 }
 
+// ExpertEffort is the thinking effort of the expert model (LLM_EXPERT_EFFORT, default medium): it was called because
+// the turn needs reasoning, so it thinks more than the chat model. Same accepted values as agentEffort.
+func ExpertEffort() string {
+	switch v := strings.ToLower(strings.TrimSpace(config.Str("LLM_EXPERT_EFFORT", "medium"))); v {
+	case "low", "medium", "high", "xhigh", "max":
+		return v
+	case "off", "none", "":
+		return ""
+	}
+	return "medium"
+}
+
 // agentEffort is the thinking effort of the agent's model (LLM_PLANNER_EFFORT, default low): a chat answer does not need
 // deep thinking, and the default (medium) more than doubles the output tokens and the latency. It is a constant of the
 // deployment, never changed inside a conversation (that would invalidate the prompt cache).
