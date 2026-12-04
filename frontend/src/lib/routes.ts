@@ -26,7 +26,7 @@ export const SUB_SCREENS = [
   'ambassador:apply', 'ambassador:mentors', 'ambassador:rating', 'mentors:become', 'mentors:me',
   'admin:employers', 'admin:staff', 'admin:content', 'admin:points', 'admin:cafe', 'cafe:staff', 'cafe:orders', 'admin:clubs',
   'admin:print', 'print:staff', 'print:jobs',
-  'admin:feeds',
+  'admin:feeds', 'admin:appeals',
   'admin:users', 'admin:audit', 'admin:roles', 'admin:exports', 'admin:voice', 'admin:moderation', 'admin:shop',
   'admin:verify', 'admin:docs', 'admin:university', 'admin:timetable',
 ] as const;
