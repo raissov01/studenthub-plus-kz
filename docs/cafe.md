@@ -29,7 +29,8 @@
         ◀── pay.kaspi.kz сілтемесі (телефон) / QR (компьютер)
 Kaspi ◀──── студент кофейняның шотына төлейді
 kaspi-pos (3 с сайын күйді сұрайды) ──webhook, HMAC──▶ api /api/cafe/kaspi/webhook ──▶ paid (бір рет)
-api poller (15 с) ──────────── резерв: webhook жоғалса да pending → paid/failed; 10 мин → failed
+api poller (15 с) ──────────── резерв: webhook жоғалса да pending → paid/failed; 10 мин → failed,
+                               Kaspi оқылмаса — «тексерілуде» (төмендегі «Төлем журналы»)
 кофейня тақтасы ◀── жаңа тапсырыс (кассада төлейтін — бірден, Kaspi — төленгенде) + Telegram «Қабылдау» батырмасы
 студент ◀── «Тапсырыс қабылданды», «Дайын — алып кетіңіз» (Telegram + сайттағы хабарламалар)
 ```
@@ -148,13 +149,43 @@ cd backend && CAFE_DEMO_SEED=dev DATABASE_URL=postgres://... go run ./cmd/cafe-s
 кейін төленсе / екі рет төленсе. Kaspi кассирге қайтаруға рұқсат бермесе — `refund_manual`: менеджер Kaspi Pay-де
 (Тарих → операция → Возврат) қайтарады да, тақтада «Қайтарылды» басады. Әкімшіде: Тапсырыстар → `refund_manual` сүзгісі.
 
+### Төлем журналы: «белгісіз» — «өтпеді» емес
+
+Kaspi-ден **анық бас тарту** келгенде ғана төлем `failed` болады (`payments.StateOf`: `CancelledByUser`,
+`Rejected`, `ProcessingFailed`, …; `QrTokenDiscarded` / `Expired` — `expired`). Күйді оқи алмасақ (сессия үзілді,
+sidecar жауап бермейді) не Kaspi біз білмейтін статус қайтарса — бұл `unknown`: төлем өтпеді деп есептелмейді.
+
+- **`kaspi_payments`** — әр ашылған QR-ға бір жол (кофейня да, полиграфия да): дүкен, тапсырыс id (жай мән, FK емес),
+  студент, сома, не тапсырылғанының көшірмесі, Kaspi операция id-і, соңғы күй (`pending` / `unverified` /
+  `timed_out` / `paid` / `failed` / `expired`), Kaspi-дің өз сөзі, күй қайдан білінді (`webhook` / `poller` /
+  `status_read` / `recheck`), соңғы тексеру уақыты, нәтиже (`outcome`) және қолмен шешу өрістері. Жол **ешқашан
+  өшірілмейді** (триггер); аккаунт өшірілсе `user_id` бос қалады, төлем жазбасы сақталады; студент өз жолдарын
+  `GET /api/me/export`-тен алады (`kaspiPayments`).
+- **«Тексерілуде» күйі.** Төлем уақыты (10 мин) өтіп, Kaspi-ді оқу мүмкін болмаса, тапсырыс `failed` болмайды және
+  «төленбеді» деп жабылмайды: `payment_status = 'pending'` қалады, `pay_unverified_at` қойылады (API-де
+  `paymentUnverified: true`), журналда `unverified`. Студент «Төлем тексерілуде, Kaspi түбіртегін сақтаңыз, қайта
+  төлемеңіз» дегенді көреді, жаңа QR берілмейді (екі рет төлемеу үшін; «Кассада төлеймін» ашық). Қызметкер тақтада
+  «Kaspi: төлем тексерілуде» көреді — төленген деп саналмайды, «Қабылдау» жоқ. Мұндай тапсырыс өздігінен
+  жабылмайды: студент болдырмайды не қызметкер бас тартады.
+- **Қайта тексеру.** Кассир сессиясы қалпына келгенде (әкімшідегі SMS-логин не «Тексеру») бірден, және әр sweep
+  айналымында (операцияға 5 минутта бір рет): соңғы 24 сағаттағы `unverified` және `timed_out` операциялар Kaspi-ден
+  қайта сұралады. Төленген болса — тапсырыс `paid` болады (дәл бір рет: тапсырыс жолы, сосын журнал жолы
+  `FOR UPDATE`). Тапсырыс «төленбеді» деп жабылып қойса — қайта ашылады (алу коды бос болмаса, жаңасы беріледі),
+  студентке хабар барады. Қайта ашу мүмкін болмаса (басқа себеппен жабылған, тапсырыс жолы жоқ, сома сәйкес емес)
+  — журналда `paid_no_order` / `amount_mismatch`, тапсырыс оқиғасында `paid_unmatched`.
+- **Автоматты қайтару жоқ.** Қайта тексеру ешқашан refund сұрамайды. Әкімші → Кофейнялар (не Полиграфиялар) →
+  **Kaspi төлемдері**: «тексерілмеген» және «төленген, тапсырыс жоқ» жолдар тізімі; әкімші Kaspi Pay-ден қарап,
+  мәселені қолмен шешеді де, «Шешілді деп белгілеу» басып, не істелгенін жазады. Бұл тек белгі: ақша да, тапсырыс та
+  өзгермейді. Шолу бетінде санауыш бар.
+
 ### Sidecar сессиясы үзілсе
 
 Белгілері: менеджерге «Kaspi байланысы үзілді» хабары, әкімшіде «сессия үзілді», мәзірде Kaspi төлем тәсілі
 жоғалады (студенттер тек кассада төлей алады — `both` режимінде бәрі жұмыс істей береді). Не істеу:
 
-1. Әкімші → кофейня → Kaspi → қайта SMS-логин (7-қадам). Бұрын жасалған QR-лар жарамсыз болуы мүмкін; poller
-   оларды 10 минуттан соң `failed` етеді, студент жаңа QR алады не «Кассада төлеймін» таңдайды.
+1. Әкімші → кофейня → Kaspi → қайта SMS-логин (7-қадам). Сессия үзік тұрғанда төленуі мүмкін QR-лар `failed`
+   болмайды: тапсырыс «тексерілуде» күйінде күтеді, логиннен кейін бірден қайта тексеріледі («Төлем журналы»).
+   Логиннен соң Әкімші → Kaspi төлемдері тізімін қараңыз.
 2. Логин өтпесе (`OldVersionToUpdate`) — Kaspi қосымшаның ең төменгі нұсқасын көтерген: `kaspi-pos.env`-те
    `APP_VERSION` / `APP_BUILD` (App Store-дағы Kaspi Pay iOS нұсқасы) жаңартып, `docker compose up -d kaspi-pos`.
 3. Ұзаққа созылса — кофейняны `Төлем: Тек кассада` режиміне ауыстырыңыз (әкімші → Баптау). Kaspi-ден төленіп
@@ -194,7 +225,7 @@ cd backend && CAFE_DEMO_SEED=dev DATABASE_URL=postgres://... go run ./cmd/cafe-s
 | Барлығы | `GET /api/cafes`, `GET /api/cafes/{id}/menu` (мәзір + бүгінгі слоттар) |
 | Студент | `POST /api/cafe/orders`, `GET /api/cafe/orders/mine`, `GET /api/cafe/orders/{id}`, `POST …/{id}/cancel`, `POST …/{id}/pay` (`{"method":"pickup"}` — кассаға ауысу) |
 | Қызметкер | `GET /api/cafe/staff/orders?cafe=&status=`, `POST /api/cafe/staff/orders/{id}/accept\|ready\|picked-up\|no-show\|decline\|refunded`, `GET /api/cafe/staff/menu`, мәзір CRUD (менеджер), `POST …/menu/items/{id}/availability` |
-| Әкімші | `GET/POST /api/admin/cafes`, `PUT /api/admin/cafes/{id}`, қызметкерлер, `GET /api/admin/cafe/orders[/{id}]`, Kaspi логин (`…/kaspi/login/start`, `…/verify`, `…/check`, `DELETE …/kaspi`) |
+| Әкімші | `GET/POST /api/admin/cafes`, `PUT /api/admin/cafes/{id}`, қызметкерлер, `GET /api/admin/cafe/orders[/{id}]`, Kaspi логин (`…/kaspi/login/start`, `…/verify`, `…/check`, `DELETE …/kaspi`), төлем журналы: `GET /api/admin/kaspi/payments[?kind=cafe\|print][&resolved=1]`, `POST /api/admin/kaspi/payments/{id}/resolve` (`{"note":"…"}`) |
 | kaspi-pos | `POST /api/cafe/kaspi/webhook` (`X-Webhook-Signature: sha256=<HMAC>`) |
 
 ## Тесттер
@@ -202,7 +233,9 @@ cd backend && CAFE_DEMO_SEED=dev DATABASE_URL=postgres://... go run ./cmd/cafe-s
 - Go: `internal/cafe` (бағаны тек мәзір анықтайды, белсенді тапсырыс шегі параллель сұраныстарда да, idempotent
   create/pay, webhook + poller + оқу жарысында paid бір рет, қызметкер басқа кофейняны көрмейді, студент бөтен
   тапсырысты көрмейді — RLS деңгейінде де, болдырмау ережелері мен refund/manual refund, no-show → алдын ала төлем,
-  poller timeout), `internal/cafe/payments` (sidecar келісімі, қате түрлері, шифрлау), `internal/notify`
+  poller timeout; төлем журналы — `ledger_test.go`: үзік сессияда тапсырыс failed болмайды, белгісіз статус —
+  «тексерілуде», сессия оралғанда paid бір рет, recheck + webhook жарысы, «төленбеді» деп жабылған тапсырыс қайта
+  ашылады, recheck refund сұрамайды, журнал жолы тапсырыссыз да қалады, әкімші тізімі), `internal/cafe/payments` (sidecar келісімі, қате түрлері, шифрлау), `internal/notify`
   (`Order` шек пен тыныш сағатқа бағынбайды), `internal/bot` (батырмалар).
 - Sidecar: `cd services/kaspi-pos && npm test`.
 - Браузер: `frontend/e2e/cafe.spec.ts` (mock API: кассада төлеу, Kaspi жолы, тақта), real API:

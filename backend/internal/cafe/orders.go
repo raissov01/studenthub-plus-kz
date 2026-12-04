@@ -26,27 +26,29 @@ type PayInfo struct {
 }
 
 type Order struct {
-	ID            int64      `json:"id"`
-	CafeID        int64      `json:"cafeId"`
-	CafeNameKK    string     `json:"cafeNameKk"`
-	CafeNameRU    string     `json:"cafeNameRu"`
-	PlaceKK       string     `json:"placeKk"`
-	PlaceRU       string     `json:"placeRu"`
-	Items         []Line     `json:"items"`
-	Total         int64      `json:"total"`
-	PickupAt      time.Time  `json:"pickupAt"`
-	PickupCode    string     `json:"pickupCode"`
-	Note          string     `json:"note"`
-	Status        string     `json:"status"`
-	PaymentMethod string     `json:"paymentMethod"`
-	PaymentStatus string     `json:"paymentStatus"`
-	RefundManual  bool       `json:"refundManual"`
-	Pay           *PayInfo   `json:"pay"`
-	CancelReason  *string    `json:"cancelReason"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	AcceptedAt    *time.Time `json:"acceptedAt"`
-	ReadyAt       *time.Time `json:"readyAt"`
-	ClosedAt      *time.Time `json:"closedAt"`
+	ID            int64     `json:"id"`
+	CafeID        int64     `json:"cafeId"`
+	CafeNameKK    string    `json:"cafeNameKk"`
+	CafeNameRU    string    `json:"cafeNameRu"`
+	PlaceKK       string    `json:"placeKk"`
+	PlaceRU       string    `json:"placeRu"`
+	Items         []Line    `json:"items"`
+	Total         int64     `json:"total"`
+	PickupAt      time.Time `json:"pickupAt"`
+	PickupCode    string    `json:"pickupCode"`
+	Note          string    `json:"note"`
+	Status        string    `json:"status"`
+	PaymentMethod string    `json:"paymentMethod"`
+	PaymentStatus string    `json:"paymentStatus"`
+	RefundManual  bool      `json:"refundManual"`
+	// the payment timeout passed but Kaspi could not be asked: neither paid nor failed, being verified
+	PaymentUnverified bool       `json:"paymentUnverified"`
+	Pay               *PayInfo   `json:"pay"`
+	CancelReason      *string    `json:"cancelReason"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	AcceptedAt        *time.Time `json:"acceptedAt"`
+	ReadyAt           *time.Time `json:"readyAt"`
+	ClosedAt          *time.Time `json:"closedAt"`
 	// staff and admin views
 	Customer *string `json:"customer,omitempty"`
 	UserID   *int64  `json:"userId,omitempty"`
@@ -72,7 +74,8 @@ type Event struct {
 
 const orderCols = `o.id, o.cafe_id, c.name_kk, c.name_ru, c.place_kk, c.place_ru, o.items, o.total, o.pickup_at, o.pickup_code, o.note,
 	o.status, o.payment_method, o.payment_status, o.refund_manual, o.kaspi_pay_url, o.kaspi_qr, o.kaspi_expires_at, o.cancel_reason,
-	o.created_at, o.accepted_at, o.ready_at, o.closed_at, o.kaspi_operation_id, o.pay_started_at, o.user_id`
+	o.created_at, o.accepted_at, o.ready_at, o.closed_at, o.kaspi_operation_id, o.pay_started_at, o.user_id,
+	(o.payment_status = 'pending' and o.pay_unverified_at is not null)`
 
 const orderFrom = ` from cafe_orders o join cafes c on c.id = o.cafe_id `
 
@@ -81,7 +84,7 @@ func scanOrder(row pgx.Row, extra ...any) (*Order, error) {
 	var items []byte
 	err := row.Scan(append([]any{&o.ID, &o.CafeID, &o.CafeNameKK, &o.CafeNameRU, &o.PlaceKK, &o.PlaceRU, &items, &o.Total, &o.PickupAt,
 		&o.PickupCode, &o.Note, &o.Status, &o.PaymentMethod, &o.PaymentStatus, &o.RefundManual, &o.kaspiPayURL, &o.kaspiQR, &o.kaspiExpires,
-		&o.CancelReason, &o.CreatedAt, &o.AcceptedAt, &o.ReadyAt, &o.ClosedAt, &o.operationID, &o.payStartedAt, &o.userID}, extra...)...)
+		&o.CancelReason, &o.CreatedAt, &o.AcceptedAt, &o.ReadyAt, &o.ClosedAt, &o.operationID, &o.payStartedAt, &o.userID, &o.PaymentUnverified}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +92,8 @@ func scanOrder(row pgx.Row, extra ...any) (*Order, error) {
 		return nil, err
 	}
 	o.paymentStatus = o.PaymentStatus
-	if o.PaymentStatus == "pending" && o.kaspiPayURL != nil {
+	// an unverified payment shows no QR: the first one may already be paid
+	if o.PaymentStatus == "pending" && o.kaspiPayURL != nil && !o.PaymentUnverified {
 		o.Pay = &PayInfo{URL: *o.kaspiPayURL, ExpiresAt: o.kaspiExpires}
 		if o.kaspiQR != nil {
 			o.Pay.QR = *o.kaspiQR
@@ -336,7 +340,7 @@ func getOrder(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		return
 	}
 	if o.paymentStatus == "pending" && o.operationID != nil && o.userID != nil && *o.userID == u.ID && refreshDue(o.ID) {
-		if changed := checkPayment(ctx, o.ID, o.CafeID, *o.operationID, "status_read"); changed {
+		if changed, _ := checkPayment(ctx, o.ID, o.CafeID, *o.operationID, "status_read"); changed {
 			if fresh, err := visibleOrder(ctx, u.ID, id); err == nil {
 				o = fresh
 			}

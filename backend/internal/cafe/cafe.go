@@ -122,6 +122,7 @@ func Routes(mux httpx.Router) {
 	})
 	staffRoutes(h)
 	adminRoutes(h)
+	kaspiLedgerRoutes(mux)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, what string, err error) {

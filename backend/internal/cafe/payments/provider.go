@@ -45,6 +45,9 @@ const (
 	StatePaid    State = "paid"
 	StateFailed  State = "failed"  // declined, cancelled by the payer
 	StateExpired State = "expired" // QR timed out unpaid
+	// StateUnknown: the provider answered with a status we cannot read. Not a failure: the order waits as
+	// «payment is being verified» and the operation is asked about again.
+	StateUnknown State = "unknown"
 )
 
 type Status struct {

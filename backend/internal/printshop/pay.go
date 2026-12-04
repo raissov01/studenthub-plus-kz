@@ -26,6 +26,11 @@ import (
 // refund_manual for the manager. The sidecar's single webhook reaches us through the café's endpoint
 // (shopkit.RegisterOperations); the poller and status reads are the backstop.
 
+// ledger is the print shops' side of the Kaspi payment ledger (kaspi_payments): one row per QR, kept whatever
+// happens to the job, with a snapshot of what was ordered.
+var ledger = shopkit.Ledger{Kind: "print", Orders: "print_jobs", ShopKey: "shop_id", Sessions: sessions,
+	Summary: `jsonb_build_object('lines', o.lines, 'pickupCode', o.pickup_code, 'note', o.note)`}
+
 func markBroken(ctx context.Context, shopID int64, cause error) {
 	if sessions.MarkBroken(ctx, shopID, cause) {
 		bg := context.WithoutCancel(ctx)
@@ -65,11 +70,11 @@ func payJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	claimed := false
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		var method, status, pay, state string
-		var expires, started, claim *time.Time
+		var expires, started, claim, unverified *time.Time
 		var url *string
 		err := tx.QueryRow(ctx, `select shop_id, total, payment_method, status, payment_status, price_state, kaspi_expires_at, pay_started_at, pay_claimed_at,
-			kaspi_pay_url, kaspi_operation_id from print_jobs where id = $1 and user_id = $2 for update`, id, u.ID).
-			Scan(&shopID, &total, &method, &status, &pay, &state, &expires, &started, &claim, &url, &previous)
+			kaspi_pay_url, kaspi_operation_id, pay_unverified_at from print_jobs where id = $1 and user_id = $2 for update`, id, u.ID).
+			Scan(&shopID, &total, &method, &status, &pay, &state, &expires, &started, &claim, &url, &previous, &unverified)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return refuse(http.StatusNotFound, "not_found", httpx.MsgNotFound)
 		}
@@ -81,7 +86,8 @@ func payJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		}
 		live := pay == "pending" && url != nil &&
 			((expires != nil && expires.After(now.Add(20*time.Second))) || (expires == nil && started != nil && started.After(now.Add(-3*time.Minute))))
-		if pay == "paid" || pay == "refunded" || live {
+		// an unverified payment may already be with the shop: no second QR until Kaspi answers about the first
+		if pay == "paid" || pay == "refunded" || live || (pay == "pending" && unverified != nil) {
 			return nil
 		}
 		if status != "new" {
@@ -131,7 +137,7 @@ func payJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `update print_jobs set kaspi_operation_id = $2, kaspi_pay_url = $3, kaspi_qr = $4, kaspi_expires_at = $5,
 			payment_status = 'pending', pay_started_at = $6, pay_claimed_at = null, updated_at = now()
-			where id = $1 and payment_status in ('unpaid', 'pending', 'failed') and status = 'new' and price_state = 'final'`,
+			where id = $1 and payment_status in ('unpaid', 'pending', 'failed') and status = 'new' and price_state = 'final' and pay_unverified_at is null`,
 			id, inv.OperationID, inv.PayURL, inv.QR, inv.ExpiresAt, now)
 		if err != nil {
 			return err
@@ -139,7 +145,17 @@ func payJob(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if tag.RowsAffected() == 0 {
 			return refuse(http.StatusConflict, "bad_state", MsgState)
 		}
-		return event(ctx, tx, id, uid(u), "student", "pay_started", map[string]any{"operationId": inv.OperationID, "previous": previous, "amount": total})
+		if err := event(ctx, tx, id, uid(u), "student", "pay_started", map[string]any{"operationId": inv.OperationID, "previous": previous, "amount": total}); err != nil {
+			return err
+		}
+		if err := ledger.Open(ctx, tx, id, inv.OperationID); err != nil {
+			return err
+		}
+		// the QR this one replaces is no longer followed by the poller: the re-check asks Kaspi about it
+		if previous != nil && *previous != inv.OperationID {
+			return shopkit.LedgerMark(ctx, tx, *previous, "timed_out", "created")
+		}
+		return nil
 	})
 	if err != nil {
 		reply(w, r, "pay save", err)
@@ -179,7 +195,7 @@ func switchToPickup(w http.ResponseWriter, r *http.Request, u *auth.User, id int
 			return refuse(http.StatusConflict, "payment_method", MsgPayMethod)
 		}
 		if _, err := tx.Exec(ctx, `update print_jobs set payment_method = 'pickup', payment_status = 'unpaid', kaspi_pay_url = null, kaspi_qr = null,
-			kaspi_expires_at = null, kaspi_operation_id = null, queued_at = now(), updated_at = now() where id = $1`, id); err != nil {
+			kaspi_expires_at = null, kaspi_operation_id = null, pay_unverified_at = null, queued_at = now(), updated_at = now() where id = $1`, id); err != nil {
 			return err
 		}
 		moved = true
@@ -202,36 +218,73 @@ type effect struct {
 	jobID     int64
 	shopID    int64
 	newJob    bool
+	restored  bool // a job cancelled as unpaid came back paid: tell the student
 	refundOp  string
 	refundAmt int64
 	alert     string
 }
 
-func findByOperation(ctx context.Context, tx pgx.Tx, op string) (id, shopID, total int64, status, pay, price string, cur *string, superseded bool, err error) {
-	err = tx.QueryRow(ctx, `select id, shop_id, total, status, payment_status, price_state, kaspi_operation_id from print_jobs where kaspi_operation_id = $1 for update`, op).
-		Scan(&id, &shopID, &total, &status, &pay, &price, &cur)
+// found is the job a Kaspi operation belongs to, under its row lock.
+type found struct {
+	id, shopID, total  int64
+	status, pay, price string
+	cur, reason        *string
+	code               string
+	filesGone          bool
+	superseded         bool
+}
+
+func findByOperation(ctx context.Context, tx pgx.Tx, op string) (f found, err error) {
+	const cols = `j.id, j.shop_id, j.total, j.status, j.payment_status, j.price_state, j.kaspi_operation_id, j.cancel_reason, j.pickup_code, j.files_deleted_at is not null`
+	scan := func(row pgx.Row) error {
+		return row.Scan(&f.id, &f.shopID, &f.total, &f.status, &f.pay, &f.price, &f.cur, &f.reason, &f.code, &f.filesGone)
+	}
+	err = scan(tx.QueryRow(ctx, `select `+cols+` from print_jobs j where j.kaspi_operation_id = $1 for update`, op))
 	if errors.Is(err, pgx.ErrNoRows) {
 		// an earlier QR of the same job (replaced after it expired) can still report
-		err = tx.QueryRow(ctx, `select j.id, j.shop_id, j.total, j.status, j.payment_status, j.price_state, j.kaspi_operation_id from print_jobs j
+		err = scan(tx.QueryRow(ctx, `select `+cols+` from print_jobs j
 			where j.id = (select e.job_id from print_job_events e where e.kind = 'pay_started' and e.detail->>'operationId' = $1 order by e.id desc limit 1)
-			for update`, op).Scan(&id, &shopID, &total, &status, &pay, &price, &cur)
-		superseded = true
+			for update`, op))
+		f.superseded = true
 	}
 	return
 }
 
-// applyTx reconciles one provider status with its job, under the job's row lock: «paid» exactly once.
-func applyTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, raw string, amount int64, actor string) (string, effect, error) {
+// applyTx reconciles one provider status with its job, under the job's row lock, and notes the answer in the
+// payment ledger in the same transaction: «paid» exactly once. source is how the status was learned (webhook,
+// poller, status_read, recheck).
+func applyTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, raw string, amount int64, actor, source string) (string, effect, error) {
+	outcome, eff, err := reconcileTx(ctx, tx, op, st, raw, amount, actor, source)
+	if err != nil || outcome == "unknown_operation" {
+		return outcome, eff, err // not a print operation (or its job is gone): the caller decides
+	}
+	return outcome, eff, shopkit.LedgerRecord(ctx, tx, op, st, raw, source, outcome)
+}
+
+func reconcileTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, raw string, amount int64, actor, source string) (string, effect, error) {
 	var eff effect
-	id, shopID, total, status, pay, price, cur, superseded, err := findByOperation(ctx, tx, op)
+	f, err := findByOperation(ctx, tx, op)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "unknown_operation", eff, nil
 	}
 	if err != nil {
 		return "", eff, err
 	}
-	eff.jobID, eff.shopID = id, shopID
+	id, total := f.id, f.total
+	eff.jobID, eff.shopID = id, f.shopID
 	detail := map[string]any{"operationId": op, "status": raw}
+	// A payment the re-check found (after a timeout, a broken session) never starts a refund on its own: when
+	// the job cannot take the money, the ledger row goes to the admin list and people decide.
+	late := source == "recheck"
+	unmatched := func(why string) (string, effect, error) {
+		// once per operation: a second re-check of the same payment (they are ordered by the job's row lock)
+		// finds the ledger row already paid
+		if known, err := shopkit.LedgerPaid(ctx, tx, op); err != nil || known {
+			return "already_recorded", eff, err
+		}
+		detail["reason"] = why
+		return "paid_no_order", eff, event(ctx, tx, id, nil, actor, "paid_unmatched", detail)
+	}
 	switch st {
 	case payments.StatePaid:
 		if amount > 0 && amount != total {
@@ -239,41 +292,75 @@ func applyTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, raw s
 			detail["amount"] = amount
 			return "amount_mismatch", eff, event(ctx, tx, id, nil, actor, "amount_mismatch", detail)
 		}
-		if pay == "paid" || pay == "refunded" {
-			if cur != nil && *cur == op {
+		if f.pay == "paid" || f.pay == "refunded" {
+			if f.cur != nil && *f.cur == op {
 				return "already_paid", eff, nil
+			}
+			if late {
+				return unmatched("order_already_paid")
 			}
 			eff.refundOp, eff.refundAmt = op, total
 			return "double_payment", eff, event(ctx, tx, id, nil, actor, "double_payment", detail)
 		}
-		if price == "proposed" {
+		if f.price == "proposed" {
+			if late {
+				return unmatched("price_change")
+			}
 			// an old QR paid at the old price while the student is asked about a new one: accepting later would
 			// leave the job paid below its total, rejecting would strand the money; it goes back
 			eff.refundOp, eff.refundAmt = op, total
 			return "paid_during_price_change", eff, event(ctx, tx, id, nil, actor, "paid_during_price_change", detail)
 		}
+		if late && f.status == "cancelled" {
+			if f.reason == nil || *f.reason != "unpaid" {
+				return unmatched("order_cancelled")
+			}
+			if f.filesGone {
+				// retention already removed the files of the cancelled job: there is nothing left to print
+				return unmatched("files_deleted")
+			}
+			// cancelled by the poller as unpaid while the money was in fact with the shop: the job comes back paid
+			// and joins the queue like any freshly paid one
+			code, err := reopenCode(ctx, tx, id, f.shopID, f.code)
+			if errors.Is(err, shopkit.ErrNoCode) {
+				return unmatched("no_pickup_code")
+			}
+			if err != nil {
+				return "", eff, err
+			}
+			if _, err := tx.Exec(ctx, `update print_jobs set status = 'new', cancel_reason = null, closed_at = null, pickup_code = $4,
+				payment_status = 'paid', payment_method = 'kaspi', paid_at = now(), paid_amount = $2, kaspi_operation_id = $3,
+				pay_claimed_at = null, pay_unverified_at = null, queued_at = now(), updated_at = now() where id = $1`, id, total, op, code); err != nil {
+				return "", eff, err
+			}
+			if err := event(ctx, tx, id, nil, actor, "paid", detail); err != nil {
+				return "", eff, err
+			}
+			eff.newJob, eff.restored = true, true
+			return "restored", eff, event(ctx, tx, id, nil, "system", "restored", map[string]any{"operationId": op, "from": "unpaid"})
+		}
 		// the queue position starts at the payment; payment_method: an old QR paid after a switch to pickup is Kaspi money
 		if _, err := tx.Exec(ctx, `update print_jobs set payment_status = 'paid', payment_method = 'kaspi', paid_at = now(), paid_amount = $2, kaspi_operation_id = $3,
-			pay_claimed_at = null, queued_at = case when status = 'new' then now() else queued_at end, updated_at = now() where id = $1`, id, total, op); err != nil {
+			pay_claimed_at = null, pay_unverified_at = null, queued_at = case when status = 'new' then now() else queued_at end, updated_at = now() where id = $1`, id, total, op); err != nil {
 			return "", eff, err
 		}
 		if err := event(ctx, tx, id, nil, actor, "paid", detail); err != nil {
 			return "", eff, err
 		}
-		if status == "cancelled" {
+		if f.status == "cancelled" {
 			eff.refundOp, eff.refundAmt = op, total
 			return "paid_after_cancel", eff, nil
 		}
-		eff.newJob = status == "new"
+		eff.newJob = f.status == "new"
 		return "paid", eff, nil
 	case payments.StateFailed, payments.StateExpired:
-		if superseded {
+		if f.superseded {
 			return "superseded", eff, nil
 		}
-		if pay != "pending" {
+		if f.pay != "pending" {
 			return "ignored", eff, nil
 		}
-		if _, err := tx.Exec(ctx, `update print_jobs set payment_status = 'failed', updated_at = now() where id = $1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `update print_jobs set payment_status = 'failed', pay_unverified_at = null, updated_at = now() where id = $1`, id); err != nil {
 			return "", eff, err
 		}
 		return string(st), eff, event(ctx, tx, id, nil, actor, "pay_failed", detail)
@@ -281,10 +368,61 @@ func applyTx(ctx context.Context, tx pgx.Tx, op string, st payments.State, raw s
 	return "pending", eff, nil
 }
 
+// Recover runs when a shop's Kaspi session works again (a new cashier login, a check that passed): the shop's
+// waiting payments are asked about at once instead of at the poller's next pass, then the day's unverified and
+// timed-out operations are re-checked.
+func Recover(ctx context.Context, shopID int64) {
+	type waiting struct {
+		id int64
+		op string
+	}
+	var list []waiting
+	err := db.Tx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id, kaspi_operation_id from print_jobs
+			where shop_id = $1 and payment_status = 'pending' and kaspi_operation_id is not null order by pay_started_at limit 200`, shopID)
+		if err != nil {
+			return err
+		}
+		list, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (waiting, error) {
+			var w waiting
+			return w, row.Scan(&w.id, &w.op)
+		})
+		return err
+	})
+	if err != nil {
+		log.Printf("print: recover payments of shop %d: %v", shopID, err)
+	}
+	for _, w := range list {
+		checkPayment(ctx, w.id, shopID, w.op, "poller")
+	}
+	n := Recheck(ctx, shopID, true)
+	log.Printf("print: Kaspi session of shop %d works again: asked about %d waiting and %d earlier payments", shopID, len(list), n)
+}
+
+// reopenCode is the pickup code of a job that returns to the queue: its own while no open job of the shop
+// holds it, otherwise a fresh one. The shop's row lock orders pickup codes (shopkit.UniqueCode).
+func reopenCode(ctx context.Context, tx pgx.Tx, jobID, shopID int64, code string) (string, error) {
+	if _, err := tx.Exec(ctx, `select 1 from print_shops where id = $1 for update`, shopID); err != nil {
+		return "", err
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from print_jobs where shop_id = $1 and pickup_code = $2
+		and status = any($3) and id <> $4)`, shopID, code, openStatuses, jobID).Scan(&taken); err != nil {
+		return "", err
+	}
+	if !taken {
+		return code, nil
+	}
+	return shopkit.UniqueCode(ctx, tx, codeDigits, "print_jobs", "shop_id", shopID, openStatuses, Now())
+}
+
 func runEffect(ctx context.Context, eff effect) {
 	ctx = context.WithoutCancel(ctx)
 	if eff.newJob {
 		notifyStaffNew(ctx, eff.jobID)
+	}
+	if eff.restored {
+		notifyStudent(ctx, eff.jobID, "restored")
 	}
 	if eff.refundOp != "" {
 		refundOperation(ctx, eff.jobID, eff.shopID, eff.refundOp, eff.refundAmt, nil, "system")
@@ -296,7 +434,7 @@ func runEffect(ctx context.Context, eff effect) {
 
 // reconcileWebhook is the print shop's part of the sidecar's webhook (POST /api/cafe/kaspi/webhook).
 func reconcileWebhook(ctx context.Context, tx pgx.Tx, op string, st payments.State, raw string, amount int64) (string, func(context.Context), bool, error) {
-	outcome, eff, err := applyTx(ctx, tx, op, st, raw, amount, "kaspi")
+	outcome, eff, err := applyTx(ctx, tx, op, st, raw, amount, "kaspi", "webhook")
 	if err != nil {
 		return "", nil, true, err
 	}
@@ -306,15 +444,18 @@ func reconcileWebhook(ctx context.Context, tx pgx.Tx, op string, st payments.Sta
 	return "print:" + outcome, func(c context.Context) { runEffect(c, eff) }, true, nil
 }
 
-// checkPayment asks the provider about one operation and reconciles it. Reports whether anything changed.
-func checkPayment(ctx context.Context, jobID, shopID int64, op, source string) bool {
+// checkPayment asks the provider about one operation and reconciles it. changed: the job moved. read: Kaspi
+// gave an answer we understand (paid, refused, expired or still waiting) — false when the shop has no working
+// session, the sidecar or Kaspi did not answer, or the status is one we do not know. An unread payment is
+// never treated as failed.
+func checkPayment(ctx context.Context, jobID, shopID int64, op, source string) (changed, read bool) {
 	p := Provider()
 	if p == nil {
-		return false
+		return false, false
 	}
 	m, err := sessions.Merchant(ctx, shopID)
 	if err != nil {
-		return false
+		return false, false
 	}
 	st, err := p.Status(ctx, m, op)
 	if err != nil {
@@ -322,21 +463,53 @@ func checkPayment(ctx context.Context, jobID, shopID int64, op, source string) b
 			markBroken(ctx, shopID, err)
 		}
 		log.Printf("print: status of job %d: %v", jobID, err)
-		return false
+		shopkit.LedgerTouch(ctx, op)
+		return false, false
+	}
+	if st.State == payments.StateUnknown {
+		log.Printf("print: job %d operation %s: Kaspi status %q is not known, the payment stays unverified", jobID, op, shopkit.Trim(st.Raw, 60))
+		shopkit.LedgerTouch(ctx, op)
+		return false, false
 	}
 	var outcome string
 	var eff effect
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var err error
-		outcome, eff, err = applyTx(ctx, tx, op, st.State, st.Raw, st.Amount, "kaspi")
-		return err
+		outcome, eff, err = applyTx(ctx, tx, op, st.State, st.Raw, st.Amount, "kaspi", source)
+		if err != nil || outcome != "unknown_operation" {
+			return err
+		}
+		// the ledger knows the operation but its job row is gone: the answer is kept for the admin list
+		outcome = "no_order"
+		if st.State == payments.StatePaid {
+			outcome = "paid_no_order"
+		}
+		return shopkit.LedgerRecord(ctx, tx, op, st.State, st.Raw, source, outcome)
 	})
 	if err != nil {
 		log.Printf("print: reconcile job %d (%s): %v", jobID, source, err)
-		return false
+		return false, false
 	}
 	runEffect(ctx, eff)
-	return outcome != "pending" && outcome != "already_paid" && outcome != "ignored"
+	return outcome != "pending" && outcome != "already_paid" && outcome != "ignored", true
+}
+
+// Recheck asks Kaspi again about the print operations of the last day that timed out or could not be verified
+// (shopkit.Ledger.Due). A payment found this way marks its job paid (bringing back one the poller cancelled as
+// unpaid while its files still exist) or, when the job cannot take it, lands in the admin list; it never
+// refunds. shopID 0: every shop, each operation at most once in a few minutes. force: the session just came back.
+func Recheck(ctx context.Context, shopID int64, force bool) int {
+	ops, err := ledger.Due(ctx, shopID, force)
+	if err != nil {
+		if !errors.Is(err, db.ErrNoDB) {
+			log.Printf("print: re-check: %v", err)
+		}
+		return 0
+	}
+	for _, o := range ops {
+		checkPayment(ctx, o.OrderID, o.ShopID, o.Op, "recheck")
+	}
+	return len(ops)
 }
 
 var (
@@ -520,13 +693,15 @@ func pollTick(ctx context.Context, lastRetain *time.Time) {
 }
 
 type SweepResult struct {
-	Checked   int `json:"checked"`
-	TimedOut  int `json:"timedOut"`
-	Cancelled int `json:"cancelled"`
+	Checked    int `json:"checked"`
+	TimedOut   int `json:"timedOut"`
+	Unverified int `json:"unverified"` // past the timeout, Kaspi could not be read: kept, not failed
+	Cancelled  int `json:"cancelled"`
+	Rechecked  int `json:"rechecked"`
 }
 
 func (r SweepResult) String() string {
-	return fmt.Sprintf("checked=%d timedOut=%d cancelled=%d", r.Checked, r.TimedOut, r.Cancelled)
+	return fmt.Sprintf("checked=%d timedOut=%d unverified=%d cancelled=%d rechecked=%d", r.Checked, r.TimedOut, r.Unverified, r.Cancelled, r.Rechecked)
 }
 
 // Sweep runs one payment pass.
@@ -541,7 +716,8 @@ func Sweep(ctx context.Context) (SweepResult, error) {
 	var list []pending
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select id, shop_id, kaspi_operation_id, pay_started_at from print_jobs
-			where payment_status = 'pending' and kaspi_operation_id is not null order by pay_started_at limit 50`)
+			where payment_status = 'pending' and kaspi_operation_id is not null
+			order by (pay_unverified_at is not null), pay_started_at limit 50`)
 		if err != nil {
 			return err
 		}
@@ -556,17 +732,43 @@ func Sweep(ctx context.Context) (SweepResult, error) {
 	}
 	for _, p := range list {
 		res.Checked++
-		checkPayment(ctx, p.id, p.shop, p.op, "poller")
+		_, read := checkPayment(ctx, p.id, p.shop, p.op, "poller")
 		if p.started == nil || p.started.After(now.Add(-time.Duration(payTimeout())*time.Minute)) {
 			continue
 		}
+		if !read {
+			// Kaspi could not be asked (the shop's session is broken, the sidecar is down, an unknown status): the
+			// student may have paid. The job is neither failed nor cancelled; it waits as «payment is being
+			// verified» until Kaspi answers (the next passes, the re-check after a new login).
+			err := db.Tx(ctx, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(ctx, `update print_jobs set pay_unverified_at = now(), updated_at = now()
+					where id = $1 and payment_status = 'pending' and kaspi_operation_id = $2 and pay_unverified_at is null`, p.id, p.op)
+				if err != nil || tag.RowsAffected() == 0 {
+					return err
+				}
+				res.Unverified++
+				if err := event(ctx, tx, p.id, nil, "system", "pay_unverified", map[string]any{"operationId": p.op}); err != nil {
+					return err
+				}
+				return shopkit.LedgerMark(ctx, tx, p.op, "unverified", "poller")
+			})
+			if err != nil {
+				return res, err
+			}
+			continue
+		}
 		err := db.Tx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `update print_jobs set payment_status = 'failed', updated_at = now() where id = $1 and payment_status = 'pending' and kaspi_operation_id = $2`, p.id, p.op)
+			tag, err := tx.Exec(ctx, `update print_jobs set payment_status = 'failed', pay_unverified_at = null, updated_at = now()
+				where id = $1 and payment_status = 'pending' and kaspi_operation_id = $2`, p.id, p.op)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
 			res.TimedOut++
-			return event(ctx, tx, p.id, nil, "system", "pay_timeout", map[string]any{"operationId": p.op})
+			if err := event(ctx, tx, p.id, nil, "system", "pay_timeout", map[string]any{"operationId": p.op}); err != nil {
+				return err
+			}
+			// Kaspi still said «waiting»: the re-check asks again for a day in case the payment settles late
+			return shopkit.LedgerMark(ctx, tx, p.op, "timed_out", "poller")
 		})
 		if err != nil {
 			return res, err
@@ -592,5 +794,9 @@ func Sweep(ctx context.Context) (SweepResult, error) {
 		res.Cancelled = len(ids)
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return res, err
+	}
+	res.Rechecked = Recheck(ctx, 0, false)
+	return res, nil
 }

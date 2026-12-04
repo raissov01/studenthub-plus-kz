@@ -173,6 +173,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | GET | `/api/admin/feeds/items` | admin, moderator (admin_grants) | no | yes | feeds |
 | GET | `/api/admin/grants` | admin | no | no (no input) | — |
 | GET | `/api/admin/health` | admin | no | no (no input) | — |
+| GET | `/api/admin/kaspi/payments` | admin (Kaspi payment ledger: unverified and paid-without-order operations; personal data) | no | yes | cafe or print |
 | GET | `/api/admin/katu-timetable` | admin; import report (runs, page links, problems, counts): no personal data | no | no (no input) | katu_timetable |
 | GET | `/api/admin/market/items` | admin, moderator (admin_grants) | no | yes | market |
 | GET | `/api/admin/mentors` | admin | no | yes | mentors |
@@ -448,6 +449,7 @@ no subtraction isolates fewer than 5, medians need 5 values; the CSV carries the
 | POST | `/api/admin/feeds/sources/{id}` | admin | yes | yes | feeds |
 | POST | `/api/admin/grants` | admin (reason required, audited) | yes | yes | — |
 | POST | `/api/admin/grants/revoke` | admin (reason required, audited) | yes | yes | — |
+| POST | `/api/admin/kaspi/payments/{id}/resolve` | admin (bookkeeping note only: moves no money, changes no order) | yes | yes | cafe or print |
 | POST | `/api/admin/katu-timetable/import` | admin; starts one background import (process mutex + one running row in the database) | yes | yes | katu_timetable |
 | POST | `/api/admin/lostfound/moderate` | admin, moderator (admin_grants) | yes | yes | lostfound |
 | POST | `/api/admin/market/bans` | admin, moderator (admin_grants) | yes | yes | market |

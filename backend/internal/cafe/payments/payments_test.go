@@ -108,7 +108,7 @@ func TestKaspiStatusAndRefund(t *testing.T) {
 			_, _ = w.Write([]byte(`{"refundOutcome":"confirmed","StatusCode":0}`))
 		}
 	})
-	for raw, want := range map[string]State{"Processed": StatePaid, "Wait": StatePending, "QrTokenCreated": StatePending, "Expired": StateExpired, "CancelledByUser": StateFailed, "Whatever": StateFailed} {
+	for raw, want := range map[string]State{"Processed": StatePaid, "Wait": StatePending, "QrTokenCreated": StatePending, "Expired": StateExpired, "CancelledByUser": StateFailed, "Whatever": StateUnknown, "": StateUnknown, "Rejected": StateFailed} {
 		status = raw
 		st, err := k.Status(context.Background(), merchant, "555")
 		if err != nil || st.State != want || st.Amount != 125000 {

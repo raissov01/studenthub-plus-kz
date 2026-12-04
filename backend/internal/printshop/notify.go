@@ -199,6 +199,9 @@ func notifyStudent(ctx context.Context, jobID int64, kind string) {
 		if j.CancelReason != nil && *j.CancelReason != "" {
 			text += "\n" + html.EscapeString(*j.CancelReason)
 		}
+	case "restored":
+		text = pick(lang, fmt.Sprintf("<b>Төлеміңіз расталды</b> · №%s\n%s. Тапсырыс қалпына келтіріліп, кезекке қойылды.", j.PickupCode, shop),
+			fmt.Sprintf("<b>Ваша оплата подтверждена</b> · №%s\n%s. Заказ восстановлен и поставлен в очередь.", j.PickupCode, shop))
 	case "refunded":
 		text = pick(lang, fmt.Sprintf("Тапсырыс №%s ақшасы Kaspi-ге қайтарылды: %s.", j.PickupCode, shopkit.Tenge(j.Total)),
 			fmt.Sprintf("Деньги за заказ №%s возвращены в Kaspi: %s.", j.PickupCode, shopkit.Tenge(j.Total)))

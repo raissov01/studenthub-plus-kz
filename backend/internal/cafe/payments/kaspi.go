@@ -222,22 +222,27 @@ func (k *Kaspi) CreateInvoice(ctx context.Context, m Merchant, _ int64, amount i
 	return inv, nil
 }
 
-// qrStates maps Kaspi QR statuses (services/kaspi-pos src/polling.js); anything unknown and final is a failure.
+// qrStates maps the Kaspi QR statuses we know (services/kaspi-pos src/polling.js). A payment fails only on an
+// explicit refusal from Kaspi: a status that is not listed here is StateUnknown, never a failure (audit M5).
 var qrStates = map[string]State{
 	"QrTokenCreated": StatePending, "Wait": StatePending,
 	"Processed":        StatePaid,
 	"QrTokenDiscarded": StateExpired, "Expired": StateExpired,
+	"CancelledByUser": StateFailed, "NotConfirmedByUser": StateFailed, "CancelledByExternalSource": StateFailed,
+	"ProcessingFailed": StateFailed, "Rejected": StateFailed, "InsufficientFunds": StateFailed,
+	"InsufficientFundsError": StateFailed, "Error": StateFailed,
+	"IrisSrcBlockCode1": StateFailed, "IrisSrcBlockCode3": StateFailed, "IrisSrcBlockCode9": StateFailed,
+	"IrisDestBlockCode3": StateFailed, "IrisDestBlockCode5": StateFailed, "IrisDestBlockCode7": StateFailed,
+	"IrisDestBlockCode10": StateFailed,
 }
 
-// StateOf reduces a raw Kaspi QR status.
+// StateOf reduces a raw Kaspi QR status. An empty or unlisted status is StateUnknown: the answer could not be
+// understood, so the payment is neither paid nor failed.
 func StateOf(raw string) State {
 	if s, ok := qrStates[raw]; ok {
 		return s
 	}
-	if raw == "" {
-		return StatePending
-	}
-	return StateFailed
+	return StateUnknown
 }
 
 func (k *Kaspi) Status(ctx context.Context, m Merchant, operationID string) (*Status, error) {
