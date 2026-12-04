@@ -597,8 +597,8 @@ func worksTurn(ctx context.Context, s Settings, in Incoming, q, lang, lastAsked 
 	if w == nil {
 		return nil, "", "", false
 	}
-	if w.UI != "" && !strings.ContainsAny(strings.ToLower(q), "абвгдежзийклмнопрстуфхцчшщъыьэюяәіңғүұқөһ") {
-		lang = w.UI // «8», «ok», a bare file: keep the dialog's language
+	if w.UI != "" && (!strings.ContainsAny(strings.ToLower(q), "абвгдежзийклмнопрстуфхцчшщъыьэюяәіңғүұқөһ") || quizExplicitLang(q) == "" && messageLanguage(q) == "") {
+		lang = w.UI // «8», «ok», «ок», a bare file: no language evidence of its own, keep the dialog's language
 	}
 	own := !in.Forwarded && in.Sender == in.Chat
 	act := func(run func() ([]Reply, string)) ([]Reply, string, string, bool) {

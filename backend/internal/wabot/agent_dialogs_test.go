@@ -895,7 +895,8 @@ func TestAgentDialogSharedProviderAndSenderLimits(t *testing.T) {
 		if got := joined(Handle(context.Background(), s, Incoming{Chat: who, ID: "image", Text: "Что на фото?", Document: &Document{FileName: "light.jpg", Mime: "image/jpeg", Data: []byte("fixture")}})); !strings.Contains(got, "лимит") {
 			t.Fatalf("missing photo budget response %q", got)
 		}
-		if got := dialogMessage(t, s, who, "menu", "меню"); strings.TrimSpace(got) != strings.TrimSpace(helpMenu("ru")) {
+		// «меню» is a loanword Kazakh uses too: no Russian evidence, so the unlinked chat's fallback (kk) answers
+		if got := dialogMessage(t, s, who, "menu", "меню"); strings.TrimSpace(got) != strings.TrimSpace(helpMenu("kk")) {
 			t.Fatalf("deterministic menu blocked %q", got)
 		}
 	})
