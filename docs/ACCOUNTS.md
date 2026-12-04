@@ -165,6 +165,7 @@ Mini App (Telegram Web iframe-де cookie жетпеуі мүмкін) кірг�
 | `RESEND_API_BASE` | тесттерге арналған; әдепкі `https://api.resend.com` |
 | `FEATURE_GOOGLE_LOGIN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL` | Google арқылы кіру, әдепкі өшік; үшеуі де болмаса 404 — [GOOGLE_LOGIN.md](GOOGLE_LOGIN.md) |
 | `FEATURE_CLUBS`, `CLUBS_SEED`, `CLUBS_UNIVERSITY` | клубтар бөлімі, ресми клубтарды бір рет жүктеу, клуб университеті — [clubs.md](clubs.md) |
+| `FEATURE_COWORKING`, `COWORKING_WRITES_PER_HOUR`, `COWORKING_QR_PER_MIN` | коворкингте орын брондау (әдепкі өшік), студенттің сағаттық жазу шегі (30), QR беті IP-ге минутына (60) — [COWORKING.md](COWORKING.md) |
 
 ## Supabase жобасын қосу
 

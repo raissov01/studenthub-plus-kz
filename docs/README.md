@@ -102,6 +102,7 @@ SIVA үш бөліктен тұрады: Next.js фронтенд (`frontend/`),
 | «Пәндерге пікір»: пән туралы аноним бағалар мен модерацияланған кеңестер, Platonus арқылы рұқсат, 5 пікірден бастап (FEATURE_SUBJECT_REVIEWS) | [SUBJECT_REVIEWS.md](./SUBJECT_REVIEWS.md) |
 | Әлеуметтік лента: арна және студент жазбалары, тақырыптар, ▲▼ / ♥ A/B, пікірлер, шағым, ағын көпірі, сеид (FEATURE_SOCIAL_FEED, әдепкі өшік) | [SOCIAL.md](./SOCIAL.md), [api/social.md](./api/social.md) |
 | «Сен үшін»: әлеуметтік лентаның жекелендірілген табы — сигналдар, скор формуласы, зерттеу, әртүрлілік, rollup, баптау (FEATURE_SOCIAL_REC, әдепкі өшік) | [SOCIAL_REC.md](./SOCIAL_REC.md) |
+| Коворкинг: орынды 1–2 сағатқа брондау, QR арқылы растау, 15 минуттан соң босату, әкімші CRUD (FEATURE_COWORKING, әдепкі өшік) | [COWORKING.md](./COWORKING.md), [api/coworking.md](./api/coworking.md) |
 | Кампус картасы: 2GIS/OSM деректері, MapLibre, OpenFreeMap → өз PMTiles, маршрут сілтемелері, «Қате бар» модерациясы, иесі растауы керек тізім | [CAMPUS_MAP.md](./CAMPUS_MAP.md) |
 | «Фокус» таймері және «Оқу белсенділігі» торы: құрылғыдағы журнал, 90 % ережесі, абсолют уақыт (FEATURE_FOCUS, FEATURE_STUDYLOG) | [FOCUS.md](./FOCUS.md) |
 | Браузерлік тесттер | [E2E.md](./E2E.md) |
