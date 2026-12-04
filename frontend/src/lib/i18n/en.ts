@@ -62,7 +62,7 @@ export const EN: Record<string, string> = {
   "Шағым түсірушілердің түсіндірмесі": "Reporters' notes",
   "Шағымдардан кейін жасырылған": "Hidden after reports",
   "Шағыммен жасырылған не модератор өшірген жазбасы бойынша студент бір рет қайта қарауды сұрай алады. Шешіміңіз авторға хабарламамен жіберіледі. Шағым түсірушінің аты көрсетілмейді.": "A student can ask once for a review of a post hidden after reports or removed by a moderator. Your decision is sent to the author as a notification. Reporters' names are not shown.",
-  "Шешілген": "Decided",
+  "Шешілген‖Рассмотренные": "Decided",
   "Шешілген апелляциялар": "Decided appeals",
   "Шешілмеген": "Open",
   "Шешілмеген апелляциялар": "Open appeals",
