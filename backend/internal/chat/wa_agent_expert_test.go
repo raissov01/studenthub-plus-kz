@@ -288,7 +288,7 @@ func TestAgentLoopExpertAndCheapBudgetsAreSeparate(t *testing.T) {
 	AgentModel = func(ctx context.Context, _ llm.Request, _ []llm.Tool) (llm.Response, error) {
 		cheapLeft = append(cheapLeft, remaining(ctx))
 		calls++
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 		if calls == 1 {
 			return askExpert(), nil
 		}
@@ -300,12 +300,12 @@ func TestAgentLoopExpertAndCheapBudgetsAreSeparate(t *testing.T) {
 	oldE := AgentExpertModel
 	AgentExpertModel = func(ctx context.Context, req llm.Request, _ []llm.Tool) (llm.Response, error) {
 		expertLeft, expertReqTimeout = remaining(ctx), req.Timeout
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(600 * time.Millisecond)
 		return llm.Response{}, ErrUpstream
 	}
 	t.Cleanup(func() { AgentExpertModel = oldE })
 	req := expertReq(yes)
-	req.ModelBudget = time.Second
+	req.ModelBudget = 2 * time.Second
 	req.Expert.ModelTimeout = 30 * time.Second
 	req.Expert.ModelBudget = 40 * time.Second
 	res, err := RunAgentLoop(context.Background(), req)
@@ -315,8 +315,9 @@ func TestAgentLoopExpertAndCheapBudgetsAreSeparate(t *testing.T) {
 	if expertLeft < 25*time.Second || expertLeft > 30*time.Second || expertReqTimeout < 25*time.Second || expertReqTimeout > 30*time.Second {
 		t.Fatalf("the expert call must be bound by its own timeout, not the cheap budget: ctx %s, request %s", expertLeft, expertReqTimeout)
 	}
-	// cheap budget 1 s: first call slept 0.3 s; the expert's 0.3 s must NOT count, so about 0.7 s is left for the fallback
-	if len(cheapLeft) != 2 || cheapLeft[1] > 700*time.Millisecond || cheapLeft[1] < 450*time.Millisecond {
+	// cheap budget 2 s: its first call slept 0.1 s and the expert 0.6 s. The expert's time must NOT count, so about 1.9 s
+	// is left for the fallback (1.3 s if it counted); the wide gap keeps the check steady on a loaded machine
+	if len(cheapLeft) != 2 || cheapLeft[1] > 2*time.Second || cheapLeft[1] < 1600*time.Millisecond {
 		t.Fatalf("cheap deadlines %v", cheapLeft)
 	}
 }

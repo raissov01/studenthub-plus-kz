@@ -68,7 +68,8 @@ func TestWAAgentExpertHandOverLive(t *testing.T) {
 // does not matter here, the expert router IS the agent (no hand-over), a mandatory dry stub tool is offered, and the
 // follow-up request after the tool result must succeed and end in text. Billable, opt-in like the test above:
 //
-//	SIVA_TEST_LIVE_WA_EXPERT=1 LLM_EXPERT=anthropic:claude-sonnet-5-5 LLM_FALLBACK=off ANTHROPIC_API_KEY=... //	  go test ./internal/wabot -run TestWAAgentExpertToolRoundTripLive -v
+//	SIVA_TEST_LIVE_WA_EXPERT=1 LLM_EXPERT=anthropic:claude-sonnet-5-5 LLM_FALLBACK=off ANTHROPIC_API_KEY=... \\
+//	  go test ./internal/wabot -run TestWAAgentExpertToolRoundTripLive -v
 func TestWAAgentExpertToolRoundTripLive(t *testing.T) {
 	if os.Getenv("SIVA_TEST_LIVE_WA_EXPERT") != "1" {
 		t.Skip("set SIVA_TEST_LIVE_WA_EXPERT=1 (with LLM_EXPERT and the provider key) to run the expert tool round trip")
