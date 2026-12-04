@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"strings"
@@ -43,6 +44,8 @@ type work struct {
 	typing   bool
 	reacted  bool
 	finished bool
+	final    string   // the reply's reaction: Finish sends it instead of clearing the ack
+	finalIn  Incoming // the message it goes on (the last of a merged window; w.in is the first)
 }
 
 var noWork = &work{}
@@ -175,10 +178,21 @@ func (w *work) Finish() {
 	// the parent context may be cancelled at shutdown; cleanup gets its own short deadline
 	ctx := context.Background()
 	w.mu.Lock()
-	typing, reacted := w.typing, w.reacted
+	typing, reacted, final, finalIn := w.typing, w.reacted, w.final, w.finalIn
 	w.mu.Unlock()
 	if typing {
 		w.call(ctx, "paused", func(c context.Context) error { return w.p.Typing(c, w.in, false) })
+	}
+	if final != "" {
+		// the ack timer is stopped: the reply's emoji is set now, and on the ack's own message nothing clears it later
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := w.p.React(cctx, finalIn, final)
+		cancel()
+		if err != nil {
+			w.log.Warn("reaction failed", "chat", shortHash(w.in.Chat), "kind", reactErrKind(err))
+		} else if finalIn.ID == w.in.ID {
+			return // it replaced the ack
+		}
 	}
 	if reacted {
 		emoji := ""
@@ -187,6 +201,48 @@ func (w *work) Finish() {
 		}
 		w.call(ctx, "unreact", func(c context.Context) error { return w.p.React(c, w.in, emoji) })
 	}
+}
+
+// SetReaction hands the reply's reaction for message in to Finish, which sends it after stopping the ack timer (the 👀
+// removal cannot wipe it). False when no presence work runs (noWork, or already finished): the caller sends it itself.
+func (w *work) SetReaction(in Incoming, emoji string) bool {
+	if w == nil || w.p == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.finished {
+		return false
+	}
+	w.final, w.finalIn = emoji, in
+	return true
+}
+
+// reactionEmojis mirrors the API's allow-list (backend/internal/wabot/reaction.go); anything else is never sent.
+var reactionEmojis = map[string]bool{"👍": true, "❤️": true, "🙏": true, "😂": true, "🔥": true, "🎉": true, "👌": true, "😢": true}
+
+func reactionAllowed(emoji string) bool { return reactionEmojis[emoji] }
+
+// sendReaction puts the reply's reaction on the incoming message when no presence work runs. A transport without
+// reactions skips it; a failure is logged by kind only.
+func sendReaction(ctx context.Context, log *slog.Logger, tr Transport, in Incoming, emoji string) {
+	p, ok := tr.(Presencer)
+	if !ok || in.ID == "" {
+		return
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := p.React(cctx, in, emoji); err != nil {
+		log.Warn("reaction failed", "chat", shortHash(in.Chat), "kind", reactErrKind(err))
+	}
+}
+
+// reactErrKind names a failed reaction without its details.
+func reactErrKind(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return "timeout"
+	}
+	return "send"
 }
 
 // ---- splitting a long reply into a few bubbles ----

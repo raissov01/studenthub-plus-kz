@@ -65,6 +65,11 @@ type Reply struct {
 	Document    *Document `json:"document,omitempty"`
 	Video       *Video    `json:"video,omitempty"` // a how-to clip (howto.go); Text is the plain answer sent if the video cannot be
 	Quote       bool      `json:"quote,omitempty"`
+	// Reaction is an emoji (reaction.go allow-list) for the incoming message; alone it is a reaction-only reply, which an
+	// older transport skips as empty.
+	Reaction string `json:"reaction,omitempty"`
+	// Sticker is sent after Text (sticker.go); alone it is a sticker-only reply, which an older transport skips as empty.
+	Sticker *Sticker `json:"sticker,omitempty"`
 }
 
 func text(s string) []Reply { return []Reply{{Text: s}} }
@@ -78,6 +83,9 @@ var allow = ratelimit.Allow
 
 // resetLimit forgets a rate-limit counter (tests may replace it).
 var resetLimit = ratelimit.Reset
+
+// used reads a rate-limit counter without taking from it (tests may replace it).
+var used = ratelimit.Used
 
 func abuse(kind, chat, sender, msg string) {
 	log.Printf("wabot: refused %s chat=%s sender=%s msg=%s/%d", kind, chat, sender, excerptHash(msg), len([]rune(msg)))

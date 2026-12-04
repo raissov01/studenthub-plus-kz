@@ -24,10 +24,12 @@ var quietLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 // uxTransport records presence calls and sends; it implements Presencer.
 type uxTransport struct {
 	Transport
-	mu     sync.Mutex
-	calls  []string
-	sent   []Outgoing
-	failOn string
+	mu       sync.Mutex
+	calls    []string
+	sent     []Outgoing
+	failOn   string
+	targets  []string // message id + emoji of each React call
+	failSend bool     // every Send fails (after being recorded)
 }
 
 func (u *uxTransport) rec(s string) error {
@@ -46,14 +48,21 @@ func (u *uxTransport) Typing(_ context.Context, _ Incoming, on bool) error {
 	return u.rec("typing:off")
 }
 func (u *uxTransport) MarkRead(context.Context, Incoming) error { return u.rec("read") }
-func (u *uxTransport) React(_ context.Context, _ Incoming, e string) error {
+func (u *uxTransport) React(_ context.Context, in Incoming, e string) error {
+	u.mu.Lock()
+	u.targets = append(u.targets, in.ID+":"+e)
+	u.mu.Unlock()
 	return u.rec("react:" + e)
 }
 func (u *uxTransport) Send(_ context.Context, _ string, m Outgoing) error {
 	u.mu.Lock()
 	u.sent = append(u.sent, m)
 	u.calls = append(u.calls, "send")
+	fail := u.failSend
 	u.mu.Unlock()
+	if fail {
+		return fmt.Errorf("send boom")
+	}
 	return nil
 }
 func (u *uxTransport) snapshot() []string {

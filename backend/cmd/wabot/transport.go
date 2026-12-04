@@ -62,11 +62,19 @@ type Video struct {
 	Thumb   []byte `json:"thumb,omitempty"`
 }
 
+// Sticker is a WebP sticker (mirrors backend/internal/wabot.Sticker); only Key is logged.
+type Sticker struct {
+	Key  string `json:"key"`
+	Mime string `json:"mime"`
+	Data []byte `json:"data"`
+}
+
 // Outgoing is one message to send to a chat.
 type Outgoing struct {
 	Audio       *Audio
-	Video       *Video // sent with Video.Caption; Text is not sent with it
-	ID          string // stable outbox delivery id across retries
+	Sticker     *Sticker // sent alone, without Text
+	Video       *Video   // sent with Video.Caption; Text is not sent with it
+	ID          string   // stable outbox delivery id across retries
 	Text        string
 	Document    *Document
 	QuoteID     string

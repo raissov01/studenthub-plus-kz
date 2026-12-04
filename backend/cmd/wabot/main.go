@@ -223,18 +223,37 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 		log.Warn("api message failed", "chat", shortHash(in.Chat), "err", err)
 		return
 	}
+	reaction := ""
+	textFailed := false // a text that did not go (or a cancelled send): no sticker after it, no reaction for the turn
+	defer func() {
+		// after the text, so a failed reaction never costs the answer; with presence work Finish sends it last. It goes
+		// on in, the message the reply quotes (the last one of a merged window).
+		if reaction != "" && !textFailed && !wk.SetReaction(in, reaction) {
+			sendReaction(ctx, log, tr, in, reaction)
+		}
+	}()
 	for _, r := range replies {
+		if reaction == "" && r.Reaction != "" {
+			if reactionAllowed(r.Reaction) {
+				reaction = r.Reaction
+			} else {
+				log.Warn("reaction refused", "chat", shortHash(in.Chat), "kind", "invalid")
+			}
+		}
 		quote := func(out *Outgoing) {
 			if r.Quote {
 				out.QuoteID, out.QuoteSender, out.QuoteText = in.ID, in.Sender, in.Text
 			}
 		}
-		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil {
+		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil && r.Sticker == nil {
 			continue
 		}
 		parts := []string{r.Text}
 		if topts.Split && !in.Group && r.Document == nil && r.Audio == nil && r.Video == nil {
 			parts = splitBubbles(r.Text)
+		}
+		if r.Text == "" && r.Document == nil && r.Audio == nil && r.Video == nil {
+			parts = nil // a sticker-only reply
 		}
 		for i, part := range parts {
 			out := Outgoing{Text: part, Document: r.Document, Audio: r.Audio, Video: r.Video}
@@ -245,6 +264,7 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 				select {
 				case <-time.After(bubbleGap()):
 				case <-ctx.Done():
+					textFailed = true
 					return
 				}
 			}
@@ -255,11 +275,23 @@ func handleWith(ctx context.Context, log *slog.Logger, api *API, tr Transport, i
 					fallback := Outgoing{Text: out.Text, QuoteID: out.QuoteID, QuoteSender: out.QuoteSender, QuoteText: out.QuoteText}
 					if err := tr.Send(ctx, in.Chat, fallback); err != nil {
 						log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+						textFailed = true
 					}
 					break
 				}
 				log.Warn("send failed", "chat", shortHash(in.Chat), "err", err)
+				textFailed = true
 				break
+			}
+		}
+		if r.Sticker != nil && !textFailed {
+			// after the text, never retried; a failure costs only the sticker
+			out := Outgoing{Sticker: r.Sticker}
+			if len(parts) == 0 {
+				quote(&out) // a sticker-only reply quotes the question (groups); after a text the text already does
+			}
+			if err := tr.Send(ctx, in.Chat, out); err != nil {
+				log.Warn("sticker send failed", "chat", shortHash(in.Chat), "key", r.Sticker.Key, "kind", stickerErrKind(err))
 			}
 		}
 	}
@@ -348,6 +380,19 @@ func handleJoined(ctx context.Context, log *slog.Logger, api *API, chat string) 
 		case <-time.After(time.Duration(attempt+1) * time.Second):
 		}
 	}
+}
+
+// stickerErrKind names a failed sticker send without its data or connection details.
+func stickerErrKind(err error) string {
+	switch {
+	case errors.Is(err, errStickerInvalid):
+		return "invalid"
+	case errors.Is(err, errStickerUpload):
+		return "upload"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return "timeout"
+	}
+	return "send"
 }
 
 // videoErrKind names a failed video send without its data or connection details.

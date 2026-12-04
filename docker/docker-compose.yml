@@ -64,9 +64,11 @@ services:
       TZ: Asia/Almaty
       # WhatsApp bot settings (FEATURE_WHATSAPP, WA_*) come only from the env file above: an `environment:` entry here
       # would override that file with an empty value (docs/WHATSAPP_BOT.md)
-      # the one exception: the how-to video directory is the mount point below, not a setting (the flag
+      # the exceptions: the how-to video and sticker directories are the mount points below, not settings (the flag
       # WA_HOWTO_VIDEOS stays in the env file; docs/WHATSAPP_BOT.md «Нұсқаулық видеолар»)
       WA_HOWTO_DIR: /app/howto
+      # the same for the stickers (flag WA_STICKERS in the env file; docs/WHATSAPP_BOT.md «Стикерлер»)
+      WA_STICKER_DIR: /app/stickers
     user: "${STUDENTHUB_UID:-10001}:${STUDENTHUB_GID:-10001}"
     ports:
       - "127.0.0.1:8110:8110"
@@ -77,6 +79,8 @@ services:
       - ${STUDENTHUB_LIBRARY:-/opt/studenthub/files/swr}:/app/library:ro
       # the WhatsApp how-to videos (<topic>.mp4), read-only (docs/WHATSAPP_BOT.md «Нұсқаулық видеолар»)
       - ${STUDENTHUB_HOWTO:-/opt/studenthub/files/wa-howto}:/app/howto:ro
+      # the WhatsApp stickers (<key>.webp), read-only (docs/WHATSAPP_BOT.md «Стикерлер»)
+      - ${STUDENTHUB_STICKERS:-/opt/studenthub/files/wa-stickers}:/app/stickers:ro
     depends_on:
       postgres:
         condition: service_healthy

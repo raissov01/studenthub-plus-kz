@@ -176,6 +176,9 @@ type v2Turn struct {
 	curText    string          // group: the user's current message as the model gets it (with a replied-to text)
 	clarified  bool            // a tool's reply was only a clarifying question (which group, which of several)
 	examFailed bool            // the exam lookup for a code failed (timeout, AI limit): the request stays retryable
+	called     bool            // group: the bot was called (name, mention, reply), not a keyword-only match
+	reaction   string          // the emoji the react tool chose for the user's message ("" = none)
+	sticker    *Sticker        // the sticker the sticker tool chose (nil = none)
 
 	replies   []Reply
 	summaries []string
@@ -347,6 +350,16 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 	if topics := howtoTopicsAvailable(); len(topics) > 0 {
 		add(tool("howto_video", "Send a short how-to video ONLY when the user asks HOW to do one of these (add you to a group, get the session schedule, get or turn on the class timetable in a group, make a quiz on the site); never when they ask for the thing itself (a schedule request with a group code is not a how-to).",
 			map[string]any{"topic": pEnum("Which how-to.", topics...)}, "topic"), e.runHowto)
+	}
+	if e.reactOffered(ctx) {
+		desc, props := e.reactTool()
+		add(tool("react", desc, props, "emoji"), e.runReact)
+	}
+	if e.stickerOffered(ctx) {
+		if keys := stickersAvailable(); len(keys) > 0 {
+			desc, props := e.stickerTool(keys)
+			add(tool("sticker", desc, props, "key"), e.runSticker)
+		}
 	}
 	if !e.dry {
 		allowFn := toolAllow(ctx, e.s, e.senderKey)
@@ -788,13 +801,16 @@ func agentDeflect(lang string) string {
 		"I'm Siva, an AI assistant for students 🙂 What I run on is a secret. But study, timetables and exams are fair game, ask away!")
 }
 
-func (e *v2Turn) historyAnswer(lang string) string {
+func (e *v2Turn) historyAnswer(lang string) string { return e.historyAnswerOf(lang, e.replies) }
+
+// historyAnswerOf is historyAnswer for the replies as they are sent (with the turn's sticker on them).
+func (e *v2Turn) historyAnswerOf(lang string, replies []Reply) string {
 	if e.personal {
 		return tr(lang, "Жеке деректер көрсетілді (мәндері сақталмайды).", "Показаны личные данные (значения не сохраняются).", "Personal data was shown (the values are not stored).")
 	}
 	var parts []string
 	voice := false
-	for _, r := range e.replies {
+	for _, r := range replies {
 		if r.Video != nil {
 			parts = append(parts, howtoNote(r.Video.Key, lang)) // the note, never the text, the caption or the bytes
 			continue
@@ -802,10 +818,16 @@ func (e *v2Turn) historyAnswer(lang string) string {
 		if t := strings.TrimSpace(r.Text); t != "" {
 			parts = append(parts, t)
 		}
+		if r.Sticker != nil {
+			parts = append(parts, stickerNote(r.Sticker.Key, lang)) // the note, never the bytes
+		}
 		voice = voice || r.Audio != nil
 	}
 	if len(parts) == 0 && voice {
 		return tr(lang, "(дауыстық жауап жіберілді)", "(отправлено голосовое сообщение)", "(a voice reply was sent)")
+	}
+	if len(parts) == 0 && e.reaction != "" {
+		return reactionNote(lang, e.reaction) // a reaction-only turn: the note, never text that could be sent
 	}
 	return clipRunes(strings.Join(parts, "\n"), 300)
 }
@@ -832,6 +854,9 @@ func (e *v2Turn) answerWithRetry(ctx context.Context, mode, user string, actx Ag
 		MaxRounds:    1,
 		ModelTimeout: 35 * time.Second,
 	})
+	if err == nil {
+		res2.Text = stripBotNotes(res2.Text)
+	}
 	if err != nil || res2.Silent || res2.Final || strings.TrimSpace(res2.Text) == "" {
 		return "", fail
 	}
@@ -997,7 +1022,16 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		}
 		return text(agentUnavailable(lang)), true
 	}
-	if res.Silent {
+	if !res.Silent && !res.Final {
+		if res.Text = stripBotNotes(res.Text); res.Text == "" {
+			res.Silent = true // only a note copied from the history: never sent
+		}
+	}
+	if res.Silent && e.expressive() && !privateExpressiveOK(q) {
+		// a reaction or sticker alone is never the answer to a question or a request: «could not answer», without them
+		e.dropExtras()
+	}
+	if res.Silent && !e.expressive() {
 		// A private chat has no no_reply tool, but the model may still write the marker as text: it is never sent and
 		// never stored. Only a clear acknowledgement («рахмет», «ок», an emoji) is met with silence; any other message
 		// (a request, a question, a group code) gets the same «could not answer» as a failure.
@@ -1009,15 +1043,22 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 	var replies []Reply
 	answer := ""
 	switch {
+	case res.Silent:
+		// thanks, ok, a greeting: the reaction or sticker is the whole answer (the history keeps its note)
+		if replies = e.finishReplies(ctx, nil); len(replies) == 0 {
+			return nil, true // lost the last slot: plain silence, as for any acknowledgement
+		}
+		answer = e.historyAnswerOf(lang, replies)
 	case res.Final:
-		replies = e.replies
-		answer = e.historyAnswer(lang)
+		replies = e.toolReplies(ctx) // none: «could not answer» below, without a reaction or sticker
+		answer = e.historyAnswerOf(lang, replies)
 	default:
 		out, fail := e.answerWithRetry(ctx, mode, user, actx, state, chat.Tone{}, res, false)
 		if fail != nil {
 			return fail, true
 		}
-		replies, answer = text(out), out
+		replies = e.finishReplies(ctx, text(out))
+		answer = e.textWithNote(lang, out)
 	}
 	if len(replies) == 0 {
 		replies = text(agentUnavailable(lang))
@@ -1203,6 +1244,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	// deliberate silence), so a retried message is always processed.
 	// A voice request is never a duplicate (the old path did not filter it either): it is retried freely.
 	if ok, _ := allow(ctx, dupKey, 1, 10*time.Minute); !ok && !explicitVoice(q) {
+		if used(ctx, dupQuietKey(dupKey), 10*time.Minute) > 0 {
+			return nil // it was met with a reaction or a sticker only: the repeat is met with silence, not «already answered»
+		}
 		return notice("wa:dupnote:"+dupKey, 10*time.Minute, msgDuplicate(lang))
 	}
 	if ok, _ := allow(ctx, "wa:sd:"+snd, s.SenderDaily, 24*time.Hour); !ok {
@@ -1256,7 +1300,7 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 			return fail
 		}
 	}
-	e := &v2Turn{s: s, in: in, q: q, lang: lang, group: true, thread: &agentThread{}, senderKey: snd}
+	e := &v2Turn{s: s, in: in, q: q, lang: lang, group: true, called: addressed && !keyword, thread: &agentThread{}, senderKey: snd}
 	// The sender's exam schedule state: a pending «which group?» lasts one turn (continued below or dropped); written
 	// back whatever this turn ends with. A code that worked is never kept in a group (a mixed group: the next request
 	// may be for another group), so the only default is the group's own bound timetable code.
@@ -1329,6 +1373,11 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 	e.curText = userWithQuote(userWithMaterial(q, image, true), in.QuotedText)
 	res, err := e.run(ctx, chat.WAGroup, e.curText, actx, state, tone)
 	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
+	if err == nil && !res.Silent && !res.Final {
+		if res.Text = stripBotNotes(res.Text); res.Text == "" {
+			res.Silent = true // only a note copied from the history: never sent
+		}
+	}
 	switch {
 	case err != nil:
 		resetLimit(ctx, dupKey)
@@ -1340,20 +1389,33 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		return quote(tr(lang, "AI қазір жауап бере алмады. Кейінірек қайталаңыз.", "AI сейчас не ответил. Повторите позже.", "The AI could not answer right now. Try again later."))
 	case res.Silent:
-		resetLimit(ctx, dupKey)
-		// Safety net: a question about the sender's own data must never meet silence, whatever the model decided.
+		// Safety nets (they win over a reaction or sticker, which then is not sent and costs nothing):
+		// a question about the sender's own data must never meet silence, whatever the model decided.
 		if addressed && asksOwnData(q) {
+			resetLimit(ctx, dupKey)
 			return quote(privateHint(lang))
 		}
 		if cmd, code := ParseGroupCmd(q); addressed && cmd != gtNone {
 			// a timetable command of the group is never met with silence: the same executor answers it
 			if r, ok := groupTimetableRun(ctx, s, in, q, lang, cmd, code); ok && r != "" {
+				resetLimit(ctx, dupKey)
 				return quote(r)
 			}
 		}
 		if addressed && !explicitVoice(q) && quizQuestion(q) {
+			resetLimit(ctx, dupKey)
 			return quote(tr(lang, "Квиз жасау үшін маған жекеге тақырыпты немесе Word/PDF/Excel файлын жіберіңіз.", "Для создания квиза напишите мне в личку тему или пришлите Word/PDF/Excel.", "To create a quiz, send me the topic or Word/PDF/Excel file in private."))
 		}
+		if e.expressive() {
+			// a reaction / sticker-only outcome: exactly one reply and no text. The duplicate mark stays, and a repeat
+			// within its window is met with silence (dupQuietKey), not with «already answered».
+			if replies := e.finishReplies(ctx, nil); len(replies) > 0 {
+				_, _ = allow(ctx, dupQuietKey(dupKey), 1, 10*time.Minute)
+				groupRemember(ctx, s, req, in, addressed, q, e.historyAnswerOf(lang, replies))
+				return replies
+			}
+		}
+		resetLimit(ctx, dupKey)
 		return nil
 	case res.Final:
 		if len(e.replies) == 0 {
@@ -1379,17 +1441,22 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 		// A tool's turn is remembered like a text answer, so the next turn sees what the bot asked or showed (groups have
 		// no personal tools; the answer is the shortened reply itself).
-		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswer(lang))
-		return e.replies
+		replies := e.toolReplies(ctx)
+		groupRemember(ctx, s, req, in, addressed, q, e.historyAnswerOf(lang, replies))
+		return replies
 	}
 	out, fail := e.answerWithRetry(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone, res, true)
 	if fail != nil {
 		resetLimit(ctx, dupKey)
 		return fail
 	}
-	groupRemember(ctx, s, req, in, addressed, q, out)
-	return []Reply{{Text: out, Quote: true}}
+	replies := e.finishReplies(ctx, []Reply{{Text: out, Quote: true}})
+	groupRemember(ctx, s, req, in, addressed, q, e.textWithNote(lang, out))
+	return replies
 }
+
+// dupQuietKey marks a duplicate key whose message got only a reaction or a sticker.
+func dupQuietKey(dupKey string) string { return "wa:dupquiet:" + dupKey }
 
 func groupRemember(ctx context.Context, s Settings, req *ContextRequest, in Incoming, addressed bool, q, answer string) {
 	if addressed && !in.HasAttachment && in.Document == nil && answer != "" {
@@ -1416,6 +1483,19 @@ func privateAck(q string) bool {
 	}
 	t := strings.ToLower(Normalize(q))
 	return GroupChatter(q) || reAckOnly.MatchString(t)
+}
+
+// reGreetOrPraise: the whole message is a greeting or praise words, punctuation and emoji («сәлем», «привет!»,
+// «жарайсың», «молодец 🔥»); a question or any other word is a request.
+var reGreetOrPraise = regexp.MustCompile(`(?i)^[\s\p{P}\p{S}\p{M}]*(?:(?:сәлем|салем|сәлеметсіз|салеметсиз|сәлеметсің|ассалаумағалейкум|ассаламуалейкум|привет|приветик|здравствуй|здравствуйте|здарова|hi|hello|hey|жарайсың|жарайсыз|керемет|тамаша|мықты|молодец|умница|красава|круто|отлично|awesome|amazing|nice|сива|siva|сен|ты|you)(?:[\s\p{P}\p{S}\p{M}]+|$))+$`)
+
+// privateExpressiveOK: a reaction or a sticker alone may answer this private message — an acknowledgement, a greeting
+// or praise, never a question or a request.
+func privateExpressiveOK(q string) bool {
+	if strings.Contains(q, "?") {
+		return false
+	}
+	return privateAck(q) || reGreetOrPraise.MatchString(strings.ToLower(Normalize(q)))
 }
 
 // asksOwnData: the sender ASKS for their own personal data. A possessive marker is required, so «жоқ», «2», «спасибо за
