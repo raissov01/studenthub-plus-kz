@@ -169,29 +169,60 @@ func examSlotText(lang, slot string) string {
 	return tr(lang, slot+"-сабақ", slot+"-занятие", "lessons "+slot)
 }
 
-// examLine: «*14.12, дүйсенбі* — Философия» and the details line (lesson · room · teacher · format).
+// examLine: the date line, the subject and the details, each with its own sign:
+//
+//	📅 *14.12, дүйсенбі*
+//	📚 Философия
+//	🕐 1,2-сабақ · 🏫 ауд. 2501
+//	👤 Ракимжанова С.К. · 📝 Тест
 func examLine(lang string, e examEntry) string {
-	head := fmt.Sprintf("*%s, %s* — %s", e.Date.Format("02.01"), weekdays[li(lang)][e.Date.Weekday()], e.Subject)
+	head := fmt.Sprintf("📅 *%s, %s*\n📚 %s", e.Date.Format("02.01"), weekdays[li(lang)][e.Date.Weekday()], e.Subject)
 	if e.ShowRaw && e.Raw != "" {
 		return head + "\n" + e.Raw // at most 600 characters (katu_exam_entries.raw): never cut
 	}
-	var parts []string
+	join := func(parts ...string) string {
+		var out []string
+		for _, p := range parts {
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		return strings.Join(out, " · ")
+	}
+	slot, room, teacher, format := "", "", "", ""
 	if s := examSlotText(lang, e.Slot); s != "" {
-		parts = append(parts, s)
+		slot = "🕐 " + s
 	}
 	if e.Room != "" {
-		parts = append(parts, tr(lang, "ауд. ", "ауд. ", "room ")+e.Room)
+		room = "🏫 " + tr(lang, "ауд. ", "ауд. ", "room ") + e.Room
 	}
 	if e.Teacher != "" {
-		parts = append(parts, e.Teacher)
+		teacher = "👤 " + e.Teacher
 	}
 	if e.Format != "" {
-		parts = append(parts, e.Format)
+		format = "📝 " + e.Format
 	}
-	if len(parts) == 0 {
-		return head
+	for _, l := range []string{join(slot, room), join(teacher, format)} {
+		if l != "" {
+			head += "\n" + l
+		}
 	}
-	return head + "\n" + strings.Join(parts, " · ")
+	return head
+}
+
+// examWeekStart is the Monday of the date's week.
+func examWeekStart(d time.Time) time.Time {
+	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
+}
+
+// examWeekHead: «🗓 *1-апта* (14.12 – 18.12)», the n-th week of the session with its first and last exam day.
+func examWeekHead(lang string, n int, from, to time.Time) string {
+	name := fmt.Sprintf(tr(lang, "%d-апта", "%d-я неделя", "Week %d"), n)
+	span := from.Format("02.01")
+	if !to.Equal(from) {
+		span += " – " + to.Format("02.01")
+	}
+	return fmt.Sprintf("🗓 *%s* (%s)", name, span)
 }
 
 // formatGroupExams builds the WhatsApp replies: one schedule per group code (a base code with subgroups «а», «б» gets
@@ -228,14 +259,38 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 			upcoming = append(upcoming, e)
 		}
 	}
-	head := fmt.Sprintf("*%s · %s* (%s)", code, tr(lang, "емтихан кестесі", "расписание экзаменов", "exam schedule"), examSessionName(lang, es[0].Year, es[0].Term))
+	head := fmt.Sprintf("🎓 *%s · %s*\n(%s)", code, tr(lang, "емтихан кестесі", "расписание экзаменов", "exam schedule"), examSessionName(lang, es[0].Year, es[0].Term))
 	if len(upcoming) == 0 {
 		last := past[len(past)-1].Date
 		head += "\n" + fmt.Sprintf(tr(lang, "Сессия аяқталды: соңғы емтихан %s болды.", "Сессия завершилась: последний экзамен был %s.", "The session is over: the last exam was on %s."), last.Format("02.01.2006"))
 	}
 	blocks := []examBlock{{text: head}}
+	// the weeks of the session are counted from its first exam, whether that one is already past or not
+	first := es[0].Date
+	last := map[time.Time]time.Time{}
+	for _, e := range es {
+		if e.Date.Before(first) {
+			first = e.Date
+		}
+		if w := examWeekStart(e.Date); e.Date.After(last[w]) {
+			last[w] = e.Date
+		}
+	}
+	firstIn := map[time.Time]time.Time{}
+	for _, e := range es {
+		if w := examWeekStart(e.Date); firstIn[w].IsZero() || e.Date.Before(firstIn[w]) {
+			firstIn[w] = e.Date
+		}
+	}
+	week := time.Time{}
 	for _, e := range upcoming {
-		blocks = append(blocks, examBlock{"\n\n", examLine(lang, e)})
+		text := examLine(lang, e)
+		if w := examWeekStart(e.Date); !w.Equal(week) {
+			week = w
+			n := int(w.Sub(examWeekStart(first)).Hours()/(24*7)+0.5) + 1
+			text = examWeekHead(lang, n, firstIn[w], last[w]) + "\n\n" + text // the week's name never parts from its first exam
+		}
+		blocks = append(blocks, examBlock{"\n\n", text})
 	}
 	seen := map[string]bool{}
 	for _, e := range past {
@@ -248,7 +303,7 @@ func examBlocks(lang, code string, es []examEntry, today time.Time) []examBlock 
 		case len(seen) > 1:
 			blocks = append(blocks, examBlock{"\n", line})
 		case len(upcoming) > 0:
-			blocks = append(blocks, examBlock{"\n\n", tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line})
+			blocks = append(blocks, examBlock{"\n\n", "✅ " + tr(lang, "Өтіп кеткен:", "Уже прошли:", "Already past:") + "\n" + line})
 		default:
 			blocks = append(blocks, examBlock{"\n\n", line})
 		}

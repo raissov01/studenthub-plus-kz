@@ -48,8 +48,8 @@ func TestExamRepliesNeverDropAnExam(t *testing.T) {
 			// one reply (or more) per subgroup, each starting with its code
 			var codesSeen []string
 			for _, m := range msgs {
-				if strings.HasPrefix(m, "*04-050-24-08 ") {
-					codesSeen = append(codesSeen, strings.SplitN(m[1:], " · ", 2)[0])
+				if strings.HasPrefix(m, "🎓 *04-050-24-08 ") {
+					codesSeen = append(codesSeen, strings.SplitN(strings.TrimPrefix(m, "🎓 *"), " · ", 2)[0])
 				}
 			}
 			if strings.Join(codesSeen, "|") != "04-050-24-08 а|04-050-24-08 б" {

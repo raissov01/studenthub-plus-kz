@@ -67,16 +67,18 @@ func TestFormatGroupExams(t *testing.T) {
 	}
 	// during the session: the upcoming ones first, the past ones after
 	got := strings.Join(formatGroupExams("kk", "06-057-25-11", es, examDate("2026-12-16")), "\n\n")
-	want := "*06-057-25-11 · емтихан кестесі* (қысқы сессия 2026–2027)\n\n" +
-		"*17.12, бейсенбі* — Философия\n1,2-сабақ · ауд. 2501 · Сапарова С.К. · Тест\n\n" +
-		"*21.12, дүйсенбі* — Python тілінде программалау\n7,8-сабақ · ауд. 2408\n\n" +
-		"Өтіп кеткен:\n14.12 — C / C ++ бағдарламалау"
+	want := "🎓 *06-057-25-11 · емтихан кестесі*\n(қысқы сессия 2026–2027)\n\n" +
+		"🗓 *1-апта* (14.12 – 17.12)\n\n" +
+		"📅 *17.12, бейсенбі*\n📚 Философия\n🕐 1,2-сабақ · 🏫 ауд. 2501\n👤 Сапарова С.К. · 📝 Тест\n\n" +
+		"🗓 *2-апта* (21.12)\n\n" +
+		"📅 *21.12, дүйсенбі*\n📚 Python тілінде программалау\n🕐 7,8-сабақ · 🏫 ауд. 2408\n\n" +
+		"✅ Өтіп кеткен:\n14.12 — C / C ++ бағдарламалау"
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 	// Russian, before the session
 	got = strings.Join(formatGroupExams("ru", "06-057-25-11", es, examDate("2026-12-04")), "\n\n")
-	if !strings.HasPrefix(got, "*06-057-25-11 · расписание экзаменов* (зимняя сессия 2026–2027)\n\n*14.12, понедельник* — C / C ++ бағдарламалау\n1,2-занятие · ауд. 2408 · Алтынов Ж. · Тест") || strings.Contains(got, "Уже прошли") {
+	if !strings.HasPrefix(got, "🎓 *06-057-25-11 · расписание экзаменов*\n(зимняя сессия 2026–2027)\n\n🗓 *1-я неделя* (14.12 – 17.12)\n\n📅 *14.12, понедельник*\n📚 C / C ++ бағдарламалау\n🕐 1,2-занятие · 🏫 ауд. 2408\n👤 Алтынов Ж. · 📝 Тест") || strings.Contains(got, "Уже прошли") {
 		t.Fatalf("ru:\n%s", got)
 	}
 	// after the session: said so, the list kept short
@@ -118,7 +120,7 @@ func TestLoadGroupExamsLatestPeriodAndSuffix(t *testing.T) {
 	}
 	// two codes under one base code: one reply per code
 	r, _, ok := examFromDB(ctx, "06-057-25-12", "kk")
-	if !ok || len(r) != 2 || !strings.HasPrefix(r[0].Text, "*06-057-25-12 · ") || !strings.HasPrefix(r[1].Text, "*06-057-25-12 а · ") || !strings.Contains(r[1].Text, "Химия") {
+	if !ok || len(r) != 2 || !strings.HasPrefix(r[0].Text, "🎓 *06-057-25-12 · ") || !strings.HasPrefix(r[1].Text, "🎓 *06-057-25-12 а · ") || !strings.Contains(r[1].Text, "Химия") {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -134,7 +136,7 @@ func TestV2ExamToolAnswersFromTheDatabase(t *testing.T) {
 	who := nextChat(false)
 	m := useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі","code":"06-057-25-11"}`))
 	out := Handle(context.Background(), s, Incoming{ID: "exdb-1", Chat: who, Text: "06-057-25-11 сессия кестесі"})
-	if m.calls() != 1 || len(out) != 1 || !strings.HasPrefix(out[0].Text, "*06-057-25-11 · емтихан кестесі*") || !strings.Contains(out[0].Text, "*17.12, бейсенбі* — Философия\n1,2-сабақ · ауд. 2501") {
+	if m.calls() != 1 || len(out) != 1 || !strings.HasPrefix(out[0].Text, "🎓 *06-057-25-11 · емтихан кестесі*") || !strings.Contains(out[0].Text, "📅 *17.12, бейсенбі*\n📚 Философия\n🕐 1,2-сабақ · 🏫 ауд. 2501") {
 		t.Fatalf("replies %+v calls %d", out, m.calls())
 	}
 	if got := ask.got(); len(got) != 0 {
@@ -185,7 +187,7 @@ func TestPublicExamScheduleFromTheDatabase(t *testing.T) {
 	fixClock(t, "2026-12-04")
 	seedExams(t, "06-057-25-11", "kk", winterExams...)
 	got := Handle(context.Background(), s, Incoming{ID: "exdb-5", Chat: nextChat(false), Text: "Емтихан кестесін жібер 06-057-25-11"})
-	if len(got) != 1 || !strings.Contains(got[0].Text, "*14.12, дүйсенбі* — C / C ++ бағдарламалау") || len(ask.got()) != 0 {
+	if len(got) != 1 || !strings.Contains(got[0].Text, "📅 *14.12, дүйсенбі*\n📚 C / C ++ бағдарламалау") || len(ask.got()) != 0 {
 		t.Fatalf("%+v lookups %v", got, ask.got())
 	}
 }
