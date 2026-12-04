@@ -63,6 +63,14 @@ func payTimeout() int      { return config.Int("PRINT_PAY_TIMEOUT_MIN", 10) }
 func unpaidCancelMin() int { return config.Int("PRINT_UNPAID_CANCEL_MIN", 60) }
 func noShowGrace() int     { return config.Int("PRINT_NO_SHOW_GRACE_MIN", 120) }
 
+// unverifiedCloseHours: how long a job whose Kaspi payment could not be verified keeps waiting before it is closed
+// without a refund and handed to the admin list.
+func unverifiedCloseHours() int { return config.Int("PRINT_UNVERIFIED_CLOSE_HOURS", 24) }
+
+// restoreMaxLate: a late payment brings back a job cancelled as unpaid only while its chosen pickup time is not
+// further in the past than this.
+const restoreMaxLate = 2 * time.Hour
+
 var (
 	MsgClosed     = httpx.Msg{KK: "Полиграфия қазір тапсырыс қабылдамайды.", RU: "Полиграфия сейчас не принимает заказы."}
 	MsgSlot       = httpx.Msg{KK: "Бұл уақыт қолжетімсіз. Басқа уақытты не «Мүмкіндігінше тез» таңдаңыз.", RU: "Это время недоступно. Выберите другое или «Как можно скорее»."}

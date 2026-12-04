@@ -6,7 +6,7 @@ import { useApp } from '@/components/app';
 import { Row, SectionHead, Seg } from '@/components/ui';
 import { AdminOnly, ErrorLine, Feature, Loading, errText, useLoad } from '@/components/views/common';
 import { PrintCatalog } from '@/components/views/print';
-import { AuditTrail, KaspiPanel, StaffPanel } from '@/components/views/shop-common';
+import { AuditTrail, KaspiLedger, KaspiPanel, StaffPanel } from '@/components/views/shop-common';
 import { api } from '@/lib/account';
 import { hoursLabel, tengeToTiyn } from '@/lib/cafe';
 import { KINDS, money, paymentLabel, priceStateLabel, statusLabel, type FileKind, type Job, type Separator, type Shop } from '@/lib/print';
@@ -22,8 +22,8 @@ function AdminPrintBody() {
     <div className="cafe print">
       <p className="note">{tt('Ақша әрқашан полиграфияның өз Kaspi Pay шотына түседі. Файлдар жабық, сақтау мерзімінен соң өшіріледі.',
         'Деньги всегда идут на собственный Kaspi Pay-счёт полиграфии. Файлы закрыты и удаляются после срока хранения.')}</p>
-      <Seg items={[['shops', tt('Полиграфиялар', 'Полиграфии')], ['jobs', tt('Тапсырыстар', 'Заказы')]]} cur={tab} onPick={setTab} />
-      {tab === 'shops' ? <Shops /> : <Audit />}
+      <Seg items={[['shops', tt('Полиграфиялар', 'Полиграфии')], ['jobs', tt('Тапсырыстар', 'Заказы')], ['kaspi', tt('Kaspi төлемдері', 'Платежи Kaspi')]]} cur={tab} onPick={setTab} />
+      {tab === 'shops' ? <Shops /> : tab === 'jobs' ? <Audit /> : <KaspiLedger kind="print" />}
     </div>
   );
 }

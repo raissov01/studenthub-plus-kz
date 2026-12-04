@@ -38,6 +38,9 @@ const (
 	RoleVision  Role = "vision"
 	// RoleSummary is the cheap, short job of folding a conversation (LLM_SUMMARY).
 	RoleSummary Role = "summary"
+	// RoleExpert is the strong, expensive model a turn is handed to (LLM_EXPERT). Unlike every other role it has no
+	// default and inherits nothing (docs/LLM_LAYER.md).
+	RoleExpert Role = "expert"
 )
 
 // Message is one turn. Parts (text and images) replace Text for multimodal user turns; ToolCalls belong to an

@@ -144,9 +144,12 @@ func staffOrders(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		// a Kaspi order reaches the counter only once it is paid; a closed one stays visible for today
+		// a Kaspi order reaches the counter only once it is paid; a closed one stays visible for today. One whose
+		// payment could not be verified is shown too, marked as such (paymentUnverified): the student may come with
+		// a Kaspi receipt, and the board must not call it paid
 		rows, err = tx.Query(ctx, `select `+orderCols+`, coalesce(u.name, '') `+orderFrom+` left join users u on u.id = o.user_id
-			where o.cafe_id = $1 and o.status = any($2) and (o.payment_method = 'pickup' or o.payment_status in ('paid', 'refunded'))
+			where o.cafe_id = $1 and o.status = any($2) and (o.payment_method = 'pickup' or o.payment_status in ('paid', 'refunded')
+			    or (o.payment_status = 'pending' and o.pay_unverified_at is not null))
 			  and (o.status in ('new', 'accepted', 'ready') or o.closed_at >= $3)
 			order by o.pickup_at, o.id limit 200`, cafeID, statuses, dayStart(now))
 		if err != nil {

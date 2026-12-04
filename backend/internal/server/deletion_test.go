@@ -235,6 +235,10 @@ func TestAccountDeletionPopulatesEveryUserForeignKeyAndDeletesFiles(t *testing.T
 		exec(`insert into print_files(user_id,job_id,file_name,display_name,kind,bytes,sha256) values ($1,$2,$3,'fixture.pdf','pdf',10,repeat('a',64))`, uid, pjob, strings.Repeat("f", 32)+".pdf")
 		exec(`insert into print_job_events(job_id,actor_id,actor_kind,kind) values ($1,$2,'student','created')`, pjob, uid)
 		exec(`insert into print_kaspi_sessions(shop_id,ciphertext,phone_hash,created_by) values ($1,'v1:x:y',repeat('a',64),$2)`, shop, uid)
+		// the Kaspi payment ledger: the student's payment attempt (anonymized, never deleted) and one the user resolved as an admin
+		exec(`insert into kaspi_payments(shop_kind,shop_id,order_id,user_id,operation_id,amount,summary) values ('cafe',$1,$2,$3,'deletefixtureop1',50000,'{"items":[]}')`, cafe, order, uid)
+		exec(`insert into kaspi_payments(shop_kind,shop_id,order_id,user_id,operation_id,amount,status,resolved_at,resolved_by,resolve_note)
+    values ('print',$1,$2,$3,'deletefixtureop2',30000,'unverified',now(),$4,'fixture')`, shop, pjob, other, uid)
 		// university voice: surveys, feedback tickets, wellbeing contacts
 		survey := id(`insert into surveys(university,title,questions,marker_salt,created_by,anonymous) values ('LAUNCH','Fixture survey','[]',decode(repeat('ab',32),'hex'),$1,false) returning id`, uid)
 		exec(`with r as (insert into survey_responses(survey_id,answers) values ($1,'{}') returning id) insert into survey_response_owners(response_id,user_id) select id,$2 from r`, survey, uid)

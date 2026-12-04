@@ -26,7 +26,7 @@ interface Dashboard {
   active: { dau: number; wau: number; mau: number; since: string | null; days: DayCount[] };
   devices: { dau: number; wau: number };
   content: Record<string, number>;
-  pending: { queue: number; queueModerator: number; reports: number; feedbackHeld: number; feedbackOverdue: number; redemptions: number; employers: number; cafeRefunds: number; printRefunds: number };
+  pending: { queue: number; queueModerator: number; reports: number; feedbackHeld: number; feedbackOverdue: number; redemptions: number; employers: number; cafeRefunds: number; printRefunds: number; cafeKaspi?: number; printKaspi?: number };
   shops: { cafe: { orders: number; done: number; revenue: number }; print: { orders: number; done: number; revenue: number } };
   features: Record<string, boolean>;
 }
@@ -209,6 +209,8 @@ function AdminOverview() {
     ...(f.b2b ? [[pend.employers, tt('Тексеруді күткен компаниялар', 'Компании ждут проверки'), 'admin:employers']] : []),
     ...(f.cafe ? [[pend.cafeRefunds, tt('Кофе: қолмен қайтару', 'Кофе: вернуть деньги вручную'), 'admin:cafe']] : []),
     ...(f.print ? [[pend.printRefunds, tt('Полиграфия: қолмен қайтару', 'Полиграфия: вернуть деньги вручную'), 'admin:print']] : []),
+    ...(f.cafe ? [[pend.cafeKaspi ?? 0, tt('Кофе: тексерілмеген Kaspi төлемдері', 'Кофе: непроверенные платежи Kaspi'), 'admin:cafe']] : []),
+    ...(f.print ? [[pend.printKaspi ?? 0, tt('Полиграфия: тексерілмеген Kaspi төлемдері', 'Полиграфия: непроверенные платежи Kaspi'), 'admin:print']] : []),
   ] as [number, string, string][]);
   const content: [string, number, string][] = ([
     ['adminContent', x.content.adminContent, tt('Ресми жазбалар', 'Официальные записи')],
@@ -269,6 +271,7 @@ function AdminOverview() {
           <Row go="admin:roles" icon="shield" title={tt('Рөлдер мен құқықтар', 'Роли и права')} sub={tt('Модераторлар және кім нені басқарады', 'Модераторы и кто чем управляет')} end={<b className="num">{x.users.moderators}</b>} />
           <Row go="admin:audit" icon="clock" title={tt('Әрекеттер журналы', 'Журнал действий')} sub={tt('Әр рөл, шектеу, экспорт және шешім', 'Каждая роль, ограничение, экспорт и решение')} />
           <Row go="admin:exports" icon="doc" title={tt('CSV экспорт', 'Экспорт CSV')} sub={tt('Excel-ге: қолданушылар, тапсырыстар, өтініштер', 'Для Excel: пользователи, заказы, обращения')} />
+          {f.social_feed ? <Row go="admin:appeals" icon="flag" title={tt('Ағын апелляциялары', 'Апелляции ленты')} sub={tt('Өшірілген не жасырылған жазба бойынша студенттердің қайта қарау сұраулары', 'Просьбы студентов пересмотреть удалённые или скрытые записи')} /> : null}
           {f.surveys || f.feedback || f.wellbeing ? <Row go="admin:voice" icon="chat" title={tt('Студент дауысы: барлық университет', 'Голос студентов: все вузы')} sub={tt('Сауалнамалар, өтініштер, психолог байланыстары', 'Опросы, обращения, контакты психологов')} /> : null}
           {f.verify ? <Row go="admin:verify" icon="shield" title={tt('Студент мәртебесін растау', 'Подтверждение статуса студента')} sub={tt('Деканат не әкімші растайтын өтініштер', 'Заявки на подтверждение деканатом или администратором')} /> : null}
           {f.deandash ? <Row go="admin:university" icon="chart" title={tt('Университет көрсеткіштері', 'Показатели университета')} sub={tt('Белсенділік, топтар, студент дауысы, мансап: тек жиынтық сандар', 'Вовлечённость, группы, голос студентов, карьера: только сводные числа')} /> : null}

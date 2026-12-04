@@ -72,7 +72,8 @@ func appeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	httpx.JSON(w, http.StatusCreated, map[string]any{"appeal": "open"})
 }
 
-// AppealItem is one open appeal in the admins' queue.
+// AppealItem is one appeal in the admins' list: the item as it is now, why it was hidden or removed, the reports
+// against it (counts per reason and their notes, never who reported), the author's note and, once decided, the decision.
 type AppealItem struct {
 	ID         int64   `json:"id"`
 	Target     string  `json:"target"`
@@ -80,46 +81,105 @@ type AppealItem struct {
 	PostID     string  `json:"post_id"`
 	Title      *string `json:"title"`
 	Body       string  `json:"body"`
-	Status     string  `json:"status"` // the item's: pending | removed
+	Status     string  `json:"status"` // the item's: pending | removed | published (a reversed appeal)
 	ModReason  *string `json:"mod_reason"`
 	ByAdmin    bool    `json:"removed_by_admin"`
-	Note       *string `json:"note"`
-	AuthorID   int64   `json:"author_user_id"`
-	AuthorName string  `json:"author_name"`
-	CreatedAt  string  `json:"created_at"`
+	HoldReason *string `json:"hold_reason"` // reports while hidden by reports; null once removed
+	// Deleted: the author deleted the comment after the decision (its text is gone; it cannot be published again)
+	Deleted    bool           `json:"deleted"`
+	Note       *string        `json:"note"`
+	AuthorID   int64          `json:"author_user_id"`
+	AuthorName string         `json:"author_name"`
+	Reports    int            `json:"reports"`
+	Reasons    map[string]int `json:"reasons"`
+	Notes      []string       `json:"notes"`
+	CreatedAt  string         `json:"created_at"`
+	// the decision: open | upheld | reversed; decided_at, decided_by_name and decision_note are null while open
+	AppealStatus string  `json:"appeal_status"`
+	DecidedAt    *string `json:"decided_at"`
+	DecidedBy    *string `json:"decided_by_name"`
+	DecisionNote *string `json:"decision_note"`
 }
 
-// appeals: GET /api/admin/social/appeals → {items}: the open appeals, oldest first (admin only).
+// appeals: GET /api/admin/social/appeals?status=open|decided → {items} (admin only, at most 200). open (the default):
+// oldest first; decided: upheld and reversed ones, newest decision first.
 func appeals(w http.ResponseWriter, r *http.Request, _ *auth.User) {
+	where, order := `a.status = 'open'`, `a.created_at, a.id`
+	switch r.URL.Query().Get("status") {
+	case "", "open":
+	case "decided":
+		where, order = `a.status <> 'open'`, `a.decided_at desc, a.id desc`
+	default:
+		bad(w, r)
+		return
+	}
 	ctx := r.Context()
 	items := []AppealItem{}
 	err := db.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select a.id, case when a.post_id is not null then 'post' else 'comment' end, coalesce(a.post_id, a.comment_id)::text,
 				coalesce(p.id, k.post_id)::text, p.title, coalesce(p.body, k.body), coalesce(p.status, k.status),
-				coalesce(p.mod_reason, k.mod_reason), coalesce(p.removed_by_admin, k.removed_by_admin), a.note, a.user_id,
-				coalesce(u.name, ''), a.created_at
+				coalesce(p.mod_reason, k.mod_reason), coalesce(p.removed_by_admin, k.removed_by_admin), coalesce(p.hold_reason, k.hold_reason),
+				a.note, a.user_id, coalesce(u.name, ''), a.created_at, a.status, a.decided_at, d.name, a.decision_note
 			  from social_appeals a
 			  left join social_posts p on p.id = a.post_id
 			  left join social_comments k on k.id = a.comment_id
 			  join users u on u.id = a.user_id
-			 where a.status = 'open'
-			 order by a.created_at, a.id limit 200`)
+			  left join users d on d.id = a.decided_by
+			 where `+where+`
+			 order by `+order+` limit 200`)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var it AppealItem
 			var at time.Time
+			var decided *time.Time
 			if err := rows.Scan(&it.ID, &it.Target, &it.ItemID, &it.PostID, &it.Title, &it.Body, &it.Status, &it.ModReason, &it.ByAdmin,
-				&it.Note, &it.AuthorID, &it.AuthorName, &at); err != nil {
+				&it.HoldReason, &it.Note, &it.AuthorID, &it.AuthorName, &at, &it.AppealStatus, &decided, &it.DecidedBy, &it.DecisionNote); err != nil {
+				rows.Close()
 				return err
 			}
 			it.CreatedAt = at.UTC().Format(time.RFC3339)
+			if decided != nil {
+				s := decided.UTC().Format(time.RFC3339)
+				it.DecidedAt = &s
+			}
+			if it.Target == "comment" && it.Body == Deleted {
+				it.Deleted, it.Body = true, ""
+			}
+			it.Reasons, it.Notes = map[string]int{}, []string{}
 			items = append(items, it)
 		}
-		return rows.Err()
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// every report of the item, decided ones too (the decision that led to the appeal closed them)
+		for i := range items {
+			it := &items[i]
+			rr, err := tx.Query(ctx, `select reason, coalesce(note, '') from social_reports where `+tables[it.Target][1]+` = $1::uuid order by id`, it.ItemID)
+			if err != nil {
+				return err
+			}
+			for rr.Next() {
+				var reason, note string
+				if err := rr.Scan(&reason, &note); err != nil {
+					rr.Close()
+					return err
+				}
+				it.Reports++
+				it.Reasons[reason]++
+				if note != "" {
+					it.Notes = append(it.Notes, note)
+				}
+			}
+			rr.Close()
+			if err := rr.Err(); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if respond(w, r, "appeals", err) {
 		return
@@ -127,15 +187,23 @@ func appeals(w http.ResponseWriter, r *http.Request, _ *auth.User) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-// decideAppeal: POST /api/admin/social/appeals/{id}/decision {action: reverse | uphold} → {status}. reverse publishes
-// the item; uphold removes a held item (a removed one stays removed) and marks the removal as the admin's. Not on
-// the admin's own item (403 own_submission). The author is told either way; audit_log action social_appeal.
+// decideAppeal: POST /api/admin/social/appeals/{id}/decision {action: reverse | uphold, note?} → {status, item_status}.
+// reverse publishes the item (409 deleted for a comment its author deleted), closes its open reports as rejected and
+// turns the reports a removal upheld into rejected; uphold removes a held item (a removed one stays removed) and marks
+// the removal as the admin's. Not on the admin's own item (403 own_submission). The author is told either way, with
+// the admin's note (≤ 500, 400 bad_note) when given; audit_log action social_appeal.
 func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var in struct {
 		Action string `json:"action"`
+		Note   string `json:"note"`
 	}
-	if err := httpx.Decode(r, &in, 1<<10); err != nil || (in.Action != "reverse" && in.Action != "uphold") {
+	if err := httpx.Decode(r, &in, 4<<10); err != nil || (in.Action != "reverse" && in.Action != "uphold") {
 		bad(w, r)
+		return
+	}
+	note, okNote := cleanText(in.Note, 0, 500)
+	if !okNote {
+		fail(w, r, "bad_note", http.StatusBadRequest)
 		return
 	}
 	appealID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -145,7 +213,7 @@ func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	ctx := r.Context()
 	var rcs []receipt
-	pubComment := ""
+	pubComment, itemStatus := "", StatusRemoved
 	err = db.Tx(ctx, func(tx pgx.Tx) error {
 		var target, id string
 		if err := tx.QueryRow(ctx, `select case when post_id is not null then 'post' else 'comment' end, coalesce(post_id, comment_id)::text
@@ -160,8 +228,8 @@ func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			return refuse("own_submission", http.StatusForbidden)
 		}
 		// the appeal row under its own lock: two admins deciding at once decide once
-		tag, err := tx.Exec(ctx, `update social_appeals set status = $2, decided_by = $3, decided_at = now() where id = $1 and status = 'open'`,
-			appealID, map[bool]string{true: "reversed", false: "upheld"}[in.Action == "reverse"], u.ID)
+		tag, err := tx.Exec(ctx, `update social_appeals set status = $2, decided_by = $3, decided_at = now(), decision_note = nullif($4, '')
+			where id = $1 and status = 'open'`, appealID, map[bool]string{true: "reversed", false: "upheld"}[in.Action == "reverse"], u.ID, note)
 		if err != nil {
 			return err
 		}
@@ -186,6 +254,7 @@ func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 				return err
 			}
 			rcs = append(rcs, d.receipts()...)
+			itemStatus = StatusPublished
 			if target == "comment" {
 				pubComment = id
 			}
@@ -204,10 +273,11 @@ func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 			}
 		}
 		if _, err := tx.Exec(ctx, `insert into audit_log (actor_id, action, meta) values ($1, 'social_appeal',
-			jsonb_build_object('appeal', $2::bigint, 'target', $3::text, 'id', $4::text, 'action', $5::text))`, u.ID, appealID, target, id, in.Action); err != nil {
+			jsonb_build_object('appeal', $2::bigint, 'target', $3::text, 'id', $4::text, 'action', $5::text, 'note', $6::bool))`,
+			u.ID, appealID, target, id, in.Action, note != ""); err != nil {
 			return err
 		}
-		rcs = append(rcs, appealReceipt(it, in.Action == "reverse", reason, appealID))
+		rcs = append(rcs, appealReceipt(it, in.Action == "reverse", reason, note, appealID))
 		return nil
 	})
 	if respond(w, r, "appeal decision", err) {
@@ -218,5 +288,5 @@ func decideAppeal(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		afterPublish(ctx, pubComment) // once per comment (notified_at)
 	}
 	status := map[bool]string{true: "reversed", false: "upheld"}[in.Action == "reverse"]
-	httpx.JSON(w, http.StatusOK, map[string]any{"status": status})
+	httpx.JSON(w, http.StatusOK, map[string]any{"status": status, "item_status": itemStatus})
 }

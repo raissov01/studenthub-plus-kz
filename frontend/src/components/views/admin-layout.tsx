@@ -20,7 +20,7 @@ function useNav(): { primary: Item[]; groups: [string, string, Item[]][] } {
   const acc = useAccount();
   const f = {
     cafe: useFeature('cafe'), print: useFeature('print'), clubs: useFeature('clubs'), feeds: useFeature('feeds'), market: useFeature('market'),
-    verify: useFeature('verify'), katu: useFeature('katu_timetable'), docreq: useFeature('docreq'), dean: useFeature('deandash'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
+    verify: useFeature('verify'), social: useFeature('social_feed'), katu: useFeature('katu_timetable'), docreq: useFeature('docreq'), dean: useFeature('deandash'), points: useFeature('points'), b2b: useFeature('b2b'), amb: useFeature('ambassador'), mentors: useFeature('mentors'),
   };
   const surveys = useFeature('surveys'), feedback = useFeature('feedback'), wellbeing = useFeature('wellbeing');
   const voice = surveys || feedback || wellbeing;
@@ -52,6 +52,7 @@ function useNav(): { primary: Item[]; groups: [string, string, Item[]][] } {
   put('moderation', tt('Модерация', 'Модерация'), mod ? [
     ...(admin ? [] : [{ view: 'admin:moderation', icon: 'shield' as IconName, label: tt('Жұмыс орны', 'Рабочее место') }]),
     ...(f.market ? [{ view: 'admin:market', icon: 'gift' as IconName, label: tt('Тегін заттар', 'Отдам даром') }] : []),
+    ...(admin && f.social ? [{ view: 'admin:appeals', icon: 'flag' as IconName, label: tt('Ағын апелляциялары', 'Апелляции ленты') }] : []),
   ] : []);
   put('sections', tt('Бөлімдер', 'Разделы'), admin ? [
     ...(voice ? [{ view: 'admin:voice', icon: 'chat' as IconName, label: tt('Студент дауысы', 'Голос студентов') }] : []),

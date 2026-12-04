@@ -35,6 +35,9 @@ func ParseSpec(spec string) (provider, model string) {
 // Specs resolves the primary and fallback specs of a role from the settings. override, when set, replaces the
 // role's primary (a feature-specific model such as FEEDS_AI_MODEL). The fallback is "" when disabled.
 func Specs(env Env, role Role, override string) (primary, fallback string) {
+	if role == RoleExpert {
+		return expertSpecs(env, override)
+	}
 	primary = trim(env, "LLM_PRIMARY")
 	if primary == "" {
 		if m := trim(env, "OPENAI_MODEL"); m != "" {
@@ -75,6 +78,27 @@ func Specs(env Env, role Role, override string) (primary, fallback string) {
 		fallback = ""
 	}
 	return primary, fallback
+}
+
+// expertSpecs: the expert is a paid opt-in. No LLM_EXPERT means no target at all (never LLM_PRIMARY, OPENAI_MODEL or the
+// defaults), and the only backup is LLM_EXPERT_FALLBACK: a failing expert hands the turn back to the cheap agent
+// instead of silently running on some other paid model.
+func expertSpecs(env Env, override string) (primary, fallback string) {
+	off := func(v string) string {
+		switch strings.ToLower(v) {
+		case "off", "none", "-", "false", "0":
+			return ""
+		}
+		return v
+	}
+	primary = off(trim(env, "LLM_EXPERT"))
+	if override != "" {
+		primary = override
+	}
+	if primary == "" {
+		return "", ""
+	}
+	return primary, off(trim(env, "LLM_EXPERT_FALLBACK"))
 }
 
 func newProvider(env Env, name string, httpc Doer) Provider {
