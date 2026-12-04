@@ -27,6 +27,8 @@ export interface BusyInterval { starts_at: string; ends_at: string; state: 'book
 export interface SeatAvail {
   id: number; label: string; capacity: 1 | 2; x: number; y: number; w: number; h: number; has_socket: boolean; busy: BusyInterval[];
 }
+export interface SpaceList { spaces: SpaceSummary[]; now: string }
+export interface MyBookingsReply { bookings: Booking[]; now: string }
 export interface SpaceDay { space: SpaceDetail; date: string; now: string; seats: SeatAvail[] }
 
 export interface SeatLanding {
@@ -52,14 +54,18 @@ export interface SpaceInput extends SpaceNames {
 export interface SeatInput { label: string; capacity: 1 | 2; x: number; y: number; w: number; h: number; has_socket: boolean; active: boolean }
 
 /** the machine codes the screens tell apart (everything else shows the server's own message) */
-export type CoworkingCode = 'consent_required' | 'not_found' | 'seat_taken' | 'daily_limit' | 'invalid_time' | 'invalid_party' | 'seat_not_found' | 'not_cancellable' | 'no_booking' | 'too_early' | 'expired';
+export type CoworkingCode = 'consent_required' | 'not_found' | 'seat_taken' | 'daily_limit' | 'no_show_limit' | 'invalid_time' | 'invalid_party' | 'seat_not_found' | 'not_cancellable' | 'no_booking' | 'too_early' | 'expired';
+
+/** switching off, deleting or changing the hours cancels the active bookings it touches: how many */
+export interface Cancelled { cancelled_bookings?: number }
 
 const P = '/api/coworking';
 const A = '/api/admin/coworking';
 const enc = encodeURIComponent;
 
 export const spacesPath = () => `${P}/spaces`;
-export const spacePath = (slug: string, date: string) => `${P}/spaces/${enc(slug)}?date=${enc(date)}`;
+/** no date = the server's today (its answer carries `date`) */
+export const spacePath = (slug: string, date: string | null) => `${P}/spaces/${enc(slug)}${date ? `?date=${enc(date)}` : ''}`;
 export const minePath = () => `${P}/bookings/mine`;
 export const seatPath = (token: string) => `${P}/seat/${enc(token)}`;
 export const adminSpacesPath = () => `${A}/spaces`;
@@ -71,10 +77,10 @@ export const cancelBooking = (id: number, lang: Lang) => api<{ booking: Booking 
 export const checkIn = (token: string, lang: Lang) => api<{ booking: Booking }>(`${P}/seat/${enc(token)}/check-in`, { method: 'POST', lang });
 
 export const adminCreateSpace = (b: SpaceInput, lang: Lang) => api<{ space: AdminSpace }>(`${A}/spaces`, { method: 'POST', body: b, lang });
-export const adminUpdateSpace = (id: number, b: SpaceInput, lang: Lang) => api<unknown>(`${A}/spaces/${id}`, { method: 'PUT', body: b, lang });
-export const adminDeleteSpace = (id: number, lang: Lang) => api<{ ok: boolean; soft: boolean }>(`${A}/spaces/${id}`, { method: 'DELETE', lang });
+export const adminUpdateSpace = (id: number, b: SpaceInput, lang: Lang) => api<Cancelled>(`${A}/spaces/${id}`, { method: 'PUT', body: b, lang });
+export const adminDeleteSpace = (id: number, lang: Lang) => api<Cancelled & { ok: boolean; soft: boolean }>(`${A}/spaces/${id}`, { method: 'DELETE', lang });
 export const adminCreateSeat = (spaceId: number, b: SeatInput, lang: Lang) => api<unknown>(`${A}/spaces/${spaceId}/seats`, { method: 'POST', body: b, lang });
-export const adminUpdateSeat = (id: number, b: SeatInput, lang: Lang) => api<unknown>(`${A}/seats/${id}`, { method: 'PUT', body: b, lang });
-export const adminDeleteSeat = (id: number, lang: Lang) => api<{ ok: boolean; soft: boolean }>(`${A}/seats/${id}`, { method: 'DELETE', lang });
+export const adminUpdateSeat = (id: number, b: SeatInput, lang: Lang) => api<Cancelled>(`${A}/seats/${id}`, { method: 'PUT', body: b, lang });
+export const adminDeleteSeat = (id: number, lang: Lang) => api<Cancelled & { ok: boolean; soft: boolean }>(`${A}/seats/${id}`, { method: 'DELETE', lang });
 export const adminRotateQr = (id: number, lang: Lang) => api<{ qr_token: string; seat: AdminSeat }>(`${A}/seats/${id}/rotate-qr`, { method: 'POST', lang });
 export const adminCancelBooking = (id: number, lang: Lang) => api<unknown>(`${A}/bookings/${id}/cancel`, { method: 'POST', lang });

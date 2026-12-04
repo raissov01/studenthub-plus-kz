@@ -4,9 +4,10 @@
 import type { Booking, BusyInterval, SeatAvail, SpaceNames } from '@/lib/coworking-api';
 
 const MIN = 60_000;
+const HOUR_MS = 3600_000;
 const OFFSET_MS = 5 * 3600_000;
 export const BOOKING_DAYS = 7;
-/** a booking is released this many minutes after its start unless the student checked in */
+/** the student confirms within this many minutes (after the start, or after booking an hour that is already running) */
 export const CHECKIN_GRACE_MIN = 15;
 /** a seat button must be at least this big (CSS px) on a phone */
 export const MIN_TOUCH_PX = 44;
@@ -54,13 +55,13 @@ export const rangeLabel = (a: string, b: string) => `${hm(a)}–${hm(b)}`;
 export const hoursLabel = (open: number, close: number) => `${hourLabel(open)}–${hourLabel(close)}`;
 
 /** start hours the student may pick on `date` for a booking of `hours` hours: inside the open hours, inside the 7-day window,
-    and not already past its check-in deadline (a slot that started less than 15 minutes ago can still be taken) */
+    and not over yet: the running hour stays bookable until it ends (its check-in deadline then counts from the booking) */
 export function selectableHours(space: { open_hour: number; close_hour: number }, date: string, nowIso: string, hours: number): number[] {
   if (!bookingDays(nowIso).includes(date)) return [];
   const now = Date.parse(nowIso);
   const out: number[] = [];
   for (let h = space.open_hour; h + hours <= space.close_hour; h++) {
-    if (slotStartMs(date, h) + CHECKIN_GRACE_MIN * MIN > now) out.push(h);
+    if (slotStartMs(date, h) + HOUR_MS > now) out.push(h);
   }
   return out;
 }
@@ -118,6 +119,13 @@ export function splitMine(list: Booking[], nowMs: number, pastMax = 5): { active
   const active = list.filter(live).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const past = list.filter(b => !live(b)).sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at)).slice(0, pastMax);
   return { active, past };
+}
+
+/** the date the space view asks for: the student's pick, unless the server's clock has moved past it (the page stayed open
+    over midnight); null = no pick, the server answers with its own today */
+export function effectiveDate(picked: string | null, nowIso: string | null): string | null {
+  if (!picked) return null;
+  return nowIso && picked < almatyDate(Date.parse(nowIso)) ? null : picked;
 }
 
 /** whole minutes from `nowMs` to a deadline, never below 0 */

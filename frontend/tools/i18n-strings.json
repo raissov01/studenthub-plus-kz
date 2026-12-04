@@ -4288,9 +4288,9 @@
   ]
  },
  {
-  "kk": "{0} орнын жоясыз ба?",
-  "ru": "Удалить место {0}?",
-  "en": "Delete seat {0}?",
+  "kk": "{0} орнын жоясыз ба? Брондары жоқ болса — жойылады, брондары болса — тек өшіріледі. Белсенді брондаулар бас тартылады.",
+  "ru": "Удалить место {0}? Если броней нет — оно удалится, если есть — будет только выключено. Активные брони будут отменены.",
+  "en": "Delete seat {0}? With no bookings it is deleted; with bookings it is only switched off. Active bookings will be cancelled.",
   "files": [
    "src/components/views/coworking-admin.tsx"
   ]
@@ -5329,9 +5329,9 @@
   ]
  },
  {
-  "kk": "«{0}» коворкингін жоясыз ба? Орындары мен брондаулары да өшеді.",
-  "ru": "Удалить коворкинг «{0}»? Места и брони тоже удалятся.",
-  "en": "Delete the coworking “{0}”? Its seats and bookings will be deleted too.",
+  "kk": "«{0}» коворкингін жоясыз ба? Брондары жоқ болса — орындарымен жойылады, брондары болса — тек өшіріледі (жасырылады). Белсенді брондаулар бас тартылады.",
+  "ru": "Удалить коворкинг «{0}»? Если броней нет — он удалится вместе с местами, если есть — будет только выключен. Активные брони будут отменены.",
+  "en": "Delete the coworking “{0}”? With no bookings it is deleted along with its seats; with bookings it is only switched off (hidden). Active bookings will be cancelled.",
   "files": [
    "src/components/views/coworking-admin.tsx"
   ]
@@ -10312,6 +10312,14 @@
   ]
  },
  {
+  "kk": "Бас тартылған белсенді брондау: {0}.",
+  "ru": "Отменено активных броней: {0}.",
+  "en": "Active bookings cancelled: {0}.",
+  "files": [
+   "src/components/views/coworking-admin.tsx"
+  ]
+ },
+ {
   "kk": "Басталу уақыты",
   "ru": "Время начала",
   "en": "Start time",
@@ -11505,6 +11513,14 @@
   ]
  },
  {
+  "kk": "Белсенді брондаулар бас тартылады: студенттер брондарынан айырылады.",
+  "ru": "Активные брони будут отменены: студенты потеряют свои места.",
+  "en": "Active bookings will be cancelled: students will lose their seats.",
+  "files": [
+   "src/components/views/coworking-admin.tsx"
+  ]
+ },
+ {
   "kk": "Белсенді күн (30)",
   "ru": "Активных дней (30)",
   "en": "Active days (30)",
@@ -12359,14 +12375,6 @@
   ]
  },
  {
-  "kk": "Брондау басталғаннан кейін 15 минут ішінде орындағы QR-ды сканерлеп, келгеніңізді растаңыз, әйтпесе брондау босатылады.",
-  "ru": "В течение 15 минут после начала отсканируйте QR на месте и подтвердите приход, иначе бронь освободится.",
-  "en": "Within 15 minutes after the start, scan the QR at the seat to confirm you are there, otherwise the booking is released.",
-  "files": [
-   "src/components/views/coworking.tsx"
-  ]
- },
- {
   "kk": "Брондау табылмады. Тізімді жаңартып көріңіз.",
   "ru": "Бронь не найдена. Обновите список.",
   "en": "Booking not found. Try refreshing the list.",
@@ -12664,14 +12672,6 @@
   "en": "You can apply to several programs in one year.",
   "files": [
    "src/features/journey/data/scholarships.ts"
-  ]
- },
- {
-  "kk": "Бір күнге бір ғана брондауға болады. Бар брондауды «Менің брондауларым» бөлімінде бас тартсаңыз, жаңасын жасай аласыз.",
-  "ru": "На один день можно одну бронь. Отмените имеющуюся в «Моих бронях», и можно будет создать новую.",
-  "en": "Only one booking per day is allowed. Cancel the existing one in “My bookings” to make a new one.",
-  "files": [
-   "src/components/views/coworking.tsx"
   ]
  },
  {
@@ -13850,6 +13850,14 @@
   ]
  },
  {
+  "kk": "Бұл күнге брондау мүмкін емес: белсенді брондауыңыз бар немесе күніне брондау шегіне (3) жеттіңіз. «Менің брондауларым» бөлімін қараңыз.",
+  "ru": "На этот день бронь невозможна: у вас уже есть активная бронь или исчерпан лимит броней в день (3). Посмотрите «Мои брони».",
+  "en": "Booking for this day is not possible: you already have an active booking or reached the limit of bookings per day (3). See “My bookings”.",
+  "files": [
+   "src/components/views/coworking.tsx"
+  ]
+ },
+ {
   "kk": "Бұл күнге таңдауға болатын уақыт жоқ: коворкинг жабық немесе уақыт өтіп кетті.",
   "ru": "На этот день нет доступного времени: коворкинг закрыт или время прошло.",
   "en": "No time can be picked for this day: the coworking is closed or the time has passed.",
@@ -13879,6 +13887,14 @@
   "en": "No bookings on this day.",
   "files": [
    "src/components/views/coworking-admin.tsx"
+  ]
+ },
+ {
+  "kk": "Бұл күні брондауға келмегендіктен, сол күнге жаңа брондау жасау мүмкін емес. Басқа күнді таңдаңыз.",
+  "ru": "Вы не пришли на бронь в этот день, поэтому новую бронь на этот день сделать нельзя. Выберите другой день.",
+  "en": "You missed a booking on this day, so you cannot book again for it. Pick another day.",
+  "files": [
+   "src/components/views/coworking.tsx"
   ]
  },
  {
@@ -23166,6 +23182,14 @@
   ]
  },
  {
+  "kk": "Келгеніңізді растау үшін орындағы QR-ды сканерлеңіз: брондау басталғаннан кейін 15 минут ішінде (жүріп жатқан сағатты алсаңыз — брондағаннан кейін 15 минут ішінде). Әйтпесе брондау босатылады.",
+  "ru": "Чтобы подтвердить приход, отсканируйте QR на месте: в течение 15 минут после начала брони (если берёте уже идущий час — в течение 15 минут после бронирования). Иначе бронь освободится.",
+  "en": "To confirm you are there, scan the QR at the seat: within 15 minutes after the booking starts (if you take an hour that is already running — within 15 minutes after booking). Otherwise the booking is released.",
+  "files": [
+   "src/components/views/coworking.tsx"
+  ]
+ },
+ {
   "kk": "Келді",
   "ru": "Пришёл",
   "en": "Arrived",
@@ -30665,6 +30689,14 @@
   ]
  },
  {
+  "kk": "Орын брондалды. Растау мерзімі: {0}",
+  "ru": "Место забронировано. Подтвердите приход до {0}",
+  "en": "Seat booked. Confirm by {0}",
+  "files": [
+   "src/components/views/coworking.tsx"
+  ]
+ },
+ {
   "kk": "Орын брондау немесе келгеніңізді растау үшін аккаунтқа кіріңіз. Орынның күйін көру үшін кіру қажет емес.",
   "ru": "Чтобы забронировать место или подтвердить приход, войдите в аккаунт. Чтобы увидеть состояние места, вход не нужен.",
   "en": "Sign in to book a seat or confirm you are there. You do not need to sign in to see the seat's state.",
@@ -30673,9 +30705,9 @@
   ]
  },
  {
-  "kk": "Орын жоспар шегінде болуы керек: {0} × {1}",
-  "ru": "Место должно помещаться в план: {0} × {1}",
-  "en": "The seat must fit inside the plan: {0} × {1}",
+  "kk": "Орын жоспар шегінде болуы керек: {0} × {1}. x, y, w, h — бүтін сандар.",
+  "ru": "Место должно помещаться в план: {0} × {1}. x, y, w, h — целые числа.",
+  "en": "The seat must fit inside the plan: {0} × {1}. x, y, w, h are whole numbers.",
   "files": [
    "src/components/views/coworking-admin.tsx"
   ]
@@ -52354,9 +52386,9 @@
   ]
  },
  {
-  "kk": "Әлі ерте: брондау басталмаған. Басталар кезде қайта басыңыз.",
-  "ru": "Пока рано: бронь ещё не началась. Нажмите снова, когда она начнётся.",
-  "en": "Too early: the booking has not started. Tap again when it starts.",
+  "kk": "Әлі ерте: растау брондау басталуынан 10 минут бұрын ашылады. Сол кезде қайта басыңыз.",
+  "ru": "Пока рано: подтверждение открывается за 10 минут до начала брони. Нажмите снова тогда.",
+  "en": "Too early: confirmation opens 10 minutes before the booking starts. Tap again then.",
   "files": [
    "src/components/views/coworking.tsx"
   ]

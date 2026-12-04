@@ -33,7 +33,9 @@ function mock(lang: Lang) {
     bookings: [] as MockBooking[],
     nextId: 1,
     /** the next POST /bookings answers this error */
-    fail: '' as '' | 'seat_taken' | 'daily_limit',
+    fail: '' as '' | 'seat_taken' | 'daily_limit' | 'no_show_limit',
+    /** the date query of every space request (null = none sent) */
+    spaceDates: [] as (string | null)[],
     /** someone else took A1 for the day the student looks at */
     otherOnA1: '',
     /** the next check-in answers too_early once */
@@ -60,18 +62,21 @@ function mock(lang: Lang) {
     s.calls.push(`${m} ${p}`);
     if (p === '/api/config') return route.fulfill({ json: { ...config, features: { ...config.features, coworking: true } } });
     if (p === '/api/me') return route.fulfill({ json: { user: s.user, needsConsent: false, inboxUnread: 0 } });
-    if (m === 'GET' && p === '/api/coworking/spaces') return route.fulfill({ json: { spaces: [SPACE] } });
+    if (m === 'GET' && p === '/api/coworking/spaces') return route.fulfill({ json: { spaces: [SPACE], now: iso(Date.now()) } });
     if (m === 'GET' && p === '/api/coworking/spaces/sample') {
-      const date = url.searchParams.get('date')!;
+      s.spaceDates.push(url.searchParams.get('date'));
+      // no date = the server's own today
+      const date = url.searchParams.get('date') ?? bookingDays(new Date().toISOString())[0];
       return route.fulfill({ json: {
         space: { ...SPACE, layout_w: 20, layout_h: 12 }, date, now: iso(Date.now()),
         seats: SEATS.map(x => ({ ...x, busy: busyFor(x.id, date) })),
       } });
     }
-    if (m === 'GET' && p === '/api/coworking/bookings/mine') return route.fulfill({ json: { bookings: [...s.bookings].reverse() } });
+    if (m === 'GET' && p === '/api/coworking/bookings/mine') return route.fulfill({ json: { bookings: [...s.bookings].reverse(), now: iso(Date.now()) } });
     if (m === 'POST' && p === '/api/coworking/bookings') {
       if (s.fail === 'seat_taken') { s.fail = ''; s.otherOnA1 = (body.starts_at as string).slice(0, 10); return err(route, 409, 'seat_taken'); }
       if (s.fail === 'daily_limit') { s.fail = ''; return err(route, 409, 'daily_limit'); }
+      if (s.fail === 'no_show_limit') { s.fail = ''; return err(route, 409, 'no_show_limit'); }
       const seat = SEATS.find(x => x.id === body.seat_id)!;
       const start = Date.parse(body.starts_at as string);
       const b: MockBooking = {
@@ -138,6 +143,9 @@ test('coworking: list → space → book a seat → my bookings → cancel; busy
   await space.click();
   await expect(page).toHaveURL(/\/coworking\?id=sample$/);
 
+  // the first request carries no date: the server's today comes back in `date`
+  await expect(page.locator('.cw-days .cw-day').first()).toBeVisible();
+  expect(m.s.spaceDates[0]).toBeNull();
   // tomorrow, 11:00, two hours
   await page.locator('.cw-days .cw-day').nth(1).click();
   await page.locator('.cw-hours').getByRole('button', { name: '11:00', exact: true }).click();
@@ -166,6 +174,8 @@ test('coworking: list → space → book a seat → my bookings → cancel; busy
   m.s.calls.length = 0;
   await dlg.locator('#cwConfirm').click();
   await expect(dlg).not.toBeVisible();
+  // the toast names the real check-in deadline from the response
+  await expect(page.locator('.toast')).toContainText('11:15');
   expect(m.s.bookings).toHaveLength(1);
   expect(m.s.bookings[0]).toMatchObject({ seat_id: 1, starts_at: `${m.tomorrow()}T11:00:00+05:00`, party_size: 1 });
   await expect(seat(page, lang, 'A1')).toHaveAccessibleName(new RegExp(t('Сіздікі', 'Ваше')));
@@ -177,7 +187,11 @@ test('coworking: list → space → book a seat → my bookings → cancel; busy
   await dlg.getByRole('button', { name: t('2 адам', '2 человека'), exact: true }).click();
   m.s.fail = 'daily_limit';
   await dlg.locator('#cwConfirm').click();
-  await expect(dlg.getByRole('alert')).toContainText(t('Бір күнге бір ғана брондауға болады', 'На один день можно одну бронь'));
+  await expect(dlg.getByRole('alert')).toContainText(t('белсенді брондауыңыз бар немесе күніне брондау шегіне', 'уже есть активная бронь или исчерпан лимит'));
+  // a missed booking that day has its own message
+  m.s.fail = 'no_show_limit';
+  await dlg.locator('#cwConfirm').click();
+  await expect(dlg.getByRole('alert')).toContainText(t('брондауға келмегендіктен', 'не пришли на бронь'));
   await dlg.getByRole('button', { name: t('Бас тарту', 'Отмена'), exact: true }).click();
 
   // my bookings, then cancel
@@ -233,7 +247,7 @@ test('coworking: the QR page works without an account; the owner of the booking 
   await page.reload();
   await expect(page.locator('#cwMineHere')).toContainText('14:00–16:00');
   await page.locator('#cwHere').click();
-  await expect(page.locator('p[role=alert]')).toContainText(t('Әлі ерте', 'Пока рано'));
+  await expect(page.locator('p[role=alert]')).toContainText(t('10 минут бұрын ашылады', 'за 10 минут до начала'));
   await page.locator('#cwHere').click();
   await expect(page.locator('.cw-done')).toContainText(t('Келгеніңіз расталды', 'Приход подтверждён'));
   await expect(page.locator('#cwState')).toContainText(t('Орын алынған · 16:00-ге дейін', 'Занято до 16:00'));

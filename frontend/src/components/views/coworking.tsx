@@ -15,10 +15,10 @@ import { useOnline } from '@/lib/pwa';
 import type { Lang } from '@/lib/types';
 import {
   cancelBooking, checkIn, createBooking, minePath, seatPath, spacePath, spacesPath,
-  type Booking, type BookingStatus, type SeatAvail, type SeatLanding, type SpaceDay, type SpaceDetail, type SpaceSummary,
+  type Booking, type BookingStatus, type MyBookingsReply, type SpaceList, type SeatAvail, type SeatLanding, type SpaceDay, type SpaceDetail,
 } from '@/lib/coworking-api';
 import {
-  almatyDate, almatyParts, bookingDays, bookingSpaceName, daySchedule, hm, hoursLabel, minutesLeft, planMinWidth, rangeLabel, selectableHours, seatStates,
+  almatyDate, almatyParts, bookingDays, effectiveDate, bookingSpaceName, daySchedule, hm, hoursLabel, minutesLeft, planMinWidth, rangeLabel, selectableHours, seatStates,
   slotIso, slotStartMs, spaceName, splitMine, type SeatState,
 } from '@/lib/coworking';
 
@@ -76,7 +76,8 @@ const SCOPE_NOTE: [string, string] = ['SIVA — университеттің р�
 function codeText(code: string, tt: Tt): string {
   switch (code) {
     case 'seat_taken': return tt('Бұл орынды басқа студент жаңа ғана брондады. Кестені жаңарттық — басқа орын немесе уақыт таңдаңыз.', 'Это место только что забронировал другой студент. Мы обновили схему — выберите другое место или время.');
-    case 'daily_limit': return tt('Бір күнге бір ғана брондауға болады. Бар брондауды «Менің брондауларым» бөлімінде бас тартсаңыз, жаңасын жасай аласыз.', 'На один день можно одну бронь. Отмените имеющуюся в «Моих бронях», и можно будет создать новую.');
+    case 'daily_limit': return tt('Бұл күнге брондау мүмкін емес: белсенді брондауыңыз бар немесе күніне брондау шегіне (3) жеттіңіз. «Менің брондауларым» бөлімін қараңыз.', 'На этот день бронь невозможна: у вас уже есть активная бронь или исчерпан лимит броней в день (3). Посмотрите «Мои брони».');
+    case 'no_show_limit': return tt('Бұл күні брондауға келмегендіктен, сол күнге жаңа брондау жасау мүмкін емес. Басқа күнді таңдаңыз.', 'Вы не пришли на бронь в этот день, поэтому новую бронь на этот день сделать нельзя. Выберите другой день.');
     case 'invalid_time': return tt('Бұл уақытқа брондау мүмкін емес: уақыт өтіп кеткен немесе коворкинг жабық.', 'На это время бронь невозможна: оно прошло или коворкинг закрыт.');
     case 'invalid_party': return tt('Адам санын тексеріңіз: бұл орынға көп адам сыймайды.', 'Проверьте число людей: на это место столько не помещается.');
     case 'consent_required': return tt('Брондау үшін аккаунтқа келісім беріңіз.', 'Для брони нужно дать согласие в аккаунте.');
@@ -84,7 +85,7 @@ function codeText(code: string, tt: Tt): string {
     case 'seat_not_found': return tt('Орын табылмады. Бетті жаңартып көріңіз.', 'Место не найдено. Обновите страницу.');
     case 'not_cancellable': return tt('Бұл брондаудан енді бас тарту мүмкін емес.', 'Эту бронь уже нельзя отменить.');
     case 'no_booking': return tt('Бұл орынға сіздің брондауыңыз жоқ.', 'У вас нет брони на это место.');
-    case 'too_early': return tt('Әлі ерте: брондау басталмаған. Басталар кезде қайта басыңыз.', 'Пока рано: бронь ещё не началась. Нажмите снова, когда она начнётся.');
+    case 'too_early': return tt('Әлі ерте: растау брондау басталуынан 10 минут бұрын ашылады. Сол кезде қайта басыңыз.', 'Пока рано: подтверждение открывается за 10 минут до начала брони. Нажмите снова тогда.');
     case 'expired': return tt('Мерзімі өтті: брондау босатылды. Қажет болса, жаңасын жасаңыз.', 'Срок вышел: бронь освобождена. Создайте новую, если нужно.');
     default: return '';
   }
@@ -93,13 +94,13 @@ function codeText(code: string, tt: Tt): string {
 /* ---------- list of spaces and my bookings ---------- */
 function SpacesPage() {
   const { tt, lang, go } = useApp();
-  const nowMs = useSyncExternalStore(noSub, () => Math.floor(Date.now() / 60_000) * 60_000, () => 0);
-  const hourNow = almatyParts(nowMs).h;
-  const q = useLoad<{ spaces: SpaceSummary[] }>(spacesPath());
+  const q = useLoad<SpaceList>(spacesPath());
   useVisiblePoll(q.reload);
   if (q.err && !q.data) return <ErrorState kind={q.kind} err={q.err} retry={q.reload} />;
   if (!q.data) return <Loading />;
   const spaces = q.data.spaces;
+  // the server's clock decides whether a space is open (it answers 0 free while closed)
+  const hourNow = almatyParts(Date.parse(q.data.now)).h;
   return (
     <div className="cw">
       <MyBookings onChanged={q.reload} />
@@ -112,7 +113,7 @@ function SpacesPage() {
                 <span className="row-title">{spaceName(s, lang)}</span>
                 {s.location ? <span className="row-sub"><Icon n="pin" s={14} /> {s.location}</span> : null}
                 <span className="row-sub"><Icon n="clock" s={14} /> {tt('Ашық', 'Открыто')}: <span className="num">{hoursLabel(s.open_hour, s.close_hour)}</span></span>
-                <span className="small cw-free">{nowMs && (hourNow < s.open_hour || hourNow >= s.close_hour) ? tt('Қазір жабық', 'Сейчас закрыто') : tt(`Қазір бос: ${s.seats_free_now} / ${s.seats_total}`, `Сейчас свободно: ${s.seats_free_now} из ${s.seats_total}`)}</span>
+                <span className="small cw-free">{(hourNow < s.open_hour || hourNow >= s.close_hour) ? tt('Қазір жабық', 'Сейчас закрыто') : tt(`Қазір бос: ${s.seats_free_now} / ${s.seats_total}`, `Сейчас свободно: ${s.seats_free_now} из ${s.seats_total}`)}</span>
               </button>
             ))}
           </div>
@@ -127,14 +128,13 @@ function MyBookings({ onChanged }: { onChanged: () => void }) {
   const { tt, lang, toast, openSheet } = useApp();
   const acc = useAccount();
   const signed = hasAccount(acc);
-  const q = useLoad<{ bookings: Booking[] }>(signed ? minePath() : null);
+  const q = useLoad<MyBookingsReply>(signed ? minePath() : null);
   useVisiblePoll(q.reload);
-  const nowMs = useSyncExternalStore(noSub, () => Math.floor(Date.now() / 60_000) * 60_000, () => 0);
   if (!signed) return null;
   if (q.err && !q.data) return <ErrorState kind={q.kind} err={q.err} retry={q.reload} />;
   if (!q.data) return null;
-  // the list has no server clock: a booking counts as running or to come while its end is ahead of this device's clock
-  const { active, past } = splitMine(q.data.bookings, nowMs);
+  // running or to come = its end is ahead of the server's clock
+  const { active, past } = splitMine(q.data.bookings, Date.parse(q.data.now));
   if (!active.length && !past.length) return null;
   const cancel = async (b: Booking) => {
     try {
@@ -189,18 +189,23 @@ function MyBookings({ onChanged }: { onChanged: () => void }) {
 /* ---------- space page ---------- */
 function SpacePage({ slug }: { slug: string }) {
   const { tt, lang, openSheet, toast, go } = useApp();
-  const [boot] = useState(() => new Date().toISOString());
-  const [date, setDate] = useState(() => almatyDate(Date.now()));
+  // no pick yet = the first request carries no date and the server answers with its own today
+  const [picked, setPicked] = useState<string | null>(null);
+  const [seenNow, setSeenNow] = useState<string | null>(null);
   const [pref, setPref] = useState<number | null>(null);
   const [hours, setHours] = useState<1 | 2>(1);
-  const q = useLoad<SpaceDay>(spacePath(slug, date));
+  // a page left open past midnight: the pick fell into the past, back to the server's today
+  const asked = effectiveDate(picked, seenNow);
+  const q = useLoad<SpaceDay>(spacePath(slug, asked));
   useVisiblePoll(q.reload);
+  if (q.data && q.data.now !== seenNow) setSeenNow(q.data.now);
   if (q.code === 'not_found' || q.code === 'http_404') return <NotFound />;
   if (q.err && !q.data) return <ErrorState kind={q.kind} err={q.err} retry={q.reload} />;
   const d = q.data;
-  const now = d?.now ?? boot;
-  const days = bookingDays(now);
-  const avail = d ? selectableHours(d.space, date, now, hours) : [];
+  const now = d?.now ?? seenNow;
+  const days = now ? bookingDays(now) : [];
+  const date = d?.date ?? asked ?? days[0] ?? '';
+  const avail = d && now ? selectableHours(d.space, date, now, hours) : [];
   const hour = pref !== null && avail.includes(pref) ? pref : avail[0] ?? null;
   const from = hour === null ? 0 : slotStartMs(date, hour);
   const to = from + hours * HOUR;
@@ -211,7 +216,7 @@ function SpacePage({ slug }: { slug: string }) {
     if (!d) return;
     const st = states[s.id];
     if (st === 'free' && hour !== null) openSheet(<BookSheet seat={s} space={d.space} date={date} hour={hour} hours={hours} onChanged={q.reload}
-      onBooked={() => toast(tt('Орын брондалды', 'Место забронировано'), { label: tt('Брондауларым', 'Мои брони'), run: () => go('coworking') })} />);
+      onBooked={b => toast(b.checkin_deadline ? tt(`Орын брондалды. Растау мерзімі: ${hm(b.checkin_deadline)}`, `Место забронировано. Подтвердите приход до ${hm(b.checkin_deadline)}`) : tt('Орын брондалды', 'Место забронировано'), { label: tt('Брондауларым', 'Мои брони'), run: () => go('coworking') })} />);
     else openSheet(<DaySheet seat={s} space={d.space} date={date} state={st} />);
   };
 
@@ -225,7 +230,7 @@ function SpacePage({ slug }: { slug: string }) {
       <section className="section" aria-label={tt('Күн мен уақыт', 'День и время')}>
         <div className="chips cw-days" role="group" aria-label={tt('Күнді таңдау', 'Выбор дня')}>
           {days.map(x => (
-            <button key={x} type="button" className="chip cw-day" aria-pressed={x === date} onClick={() => setDate(x)}
+            <button key={x} type="button" className="chip cw-day" aria-pressed={x === date} onClick={() => setPicked(x)}
               aria-label={dayText(x, lang, { weekday: 'long', day: 'numeric', month: 'long' })}>
               <span className="tiny">{dayText(x, lang, { weekday: 'short' })}</span><b className="num">{dayText(x, lang, { day: 'numeric' })}</b>
             </button>
@@ -346,7 +351,7 @@ function SeatPlan({ space, seats, states, onPick }: { space: SpaceDetail; seats:
 
 /* ---------- sheets ---------- */
 function BookSheet({ seat, space, date, hour, hours, onChanged, onBooked }: {
-  seat: SeatAvail; space: SpaceDetail; date: string; hour: number; hours: 1 | 2; onChanged: () => void; onBooked: () => void;
+  seat: SeatAvail; space: SpaceDetail; date: string; hour: number; hours: 1 | 2; onChanged: () => void; onBooked: (b: Booking) => void;
 }) {
   const { tt, lang, closeSheet, openSheet } = useApp();
   const need = useNeedAccount();
@@ -360,8 +365,8 @@ function BookSheet({ seat, space, date, hour, hours, onChanged, onBooked }: {
     if (!need()) return;
     setBusy(true); setErr('');
     try {
-      await createBooking({ seat_id: seat.id, starts_at: slotIso(date, hour), hours, party_size: seat.capacity === 2 ? party : 1 }, lang);
-      closeSheet(); onBooked(); onChanged();
+      const r = await createBooking({ seat_id: seat.id, starts_at: slotIso(date, hour), hours, party_size: seat.capacity === 2 ? party : 1 }, lang);
+      closeSheet(); onBooked(r.booking); onChanged();
     } catch (e) {
       const code = errCode(e);
       if (code === 'consent_required') { openSheet(<ConsentSheet />); return; }
@@ -389,7 +394,7 @@ function BookSheet({ seat, space, date, hour, hours, onChanged, onBooked }: {
           <span className="tiny muted">{tt('Бір студент бүкіл үстелді брондайды.', 'Один студент бронирует весь стол.')}</span>
         </fieldset>
       ) : null}
-      <p className="small">{tt(`Брондау басталғаннан кейін 15 минут ішінде орындағы QR-ды сканерлеп, келгеніңізді растаңыз, әйтпесе брондау босатылады.`, `В течение 15 минут после начала отсканируйте QR на месте и подтвердите приход, иначе бронь освободится.`)}</p>
+      <p className="small">{tt(`Келгеніңізді растау үшін орындағы QR-ды сканерлеңіз: брондау басталғаннан кейін 15 минут ішінде (жүріп жатқан сағатты алсаңыз — брондағаннан кейін 15 минут ішінде). Әйтпесе брондау босатылады.`, `Чтобы подтвердить приход, отсканируйте QR на месте: в течение 15 минут после начала брони (если берёте уже идущий час — в течение 15 минут после бронирования). Иначе бронь освободится.`)}</p>
       <ErrorLine err={err} />
       {online ? null : <p className="tiny muted">{tt('Брондау үшін интернет керек.', 'Для брони нужен интернет.')}</p>}
       <div className="btn-row">
