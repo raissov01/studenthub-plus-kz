@@ -15,29 +15,43 @@ export interface TextSelected { page: number; anchor: TextAnchor; quote: string;
 
 const TEXTUAL = new Set(['p', 'li', 'h1', 'h2', 'h3', 'caption', 'code']);
 
-/** A figure of the book. /files is for signed-in accounts only (files.ts): a cookie session goes with a plain <img>,
-    the Mini App's Bearer token does not, so then the picture is fetched with it into a blob URL. A picture that fails to
-    load is hidden, leaving the caption. */
+/** A figure of the book. /files is for signed-in accounts only (files.ts): a cookie session goes with a plain <img>
+    (loading="lazy"), the Mini App's Bearer token does not, so then the picture is fetched with it into a blob URL, but
+    only once its place nears the screen (IntersectionObserver): a book has hundreds of figures. A picture that fails
+    to load is hidden, leaving the caption; another url tries again. */
 function Figure({ url, w, h, alt }: { url: string; w?: number; h?: number; alt: string }) {
   const bearer = bearerSession();
   const [blob, setBlob] = useState<{ url: string; src: string } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState('');
+  const failed = failedUrl === url;
+  const [near, setNear] = useState(false);
+  const spot = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (!bearer) return;
+    if (!bearer || near) return;
+    const el = spot.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '600px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [bearer, near]);
+  useEffect(() => {
+    if (!bearer || !near) return;
     let on = true, made = '';
     fetch(url, { credentials: 'same-origin', headers: fileHeaders() })
       .then(r => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
       .then(b => { if (on) { made = URL.createObjectURL(b); setBlob({ url, src: made }); } })
-      .catch(() => { if (on) setFailed(true); });
+      .catch(() => { if (on) setFailedUrl(url); });
     return () => { on = false; if (made) URL.revokeObjectURL(made); };
-  }, [url, bearer]);
+  }, [url, bearer, near]);
   const src = bearer ? (blob?.url === url ? blob.src : '') : url;
-  if (failed || !src) return null;
+  if (failed) return null;
+  // the figure's place, kept until the picture comes (and watched for nearing the screen in Bearer mode)
+  if (!src) return <span ref={spot} aria-hidden="true" style={{ display: 'block', width: w ? `min(100%, ${w}px)` : '100%', aspectRatio: w && h ? `${w} / ${h}` : undefined, minHeight: w && h ? undefined : 1 }} />;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- a figure from the book's conversion, served as a static file
     <img src={src} width={w} height={h} alt={alt} loading="lazy" decoding="async"
       style={w && h ? { aspectRatio: `${w} / ${h}` } : undefined}
-      onError={() => setFailed(true)} />
+      onError={() => setFailedUrl(url)} />
   );
 }
 

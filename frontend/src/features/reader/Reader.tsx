@@ -76,6 +76,17 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
   /** the server refused the file: no session (or it ran out) / a restricted account */
   const [denied, setDenied] = useState<'signin' | 'restricted' | null>(null);
   const signedIn = session.uid > 0;
+  /** a page read that failed mid-reading (a page, a thumbnail): a range chunk refused because the session ended or the
+      account was restricted shows the same screen as at open. pdf.js passes the status of a refused chunk on; when it
+      does not, one session check (at a time) tells. */
+  const asking = useRef(false);
+  const onReadFail = useCallback((e: unknown) => {
+    const a = pdfAccess(e);
+    if (a === 'signin' || a === 'restricted') { setDenied(a); return; }
+    if (asking.current) return;
+    asking.current = true;
+    void checkFiles().then(x => { if (x !== 'ok') setDenied(x); }).finally(() => { asking.current = false; });
+  }, []);
   const [loaded, setLoaded] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [sizes, setSizes] = useState<Record<number, [number, number]>>({});
@@ -537,7 +548,7 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
       <div className="rd-body">
         {mode === 'page' && doc ? (
           <nav className="rd-side" data-open={thumbs ? '1' : '0'} aria-label={tt('Беттер', 'Страницы')}>
-            <Thumbs doc={doc} pages={pages} current={pageNow} onPick={n => goPage(n)} label={n => tt(`${n}-бет`, `Страница ${n}`)} />
+            <Thumbs doc={doc} pages={pages} current={pageNow} onFail={onReadFail} onPick={n => goPage(n)} label={n => tt(`${n}-бет`, `Страница ${n}`)} />
           </nav>
         ) : null}
 
@@ -557,7 +568,7 @@ function BookReader({ id, session }: { id: string; session: DeviceSession }) {
                     <PageView key={n} doc={doc} page={n} scale={scale} w={w} h={h} top={layout.tops[n - 1]} marks={byPage.get(n) ?? []}
                       tool={tool} penColor={penColor} bookmarked={shown.some(m => m.kind === 'bookmark' && m.page === n)}
                       search={panel === 'search' ? searched : ''} flash={flash} label={tt(`${n}-бет`, `Страница ${n}`)} noteLabel={tt('Жазба', 'Заметка')}
-                      onSize={onSize} onText={onText} onSelect={onSelect} onInk={onInk} onErase={onErase} onNoteAt={onNoteAt} onOpenMark={openMark} onPlace={placeRects} />
+                      onSize={onSize} onText={onText} onSelect={onSelect} onInk={onInk} onErase={onErase} onNoteAt={onNoteAt} onOpenMark={openMark} onPlace={placeRects} onFail={onReadFail} />
                   );
                 })}
               </div>
@@ -829,7 +840,7 @@ function MarkDialog({ dialog, marks, onClose, onNote, onDelete, onCard, onMakeCa
 }
 
 /** the desktop sidebar of page pictures: each one is drawn when it scrolls into view */
-function Thumbs({ doc, pages, current, onPick, label }: { doc: PDFDocumentProxy; pages: number; current: number; onPick: (n: number) => void; label: (n: number) => string }) {
+function Thumbs({ doc, pages, current, onPick, onFail, label }: { doc: PDFDocumentProxy; pages: number; current: number; onPick: (n: number) => void; onFail: (e: unknown) => void; label: (n: number) => string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = ref.current;
@@ -850,12 +861,12 @@ function Thumbs({ doc, pages, current, onPick, label }: { doc: PDFDocumentProxy;
           cv.width = v2.width; cv.height = v2.height;
           const ctx = cv.getContext('2d');
           if (ctx) await pg.render({ canvasContext: ctx, viewport: v2 }).promise;
-        } catch { /* skip */ }
+        } catch (err) { if ((err as { name?: string })?.name !== 'RenderingCancelledException') onFail(err); }
       }
     }, { root: root.parentElement, rootMargin: '400px 0px' });
     root.querySelectorAll('[data-n]').forEach(el => io.observe(el));
     return () => io.disconnect();
-  }, [doc, pages]);
+  }, [doc, pages, onFail]);
   useEffect(() => { ref.current?.querySelector(`[data-n="${current}"]`)?.scrollIntoView({ block: 'nearest' }); }, [current]);
   return (
     <div ref={ref}>

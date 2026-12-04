@@ -2,9 +2,11 @@
    the edge Caddy asks GET /api/auth/files (forward_auth) before it serves a file, and answers 401 without a session
    (docs/READER.md «Файлдарға кіру»). A cookie session goes with every same-origin request by itself (a plain link,
    pdf.js, <img>). The Telegram Mini App's session is a Bearer token kept in memory (lib/account.ts), which the browser
-   never adds on its own, so: pdf.js and the text JSON send it as a header (fileHeaders), a figure is fetched into a
-   blob URL, and a download goes through fetch + blob. With a cookie session a download stays a plain browser download
-   (streamed, nothing held in memory) after a cheap check that the session is still alive. */
+   never adds on its own, so: pdf.js and the text JSON send it as a header (fileHeaders) and a figure is fetched into a
+   blob URL. A download stays a plain browser download (streamed, nothing held in memory) whenever the cookie works,
+   after a cheap check that the session is still alive; a Mini App sign-in sets the cookie too (backend startSession),
+   so the Bearer token is the fallback only when the WebView does not keep it. Then the file goes through fetch + blob,
+   held in memory, so only up to BLOB_MAX: a book is up to ~470 MB, which a phone WebView does not survive. */
 import { authHeaders } from '@/lib/account';
 
 /** the session check the edge Caddy asks too (backend/internal/auth/files.go) */
@@ -49,6 +51,12 @@ export async function checkFiles(f: typeof fetch = (...a) => fetch(...a), header
   }
 }
 
+/** the largest file a Bearer-only session downloads through memory (fetch + blob); a larger one gets 'too-big' */
+export const BLOB_MAX = 50 * 1024 * 1024;
+
+/** what a download came to: FileAccess, or 'too-big' (Bearer-only session, the file is over BLOB_MAX) */
+export type DownloadResult = FileAccess | 'too-big';
+
 export interface DownloadDeps {
   fetch: typeof fetch;
   headers: Record<string, string>;
@@ -71,23 +79,52 @@ function browserDeps(): DownloadDeps {
   };
 }
 
+/** Read a response body into a Blob, at most max bytes: null (and the read cancelled) when the file is larger, by its
+    Content-Length or, without one (a compressed or chunked answer), by the bytes read so far. */
+export async function readCapped(r: Response, max: number): Promise<Blob | null> {
+  const len = Number(r.headers.get('content-length'));
+  if (len > max) { void r.body?.cancel().catch(() => {}); return null; }
+  if (!r.body) return r.blob();
+  const reader = r.body.getReader();
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { void reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  return new Blob(parts as BlobPart[], { type: r.headers.get('content-type') || '' });
+}
+
 /** Download a library file for a signed-in student. 'signin' = the session ran out (show the sign-in prompt),
-    'restricted' = the account is restricted, 'error' = the file could not be fetched. The cookie path's check is only
-    for a friendly answer: a check that fails otherwise (no network, an older API) still starts the download, and the
-    server decides. */
-export async function downloadFile(url: string, deps: DownloadDeps = browserDeps()): Promise<FileAccess> {
+    'restricted' = the account is restricted, 'error' = the file could not be fetched, 'too-big' = only the Bearer token
+    works here and the file is over BLOB_MAX (offer the Telegram post instead). The check is only for a friendly
+    answer: a check that fails otherwise (no network, an older API) still starts the download, and the server decides.
+    With a Bearer session the check goes first WITHOUT the header: a 204 means the cookie works (a Mini App sign-in
+    sets it too) and the browser downloads the file itself. Telegram.WebApp.downloadFile is not used: the Telegram
+    client fetches the URL on its own, without the WebView's cookie or our header, and /files would answer 401. */
+export async function downloadFile(url: string, deps: DownloadDeps = browserDeps()): Promise<DownloadResult> {
   const name = fileNameOf(url);
   try {
-    if (deps.headers.authorization) {
-      const r = await deps.fetch(url, { headers: deps.headers, credentials: 'same-origin' });
-      const a = accessOf(r.status);
+    if (!deps.headers.authorization) {
+      const a = await checkFiles(deps.fetch, {});
       if (a !== 'ok') return a;
-      deps.save(deps.blobUrl(await r.blob()), name);
+      deps.save(url, name);
       return 'ok';
     }
-    const a = await checkFiles(deps.fetch, deps.headers);
+    // a Bearer session: does the cookie work in this WebView too? Only a clear 2xx says so.
+    const viaCookie = await deps.fetch(FILES_CHECK, { credentials: 'same-origin', cache: 'no-store', headers: {} }).then(r => accessOf(r.status), () => 'error' as const);
+    if (viaCookie === 'ok') { deps.save(url, name); return 'ok'; }
+    if (viaCookie === 'restricted') return viaCookie;
+    // no cookie here (401, or no clear answer): the file comes through memory with the Bearer token, up to BLOB_MAX
+    const r = await deps.fetch(url, { headers: deps.headers, credentials: 'same-origin' });
+    const a = accessOf(r.status);
     if (a !== 'ok') return a;
-    deps.save(url, name);
+    const b = await readCapped(r, BLOB_MAX);
+    if (!b) return 'too-big';
+    deps.save(deps.blobUrl(b), name);
     return 'ok';
   } catch {
     return 'error';

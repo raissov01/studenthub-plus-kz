@@ -40,6 +40,8 @@ interface Props {
   onNoteAt: (page: number, x: number, y: number) => void;
   onOpenMark: (m: Mark) => void;
   onPlace: (m: Mark, rects: NRect[]) => void;
+  /** reading or drawing the page failed (not a cancel): a range chunk the server refused once the session ended */
+  onFail?: (e: unknown) => void;
 }
 
 let penSeen = false;
@@ -90,7 +92,7 @@ function PageViewImpl(p: Props) {
   const [hits, setHits] = useState<NRect[]>([]);
   const [placed, setPlaced] = useState<Record<string, NRect[]>>({});
   const cssW = p.w * p.scale, cssH = p.h * p.scale;
-  const { doc, page, scale, onSize, onText } = p;
+  const { doc, page, scale, onSize, onText, onFail } = p;
 
   // canvas + text layer, re-rendered (after a short pause) when the zoom changes
   useEffect(() => {
@@ -132,11 +134,13 @@ function PageViewImpl(p: Props) {
         onText(page, chars >= 20);
         setTextReady(n => n + 1);
       } catch (e) {
-        if ((e as { name?: string })?.name !== 'RenderingCancelledException') console.warn('reader: page', page, e);
+        if ((e as { name?: string })?.name === 'RenderingCancelledException') return;
+        console.warn('reader: page', page, e);
+        if (live) onFail?.(e);
       }
     }, 60);
     return () => { live = false; clearTimeout(t); task?.cancel(); tl?.cancel(); };
-  }, [doc, page, scale, onSize, onText]);
+  }, [doc, page, scale, onSize, onText, onFail]);
 
   // search hits and text-mode highlights placed on this page (from the text layer once it is there)
   const { search, marks, onPlace } = p;

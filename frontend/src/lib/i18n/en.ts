@@ -6484,4 +6484,6 @@ export const EN: Record<string, string> = {
   "Файлдарды жүктеу және оқу үшін аккаунтқа кіріңіз. Тізімді кірмей-ақ қарай аласыз.": "Sign in to download and read the files. You can browse the list without signing in.",
   "Файлды жүктеу мүмкін болмады. Қайталап көріңіз.": "Could not download the file. Please try again.",
   "Қайта кіріңіз": "Sign in again",
+  "Файл тым үлкен (50 МБ-тан асады), оны мұнда жүктеу мүмкін емес. Telegram-дағы постан ашыңыз.": "The file is too big (over 50 MB) to download here. Open it from the Telegram post.",
+  "Файл тым үлкен (50 МБ-тан асады), оны мұнда жүктеу мүмкін емес.": "The file is too big (over 50 MB) to download here.",
 };

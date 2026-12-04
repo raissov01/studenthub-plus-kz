@@ -58,7 +58,7 @@ function FileCard({ f, reader }: { f: FileItem; reader: boolean }) {
               {reader && bookIdOf(e) ? <> · {acc.user
                 ? <ViewLink to={'read:' + bookIdOf(e)} className="read-link">{tt('Оқу', 'Читать')}</ViewLink>
                 : <a className="read-link" href={'/read/' + bookIdOf(e)} onClick={ev => { ev.preventDefault(); signIn(); }}>{tt('Оқу', 'Читать')}</a>}</> : null}
-              {fileUrl(e) ? <> · <FileLink url={fileUrl(e)!} onSignIn={signIn}>{tt('Жүктеу', 'Скачать')}{e.size ? ` (${e.size})` : ''}</FileLink></> : null}
+              {fileUrl(e) ? <> · <FileLink url={fileUrl(e)!} telegram={telegramUrl(f)} onSignIn={signIn}>{tt('Жүктеу', 'Скачать')}{e.size ? ` (${e.size})` : ''}</FileLink></> : null}
             </li>
           ))}
         </ul>
