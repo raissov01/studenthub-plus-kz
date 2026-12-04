@@ -34,7 +34,7 @@ API: [api/coworking.md](./api/coworking.md). Хабарлама (Telegram, push,
 - Болдырмау: тек иесі, мәртебе `booked` не `checked_in` және `now < ends_at` болса. Келіп, ерте кетсе де болдырады (орын босайды).
 - Белсенді емес коворкинг не орынды брондауға болмайды (404 `seat_not_found`); QR беті де 404.
 - Бір студент бір Алматы күніне: бір ғана белсенді (`booked`/`checked_in`) бронь **және** барлығы ең көбі 3 брондау
-  (кез келген мәртебе: болдырылған мен келмегендер де саналады) — әйтпесе `409 daily_limit`. Бұл «брондап, болдырып,
+  (кез келген мәртебе: студент болдырғандар мен келмегендер де саналады, әкімші болдырғандары — жоқ) — әйтпесе `409 daily_limit`. Бұл «брондап, болдырып,
   қайта брондау» арқылы орынды күні бойы ұстап тұруды тоқтатады. Санау race-safe: транзакцияда студент+күн бойынша
   `pg_advisory_xact_lock`.
 - Сол күні келмеген (`no_show`) броньы бар студент сол күнге қайта брондай алмайды — `409 no_show_limit` (басқа
@@ -43,12 +43,18 @@ API: [api/coworking.md](./api/coworking.md). Хабарлама (Telegram, push,
 - Адам саны 1..`capacity`. Өріс жіберілмесе — 1.
 - Әкімші орынды не коворкингті белсенсіз етсе (PUT `active:false`), soft-өшірсе, не жұмыс уақытын өзгертсе — сол
   транзакцияда аяқталмаған белсенді броньдар (уақыт өзгергенде — тек жаңа уақытқа сыймайтындары) `cancelled` болады,
-  әрқайсысына `audit_log` (`coworking_booking_cancel`, `reason`), жауапта `cancelled_bookings`. Мерзімі өтіп кеткен
+  әрқайсысына `audit_log` (`coworking_booking_cancel`, `reason`), жауапта `cancelled_bookings`.
+- `rotate-qr` сол транзакцияда орынның аяқталмаған расталмаған (`booked`) броньдарын болдырады (ескі QR-мен растай
+  алмай, келмеу болып `no_show_limit`-ке түспес үшін); `checked_in` броньдар қалады.
+- Әкімші болдырған броньдар (`cancelled_by_admin = true`: жеке болдыру, белсенсіздендіру, soft-өшіру, уақыт өзгерісі,
+  `rotate-qr`) студенттің күніне 3 брондау санына кірмейді. Студентке бұл жалауша көрсетілмейді, бронь жай `cancelled`. Мерзімі өтіп кеткен
   (іс жүзінде келмеген) `booked` жолдар болдырылмайды.
-- Бәсеке: `createBooking` орын мен коворкинг жолын `FOR SHARE` оқиды, әкімші өзгерісі оларды `FOR UPDATE` құлыптайды —
-  сыйымдылық өзгерісі, белсенсіздендіру не уақыт өзгерісі жаңа броньмен араласпайды. Check-in орын жолын `FOR NO KEY
-  UPDATE` құлыптайды: `booked → checked_in` exclusion constraint-ті қайта тексереді, бұл рет болмаса check-in мен сол
-  орынға жаңа бронь бір-бірін deadlock-қа кіргізуі мүмкін (тестте ұсталды).
+- Құлыптар реті: орын → студент+күн → бронь жолдары. `createBooking` орын жолын `FOR NO KEY UPDATE` (бір орынға
+  жазатындардың бәрі кезекпен өтеді; өзімен үйлесетін `FOR SHARE` кезінде екі жаңа бронь бір-бірінің exclusion
+  тексерісін күтіп deadlock-қа кіретін), коворкинг жолын `FOR SHARE` алады; сосын студент+күн advisory lock, содан
+  кейін ғана мерзімі өткен жолдарды `no_show` ету. Check-in да алдымен орынды `FOR NO KEY UPDATE` құлыптайды. Әкімші
+  өзгерістері орынды не коворкингті `FOR UPDATE` құлыптайды. Қорғаныс: `40P01` болса транзакция бір рет қайталанады,
+  тағы болса `409 seat_taken` (ешқашан 500 емес).
 - Брондау үшін деректерді өңдеуге келісім керек (`403 consent_required`, басқа фичалардағыдай).
 
 ### Қос брондау мүмкін емес — дерекқор деңгейінде
@@ -82,7 +88,7 @@ partial unique index (`23505` → `409 daily_limit`). Go алдын ала да 
 |---|---|
 | `coworking_spaces` | `id`, `slug` (unique, `^[a-z0-9][a-z0-9-]{1,47}$`), `name_kk`, `name_ru`, `name_en?`, `location` (еркін мәтін: корпус, қабат), `open_hour` 0..23, `close_hour` 1..24 (`open < close`), `layout_w`/`layout_h` (сызба өлшемі, әдепкі 1000×600), `active`, `created_at` |
 | `coworking_seats` | `id`, `space_id`, `label` (коворкинг ішінде unique, 1..20), `capacity` 1\|2, `x`,`y`,`w`,`h` (сызбадағы тіктөртбұрыш), `has_socket`, `qr_token` (unique), `active` |
-| `coworking_bookings` | `id`, `seat_id`, `user_id`, `starts_at`, `ends_at`, `booking_date` (starts_at-тың Алматы күні), `party_size`, `status` (`booked`\|`checked_in`\|`cancelled`\|`no_show`), `checkin_deadline`, `checked_in_at`, `cancelled_at`, `created_at` |
+| `coworking_bookings` | `id`, `seat_id`, `user_id`, `starts_at`, `ends_at`, `booking_date` (starts_at-тың Алматы күні), `party_size`, `status` (`booked`\|`checked_in`\|`cancelled`\|`no_show`), `checkin_deadline`, `checked_in_at`, `cancelled_at`, `cancelled_by_admin` (тек әкімшіге/ішкі), `created_at` |
 
 API-де `status` «қазіргі» мәні: мерзімі өткен, бірақ кестеде әлі `booked` жол `no_show` болып көрінеді.
 

@@ -88,8 +88,8 @@
 | `422 invalid_time` | толық сағат емес, `hours` 1/2 емес, жұмыс уақытынан тыс, бірінші сағаты өтіп кеткен, бүгіннен бұрын не 6 күннен әрі, RFC 3339 емес |
 | `422 invalid_party` | `party_size` < 1 не > `capacity` |
 | `409 no_show_limit` | сол Алматы күні келмеген (`no_show`) броньыңыз бар |
-| `409 daily_limit` | сол күні белсенді броньыңыз бар, не сол күнге 3 бронь жасалып қойған (кез келген мәртебе) |
-| `409 seat_taken` | уақыт басқа белсенді броньмен қиылысады |
+| `409 daily_limit` | сол күні белсенді броньыңыз бар, не сол күнге 3 бронь жасалып қойған (кез келген мәртебе; әкімші болдырғандары саналмайды) |
+| `409 seat_taken` | уақыт басқа белсенді броньмен қиылысады (сирек дерекқор deadlock-ы бір қайталаудан соң да болса — осы код) |
 
 Тексеру реті: `seat_not_found` → `invalid_time` → `invalid_party` → `no_show_limit` → `daily_limit` → `seat_taken`.
 
@@ -151,14 +151,16 @@
 | `POST /api/admin/coworking/spaces/{id}/seats` | `label`, `capacity`, `x`, `y`, `w`, `h` міндетті; `has_socket`, `active` | `201 {"seat":AdminSeat}`; `404 not_found`, `409 label_taken` |
 | `PUT /api/admin/coworking/seats/{id}` | жіберілген өрістер ғана | `{"seat":AdminSeat,"cancelled_bookings":n}`; `409 label_taken`; `capacity: 1` болашақтағы 2 адамдық бронь бар кезде → `409 seat_has_bookings` |
 | `DELETE /api/admin/coworking/seats/{id}` | | `{"ok":true,"soft":bool,"cancelled_bookings":n}` — брондары болса `active=false` |
-| `POST /api/admin/coworking/seats/{id}/rotate-qr` | | `{"qr_token":"…","seat":AdminSeat}` — ескі token бірден жарамсыз |
+| `POST /api/admin/coworking/seats/{id}/rotate-qr` | | `{"qr_token":"…","seat":AdminSeat,"cancelled_bookings":n}` — ескі token бірден жарамсыз; аяқталмаған расталмаған броньдар болдырылады, `checked_in` қалады |
 | `GET /api/admin/coworking/bookings?space_id=&date=` | `space_id` міндетті; `date` әдепкі бүгін (± 1 жыл) | `{"date":"…","bookings":[AdminBooking]}` — сол күннің барлық броньы, кез келген мәртебе |
 | `POST /api/admin/coworking/bookings/{id}/cancel` | | `{"booking":<Booking>}`; `404 not_found`, `409 not_cancellable`; `audit_log` |
 
 `cancelled_bookings` — сол транзакцияда болдырылған аяқталмаған белсенді броньдар саны (жоқ болса `0`): орын не
-коворкинг `active:false` болғанда не soft-өшірілгенде — бәрі; `open_hour`/`close_hour` өзгергенде — жаңа уақытқа
+коворкинг `active:false` болғанда не soft-өшірілгенде — бәрі; `rotate-qr` кезінде — орынның расталмаған (`booked`) броньдары; `open_hour`/`close_hour` өзгергенде — жаңа уақытқа
 (өз күнінің `open..close` аралығына) сыймайтындары. Әрқайсысына `audit_log` `coworking_booking_cancel` (`reason`:
-`seat_inactive`, `seat_deleted`, `space_inactive`, `space_deleted`, `hours_changed`). Студентке хабарлама жіберілмейді.
+`seat_inactive`, `seat_deleted`, `space_inactive`, `space_deleted`, `hours_changed`, `qr_rotated`). Мұндай броньдар
+(және `POST /bookings/{id}/cancel`) әкімші болдырған деп белгіленеді, студенттің күніне 3 брондау санына кірмейді;
+студентке тек `status: "cancelled"` көрінеді. Студентке хабарлама жіберілмейді.
 
 Шектеулер: `slug` `^[a-z0-9][a-z0-9-]{1,47}$`; `name_kk`/`name_ru` 2..120, `name_en` бос не 2..120; `location` ≤ 200;
 `open_hour` 0..23, `close_hour` 1..24, `open_hour < close_hour`; `layout_w`/`layout_h` 100..5000 (әдепкі 1000×600);
