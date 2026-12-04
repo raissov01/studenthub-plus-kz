@@ -796,7 +796,7 @@ func (e *v2Turn) historyAnswer(lang string) string {
 	voice := false
 	for _, r := range e.replies {
 		if r.Video != nil {
-			parts = append(parts, howtoNote(r.Video.Key)) // the note, never the caption or the bytes
+			parts = append(parts, howtoNote(r.Video.Key, lang)) // the note, never the text, the caption or the bytes
 			continue
 		}
 		if t := strings.TrimSpace(r.Text); t != "" {

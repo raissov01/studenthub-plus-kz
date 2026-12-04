@@ -514,27 +514,36 @@ Compose айнымалысы (`docker/.env`): `GYLYM_WA_NETWORK` — ортақ 
 ## Нұсқаулық видеолар (`WA_HOWTO_VIDEOS`)
 
 Біреу «қалай істейді?» деп сұраса (ботты топқа қосу, сессия кестесін сұрау, топтағы сабақ кестесі, сайтта квиз жасау),
-агент `howto_video(topic)` құралымен 30 секундтық видео жібереді, астында бір жолдық жазуы бар. Әдепкіде ӨШІК.
+агент `howto_video(topic)` құралымен қысқа видео жібереді, астында бейтарап бір жолдық жазуы бар. Әдепкіде ӨШІК.
 
-- Тақырыптар (файл аты = `<topic>.mp4`): `add_to_group`, `exam_schedule`, `class_timetable`, `make_quiz`.
-- Құрал тек жалауша қосулы және файл бар болса ұсынылады (≤ 16 МБ, `video/mp4`); файл жоқ болса — кәдімгі мәтін жауап.
-- Бір чатқа бір видео 6 сағатта бір рет; қайталанса агент мәтінмен «видео жоғарыда» дейді. Жады мен тарихқа тек
-  «[видеонұсқаулық: …]» жазылады, логта тек кілт пен көлем.
+- Тақырыптар (файл аты): `add_to_group`, `exam_schedule`, `class_timetable`, `make_quiz` → `<topic>.mp4`
+  (≤ 8 МБ, `video/mp4`, 16:9 1920×1080) және міндетті емес `<topic>.jpg` превью (≤ 100 КБ).
+- Құрал тек жалауша қосулы және mp4 бар болса ұсынылады; файл жоқ болса — кәдімгі мәтін жауап.
+- Жауаптың `text` өрісі — тақырыптың 1–2 жолдық мәтін жауабы. Жаңа wabot видеоны жібере алмаса, сол мәтінді
+  жібереді (топта сұрақты цитаталап); ескі wabot `video` өрісін білмейді, тек сол мәтінді жібереді.
+- Бір чатқа бір видео 6 сағатта бір рет; қайталанса агент қысқа мәтінмен жауап береді. Жады мен тарихқа тек
+  «[видеонұсқаулық: …]» (жауап тілінде) жазылады, логта тек кілт пен көлем.
 - Видео API-дан wabot-қа JSON ішінде (base64) барады, `document`/`audio` сияқты; wabot контейнеріне том керек емес.
+- Том `docker/docker-compose.yml`-да: `${STUDENTHUB_HOWTO:-/opt/studenthub/files/wa-howto}` → `/app/howto:ro`,
+  `WA_HOWTO_DIR=/app/howto`.
 
-Серверге қою және қосу:
+Қосу реті:
 
-```bash
-ssh <server> 'mkdir -p /opt/studenthub/files/wa-howto'
-cd /home/midoriya/siva-howto-1204/out
-scp siva-howto-1-topqa-kosu.mp4     <server>:/opt/studenthub/files/wa-howto/add_to_group.mp4
-scp siva-howto-2-sessiya-kestesi.mp4 <server>:/opt/studenthub/files/wa-howto/exam_schedule.mp4
-scp siva-howto-3-sabak-kestesi.mp4  <server>:/opt/studenthub/files/wa-howto/class_timetable.mp4
-scp siva-howto-4-kviz-jasau.mp4     <server>:/opt/studenthub/files/wa-howto/make_quiz.mp4
-ssh <server> 'chmod 755 /opt/studenthub/files/wa-howto && chmod 644 /opt/studenthub/files/wa-howto/*.mp4'
-```
+1. Серверде каталог пен файлдар (видеолар git-те жоқ, ноутбуктан көшіріледі):
 
-Том `docker/docker-compose.yml`-да (`/opt/studenthub/files/wa-howto` → `/app/howto:ro`, `WA_HOWTO_DIR=/app/howto`).
-Деплой реті: алдымен **wabot** (жаңа транспорт видеоны жібере алады), сосын **api**, соңында
-`/opt/studenthub/.env`-ке `WA_HOWTO_VIDEOS=true` қосып, api-ды қайта көтеру. Жалауша ескі wabot тұрғанда қосылса,
-пайдаланушыға видеосыз тек жазуы барады.
+   ```bash
+   ssh <server> 'mkdir -p /opt/studenthub/files/wa-howto && chmod 755 /opt/studenthub/files/wa-howto'
+   scp <1-топқа-қосу>.mp4     <server>:/opt/studenthub/files/wa-howto/add_to_group.mp4
+   scp <2-сессия-кестесі>.mp4 <server>:/opt/studenthub/files/wa-howto/exam_schedule.mp4
+   scp <3-сабақ-кестесі>.mp4  <server>:/opt/studenthub/files/wa-howto/class_timetable.mp4
+   scp <4-квиз-жасау>.mp4     <server>:/opt/studenthub/files/wa-howto/make_quiz.mp4
+   ssh <server> 'chmod 644 /opt/studenthub/files/wa-howto/*'
+   ```
+
+2. **wabot**-ты деплойлау (жаңа транспорт).
+3. **api**-ды деплойлау, жалауша әлі ӨШІК.
+4. Томды тексеру: `docker exec studenthub-api ls -l /app/howto` — төрт файл көрінуі керек.
+5. `/opt/studenthub/.env`-ке `WA_HOWTO_VIDEOS=true` қосып, тек api-ды қайта көтеру (`docker compose up -d api`).
+
+Кері қайтару: алдымен `WA_HOWTO_VIDEOS=false` қойып, api-ды қайта көтеру; содан кейін ғана бейнелерді немесе
+образдарды қайтару.

@@ -49,18 +49,23 @@ type Audio struct {
 	Seconds uint32 `json:"seconds"`
 }
 
-// Video is a how-to clip (mirrors backend/internal/wabot.Video); only Key and the size are logged.
+// Video is a how-to clip (mirrors backend/internal/wabot.Video); only Key and the size are logged. The reply's Text is
+// the plain answer, sent alone when the video cannot be.
 type Video struct {
 	Key     string `json:"key"`
+	Caption string `json:"caption,omitempty"`
 	Mime    string `json:"mime"`
 	Data    []byte `json:"data"`
 	Seconds uint32 `json:"seconds,omitempty"`
+	Width   uint32 `json:"width,omitempty"`
+	Height  uint32 `json:"height,omitempty"`
+	Thumb   []byte `json:"thumb,omitempty"`
 }
 
 // Outgoing is one message to send to a chat.
 type Outgoing struct {
 	Audio       *Audio
-	Video       *Video // sent with Text as its caption
+	Video       *Video // sent with Video.Caption; Text is not sent with it
 	ID          string // stable outbox delivery id across retries
 	Text        string
 	Document    *Document

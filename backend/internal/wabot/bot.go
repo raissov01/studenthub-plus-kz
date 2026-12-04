@@ -63,7 +63,7 @@ type Reply struct {
 	Audio       *Audio    `json:"audio,omitempty"`
 	Text        string    `json:"text,omitempty"`
 	Document    *Document `json:"document,omitempty"`
-	Video       *Video    `json:"video,omitempty"` // a how-to clip (howto.go); Text is its caption
+	Video       *Video    `json:"video,omitempty"` // a how-to clip (howto.go); Text is the plain answer sent if the video cannot be
 	Quote       bool      `json:"quote,omitempty"`
 }
 
