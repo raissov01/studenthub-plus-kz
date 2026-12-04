@@ -150,7 +150,8 @@ func TestV2ExamToolIgnoresUserGuardsOnTheModelRequest(t *testing.T) {
 		useLiveMemory(t)
 		ask := useExamAsk(t)
 		useModel(t, callStep("exam_schedule", `{"request":"`+c.request+`","code":"`+c.code+`"}`))
-		out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, сессия кестесі қандай?"))
+		// in a group the code must be in the user's current message (a code only the model knows is not used)
+		out := Handle(context.Background(), s, groupIn(nextChat(true), nextChat(false), "Сива, "+c.want+" сессия кестесі қандай?"))
 		if got := ask.got(); len(got) != 1 || got[0] != c.want || len(out) != 1 || !strings.Contains(out[0].Text, c.want) {
 			t.Fatalf("%+v: lookups %v replies %+v", c, got, out)
 		}
@@ -209,14 +210,69 @@ func TestV2GroupExamCodeFollowUp(t *testing.T) {
 	if m2.calls() != 1 || len(out) != 1 {
 		t.Fatalf("a used marker continued again: %+v calls=%d", out, m2.calls())
 	}
-	// C: the code that worked is known: an exam request without a code needs no question
-	if !strings.Contains(m2.allText(0), "Known group code in this chat: 06-057-25-02") {
-		t.Fatalf("known code state line missing:\n%s", m2.allText(0))
+	// C: in a group a code somebody gave earlier is never reused: the model is not told about it
+	if strings.Contains(m2.allText(0), "06-057-25-02 (exam_schedule uses it") {
+		t.Fatalf("a remembered code was offered to the model in a group:\n%s", m2.allText(0))
 	}
+}
+
+// In a mixed group a code given earlier is not reused: neither the server's memory, nor a code the model takes from the
+// history (in code or in request). Only the current message's code or the group's bound timetable code answer directly.
+func TestV2GroupExamNeverReusesAnEarlierCode(t *testing.T) {
+	s := v2env(t, true)
+	noCooldown(t)
+	useLiveMemory(t)
+	ask := useExamAsk(t)
+	g, who, other := nextChat(true), nextChat(false), nextChat(false)
+	asked := func(out []Reply) bool { return len(out) == 1 && strings.Contains(out[0].Text, "Қай топтың") }
+	// ask → question; code → schedule
 	useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі"}`))
-	out = Handle(context.Background(), s, groupIn(g, who, "Сива, сессия кестесін тағы көрсетші"))
-	if len(out) != 1 || strings.Contains(out[0].Text, "Қай топтың") || len(ask.got()) != 2 {
-		t.Fatalf("known code not used: %+v lookups %v", out, ask.got())
+	if out := Handle(context.Background(), s, groupIn(g, who, "Сива, сессия кестесі")); !asked(out) {
+		t.Fatalf("first ask: %+v", out)
+	}
+	out := Handle(context.Background(), s, groupIn(g, who, "Сива, 06-057-25-02"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "Сессия кестесі: 06-057-25-02") {
+		t.Fatalf("code answer: %+v", out)
+	}
+	// again without a code: the question again, whatever the model passes from the history
+	for i, step := range []string{
+		`{"request":"сессия кестесі"}`,
+		`{"request":"сессия кестесі","code":"06-057-25-02"}`,
+		`{"request":"06-057-25-02 тобының сессия кестесі"}`,
+	} {
+		m := useModel(t, callStep("exam_schedule", step))
+		out = Handle(context.Background(), s, groupIn(g, who, "Сива, сессия кестесі"+strings.Repeat("!", i)))
+		if !asked(out) || len(ask.got()) != 1 {
+			t.Fatalf("%s: an earlier code was reused: %+v lookups %v", step, out, ask.got())
+		}
+		if strings.Contains(m.allText(0), "Known group code") {
+			t.Fatalf("a remembered code was offered to the model:\n%s", m.allText(0))
+		}
+	}
+	// the pending marker of the last question still makes the bare code answer directly
+	out = Handle(context.Background(), s, groupIn(g, who, "Сива, 01-077-26-24"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "Сессия кестесі: 01-077-26-24") {
+		t.Fatalf("bare code after the question: %+v", out)
+	}
+	// an explicit code in the current message answers directly (also when the model passes it)
+	useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі","code":"06-057-25-02"}`))
+	out = Handle(context.Background(), s, groupIn(g, who, "Сива, 06-057-25-02 сессия кестесі"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "Сессия кестесі: 06-057-25-02") {
+		t.Fatalf("explicit code: %+v", out)
+	}
+	// a code in the replied-to message counts as part of the current message
+	useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі","code":"01-077-26-24"}`))
+	in := groupIn(g, who, "Сива, осының сессия кестесі")
+	in.QuotedText = "біздің топ 01-077-26-24"
+	out = Handle(context.Background(), s, in)
+	if len(out) != 1 || !strings.Contains(out[0].Text, "Сессия кестесі: 01-077-26-24") {
+		t.Fatalf("quoted code: %+v", out)
+	}
+	// another sender is unaffected: asked, not given anybody's code
+	useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі","code":"06-057-25-02"}`))
+	n := len(ask.got())
+	if out = Handle(context.Background(), s, groupIn(g, other, "Сива, сессия кестесі")); !asked(out) || len(ask.got()) != n {
+		t.Fatalf("another sender: %+v lookups %v", out, ask.got())
 	}
 }
 
@@ -309,10 +365,19 @@ func TestV2GroupTimetableCodeIsTheKnownExamCode(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = gtExec(context.Background(), `delete from wa_group_timetable where group_hash = $1`, hash) })
 	_ = db.QueryRow
-	useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі"}`))
+	m := useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі"}`))
 	out := Handle(context.Background(), s, groupIn(g, who, "Сива, сессия кестесі қашан шығады?"))
 	if len(out) != 1 || strings.Contains(out[0].Text, "Қай топтың") || len(ask.got()) != 1 || ask.got()[0] != "06-057-25-02" {
 		t.Fatalf("replies %+v lookups %v", out, ask.got())
+	}
+	if !strings.Contains(m.allText(0), "06-057-25-02") {
+		t.Fatalf("the bound code was not told to the model:\n%s", m.allText(0))
+	}
+	// the bound code stays the default; a code the model takes from the history does not replace it
+	useModel(t, callStep("exam_schedule", `{"request":"сессия кестесі","code":"01-077-26-24"}`))
+	out = Handle(context.Background(), s, groupIn(g, nextChat(false), "Сива, сессия кестесі"))
+	if got := ask.got(); len(out) != 1 || len(got) != 2 || got[1] != "06-057-25-02" {
+		t.Fatalf("bound code default: %+v lookups %v", out, got)
 	}
 }
 
@@ -356,7 +421,13 @@ func TestExamToolDescriptionsSteerTheCode(t *testing.T) {
 			group = tl.Tool.Description
 		}
 	}
-	if !strings.Contains(exam, "earlier in the conversation") || !strings.Contains(group, "Never for the session or exams") {
-		t.Fatalf("descriptions:\n%s\n%s", exam, group)
+	if strings.Contains(exam, "earlier in the conversation") || !strings.Contains(exam, "current message") || !strings.Contains(group, "Never for the session or exams") {
+		t.Fatalf("group descriptions:\n%s\n%s", exam, group)
+	}
+	e.group = false
+	for _, tl := range e.toolSet(context.Background()) {
+		if tl.Tool.Name == "exam_schedule" && !strings.Contains(tl.Tool.Description, "earlier in the conversation") {
+			t.Fatalf("private description: %s", tl.Tool.Description)
+		}
 	}
 }

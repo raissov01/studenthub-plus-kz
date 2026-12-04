@@ -89,7 +89,7 @@ const (
 
 // examState is what the server keeps between turns about the exam schedule of one chat (private: in the agent thread;
 // group: per group and sender, in process): whether the bot just asked for the group code, and the last group code that
-// worked. A group code is public group data, not personal data.
+// worked (private only: a group never keeps it). A group code is public group data, not personal data.
 type examState struct {
 	AskedAt int64  `json:"askedAt,omitempty"` // unix seconds of the «which group?» question
 	Lang    string `json:"lang,omitempty"`    // the language of the request the question belongs to
@@ -108,13 +108,16 @@ func (x examState) known(now time.Time) string {
 	return ""
 }
 
-// examStateLines tell the model what the server knows: a pending code question and the group code of this chat.
-func examStateLines(pending bool, known string) []string {
+// examStateLines tell the model what the server knows: a pending code question and the group code of this chat (group:
+// only the group's bound timetable code).
+func examStateLines(pending bool, known string, group bool) []string {
 	var out []string
 	if pending {
 		out = append(out, "You asked for the group code for the exam schedule; a group code now continues that request via exam_schedule.")
 	}
-	if known != "" {
+	if known != "" && group {
+		out = append(out, "This group's own timetable code: "+known+" (exam_schedule uses it when the current message names no group).")
+	} else if known != "" {
 		out = append(out, "Known group code in this chat: "+known+" (exam_schedule uses it when the user names no other group).")
 	}
 	return out

@@ -172,7 +172,8 @@ type v2Turn struct {
 	memReq     *ContextRequest // the memory scope of this turn (private)
 	asked      string          // LastAsked after this turn: the paid-work quote, when it was shown
 	exam       *examState      // the chat's exam schedule state (private: the thread's; group: this sender's)
-	knownCode  string          // the group code the server knows for this chat (examKnownCode)
+	knownCode  string          // the group code the server knows for this chat (examKnownCode; group: only the bound code)
+	curText    string          // group: the user's current message as the model gets it (with a replied-to text)
 	clarified  bool            // a tool's reply was only a clarifying question (which group, which of several)
 	examFailed bool            // the exam lookup for a code failed (timeout, AI limit): the request stays retryable
 
@@ -326,8 +327,13 @@ func (e *v2Turn) toolSet(ctx context.Context) []chat.AgentTool {
 	}
 	add(tool("group_schedule", "Show the OFFICIAL ordinary class timetable of a university group by its code (like 06-057-25-02) for today or tomorrow. Public data: no account is needed. Never for the session or exams, and never when you just asked for a group code for the exam schedule (that code goes to exam_schedule). Not the user's personal timetable.",
 		map[string]any{"code": pStr("The group code, as the user wrote it."), "day": pEnum("Which day.", "today", "tomorrow")}, "code"), e.runGroupSchedule)
-	add(tool("exam_schedule", "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code, also one given earlier in the conversation. Not the class timetable.",
-		map[string]any{"request": pStr("The user's request."), "code": pStr("The group code like 06-057-25-02 if known from this conversation, else empty.")}, "request"), e.runExamSchedule)
+	examDesc, examCode := "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code, also one given earlier in the conversation. Not the class timetable.", "The group code like 06-057-25-02 if known from this conversation, else empty."
+	if e.group {
+		// a mixed group: a code somebody gave earlier is not this sender's group
+		examDesc, examCode = "Find the PUBLIC session/exam schedule of a university group (no account needed). Pass the group code only if it is in the current message; without one the server asks which group. Not the class timetable.", "The group code like 06-057-25-02 from the current message, else empty."
+	}
+	add(tool("exam_schedule", examDesc,
+		map[string]any{"request": pStr("The user's request."), "code": pStr(examCode)}, "request"), e.runExamSchedule)
 	add(tool("exam_calc", "Calculate an exam what-if: admission rating, the score needed on the exam for a target grade, from numbers the user gives. No personal records are read.",
 		map[string]any{"request": pStr("The user's calculation request with their numbers.")}, "request"), func(c context.Context, raw json.RawMessage) (chat.AgentToolResult, error) {
 		var a struct{ Request string }
@@ -592,14 +598,29 @@ func (e *v2Turn) runExamSchedule(ctx context.Context, raw json.RawMessage) (chat
 	if err := e.reserveOnce(ctx); err != nil {
 		return chat.AgentToolResult{}, err
 	}
-	code := examGroupCode(a.Code)
+	code := e.examArgCode(a.Code)
 	if code == "" {
-		code = examGroupCode(a.Request)
+		code = e.examArgCode(a.Request)
 	}
 	if code == "" {
 		code = e.knownCode
 	}
 	return e.examReply(ctx, code), nil
+}
+
+// examArgCode is the group code in a model-written argument. In a group it counts only when the user's current message
+// (with a replied-to text) has the same code or it is the group's bound code: a code from the history belongs to
+// whoever gave it, not to this request.
+func (e *v2Turn) examArgCode(arg string) string {
+	code := examGroupCode(arg)
+	if code == "" || !e.group {
+		return code
+	}
+	base := func(c string) string { return strings.SplitN(c, " ", 2)[0] }
+	if cur := examGroupCode(e.curText); cur != "" && base(cur) == base(code) || e.knownCode != "" && base(e.knownCode) == base(code) {
+		return code
+	}
+	return ""
 }
 
 // examReply runs the exam lookup for code ("" = ask which group) and records it in the chat's exam state.
@@ -944,7 +965,7 @@ func agentV2Private(ctx context.Context, s Settings, in Incoming, q, lang string
 		state = append(state, "The account is NOT linked: personal tools are unavailable; account_link_help explains linking. Quizzes and general help work without an account.")
 	}
 	state = append(state, worksStateLines(ctx, s, in)...)
-	state = append(state, examStateLines(thread.examPending, e.knownCode)...)
+	state = append(state, examStateLines(thread.examPending, e.knownCode, false)...)
 	if t := thread.Task; t.Kind == "quiz" {
 		state = append(state, fmt.Sprintf("Open quiz task: topic=%q total=%d parts=%d per_part=%d lang=%s source=%s waiting_for=%q. A new request on another subject replaces it.", clipRunes(t.Topic, 80), t.Total, t.Parts, t.PerPart, t.Lang, t.Source, thread.Waiting))
 	}
@@ -1236,10 +1257,12 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 	}
 	e := &v2Turn{s: s, in: in, q: q, lang: lang, group: true, thread: &agentThread{}, senderKey: snd}
-	// The sender's exam schedule state: a pending «which group?» lasts one turn (continued below or dropped), a code
-	// that worked is kept; written back whatever this turn ends with.
+	// The sender's exam schedule state: a pending «which group?» lasts one turn (continued below or dropped); written
+	// back whatever this turn ends with. A code that worked is never kept in a group (a mixed group: the next request
+	// may be for another group), so the only default is the group's own bound timetable code.
 	examKey := g + ":" + snd
 	exam := groupExamStates.load(examKey)
+	exam.Code, exam.CodeAt = "", 0
 	examPending, askedAt := exam.pending(time.Now()), exam.AskedAt
 	exam.AskedAt = 0
 	// A failed lookup (timeout, AI limit) leaves the request as it was: retryable and, if it was pending, still pending.
@@ -1250,13 +1273,16 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		}
 	}
 	e.exam = &exam
-	defer func() { groupExamStates.store(examKey, exam) }()
+	defer func() {
+		exam.Code, exam.CodeAt = "", 0
+		groupExamStates.store(examKey, exam)
+	}()
 	gt, _ := loadGT(ctx, g)
 	gtCode := ""
 	if gt != nil && gt.status == "active" {
 		gtCode = gt.code
 	}
-	e.knownCode = examKnownCode(exam, gtCode, nil)
+	e.knownCode = examGroupCode(gtCode)
 	if examPending && !hasImage {
 		if code, ok := examCodeAnswer(q); ok {
 			// The group code answers the bot's own «which group?» of the exam schedule: the exam lookup continues here,
@@ -1299,8 +1325,9 @@ func groupAgentV2(ctx context.Context, s Settings, in Incoming, q string, addres
 		state = append(state, "The sender is a group admin.")
 	}
 	state = append(state, worksStateLines(ctx, s, in)...)
-	state = append(state, examStateLines(examPending, e.knownCode)...)
-	res, err := e.run(ctx, chat.WAGroup, userWithQuote(userWithMaterial(q, image, true), in.QuotedText), actx, state, tone)
+	state = append(state, examStateLines(examPending, e.knownCode, true)...)
+	e.curText = userWithQuote(userWithMaterial(q, image, true), in.QuotedText)
+	res, err := e.run(ctx, chat.WAGroup, e.curText, actx, state, tone)
 	logAgentTurn("group", chat.WAGroup, res, err, e.replyLen(res))
 	switch {
 	case err != nil:
