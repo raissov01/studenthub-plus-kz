@@ -59,7 +59,7 @@ function StageSection({ stage, current, open, onToggle }: { stage: Stage; curren
       <button className="jr-head" type="button" aria-expanded={open} aria-controls={open ? id + '-body' : undefined} onClick={onToggle}>
         <span className="jr-dot" aria-hidden="true"></span>
         <span className="row-main">
-          <span className="jr-title" id={id + '-h'}>{L(intro.title)}{current ? <span className="badge b-sky">{tt('Сен осындасың', 'Вы здесь')}</span> : null}</span>
+          <span className="jr-title" id={id + '-h'}>{L(intro.title)}{current ? <span className="badge b-sky">{tt('Сіз осындасыз', 'Вы здесь')}</span> : null}</span>
           <span className="row-sub num">{tt(`${pr.done}/${pr.total} орындалды`, `Выполнено: ${pr.done}/${pr.total}`)}</span>
         </span>
         <span className="chev"><Icon n="chev" s={18} className={open ? 'jr-chev-open' : ''} /></span>
@@ -90,11 +90,11 @@ export function Journey() {
   const toggle = (s: Stage) => setOpen(o => (o.includes(s) ? o.filter(x => x !== s) : [...o, s]));
   return (
     <div className="journey" id="journey">
-      <p className="small">{tt('Университетте не істеуге болатынын ерте біл: Work and Travel, ұтқырлық, тағылымдама, ғылым, сертификаттар. Әр кезеңде — нақты қадамдар.',
+      <p className="small">{tt('Университетте не істеуге болатынын ерте біліңіз: Work and Travel, ұтқырлық, тағылымдама, ғылым, сертификаттар. Әр кезеңде — нақты қадамдар.',
         'Узнайте заранее, что можно успеть в университете: Work and Travel, мобильность, стажировки, наука, сертификаты. На каждом этапе — конкретные шаги.')}</p>
       {known ? null : (
         <div className="group" id="jrCourseHint">
-          <Row icon="user" title={tt('Курсыңды көрсет', 'Укажите свой курс')} sub={tt('Сонда өз кезеңің ашылып тұрады.', 'Тогда ваш этап будет открыт сразу.')} onClick={() => go('edit')} />
+          <Row icon="user" title={tt('Курсыңызды көрсетіңіз', 'Укажите свой курс')} sub={tt('Сонда өз кезеңіңіз ашылып тұрады.', 'Тогда ваш этап будет открыт сразу.')} onClick={() => go('edit')} />
         </div>
       )}
       <div className="jr-line">

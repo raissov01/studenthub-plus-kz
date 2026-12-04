@@ -53,7 +53,7 @@ test('home block for the 2nd year -> guide page: facts, a ticked step shared wit
   await expect(page.locator('#title')).toHaveText(t('Менің жолым', 'Мой путь'));
   const y2 = page.locator('#jr-y2 .jr-head');
   await expect(y2).toHaveAttribute('aria-expanded', 'true');
-  await expect(y2).toContainText(t('Сен осындасың', 'Вы здесь'));
+  await expect(y2).toContainText(t('Сіз осындасыз', 'Вы здесь'));
   await expect(page.locator('#jr-y2 .row', { hasText: g.title[lang] })).toContainText(`1/${g.steps.length}`);
   const y1 = page.locator('#jr-y1 .jr-head');
   await expect(y1).toHaveAttribute('aria-expanded', 'false');

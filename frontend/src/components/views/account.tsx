@@ -38,8 +38,8 @@ export function roleLabel(r: Role | string, tt: (kk: string, ru: string) => stri
 function LoginWidget({ bot, onUser }: { bot: string; onUser: (u: Record<string, unknown>) => void }) {
   const { S, tt } = useApp();
   const box = useRef<HTMLDivElement>(null);
-  // the widget is a third-party script that a blocked or slow network never delivers: no button within 6 s is a failure
-  // the student can see and retry (otherwise an empty gap stays under the «tap the button below» line)
+  // the widget is a third-party script that a blocked or slow network never delivers: no button within 6 s shows a hint and a
+  // retry under the (still visible) container; a slow widget that draws its button later clears the hint again
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const cb = useRef(onUser);
@@ -62,11 +62,13 @@ function LoginWidget({ bot, onUser }: { bot: string; onUser: (u: Record<string, 
     s.onerror = () => setFailed(true);
     el.appendChild(s);
     const timer = setTimeout(() => { if (!el.querySelector('iframe')) setFailed(true); }, 6000);
-    return () => { clearTimeout(timer); el.innerHTML = ''; delete window.onTelegramAuth; };
+    const seen = new MutationObserver(() => { if (el.querySelector('iframe')) { clearTimeout(timer); setFailed(false); seen.disconnect(); } });
+    seen.observe(el, { childList: true, subtree: true });
+    return () => { clearTimeout(timer); seen.disconnect(); el.innerHTML = ''; delete window.onTelegramAuth; };
   }, [bot, S.lang, attempt]);
   return (
     <>
-      <div className="tg-login" ref={box} hidden={failed} />
+      <div className="tg-login" ref={box} />
       {failed ? (
         <div className="note" role="alert">
           <p className="small">{tt('Telegram батырмасы жүктелмеді (желі немесе блок). Қайта көріңіз немесе төмендегі басқа тәсілмен кіріңіз.', 'Кнопка Telegram не загрузилась (сеть или блокировка). Попробуйте снова или войдите другим способом ниже.')}</p>

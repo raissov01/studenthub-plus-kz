@@ -4,6 +4,7 @@ import { Ai, Chat, DeckView, Interview, Match, PlanView, Resume, Study } from '@
 import { JobView, OppView } from '@/components/views/detail';
 import { Home, Notifications, Saved, Services } from '@/components/views/home';
 import { Search, SectionScreen } from '@/components/views/search';
+import { MapView } from '@/components/views/map';
 import { Admission, DocView, Pay, Profile } from '@/components/views/profile';
 import dynamic from 'next/dynamic';
 import { ScreenLoading } from '@/components/ScreenLoading';
@@ -17,6 +18,7 @@ import { NotFound } from '@/components/views/common';
 import { Announcements } from '@/components/views/jobs-b2b';
 import { AdminFeeds } from '@/components/views/feeds';
 import { MySuggestionsPage, SuggestPage } from '@/components/views/suggest';
+import { CalendarView } from '@/components/views/calendar';
 import { CafeScreen } from '@/components/views/cafe';
 import { PrintScreen } from '@/components/views/print';
 import { SubjectsScreen } from '@/components/views/subjects';
@@ -38,9 +40,9 @@ import { AllServices } from '@/components/views/all';
 import { FeedScreen } from '@/components/views/feed';
 import { TabbedPage } from '@/components/views/tabbed';
 
-/* role-specific and rare screens (admin, employer, university, dean, kitchen/print staff, the map and the calendar) are loaded when
-   opened, so a student's first load does not carry them */
-const MapView = dynamic(() => import('@/components/views/map').then(m => m.MapView), { loading: () => <ScreenLoading /> });
+/* role-specific screens (admin, employer, university, dean, kitchen/print staff) are loaded when opened, so a student's first
+   load does not carry them. The map stays static: sw.js serves /map offline and caches only the chunks its HTML references.
+   The calendar stays static too: it is imported elsewhere anyway, and a student opens it often. */
 const AdminHealth = dynamic(() => import('@/components/views/admin-health').then(m => m.AdminHealth), { loading: () => <ScreenLoading /> });
 const AdminKatuTT = dynamic(() => import('@/components/views/admin-katu').then(m => m.AdminKatuTT), { loading: () => <ScreenLoading /> });
 const Admin = dynamic(() => import('@/components/views/admin').then(m => m.Admin), { loading: () => <ScreenLoading /> });
@@ -62,7 +64,6 @@ const AdminStaff = dynamic(() => import('@/components/views/employer').then(m =>
 const EmployerCabinet = dynamic(() => import('@/components/views/employer').then(m => m.EmployerCabinet), { loading: () => <ScreenLoading /> });
 const UniversityCabinet = dynamic(() => import('@/components/views/university').then(m => m.UniversityCabinet), { loading: () => <ScreenLoading /> });
 const AdminContent = dynamic(() => import('@/components/views/admin-content').then(m => m.AdminContent), { loading: () => <ScreenLoading /> });
-const CalendarView = dynamic(() => import('@/components/views/calendar').then(m => m.CalendarView), { loading: () => <ScreenLoading /> });
 const AdminPoints = dynamic(() => import('@/components/views/points').then(m => m.AdminPoints), { loading: () => <ScreenLoading /> });
 const AdminCafe = dynamic(() => import('@/components/views/cafe-admin').then(m => m.AdminCafe), { loading: () => <ScreenLoading /> });
 const AdminPrint = dynamic(() => import('@/components/views/print-admin').then(m => m.AdminPrint), { loading: () => <ScreenLoading /> });

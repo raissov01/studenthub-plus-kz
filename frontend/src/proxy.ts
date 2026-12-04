@@ -41,4 +41,4 @@ export function proxy(req: NextRequest) {
 }
 
 // not the API, the framework's files, or anything with an extension (robots.txt, sitemap.xml, sw.js, manifest, icons)
-export const config = { matcher: ['/((?!api/|_next/|.*\\..*).*)'] };
+export const config = { matcher: ['/((?!api(?:/|$)|_next/|.*\\..*).*)'] };

@@ -1,15 +1,20 @@
 'use client';
+import { useEffect } from 'react';
 import { useApp } from '@/components/app';
 import { Empty } from '@/components/ui';
+import { isChunkLoadError, renderErrorText, reportClientError } from '@/lib/client-errors';
 
 /* A screen threw while rendering: the frame (header, tab bar) stays, only the screen is replaced by this notice.
-   The error itself reaches the server through ClientErrorReporter (React reports a caught render error to window). */
-export default function ScreenError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+   With this boundary in place React does not pass the error on to window (Next only logs it), so it is reported here. */
+export default function ScreenError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const { tt, go } = useApp();
+  useEffect(() => { reportClientError(renderErrorText(error)); }, [error]);
+  // a chunk of a newer deploy (or one that failed to download) cannot be fetched again by re-rendering: load the page anew
+  const retry = isChunkLoadError(error) ? () => window.location.reload() : reset;
   return (
     <Empty icon="info" action={
       <>
-        <button className="btn" type="button" onClick={reset}>{tt('Қайта көру', 'Попробовать снова')}</button>
+        <button className="btn" type="button" onClick={retry}>{tt('Қайта көру', 'Попробовать снова')}</button>
         <button className="btn secondary" type="button" onClick={() => { go('home'); reset(); }}>{tt('Бүгінге өту', 'Перейти к «Сегодня»')}</button>
       </>
     }>

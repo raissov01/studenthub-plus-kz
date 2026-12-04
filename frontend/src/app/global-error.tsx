@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { renderErrorText, reportClientError } from '@/lib/client-errors';
 
 /* The last resort: the root layout itself failed, so there is no app context, no stylesheet and no dictionary. Flat
    inline styles (solid colours, a 1px border) and the three languages written out; the language comes from the saved state. */
@@ -19,7 +20,9 @@ function savedLang(): keyof typeof T {
 
 const btn = { display: 'inline-block', minHeight: 44, padding: '12px 20px', borderRadius: 12, font: 'inherit', fontWeight: 600, textDecoration: 'none', cursor: 'pointer', boxSizing: 'border-box' as const };
 
-export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  // AppRoot (and its window listeners) is gone here: post the error straight to /api/client-errors
+  useEffect(() => { reportClientError(renderErrorText(error)); }, [error]);
   // read once; on the server the default (this page is client-rendered after the failure, so the saved language shows at once)
   const [lang] = useState<keyof typeof T>(() => (typeof window === 'undefined' ? 'kk' : savedLang()));
   const t = T[lang];
