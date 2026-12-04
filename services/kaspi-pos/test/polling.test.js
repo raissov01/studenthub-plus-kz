@@ -213,6 +213,9 @@ it('continues checking an expired QR with its original merchant after a replacem
   poller.trackPayment('104', 'qr', session, { expireDate: new Date(now - 1000).toISOString() });
   await poller.pollOnce();
   assert.equal(payloads()[0].event, 'payment.expired');
+  // worked out from the sidecar's clock while Kaspi still said «Wait»: marked, so the receiver re-checks it
+  assert.equal(payloads()[0].status, 'Expired');
+  assert.equal(payloads()[0].synthetic, true);
   assert.ok(persisted()['104'].reconcileUntil > now);
 
   const restored = await restartPoller();
@@ -244,6 +247,9 @@ it('bounds reconciliation polling for a QR that remains expired', async () => {
   providerStatuses.set('106', { Status: 'QrTokenDiscarded' });
   await poller.pollOnce();
   assert.equal(payloads()[0].status, 'QrTokenDiscarded');
+  // read from Kaspi itself: not synthetic
+  assert.equal(payloads()[0].event, 'payment.expired');
+  assert.equal(payloads()[0].synthetic, false);
   now = persisted()['106'].reconcileUntil;
   await poller.pollOnce();
   assert.equal(providerRequests.length, 2);
@@ -519,8 +525,22 @@ it('does not invent an expiry while Kaspi cannot be read', async () => {
   settle('122');
   await poller.pollOnce();
   assert.deepEqual(
-    payloads().map(({ event }) => event),
-    ['payment.expired', 'payment.success'],
+    payloads().map(({ event, synthetic }) => [event, synthetic]),
+    [
+      ['payment.expired', true],
+      ['payment.success', false],
+    ],
+  );
+});
+
+it('does not invent an expiry from failed polls, however many, and hands the payment over as unresolved', async () => {
+  const poller = await freshPoller();
+  poller.trackPayment('125', 'qr', session, { expireDate: new Date(now - 60 * 60_000).toISOString() });
+  providerStatuses.set('125', 'this is not JSON');
+  for (let i = 0; i < 11; i++) await poller.pollOnce();
+  assert.deepEqual(
+    payloads().map(({ event, status, synthetic }) => [event, status, synthetic]),
+    [['payment.lost', 'PollingFailed', false]],
   );
 });
 

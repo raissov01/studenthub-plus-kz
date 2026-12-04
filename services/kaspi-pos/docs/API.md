@@ -604,6 +604,7 @@ curl "http://localhost:3000/api/session/check" \
   "type": "qr",
   "status": "Processed",
   "statusDesc": "Операция проведена успешно",
+  "synthetic": false,
   "amount": 5000,
   "qrToken": "QR-TOKEN-...",
   "receiptUrl": "https://...",
@@ -620,6 +621,7 @@ curl "http://localhost:3000/api/session/check" \
 | `type` | `string` | Тип платежа: `qr` или `invoice` |
 | `status` | `string` | Финальный статус от Kaspi API |
 | `statusDesc` | `string` | Описание статуса |
+| `synthetic` | `boolean` | `true`, если статус вычислен самим сервисом, а не получен от Kaspi: сейчас это только `payment.expired` для QR, срок жизни которого истёк по часам сервиса, пока Kaspi ещё отвечал «ожидание». Такой платёж может быть оплачен позже — получатель не должен считать его окончательно неоплаченным |
 | `amount` | `number\|null` | Сумма платежа в тенге |
 | `qrToken` | `string\|null` | QR-токен (только для QR-платежей) |
 | `receiptUrl` | `string\|null` | Ссылка на чек |

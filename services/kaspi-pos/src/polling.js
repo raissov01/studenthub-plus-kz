@@ -321,6 +321,9 @@ const reconcileQrExpiry = (entry, data) => {
   if (!entry.reconcileUntil && (providerExpired || (stillWaiting && now >= expiry))) {
     entry.reconcileUntil = (now >= expiry ? expiry : now) + QR_RECONCILIATION_MS;
     // An expired QR can still settle after the customer has opened a replacement.
+    // Student Hub patch (ledger review 2026-12-04): an expiry worked out from our own clock is marked
+    // `synthetic` in the payload. Kaspi did not report it (it still said «waiting»), so the receiver must
+    // not treat it as Kaspi's final word and keeps asking about the operation.
     queueWebhooks(
       entry,
       'payment.expired',
@@ -329,6 +332,7 @@ const reconcileQrExpiry = (entry, data) => {
         : {
             Status: 'Expired',
             StatusDesc: 'Время оплаты истекло',
+            Synthetic: true,
           },
     );
     changed = true;
@@ -427,6 +431,8 @@ const buildPayload = (event, entry, data) => ({
   type: entry.type,
   status: data.Status || entry.status,
   statusDesc: data.StatusDesc || '',
+  // true: the sidecar worked this status out itself (a QR past its lifetime); Kaspi did not report it
+  synthetic: data.Synthetic === true,
   // Final status amount wins when Kaspi reports one; otherwise the amount the QR/invoice was created with
   amount: Number(data.Amount) > 0 ? Number(data.Amount) : (entry.meta.amount ?? null),
   qrToken: entry.meta.qrToken || null,
