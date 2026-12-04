@@ -35,7 +35,8 @@ test('404: a named heading and the way home', async ({ page, lang }) => {
   await onboard(page, lang);
   await page.goto('/no-such-page-xyz');
   await expect(page.getByRole('heading', { level: 1, name: label(lang, 'Мұндай бет жоқ.', 'Такой страницы нет.') })).toBeVisible();
-  await expect(page.getByRole('button', { name: label(lang, 'Басты бетке', 'На главную') })).toBeVisible();
+  // the 404 page of src/proxy.ts is a plain page: the way home is a link
+  await expect(page.getByRole('link', { name: label(lang, 'Басты бетке', 'На главную') })).toBeVisible();
 });
 
 test.describe('console Ctrl/⌘K', () => {
